@@ -1,6 +1,7 @@
 import asyncio
 
 from jarvis.agents import Agents
+from jarvis.agents.agent_tools import AgentTools
 from jarvis.app.app_parts import AppParts
 from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.self_tools import SelfTools
@@ -17,6 +18,7 @@ from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.sessions import Sessions
+from jarvis.sessions.session_tools import SessionTools
 from jarvis.turns.riders import Riders
 
 
@@ -125,6 +127,7 @@ class MindBuilder:
             parts.mac.tools.tools,
             lambda: parts.brain.responder.origin[0],
             config.listen.name,
+            list(writes),
         )
         parts.agents.load()
         parts.brain = Brain(
@@ -134,6 +137,17 @@ class MindBuilder:
             parts.bus,
             parts.owner,
             policy=parts.policy,
+            tool_summary="\n".join(
+                [
+                    *parts.mac.summary(),
+                    AgentTools.SUMMARY,
+                    *([] if parts.sessions is None else [SessionTools.SUMMARY]),
+                    *(
+                        f"- {name}: the tools of the {name} server."
+                        for name in config.responder.mcp_servers
+                    ),
+                ]
+            ),
             listening=parts.listening,
             speakers=parts.runs,
             riders=parts.riders,

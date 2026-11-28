@@ -1,5 +1,8 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from jarvis.agents.agent_folders import AgentFolders
 from jarvis.agents.agent_history import BEGIN, AgentHistory
@@ -63,6 +66,7 @@ def test_the_prompt_lists_the_owners_skills(tmp_path):
         Skills(tmp_path / "absent", root),
         lambda: MEMORY,
         tmp_path / "agents",
+        [],
     )
     path = prompt.file(record())
     assert path == tmp_path / "agents" / "aaaaaaaa.md"
@@ -78,6 +82,7 @@ def test_a_memory_without_sections_adds_none(tmp_path):
         Skills(tmp_path / "absent", None),
         lambda: "",
         tmp_path / "agents",
+        [],
     )
     assert "## Facts" not in prompt.file(record()).read_text()
 
@@ -139,3 +144,20 @@ def test_the_sender_tag_reads_the_assistants_configured_name(tmp_path):
     history = AgentHistory(owner(), "Friday", AgentFolders(tmp_path, tmp_path / "old"))
     assert history.tagged("jarvis", "hi") == "[Friday] hi"
     assert history.tagged("owner", "hi") == "[Alex] hi"
+
+
+@pytest.mark.parametrize(
+    ("roots", "line"),
+    [([Path("/data/work")], "- /data/work"), ([], "Your session has no write folders.")],
+)
+def test_the_prompt_names_the_write_folders_or_that_there_are_none(tmp_path, roots, line):
+    prompt = AgentPrompt(
+        PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
+        Skills(tmp_path / "absent", None),
+        lambda: MEMORY,
+        tmp_path / "agents",
+        roots,
+    )
+    text = prompt.file(record()).read_text()
+    assert line in text
+    assert text.index("## Where you write") < text.index("## Your brief")

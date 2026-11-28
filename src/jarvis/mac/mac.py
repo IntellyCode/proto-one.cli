@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -15,7 +15,8 @@ class Mac:
     """Jarvis's hands on the Mac: the app classes, the Chrome opener and the tools.
 
     `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None;
-    `typer` is the `TextTyper` when `mail` or `screen` is on, else None.
+    `typer` is the `TextTyper` when `mail` or `screen` is on, else None. `summary()` returns one
+    line per tool set switched on, and Chrome's line while `chrome` is set.
     The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
     The sends of Mail, WhatsApp and Safari take a `confirm` code through one `SendApproval`: a
     call without it answers the preview and a code, a call with it sends; every other tool runs
@@ -32,7 +33,8 @@ class Mac:
     `mail_read` for the folder it saves attachments into, and
     With any driven app on, `show_app` brings the window Jarvis worked in for an app forward.
     `task` names the caller of the running tool call. `end(task_id)` stops the slideshow that
-    caller left running.
+    caller left running. `chrome_env` is the environment the Chrome bridge adds to the bundled
+    CLI's process (the CLI's config folder, when set).
     """
 
     def __init__(
@@ -47,6 +49,7 @@ class Mac:
         readable: Callable[[str], Awaitable[str | None]],
         writable: Callable[[str], Awaitable[str | None]],
         task: Callable[[], str],
+        chrome_env: Mapping[str, str],
     ):
         approval = SendApproval()
         runner = OsaRunner(config.osa_timeout_s)
@@ -271,7 +274,12 @@ class Mac:
             sets.append(self._iwork)
         self.chrome = None
         if config.chrome:
+            import claude_agent_sdk
+
+            from jarvis.mac.chrome_bridge import ChromeBridge
             from jarvis.mac.chrome_opener import BRIDGE_DIR, ChromeOpener
+
+            cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
 
             self.chrome = ChromeOpener(
                 runner,
@@ -280,7 +288,8 @@ class Mac:
                 config.chrome_bundle,
                 config.poll_s,
                 config.chrome_ready_s,
-                bridge=BRIDGE_DIR,
+                sockets=BRIDGE_DIR,
+                bridge=ChromeBridge(cli, chrome_env, config.poll_s),
             )
         if config.screen:
             import Quartz
@@ -306,6 +315,16 @@ class Mac:
             sets.append(AppFrontTools(AppFront(runner, launcher, bundles, safari, terminal)))
         self.typer = typer
         self.tools = MacTools(sets)
+
+    def summary(self) -> list[str]:
+        """Returns the summary line of each tool set switched on, and Chrome's when it is set."""
+        lines = self.tools.summary()
+        if self.chrome is not None:
+            lines.append(
+                "- Chrome: his Chrome through the Claude in Chrome extension: tabs, "
+                "pages, clicks, forms."
+            )
+        return lines
 
     async def end(self, task_id: str):
         """Stops what the task left running in the apps: its Keynote slideshow."""

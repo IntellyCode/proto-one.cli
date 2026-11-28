@@ -248,7 +248,9 @@ class Transcription:
         field = await self._typer.focus()
         if field is None:
             return False
-        insert = await self._typer.insert(field, self._collection + typed)
+        text = self._collection + typed
+        logger.debug("Transcription types {!r}", text)
+        insert = await self._typer.insert(field, text)
         if insert is None:
             return False
         logger.info(

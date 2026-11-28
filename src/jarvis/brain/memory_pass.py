@@ -11,6 +11,7 @@ from jarvis.memory.kv_store import KvStore
 from jarvis.memory.memory_edits import MemoryEdits
 from jarvis.memory.memory_folder import MEMORY, SKILL, MemoryFolder
 from jarvis.memory.turn_log import TurnLog
+from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
@@ -23,9 +24,7 @@ NOTHING_NEW = "NOTHING NEW"
 TEMPLATE = "skill-template"
 THINKING = "landau-thinking"
 SYSTEM_SKILLS = (THINKING, TEMPLATE)
-FILE = re.compile(
-    r"^=== (\S+)(?: summary: (.+?))?(?: instructed: (.+?))?[ \t]*$", re.MULTILINE
-)
+FILE = re.compile(r"^=== (\S+)(?: summary: (.+?))?(?: instructed: (.+?))?[ \t]*$", re.MULTILINE)
 
 
 class MemoryPass:
@@ -37,9 +36,11 @@ class MemoryPass:
     fresh session with no tools, effort medium and a cap of `budget_usd`, in
     `<run_dir>/memory/`. Its system prompt holds `memory_pass.md` followed by the whole text of
     the bundled `landau-thinking` and `skill-template` skills. Its message holds today's date, the
-    memory file, the skills the pass owns, the names of the owner's other skills with the whole
-    text of each one a user turn names, and the latest `max_turns` kept turns after the stored
-    `memory_pass.last_ts`, one speaker line each.
+    brief (the system prompt the responder speaks from: `core.md` whole and `responder.md` with
+    its includes and without its tool summary line), the memory file, the skills the pass owns,
+    the names of the owner's other skills with the whole text of each one a user turn names, and
+    the latest `max_turns` kept turns after the stored `memory_pass.last_ts`, one speaker line
+    each.
 
     The reply is `NOTHING NEW` or one `=== <path>` block per changed file. A block of
     `MemoryEdits` operations edits `MEMORY.md` or an existing skill, and a block of plain text is
@@ -54,6 +55,7 @@ class MemoryPass:
     Args:
         gateway: The Claude gateway.
         prompts: The prompt library.
+        character: The character essay of `core.md`.
         turns: The turn log.
         kv: The key-value store that holds `memory_pass.last_ts`.
         folder: The memory folder.
@@ -67,6 +69,7 @@ class MemoryPass:
         self,
         gateway: ClaudeGateway,
         prompts: PromptLibrary,
+        character: CoreCharacter,
         turns: TurnLog,
         kv: KvStore,
         folder: MemoryFolder,
@@ -77,6 +80,7 @@ class MemoryPass:
     ):
         self._gateway = gateway
         self._prompts = prompts
+        self._character = character
         self._turns = turns
         self._kv = kv
         self._folder = folder
@@ -162,8 +166,8 @@ class MemoryPass:
                 applied[path] = text
                 continue
             skill = SKILL.match(path)
-            current = self._folder.memory() if path == MEMORY else skill and self._folder.skill(
-                skill[1]
+            current = (
+                self._folder.memory() if path == MEMORY else skill and self._folder.skill(skill[1])
             )
             if not current:
                 logger.info("Memory edits skipped for {}: the file is absent", path)
@@ -199,6 +203,12 @@ class MemoryPass:
             raise ValueError(f"Memory pass reply is an error: {text[:200]!r}")
         return reply_files(text)
 
+    def _brief(self) -> str:
+        responder = self._prompts.text("responder")
+        lines = [line for line in responder.splitlines() if line != "{tool_summary}"]
+        responder = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+        return f"{self._character.text()}\n\n{responder}"
+
     def _message(self, turns: list[TurnRecord]) -> str:
         folder = self._folder
         owned = [slug for slug in folder.owned() if folder.skill(slug)]
@@ -210,6 +220,7 @@ class MemoryPass:
         return "\n\n".join(
             [
                 f"Today is {datetime.date.today().isoformat()}.",
+                "# The brief\n" + self._brief(),
                 "# The memory file\n" + (folder.memory() or "empty"),
                 "# Your skills\n" + (_blocks(folder, owned) or "none"),
                 "# The owner's skills\n" + (", ".join(others) or "none"),

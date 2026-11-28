@@ -16,6 +16,8 @@ class AppFrontTools:
     in for one app it drives, so the owner sees it; the app's content stays as it is.
     """
 
+    SUMMARY = "Any app: bring its window to the front."
+
     def __init__(self, front: AppFront):
         self._front = front
 
@@ -25,11 +27,14 @@ class AppFrontTools:
         return [
             tool(
                 "show_app",
-                "Brings forward the window Jarvis worked in for an app: Safari raises Jarvis's own "
-                "Safari window, Terminal the window Jarvis last ran a command in, and every other "
-                "app comes to the front with its front window; a closed app launches. The owner "
-                "then sees it on screen. "
-                f"Apps: {', '.join(names)}.",
+                "Brings forward the window Jarvis worked in for an app.\n"
+                "\n"
+                "- Safari raises Jarvis's own Safari window; Terminal raises the window Jarvis "
+                "last ran a command in; every other app comes to the front with its front "
+                "window.\n"
+                "- A closed app launches.\n"
+                "- The owner sees the window on screen.\n"
+                f"- Apps: {', '.join(names)}.",
                 {
                     "type": "object",
                     "properties": {"app": {"type": "string", "enum": names}},

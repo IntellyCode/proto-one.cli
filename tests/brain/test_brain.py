@@ -29,7 +29,7 @@ async def test_close_closes_the_responder_session(
     policy: WorkerPolicy,
 ):
     gateway.script("responder")
-    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, tool_summary="")
     assert await brain.start() == "ready"
     await brain.close(False)
     assert gateway.sessions[0].closed
@@ -41,12 +41,14 @@ async def test_the_brain_serves_its_extra_tools(config, gateway, memory, bus, po
     async def reload(args):
         return text("Reloading.")
 
-    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, extra=[reload])
+    brain = Brain(
+        config, gateway, memory, bus, owner(), policy=policy, tool_summary="", extra=[reload]
+    )
     assert brain.tools.names == ["reload"]
 
 
 async def test_the_snapshot_is_the_responders_history(config, gateway, memory, bus, policy):
-    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, tool_summary="")
     state = HandoverState(summary="Earlier.", lines=["[Person: Alex]: Hi."], pending=[])
     brain.restore(state, "C-1")
     assert brain.snapshot() == state
@@ -70,7 +72,7 @@ async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_ru
     config, gateway, memory, bus, policy
 ):
     gateway.script("responder")
-    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, tool_summary="")
     log = PassLog(brain)
     await brain.start()
     await brain.close(False)
@@ -81,7 +83,7 @@ async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
     config, gateway, memory, bus, policy
 ):
     gateway.script("responder")
-    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, tool_summary="")
     log = PassLog(brain)
     brain.restore(HandoverState(summary=None, lines=[], pending=[]), "C-1")
     await brain.start()

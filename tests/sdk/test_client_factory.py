@@ -7,8 +7,8 @@ from jarvis.config import JarvisConfig
 from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.client_factory import (
     CHROME_TOOLS,
-    CLI_TASK_TOOLS,
     DEFAULT_TOOLS,
+    LONG_WORK_TOOLS,
     ClientFactory,
 )
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
@@ -82,7 +82,9 @@ def test_options_match_the_sdk_topology():
         assert options.effort == effort, role
         assert options.tools == tools, role
         assert options.allowed_tools == tools + mcp_tools, role
-        assert options.disallowed_tools == MUTATING, role
+        assert options.disallowed_tools == (
+            [*MUTATING, *LONG_WORK_TOOLS] if role == "responder" else MUTATING
+        ), role
         assert options.setting_sources == [], role
         assert options.permission_mode == "dontAsk", role
         assert options.system_prompt == {"type": "file", "path": str(PROMPT)}, role
@@ -124,7 +126,7 @@ def test_permissions_open_auto_mode_for_the_responder_alone(permissions):
 def test_an_auto_responder_allows_the_read_tools_and_the_jarvis_tools_alone():
     options = responder("auto", tools=[*READ_TOOLS, "WebSearch"])
     assert options.allowed_tools == [*READ_TOOLS] + [f"mcp__jarvis__{n}" for n in RESPONDER_MCP]
-    assert options.disallowed_tools == [*MUTATING, *CLI_TASK_TOOLS]
+    assert options.disallowed_tools == [*MUTATING, *LONG_WORK_TOOLS]
 
 
 def test_an_auto_responder_opens_with_the_default_tool_preset():
@@ -144,14 +146,14 @@ def test_the_other_roles_keep_their_tool_lists_under_auto():
 def test_a_writing_auto_responder_holds_the_write_tools_over_its_write_roots(tmp_path):
     options = responder("auto", writes=True, write_roots=[tmp_path])
     assert options.tools == DEFAULT_TOOLS
-    assert options.disallowed_tools == CLI_TASK_TOOLS
+    assert options.disallowed_tools == LONG_WORK_TOOLS
     assert options.add_dirs == [tmp_path]
 
 
 def test_a_safe_responder_keeps_the_write_tools_out_whatever_it_writes(tmp_path):
     options = responder("safe", writes=True, write_roots=[tmp_path])
     assert options.tools == READ_TOOLS
-    assert options.disallowed_tools == MUTATING
+    assert options.disallowed_tools == [*MUTATING, *LONG_WORK_TOOLS]
 
 
 def test_chrome_carries_the_flag_the_hook_and_in_safe_mode_the_allow_rule():
@@ -310,11 +312,11 @@ def agent(permissions: str = "safe", **kwargs):
     )
 
 
-def test_the_cli_task_tools_cover_background_work():
+def test_the_long_work_tools_cover_background_work():
     assert {"Monitor", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList"} <= set(
-        CLI_TASK_TOOLS
+        LONG_WORK_TOOLS
     )
-    assert {"BashOutput", "KillShell", "TaskOutput", "TaskStop"} <= set(CLI_TASK_TOOLS)
+    assert {"BashOutput", "KillShell", "TaskOutput", "TaskStop"} <= set(LONG_WORK_TOOLS)
 
 
 @pytest.mark.parametrize("permissions", ["safe", "auto"])
@@ -323,7 +325,7 @@ def test_an_agent_opens_in_auto_mode_with_its_own_tools_and_persists(permissions
     assert options.model == "opus"
     assert options.permission_mode == "auto"
     assert options.tools == ["Read", "Bash"]
-    assert set(CLI_TASK_TOOLS) <= set(options.disallowed_tools)
+    assert set(LONG_WORK_TOOLS) <= set(options.disallowed_tools)
     assert "Bash" not in options.disallowed_tools
     assert {"Write", "Edit", "NotebookEdit"} <= set(options.disallowed_tools)
     assert "no-session-persistence" not in options.extra_args
@@ -335,6 +337,16 @@ def test_an_agent_holds_the_write_tools_only_with_writes(tmp_path):
     assert {"Write", "Edit", "NotebookEdit"} <= set(agent().disallowed_tools)
     writing = agent(write_roots=[tmp_path], writes=True)
     assert not set(MUTATING) & set(writing.disallowed_tools)
+
+
+def test_a_writing_agent_holds_each_write_tool_once_over_its_write_roots(tmp_path):
+    options = agent(
+        tools=["Read", "Bash"], write_roots=[tmp_path], writes=True, add_dirs=[WIKI]
+    )
+    assert sorted(options.tools) == sorted(["Read", "Bash", "Write", "Edit", "NotebookEdit"])
+    assert options.disallowed_tools == LONG_WORK_TOOLS
+    assert options.add_dirs == [tmp_path, WIKI]
+    assert any(isinstance(m.hooks[0], FolderPolicyHook) for m in options.hooks["PreToolUse"])
 
 
 def test_an_agent_resumes_a_persisted_session_under_its_own_id():
@@ -352,6 +364,7 @@ def test_fenced_tools_carry_a_pre_tool_use_hook_over_every_server():
     assert agent().hooks["PreToolUse"][0].matcher == HOOK_MATCHER
 
 
-def test_the_responder_keeps_the_sub_agent_tools_closed_under_auto():
-    options = responder("auto")
-    assert set(CLI_TASK_TOOLS) <= set(options.disallowed_tools)
+def test_the_responder_keeps_the_long_work_tools_closed_in_both_modes():
+    for permissions in ("safe", "auto"):
+        options = responder(permissions)
+        assert set(LONG_WORK_TOOLS) <= set(options.disallowed_tools)

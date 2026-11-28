@@ -31,7 +31,8 @@ class ContextAssembler:
 
     Every per-turn text is paradigm lines written through `SignalRenderer`. Prompt files go to
     `<data_dir>/run/responder/`; role prompts come from the prompt library. Every session prompt
-    takes its enclave from one `CoreLayers`. `listening` gives the turn's lines the
+    takes its enclave from one `CoreLayers`. The line `{tool_summary}` of `responder.md` becomes
+    `tool_summary`, the tool package's app lines. `listening` gives the turn's lines the
     woken-by-name line.
     """
 
@@ -42,12 +43,14 @@ class ContextAssembler:
         prompts: PromptLibrary,
         owner: OwnerName,
         config: JarvisConfig,
+        tool_summary: str,
         listening: ListeningPort | None = None,
     ):
         self._personality = personality
         self._turns = turns
         self._prompts = prompts
         self._owner = owner
+        self._tool_summary = tool_summary
         self._listening = listening
         self._body = BodyFacts(config)
         self._screen = config.automation.screen
@@ -189,7 +192,11 @@ class ContextAssembler:
         Returns:
             The file and the time it was written.
         """
-        parts = [self.constitution(), self._prompts.text("responder").strip()]
+        responder = self._prompts.text("responder").strip()
+        parts = [
+            self.constitution(),
+            responder.replace("{tool_summary}", self._tool_summary),
+        ]
         if self._screen:
             parts.append(self._prompts.text("responder_screen").strip())
         parts += [self._body.body(), self._body.home()]

@@ -7767,3 +7767,61 @@ the backup keeps the earlier data recoverable.
 **Why:** one folder serves the owner's skills, the pass's writes and the sessions' loading, and
 init changes a file outside the repository only with the owner's yes.
 
+## D-523 System 1 and the agents hold the tools for work beside the owner
+
+**Status:** accepted, 2026-11-28. Amends D-504 and D-507.
+
+**Decision:** `ClientFactory` disallows `LONG_WORK_TOOLS` for the `responder` and `agent` roles in
+both permission modes: Agent, Artifact, ArtifactComments, ArtifactData, Workflow, ReportFindings,
+ListAgents, SendMessage, the background-task tools (TaskOutput, TaskStop, KillShell, BashOutput),
+Monitor, ScheduleWakeup, CronCreate, CronDelete, CronList, PushNotification, RemoteTrigger,
+EnterWorktree, ExitWorktree and DesignSync. `disallowed_tools` removes the tools the CLI adds on
+its own, Artifact included, and the Artifact paragraph the CLI appends to the system prompt (CLI
+2.1.319, measured through a local proxy, research/notes/r13_probe/). System 1 keeps Read, Glob,
+Grep, Bash, Write, Edit, NotebookEdit, WebSearch, WebFetch, Skill, ToolSearch and slash commands
+by mode as before. Agents receive the brain's write roots: under `claude.permissions: auto` an
+agent holds Write, Edit and NotebookEdit inside Jarvis's root and deny list through the same
+`FolderPolicyHook`; under `safe` it reads. The `SEND_TOOLS` fence stays. The owner's Claude Code
+sessions keep their own setup; Jarvis reaches them through `SessionTools`.
+
+**Why:** the owner is present and steers; work lands in his apps and files with him watching.
+Tool definitions drop from about 55,000 to about 10,000 characters per request. The owner asked
+for agents that write (2026-11-28).
+
+## D-524 Chrome is ready when its extension is on the bridge
+
+**Status:** accepted, 2026-11-28.
+
+**Decision:** after a launch, `ChromeOpener.ready` waits for the native host's socket and then for
+`ChromeBridge.listed`: the bundled CLI started as `--claude-in-chrome-mcp` answers
+`list_connected_browsers`, and a listed browser with `isLocal` true makes Chrome ready, all within
+`automation.chrome_ready_s`. The check makes no model call and the CLI holds the login; the
+bridge's process carries `CLAUDE_CONFIG_DIR` from `claude.config_dir` when set. A Chrome already
+running with a live socket is ready at once. The log line reads "Chrome ready in X s (socket A s,
+bridge B s)". System 1's prompt has it call `list_connected_browsers` and retry once after a "not
+connected" answer.
+
+**Why:** on a cold start the socket appears before the extension registers on the bridge
+(measured 2026-11-28), and the CLI's browser tools connect through the bridge.
+
+## D-525 The prompt rework of round 13c
+
+**Status:** accepted, 2026-11-28.
+
+**Decision:** `core.md`, `responder.md` and `agent.md` are rewritten as reasoned prose around one
+root: the owner's attention is the scarce thing. `core.md` speaks in the first person; `responder.md`
+holds one rule per topic (hearing, acting while he speaks, doing the work, acting with care,
+thinking, quick and long work, news from background work, later and elsewhere, speaking, a few
+exchanges) with its reason; `agent.md` states how an agent works a task and where its results land.
+The line `{tool_summary}` of `responder.md` carries the tool package's app lines
+(`ContextAssembler`); the send policy and the `calendar_add` rule live in "Acting with care", and the
+Chrome retry rule sits beside the tool search sentence. The tool summaries address System 1 as
+"you" and the owner as "he". `MEMORY.md` holds what is particular to the owner. The memory pass
+receives the brief (`core.md` and the rendered `responder.md`) under `# The brief`, checks each new
+line against it, and lists a rule that holds for any owner as `brief: <rule>` in Proposed rules.
+`Transcription._put` logs the exact typed text with `repr` at DEBUG.
+
+**Why:** 24 owner corrections of 2026-11-25 to 2026-11-28 mapped to contradictions and duplicates
+between the three prompt files and the memory file (plans/r13c_prompts/MAPPING.md). Turns logged
+after 2026-11-28 are the new baseline for reading corrections; the owner's live memory file before
+the rework is `data/memory/MEMORY.pre-r13c.md`.

@@ -21,8 +21,11 @@ AUTOMATION = (
 )
 LOOK_AT_SCREEN = (
     "look_at_screen",
-    "Shows {owner}'s screen as it is now: his front window, or with scope screen the whole "
-    "display that window is on, with the front app's name and the window's title.",
+    "Shows {owner}'s screen as it is now.\n"
+    "\n"
+    "- `scope` window, the default, shows his front window; `scope` screen shows the whole "
+    "display that window is on.\n"
+    "- The reply carries the front app's name and the window's title.",
     {
         "type": "object",
         "properties": {
@@ -53,9 +56,12 @@ VIEW_NOTE = (
 TYPE_TEXT = (
     "type_text",
     "Pastes text at the caret of the field {owner} is typing in, in the front app, with "
-    "Command-V; text he selected in that field is replaced, and his clipboard keeps the text. "
-    "Pass app with the front app's name from the screen you hold, so the text lands only in that "
-    "app. The reply says whether the text was pasted, or why it stayed out.",
+    "Command-V.\n"
+    "\n"
+    "- Text he selected in that field is replaced; his clipboard keeps the text.\n"
+    "- `app` is the front app's name from the screen Jarvis holds; the text lands in that app "
+    "alone.\n"
+    "- The reply says whether the text was pasted, or why it stayed out.",
     {
         "type": "object",
         "properties": {
@@ -77,9 +83,10 @@ TYPE_TEXT = (
 PASTE_HERE = (
     "type_text",
     "Pastes text at the caret of the field {owner} is typing in, in the app in front, with "
-    "Command-V: the tool for his words when he asks you to paste or transcribe what he says "
-    "into the field. Text he selected in that field is replaced, and his clipboard keeps the "
-    "text. The reply names the app the text went into, or why it stayed out.",
+    "Command-V.\n"
+    "\n"
+    "- Text he selected in that field is replaced; his clipboard keeps the text.\n"
+    "- The reply names the app the text went into, or why it stayed out.",
     {
         "type": "object",
         "properties": {
@@ -96,8 +103,7 @@ PASTE_HERE = (
 
 COPY_TEXT = (
     "copy_text",
-    "Puts text on {owner}'s clipboard, replacing what it held, for him to paste where he "
-    "likes.",
+    "Puts text on {owner}'s clipboard, replacing what it held.",
     {
         "type": "object",
         "properties": {
@@ -126,6 +132,11 @@ class ScreenTools:
     `view()` returns the
     front window with a note for the screen task's next message.
     """
+
+    SUMMARY = (
+        "The screen: look at a window or the whole screen, type into the field in front, "
+        "fill the clipboard."
+    )
 
     def __init__(
         self,

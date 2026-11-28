@@ -78,11 +78,14 @@ REMINDER_ID = {
 }
 REMINDERS_LISTS = (
     "reminders_lists",
-    "Lists the Reminders lists, each with its account, whether it takes changes, the default "
-    "mark, its colour and its type with the subscribed mark. Call it when the owner names a "
-    "list and you need its exact name or account. `sources` lists the accounts with their "
-    "types; `refresh` asks the accounts for their latest lists first. `n` caps the list at 20, "
-    "at most 200.",
+    "Lists the owner's Reminders lists.\n"
+    "\n"
+    "- Each line holds the list's name, account, whether it takes changes, the default mark, "
+    "its colour and its type with the subscribed mark.\n"
+    "- Use it for a list's exact name or account before an add or a move.\n"
+    "- `sources` lists the accounts with their types; `refresh` asks the accounts for their "
+    "latest lists first.\n"
+    "- `n` caps the result: 20 by default, at most 200.",
     {
         "type": "object",
         "properties": {
@@ -102,17 +105,19 @@ REMINDERS_LISTS = (
 
 REMINDERS_OPEN = (
     "reminders_open",
-    "Lists the open reminders, with their due times, between two moments or all of them, one "
-    "per line with `id:<id>` first and the start, place, alerts and repeat rule where they are "
-    "set. Call it when the owner asks what is due, or before marking, changing, flagging or "
-    "deleting a reminder he names. `from` and `until` bound the due moment, ISO local "
-    "date-times for example '2026-11-15T23:59', and every open reminder comes back when they "
-    "are left out; `query` keeps the reminders whose title or notes hold the words; "
-    "`include_completed` adds the completed ones, marked done; `flags` marks the flagged ones, "
-    "a read through the Reminders app of about ten seconds, for when the owner asks about "
-    "flags; `details` adds the completed, created and changed times, the people of a shared "
-    "list's reminder and the external id; `list` and `account` narrow the list to one list; "
-    "`n` caps the list at 20, at most 200.",
+    "Lists the open reminders with their due times.\n"
+    "\n"
+    "- One per line: `id:<id>` first, then the start, place, alerts and repeat rule where "
+    "they are set.\n"
+    "- `from` and `until` bound the due moment; every open reminder comes back when they are "
+    "left out.\n"
+    "- `query` keeps the reminders whose title or notes hold the words; `list` and `account` "
+    "narrow the result to one list.\n"
+    "- `include_completed` adds the completed ones, marked done.\n"
+    "- `flags` marks the flagged ones through the Reminders app, a read of about ten seconds.\n"
+    "- `details` adds the completed, created and changed times, the people of a shared list's "
+    "reminder and the external id.\n"
+    "- `n` caps the result: 20 by default, at most 200.",
     {
         "type": "object",
         "properties": {
@@ -154,10 +159,11 @@ REMINDERS_OPEN = (
 
 REMINDERS_COMPLETED = (
     "reminders_completed",
-    "Lists the reminders completed between two moments, one per line with `id:<id>` "
-    "first. Call it when the owner asks what he has finished. `from` and `to` are ISO local "
-    "date-times, for example '2026-11-01T00:00' and '2026-11-15T23:59'; `list` and `account` "
-    "narrow the list to one list; `n` caps the list at 20, at most 200.",
+    "Lists the reminders completed between two moments.\n"
+    "\n"
+    "- One per line with `id:<id>` first.\n"
+    "- `list` and `account` narrow the result to one list.\n"
+    "- `n` caps the result: 20 by default, at most 200.",
     {
         "type": "object",
         "properties": {
@@ -182,17 +188,15 @@ REMINDERS_COMPLETED = (
 
 REMINDER_ADD = (
     "reminder_add",
-    "Adds a reminder to the Reminders app, which syncs to the owner's phone and Mac and alerts "
-    "him there. `due` is an ISO local date-time, for example "
-    "'2026-11-15T17:00', which alerts him at that moment; `due_date` is an ISO date, for "
-    "example '2026-11-15', for a day without a time; give one of them. `remind_at` sets one "
-    "or more alerts apart from the due time, for example a reminder due on Friday that alerts "
-    "on Thursday evening; `alarms_min` alerts minutes before the due time; `alarm_place` with "
-    "`alarm_on` alerts on arriving at or leaving a place. `start` is when he can start on it, "
-    "`location` where it happens, `time_zone` its zone. `list` is the reminder list's name, "
-    "the default list when left out; `account` picks the account when two lists share a name; "
-    "`priority` is none, low, medium or high; `notes` and `url` keep what he needs; "
-    "`recurrence` repeats it. Returns the reminder as stored with its id.",
+    "Adds a reminder to the Reminders app and returns the reminder as stored with its id.\n"
+    "\n"
+    "- The reminder syncs to the owner's phone and Mac and alerts him there.\n"
+    "- `due` alerts at that moment; `due_date` is a day without a time; give one of them.\n"
+    "- `remind_at` sets one or more alerts apart from the due time; `alarms_min` alerts "
+    "minutes before the due time; `alarm_place` with `alarm_on` alerts on arriving at or "
+    "leaving a place.\n"
+    "- `list` is the default list when left out; `account` picks the account when two lists "
+    "share a name.",
     {
         "type": "object",
         "properties": {
@@ -219,15 +223,16 @@ REMINDER_ADD = (
 
 REMINDER_EDIT = (
     "reminder_edit",
-    "Changes a reminder the owner names, by the id reminders_open wrote after `id:`. Give only "
-    "the fields that change: `title`, `due` (an ISO local date-time, for example "
-    "'2026-11-15T17:00'), `due_date` (an ISO date, for example '2026-11-15'), `clear_due` to "
-    "take the date away, `clear_remind` to take every alert away, `start` or `clear_start`, "
-    "`location`, `time_zone`, `notes`, `priority` none, low, medium or high, `url`, "
-    "`completed`, `completed_at` (an ISO local date-time, which marks it done at that moment), "
-    "`recurrence`, `clear_recurrence`, and `list` with `account` to move it. Any "
-    "of `remind_at`, `alarms_min` and `alarm_place` with `alarm_on` sets the reminder's whole "
-    "set of alerts to the ones given in the call. Returns the reminder as stored.",
+    "Changes a reminder by its id and returns the reminder as stored.\n"
+    "\n"
+    "- `reminder_id` is the id `reminders_open` wrote after `id:`; only the fields given "
+    "change.\n"
+    "- `clear_due` takes the date away, `clear_remind` takes every alert away, `clear_start` "
+    "takes the start away and `clear_recurrence` takes the repeat away.\n"
+    "- `completed_at`, an ISO local date-time, marks the reminder done at that moment.\n"
+    "- Any of `remind_at`, `alarms_min` and `alarm_place` with `alarm_on` sets the reminder's "
+    "whole set of alerts to the ones given in the call.\n"
+    "- `list` with `account` moves the reminder.",
     {
         "type": "object",
         "properties": {
@@ -280,8 +285,9 @@ REMINDER_EDIT = (
 
 REMINDER_DONE = (
     "reminder_done",
-    "Marks a reminder done; its id comes from reminders_open, the id after `id:`. Call it when "
-    "the owner says he finished the thing. Returns the reminder as stored.",
+    "Marks a reminder done and returns the reminder as stored.\n"
+    "\n"
+    "- `reminder_id` is the id `reminders_open` wrote after `id:`.",
     {
         "type": "object",
         "properties": {"reminder_id": REMINDER_ID},
@@ -291,10 +297,12 @@ REMINDER_DONE = (
 
 REMINDER_FLAG = (
     "reminder_flag",
-    "Flags or unflags a reminder in the Reminders app, the flag the owner sees beside it on his "
-    "phone and Mac. `reminder_id` is the id reminders_open wrote after `id:`; `flagged` is true "
-    "to set the flag and false to take it away. Returns the reminder's flag as Reminders holds "
-    "it.",
+    "Flags or unflags a reminder in the Reminders app and returns the reminder's flag as "
+    "Reminders holds it.\n"
+    "\n"
+    "- The flag shows beside the reminder on the owner's phone and Mac.\n"
+    "- `reminder_id` is the id `reminders_open` wrote after `id:`; `flagged` true sets the "
+    "flag and false takes it away.",
     {
         "type": "object",
         "properties": {
@@ -310,8 +318,9 @@ REMINDER_FLAG = (
 
 REMINDER_DELETE = (
     "reminder_delete",
-    "Deletes a reminder the owner asked to remove. `reminder_id` is the id reminders_open wrote "
-    "after `id:`. Returns a line naming the reminder deleted.",
+    "Deletes a reminder and returns a line naming it.\n"
+    "\n"
+    "- `reminder_id` is the id `reminders_open` wrote after `id:`.",
     {
         "type": "object",
         "properties": {"reminder_id": REMINDER_ID},
@@ -321,9 +330,9 @@ REMINDER_DELETE = (
 
 REMINDERS_LIST_ADD = (
     "reminders_list_add",
-    "Adds a reminder list to the Reminders app. `name` is the list's name; `account` is the "
-    "account it joins, the default account when left out; `color` is its colour. Returns the "
-    "list with its account.",
+    "Adds a reminder list to the Reminders app and returns the list with its account.\n"
+    "\n"
+    "- `account` is the account it joins, the default account when left out.",
     {
         "type": "object",
         "properties": {
@@ -337,10 +346,11 @@ REMINDERS_LIST_ADD = (
 
 REMINDERS_LIST_RENAME = (
     "reminders_list_rename",
-    "Renames a reminder list or gives it a new colour. `name` is the list as it stands, "
-    "`new_name` the name it takes, `color` its new colour, `account` the account when two lists "
-    "share a name; give `new_name`, `color` or both. Returns the list with its name and "
-    "account.",
+    "Renames a reminder list or gives it a new colour and returns the list with its name and "
+    "account.\n"
+    "\n"
+    "- Give `new_name`, `color` or both.\n"
+    "- `account` tells two lists of one name apart.",
     {
         "type": "object",
         "properties": {
@@ -355,8 +365,9 @@ REMINDERS_LIST_RENAME = (
 
 REMINDERS_LIST_DELETE = (
     "reminders_list_delete",
-    "Deletes a reminder list with every reminder in it. `name` is the list, `account` the "
-    "account when two lists share a name. Returns a line naming the list deleted.",
+    "Deletes a reminder list with every reminder in it and returns a line naming it.\n"
+    "\n"
+    "- `account` tells two lists of one name apart.",
     {
         "type": "object",
         "properties": {
@@ -396,6 +407,11 @@ class RemindersTools:
     included, call the book with the arguments they take and run at once; each delete logs what
     it deletes.
     """
+
+    SUMMARY = (
+        "Reminders: lists, open and completed reminders; add, edit, flag, complete and "
+        "delete reminders and lists."
+    )
 
     def __init__(
         self,

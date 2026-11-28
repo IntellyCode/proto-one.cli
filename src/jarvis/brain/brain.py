@@ -41,10 +41,11 @@ class Brain:
     one `Listening` gate in voice mode. `speakers`, the `SpeakerRuns` the turn controller fills,
     gives the responder the words of each turn joined with the speech held before it. `riders`
     holds the items that ride with the responder's next query. `policy` gives System 1's session
-    its deny patterns and the settings file that carries them. `extra` tools are served beside
-    the responder's own. `chrome` opens the session with the Claude in Chrome integration, and
-    `write_roots` are the folders it writes in under `claude.permissions: auto`. `plugins` are the
-    plugin roots System 1 and its subagents load their skills from. `memory_pass` keeps the
+    its deny patterns and the settings file that carries them. `tool_summary` is the app lines the
+    session prompt carries. `extra` tools are served beside the responder's own. `chrome` opens
+    the session with the Claude in Chrome integration, and `write_roots` are the folders it writes
+    in under `claude.permissions: auto`. `plugins` are the plugin roots System 1 and its subagents
+    load their skills from. `memory_pass` keeps the
     owner's memory file and skills; it runs at `close`, at each handover, and at `start` to catch
     up turns a cut-short pass left.
     """
@@ -58,6 +59,7 @@ class Brain:
         owner: OwnerName,
         *,
         policy: WorkerPolicy,
+        tool_summary: str,
         listening: ListeningPort | None = None,
         speakers: SpeakerRuns | None = None,
         riders: "Riders | None" = None,
@@ -72,7 +74,7 @@ class Brain:
         )
         self.personality = Personality(config, memory, owner)
         self.context = ContextAssembler(
-            self.personality, memory.turns, prompts, owner, config, listening
+            self.personality, memory.turns, prompts, owner, config, tool_summary, listening
         )
         self.tools = JarvisTools(
             lambda name, args, result: self.responder.record_action(name, args, result),
@@ -100,6 +102,7 @@ class Brain:
         self.memory_pass = MemoryPass(
             gateway,
             prompts,
+            self.personality.core,
             memory.turns,
             memory.kv,
             folder,

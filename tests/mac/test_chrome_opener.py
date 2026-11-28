@@ -79,13 +79,39 @@ class FakeClock:
         return value
 
 
+class FakeBridge:
+    """Stand-in for `ChromeBridge` that answers a set listing and records each call."""
+
+    def __init__(self, listed: bool = True):
+        self.answer = listed
+        self.deadlines: list[float] = []
+
+    async def listed(self, deadline_s: float) -> bool:
+        """Records the deadline and returns the set answer."""
+        self.deadlines.append(deadline_s)
+        return self.answer
+
+
 def opener(
-    runner: FakeRunner, keeper: FakeKeeper, bridge: Path, clock=None, deadline_s: float = 5.0
+    runner: FakeRunner,
+    keeper: FakeKeeper,
+    sockets: Path,
+    clock=None,
+    deadline_s: float = 5.0,
+    bridge: FakeBridge | None = None,
 ) -> ChromeOpener:
     clock = clock or FakeClock()
     launcher = AppLauncher(runner, poll_s=0.0, deadline_s=deadline_s, clock=clock)
     return ChromeOpener(
-        runner, launcher, keeper, "com.google.Chrome", 0.0, deadline_s, bridge, clock=clock
+        runner,
+        launcher,
+        keeper,
+        "com.google.Chrome",
+        0.0,
+        deadline_s,
+        sockets,
+        bridge or FakeBridge(),
+        clock=clock,
     )
 
 
@@ -93,7 +119,9 @@ async def test_a_running_chrome_with_its_socket_returns_at_once(tmp_path: Path):
     (tmp_path / "4242.sock").touch()
     runner = FakeRunner(["true"], ["4242"])
     keeper = FakeKeeper()
-    assert await opener(runner, keeper, tmp_path).ready() is True
+    bridge = FakeBridge()
+    assert await opener(runner, keeper, tmp_path, bridge=bridge).ready() is True
+    assert bridge.deadlines == []
     assert [script for script, _ in runner.scripts] == [RUNNING]
     assert keeper.reads == 0
     assert runner.commands == [("pgrep", "-f", HOST)]
@@ -103,10 +131,21 @@ async def test_a_closed_chrome_is_launched_and_the_front_restored(tmp_path: Path
     (tmp_path / "4242.sock").touch()
     runner = FakeRunner(["false", "true"], ["4242"])
     keeper = FakeKeeper((10, "com.apple.Safari"))
-    assert await opener(runner, keeper, tmp_path).ready() is True
+    bridge = FakeBridge()
+    assert await opener(runner, keeper, tmp_path, bridge=bridge).ready() is True
+    assert len(bridge.deadlines) == 1
     assert keeper.reads == 1
     assert (LAUNCH, ("com.google.Chrome",)) in runner.scripts
     assert runner.reads == 2
+    assert keeper.restores == [((10, "com.apple.Safari"), "com.google.Chrome")]
+
+
+async def test_a_socket_without_the_listed_browser_is_not_ready(tmp_path: Path):
+    (tmp_path / "4242.sock").touch()
+    runner = FakeRunner(["false", "true"], ["4242"])
+    keeper = FakeKeeper((10, "com.apple.Safari"))
+    bridge = FakeBridge(listed=False)
+    assert await opener(runner, keeper, tmp_path, bridge=bridge).ready() is False
     assert keeper.restores == [((10, "com.apple.Safari"), "com.google.Chrome")]
 
 

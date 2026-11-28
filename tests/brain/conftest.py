@@ -10,6 +10,7 @@ from jarvis.config import JarvisConfig
 from jarvis.config.time_config import TimeConfig
 from jarvis.memory import MemoryStore
 from jarvis.personality import Personality
+from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.preset import Preset
 from jarvis.personality.prompt_library import PromptLibrary
 from tests.db_template import preopened
@@ -76,7 +77,12 @@ def prompts(config: JarvisConfig) -> PromptLibrary:
 
 
 @pytest.fixture
+def character(config: JarvisConfig) -> CoreCharacter:
+    return CoreCharacter(config.paths.config_dir / "personality" / "core.md", owner(), "Jarvis")
+
+
+@pytest.fixture
 def context(config: JarvisConfig, memory: MemoryStore, prompts: PromptLibrary) -> ContextAssembler:
     return ContextAssembler(
-        Personality(config, memory, owner()), memory.turns, prompts, owner(), config
+        Personality(config, memory, owner()), memory.turns, prompts, owner(), config, ""
     )

@@ -62,17 +62,20 @@ N = {
 
 TABS = (
     "safari_tabs",
-    "Lists every tab of every Safari window: its window:tab name, title and URL, and which tab "
-    "each window shows.",
+    "Lists every tab of every Safari window.\n"
+    "\n"
+    "- Each line holds the window:tab name, the title and the URL.\n"
+    "- The tab each window shows is marked.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
 
 READ = (
     "safari_read",
-    "Returns the title, the URL and the rendered text of a Safari tab's page, or its HTML "
-    "source with `source`. `save_to` writes the HTML source to a new .html file inside the "
-    "write folders.",
+    "Returns the title, the URL and the rendered text of a Safari tab's page.\n"
+    "\n"
+    "- `source` returns the HTML source in place of the rendered text.\n"
+    "- `save_to` writes the HTML source to a new .html file inside the write folders.",
     {
         "type": "object",
         "properties": {
@@ -98,9 +101,10 @@ READ = (
 
 FIND = (
     "safari_find",
-    "Lists the elements of a Safari page that match a CSS selector or hold some words, each "
-    "with its n, tag, text, link, type, name, id and form. Without a selector it lists links, "
-    "buttons, fields and other controls.",
+    "Lists the elements of a Safari page that match a CSS selector or hold some words.\n"
+    "\n"
+    "- Each line holds the element's n, tag, text, link, type, name, id and form.\n"
+    "- A call with no selector lists links, buttons, fields and other controls.",
     {
         "type": "object",
         "properties": {"tab": TAB, "selector": SELECTOR, "text": TEXT, "limit": LIMIT},
@@ -118,7 +122,9 @@ LINKS = (
 BOOKMARKS = (
     "safari_bookmarks",
     "Lists the owner's Safari bookmarks and reading list whose folder, title or address holds "
-    "the query, each with its folder, title and address.",
+    "the query.\n"
+    "\n"
+    "- Each line holds the folder, title and address.",
     {
         "type": "object",
         "properties": {
@@ -134,12 +140,14 @@ BOOKMARKS = (
 
 OPEN = (
     "safari_open",
-    "Opens a page as a new tab of Jarvis's own Safari window, in the background, and returns "
-    "the tab's window:tab name; the owner's front app keeps the front. `url` opens an address, "
-    "`search` runs the owner's search engine on some words, `path` opens a local .html, .htm "
-    "or .pdf file you may read. `to: reading_list` adds `url` to the owner's reading list, "
-    "and `to: mail` opens a new Mail message that holds the contents of `tab`; the owner sends "
-    "the message.",
+    "Opens a page in a new background tab of Jarvis's own Safari window and returns the tab's "
+    "window:tab name.\n"
+    "\n"
+    "- The owner's front app keeps the front.\n"
+    "- `url` opens an address, `search` runs the owner's search engine on some words, `path` "
+    "opens a local .html, .htm or .pdf file inside the readable folders.\n"
+    "- `to: reading_list` adds `url` to the owner's reading list.\n"
+    "- `to: mail` opens a new Mail message holding the contents of `tab`; the owner sends it.",
     {
         "type": "object",
         "properties": {
@@ -162,8 +170,10 @@ OPEN = (
 
 NAVIGATE = (
     "safari_navigate",
-    "Loads an address in a Safari tab, makes the tab the one its window shows with `show`, or "
-    "moves the tab to the end of another Safari window with `to_window`.",
+    "Loads an address in a Safari tab, shows the tab, or moves it to another window.\n"
+    "\n"
+    "- `show` makes the tab the one its window shows.\n"
+    "- `to_window` moves the tab to the end of another Safari window.",
     {
         "type": "object",
         "properties": {
@@ -186,10 +196,11 @@ NAVIGATE = (
 
 SCROLL = (
     "safari_scroll",
-    "Scrolls a Safari page to its top or bottom, to an element, or by a number of pixels, and "
-    "returns the pixels moved, the scroll position, the scrolled area's height, the view height "
-    "and how many links the area holds and newly loaded. The scrolled area is the element's "
-    "scrolling container, or the page's main one.",
+    "Scrolls a Safari page to its top or bottom, to an element, or by a number of pixels.\n"
+    "\n"
+    "- The scrolled area is the element's scrolling container, or the page's main one.\n"
+    "- The result holds the pixels moved, the scroll position, the scrolled area's height, "
+    "the view height and how many links the area holds and newly loaded.",
     {
         "type": "object",
         "properties": {
@@ -209,10 +220,11 @@ SCROLL = (
 
 CLICK = (
     "safari_click",
-    "Clicks an element of a Safari page: a link, a button, a tab or another control. A click "
-    "on a form's submit button is a submit and follows the two steps of safari_submit: call it "
-    "first without `confirm`, show the owner the preview and wait for his yes, then call it "
-    "again with the code.",
+    "Clicks an element of a Safari page: a link, a button, a tab or another control.\n"
+    "\n"
+    "- A click on a form's submit button is a submit and follows the two steps of "
+    "`safari_submit`: the first call, without `confirm`, returns the preview and a code; a "
+    "second call with `confirm` set to the code submits.",
     {
         "type": "object",
         "properties": {
@@ -227,9 +239,11 @@ CLICK = (
 
 FILL = (
     "safari_fill",
-    "Types a value into a field of a Safari page: a text box, a text area, a rich-text message "
-    "box or a menu; the value replaces the field's contents. The form "
-    "stays unsent; safari_submit sends it.",
+    "Types a value into a field of a Safari page: a text box, a text area, a rich-text "
+    "message box or a menu.\n"
+    "\n"
+    "- The value replaces the field's contents.\n"
+    "- The form stays unsent until `safari_submit` sends it.",
     {
         "type": "object",
         "properties": {
@@ -245,10 +259,11 @@ FILL = (
 
 SUBMIT = (
     "safari_submit",
-    "Submits a form of a Safari page, picked as the form or its submit button. Call it only "
-    "after the owner has explicitly asked for this submit. Call it first without `confirm`: it "
-    "returns the form with its fields and a one-time code; show the owner the preview and wait "
-    "for his yes, then call it again with the same arguments and `confirm` set to the code.",
+    "Submits a form of a Safari page, picked as the form or its submit button.\n"
+    "\n"
+    "- The first call, without `confirm`, returns the form with its fields and a one-time "
+    "code.\n"
+    "- A second call with the same arguments and `confirm` set to the code submits.",
     {
         "type": "object",
         "properties": {
@@ -263,10 +278,13 @@ SUBMIT = (
 
 UPLOAD = (
     "safari_upload",
-    "Gives a Safari page a local file through its file input, or by dropping it on a drop zone "
-    "when the element picked is no file input, and reads the input back to confirm the file "
-    "arrived. The page receives the file as if the owner had chosen it; the form stays unsent, "
-    "and safari_submit sends it. Works with Safari in the background.",
+    "Gives a Safari page a local file through its file input.\n"
+    "\n"
+    "- A drop zone takes the file by a drop when the element picked is a drop zone.\n"
+    "- The input is read back to confirm the file arrived.\n"
+    "- The page receives the file as if the owner had chosen it; the form stays unsent until "
+    "`safari_submit` sends it.\n"
+    "- It works with Safari in the background.",
     {
         "type": "object",
         "properties": {
@@ -286,7 +304,9 @@ UPLOAD = (
 
 CLOSE = (
     "safari_close_tab",
-    "Closes a Safari tab, or with `window` the whole window that holds it.",
+    "Closes a Safari tab.\n"
+    "\n"
+    "- `window` closes the whole window that holds the tab.",
     {
         "type": "object",
         "properties": {
@@ -302,8 +322,7 @@ CLOSE = (
 
 SCRIPT = (
     "safari_js",
-    "Runs JavaScript in a Safari page and returns the value of its last expression as text; "
-    "the typed Safari tools serve reading and clicking.",
+    "Runs JavaScript in a Safari page and returns the value of its last expression as text.",
     {
         "type": "object",
         "properties": {
@@ -328,6 +347,11 @@ class SafariTools:
     Page text, page source and JavaScript answers end at their character caps, the tab list at
     `TAB_CAP` tabs.
     """
+
+    SUMMARY = (
+        "Safari: your own window with tabs, page text, links, find, bookmarks, clicks, "
+        "forms, uploads and scripts."
+    )
 
     def __init__(
         self,

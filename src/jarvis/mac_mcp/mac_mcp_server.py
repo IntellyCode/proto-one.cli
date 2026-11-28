@@ -51,6 +51,7 @@ class MacMcpServer:
             readable=check.reason,
             writable=check.write_reason,
             task=lambda: CALLER,
+            chrome_env={},
         )
         self._tools = mac.tools.tools()
 

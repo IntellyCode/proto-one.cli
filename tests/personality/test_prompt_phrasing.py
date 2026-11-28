@@ -5,20 +5,21 @@ PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
 NEGATION = re.compile(r"\b(never|don't|do not|avoid\w*|not)\b", re.IGNORECASE)
 REVIEWED = {
     (
-        "lessons_capture.md",
-        '- `explicit`: true when {owner} states it as a rule, with words such as "stop", "always", '
-        '"never",',
-    ): "quoted speech",
-    (
-        "lessons_capture.md",
-        '{owner} marked it general ("always", "from now on", "remember", "never") or stated a '
-        "standing like",
-    ): "quoted speech",
+        "agent.md",
+        "short of work beyond it, because a quiet change of scope is a decision {owner} never "
+        "made. Take",
+    ): "reason clause of a positive rule",
+    ("agent.md", "the report, never for its speed."): "reason clause of a positive rule",
     (
         "responder.md",
-        "the work with `message_task`. A staged action he never asked for, you drop with "
-        "`drop_action` and",
-    ): "directive on an unrequested staged action",
+        "whole, and stop there, because a quiet change of scope is a decision he never made. A "
+        "reminder he",
+    ): "reason clause of a positive rule",
+    (
+        "responder.md",
+        "When a Chrome tool answers that the extension is not connected, call "
+        "`list_connected_browsers`,",
+    ): "quoted answer of a tool",
 }
 
 
@@ -38,18 +39,17 @@ def test_every_negated_line_of_a_prompt_is_reviewed():
 def test_responder_waits_on_an_unfinished_thought():
     text = " ".join((PROMPTS / "responder.md").read_text().split())
     assert (
-        "When the words so far are clearly an unfinished thought, or the speaker is still "
-        "searching for words, the reply is `<|nothing|>` and you wait for the rest."
+        "An unfinished thought, or a speaker still searching for words, gets `<|nothing|>` too, "
+        "and you wait for the rest."
     ) in text
 
 
 def test_responder_keeps_a_finished_agent_silent_by_default():
     text = " ".join((PROMPTS / "responder.md").read_text().split())
     assert (
-        "`finished:` carries the agent's report. By default you reply `<|nothing|>` and keep the "
-        "result for when he asks. When his request said to tell him when it is done, you tell him "
-        "the result in a sentence. When it said to ping him, you call `chime` and reply "
-        "`<|nothing|>`."
+        "Nothing said: you keep the result and reply `<|nothing|>`. Asked for a ping: you call "
+        "`chime` and reply `<|nothing|>`, and give the result when he turns to you. Asked to be "
+        "told: you say the result in a sentence once the floor is free."
     ) in text
 
 

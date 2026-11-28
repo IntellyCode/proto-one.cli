@@ -68,6 +68,7 @@ class Rig:
             mac_tools,
             lambda: self.conversation,
             "Jarvis",
+            [],
         )
         self.agents.load()
 

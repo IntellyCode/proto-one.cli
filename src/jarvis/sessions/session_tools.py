@@ -79,6 +79,11 @@ class SessionTools:
     watcher before it is written, and an unreachable session disarms.
     """
 
+    SUMMARY = (
+        "- Claude Code sessions: his open sessions: list, read, watch, message, "
+        "interrupt."
+    )
+
     def __init__(
         self,
         registry: SessionRegistry,

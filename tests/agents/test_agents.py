@@ -62,12 +62,12 @@ async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(
     assert opened["read_roots"] == opened["add_dirs"] == [rig.paths.wiki_dir]
 
 
-async def test_an_agent_session_holds_no_write_roots(rig: Rig):
+async def test_an_agent_session_receives_the_write_roots_of_agents(rig: Rig):
     rig.gateway.script(query("ok"))
     record = await rig.agents.start("Read only")
     await until(lambda: record.status == "idle")
     [opened] = rig.gateway.opens
-    assert "write_roots" not in opened and "writes" not in opened
+    assert opened["write_roots"] == [] and opened["writes"] is False
 
 
 async def test_a_stored_record_with_extra_fields_loads(rig: Rig):
@@ -287,6 +287,21 @@ async def test_an_agent_is_named_by_id_prefix_or_name(rig: Rig):
     assert rig.agents.resolve(record.agent_id[:8]) == record.agent_id
     with pytest.raises(ValueError, match="names 0 agents"):
         rig.agents.resolve("coffee")
+
+
+async def test_an_agent_is_named_by_its_heading(rig: Rig):
+    rig.gateway.script([HOLD], [HOLD])
+    record = await rig.agents.start("Task", name="tea", title="Tea prices in Munich")
+    await rig.agents.start("Other", name="other", title="Coffee")
+    assert rig.agents.resolve("tea prices in munich") == record.agent_id
+
+
+async def test_a_heading_shared_by_two_agents_is_ambiguous(rig: Rig):
+    rig.gateway.script([HOLD], [HOLD])
+    await rig.agents.start("One", name="one", title="Same title")
+    await rig.agents.start("Two", name="two", title="Same title")
+    with pytest.raises(ValueError, match="names 2 agents"):
+        rig.agents.resolve("Same title")
 
 
 async def test_a_non_blocking_escalate_returns_the_default_at_once(rig: Rig):

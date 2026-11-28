@@ -90,6 +90,7 @@ def make_mac(
         readable=readable,
         writable=readable,
         task=lambda: "T-1",
+        chrome_env={},
     )
 
 

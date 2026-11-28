@@ -49,7 +49,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
         ),
         tmp_path,
     )
-    brain = Brain(config, gateway, memory, bus, owner(), policy=policy)
+    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, tool_summary="")
     await brain.start()
     now = time.time()
     await memory.conversations.open("C-1", now)
@@ -114,7 +114,9 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
         ),
         tmp_path,
     )
-    brain = Brain(config, gateway, memory, bus, owner(), policy=policy, extra=extra)
+    brain = Brain(
+        config, gateway, memory, bus, owner(), policy=policy, tool_summary="", extra=extra
+    )
     await brain.start()
     await memory.conversations.open("C-1", time.time())
     return brain, memory, bus

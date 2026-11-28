@@ -15,7 +15,7 @@ async def test_the_enclave_is_the_whole_essay_with_its_placeholders_filled(
     folder = MemoryFolder(tmp_path / "memory", tmp_path / "skills", 400)
     enclave = CoreLayers(personality, folder, Skills(Path('/absent'), None)).enclave()
     assert enclave == personality.core.text()
-    assert enclave.startswith("I am Jarvis, and the thing I care about most")
+    assert enclave.startswith("I am Jarvis. I work beside Alex on his Mac")
     assert "{owner}" not in enclave and "{name}" not in enclave
 
 

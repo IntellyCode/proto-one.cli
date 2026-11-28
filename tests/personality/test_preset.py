@@ -8,7 +8,7 @@ JARVIS = Path(__file__).parents[2] / "config" / "presets" / "jarvis.md"
 def test_the_jarvis_preset_carries_its_aliases_and_essay():
     preset = Preset(JARVIS)
     assert preset.aliases == ["Jervis", "Narvis", "Garvis", "Darvis", "Charvis"]
-    assert preset.essay.startswith("I am {name}, and the thing I care about most")
+    assert preset.essay.startswith("I am {name}. I work beside {owner} on his Mac")
     assert preset.essay.endswith("stays where it is.\n")
     assert "#" not in preset.essay
 

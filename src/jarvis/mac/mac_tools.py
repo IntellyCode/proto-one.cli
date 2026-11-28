@@ -25,3 +25,7 @@ class MacTools:
             }
             tools += [quick.get(definition.name, definition) for definition in tools_set.tools()]
         return tools
+
+    def summary(self) -> list[str]:
+        """Returns the summary line of each set, in set order, as a `- ` bullet."""
+        return [f"- {tools_set.SUMMARY}" for tools_set in self._sets if tools_set.SUMMARY]

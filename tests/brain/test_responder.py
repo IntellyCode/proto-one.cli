@@ -718,7 +718,7 @@ async def test_a_garbled_turn_meets_the_repair_rule_and_reaches_haiku_as_heard(r
     chunks = await collect_mind(responder.mind(user_turn("T-3", garbled)))
     logger.remove(sink)
     system = gateway.opens[0]["system_prompt"].read_text()
-    hearing = " ".join(system.split("## Hearing\n", 1)[1].split("\n## ", 1)[0].split())
+    hearing = " ".join(system.split("## Listening\n", 1)[1].split("\n## ", 1)[0].split())
     assert '"I didn\'t quite catch that"' in hearing
     assert '"you said what about' in hearing
     assert gateway.sessions[0].prompts == [asked(garbled)]

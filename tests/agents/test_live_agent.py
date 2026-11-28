@@ -53,6 +53,7 @@ def rig(tmp_path: Path):
             mac_tools,
             lambda: "C1",
             "Jarvis",
+            [],
         )
         agents.load()
         return agents

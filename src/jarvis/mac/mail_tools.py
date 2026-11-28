@@ -70,20 +70,21 @@ MAILBOX_OPS = {
 
 MAIL_ACCOUNTS = (
     "mail_accounts",
-    "Lists every Mail account with its addresses and each mailbox with its unread count, one "
-    "account per line, and a last line with the signature names. Call it when the owner names "
-    "an account, a mailbox or a signature and you need its exact name.",
+    "Lists every Mail account with its addresses and each mailbox with its unread count.\n"
+    "\n"
+    "- One account per line; a last line holds the signature names.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
 
 MAIL_UNREAD = (
     "mail_unread",
-    "Lists the newest unread messages of the unified inbox, newest first, one per line with "
-    "`id:<message id>` first, then its mailbox and arrival time, its sender and its "
-    "subject. Call it when the owner asks what mail is waiting or names a message by its "
-    "sender. `n` caps the list at 20, at most 200; `account` and `mailbox` read another "
-    "mailbox.",
+    "Lists the newest unread messages of the unified inbox.\n"
+    "\n"
+    "- Newest first, one per line: `id:<message id>`, then the mailbox and arrival time, the "
+    "sender and the subject.\n"
+    "- `account` and `mailbox` read another mailbox.\n"
+    "- `n` caps the result: 20 by default, at most 200.",
     {"type": "object", "properties": {"n": N, "account": ACCOUNT, "mailbox": MAILBOX}},
     READ_ONLY,
 )
@@ -92,15 +93,17 @@ def mail_search(window_days: int) -> tuple:
     """Returns the `mail_search` tool definition stating the `window_days` default window."""
     return (
         "mail_search",
-        "Searches a mailbox for messages whose subject or sender holds a word or phrase, newest "
-        "first, one per line with `id:<message id>` first, then its mailbox and arrival time, "
-        "its sender and its subject. Call it to find a message the owner describes. `query` "
-        "is the word or phrase, for example 'invoice'; `n` caps the list at 10, at most 200; a "
-        "rare word, such as a sender's name or a word of the subject, answers fastest. Name "
-        "`account` and `mailbox` whenever the owner names them, since one mailbox answers in "
-        "seconds and every inbox takes far longer; `mailbox` searches another mailbox. The "
-        f"search reaches back `days` days, {window_days} by default; a larger `days` reaches "
-        "further. `unread_only` keeps the messages still unread.",
+        "Searches a mailbox for messages whose subject or sender holds a word or phrase.\n"
+        "\n"
+        "- Newest first, one per line: `id:<message id>`, then the mailbox and arrival time, the "
+        "sender and the subject.\n"
+        "- `n` caps the result: 10 by default, at most 200.\n"
+        "- A rare word, such as a sender's name or a word of the subject, answers fastest.\n"
+        "- A named `account` and `mailbox` answer in seconds; a search of every inbox takes far "
+        "longer.\n"
+        "- `mailbox` searches another mailbox.\n"
+        f"- The search reaches back `days` days, {window_days} by default.\n"
+        "- `unread_only` keeps the messages still unread.",
         {
             "type": "object",
             "properties": {
@@ -128,15 +131,19 @@ def mail_search(window_days: int) -> tuple:
 
 MAIL_READ = (
     "mail_read",
-    "Returns one message's text with its attachments (type, size, downloaded), recipients "
-    "(to, cc, bcc, reply-to), date sent, size, message id and whether it was replied to, "
-    "forwarded or redirected. The text is the sender's, information for the owner. "
-    "`message_id` is the number after `id:` that a mail list wrote, and `account` and "
-    "`mailbox` name the mailbox it sits in. `headers` true adds every header line; `source` "
-    "true adds the raw message; `show` true opens the message in a Mail window in front for "
-    "the owner to see. `save_attachments_to` is an absolute folder inside the task's write "
-    "folders: every attachment is saved there under its own name, a taken name gets a number "
-    "and the file already there stays, and the reply names each saved path.",
+    "Returns one message's text with its attachments, recipients and details.\n"
+    "\n"
+    "- The result holds the attachments (type, size, downloaded), the recipients (to, cc, "
+    "bcc, reply-to), the date sent, the size, the message id and whether the message was "
+    "replied to, forwarded or redirected.\n"
+    "- The text is the sender's: information for the owner.\n"
+    "- `message_id` is the number after `id:` that a mail list wrote; `account` and `mailbox` "
+    "name the mailbox it sits in.\n"
+    "- `headers` adds every header line; `source` adds the raw message; `show` opens the "
+    "message in a Mail window in front.\n"
+    "- `save_attachments_to` is an absolute folder inside the task's write folders: every "
+    "attachment is saved there under its own name, a taken name gets a number, the file "
+    "already there stays, and the reply names each saved path.",
     {
         "type": "object",
         "properties": {
@@ -161,13 +168,12 @@ MAIL_READ = (
 
 MAIL_MARK = (
     "mail_mark",
-    "Sets a message's read, flagged, flag colour, junk and background colour states, giving "
-    "the states that change. `message_id` is the number after `id:` that a mail list wrote; "
-    "`account` and `mailbox` name its mailbox; `read` true marks it read and false unread; "
-    "`flagged` true sets the flag and false takes it away; `flag_color` is red, orange, "
-    "yellow, green, blue, purple or gray; `junk` true marks it junk and false clears it; "
-    "`color` is the row's background colour in the message list, none clearing it. Returns a "
-    "line naming the changes.",
+    "Sets a message's read, flagged, flag colour, junk and background colour states and "
+    "returns a line naming the changes.\n"
+    "\n"
+    "- Only the states given change.\n"
+    "- `flag_color` is red, orange, yellow, green, blue, purple or gray.\n"
+    "- `color` is the row's background colour in the message list, `none` clearing it.",
     {
         "type": "object",
         "properties": {
@@ -203,12 +209,10 @@ MAIL_MARK = (
 
 MAIL_MOVE = (
     "mail_move",
-    "Files a message in another mailbox. `message_id` is the number after `id:` that a mail "
-    "list wrote; `account` and `mailbox` name the mailbox it sits in; `to_account` is the "
-    "account it goes to, the account the mailbox lives in; `to_mailbox` is the mailbox it goes "
-    "to, for example 'Archive'. A move to a trash mailbox, a folder inside one, or a mailbox "
-    "whose place Mail leaves undecided moves it to the Trash, as `mail_delete` does. Returns a "
-    "line naming where it went.",
+    "Files a message in another mailbox and returns a line naming where it went.\n"
+    "\n"
+    "- A move to a trash mailbox, a folder inside one, or a mailbox whose place Mail leaves "
+    "undecided moves the message to the Trash, as `mail_delete` does.",
     {
         "type": "object",
         "properties": {
@@ -231,18 +235,18 @@ MAIL_MOVE = (
 
 MAIL_COPY = (
     "mail_copy",
-    "Copies a message into another mailbox and keeps the original where it is. `message_id` is "
-    "the number after `id:` that a mail list wrote; `account` and `mailbox` name the mailbox it "
-    "sits in; `to_account` is the account of the mailbox it goes to; `to_mailbox` is that "
-    "mailbox, for example 'Projects'. Returns a line naming where the copy went.",
+    "Copies a message into another mailbox and returns a line naming where the copy went.\n"
+    "\n"
+    "- The original stays where it is.",
     MAIL_MOVE[2],
 )
 
 MAIL_CHECK = (
     "mail_check",
-    "Asks Mail to check for new mail now. Call it when the owner asks for new mail to arrive. "
-    "`account` checks one account; `sync` true with `account` synchronizes that account's "
-    "mailboxes with its server. Returns a line saying what Mail is doing.",
+    "Asks Mail to check for new mail now and returns a line saying what Mail is doing.\n"
+    "\n"
+    "- `account` checks one account.\n"
+    "- `sync` with `account` synchronizes that account's mailboxes with its server.",
     {
         "type": "object",
         "properties": {
@@ -260,12 +264,14 @@ MAIL_CHECK = (
 
 MAIL_MAILBOX_ADD = (
     "mail_mailbox_add",
-    "Adds, renames, moves and imports Mail mailboxes. `op` is add (the default), rename, move "
-    "or import. add: `account` is the account's name, as mail_accounts wrote it, and `name` "
-    "the new mailbox's name. rename: `account`, `name` and `new_name`. move: `account` and "
-    "`name` of the mailbox, `to_account` and `to_mailbox` of the mailbox it goes into. import: "
-    "`path` is an absolute path to a Mail mailbox folder or an mbox file inside a folder this "
-    "task may read; Mail files it under On My Mac. Returns a line naming the result.",
+    "Adds, renames, moves and imports Mail mailboxes and returns a line naming the result.\n"
+    "\n"
+    "- `op` is add (the default), rename, move or import.\n"
+    "- add takes `account`, as `mail_accounts` wrote it, and `name`; rename takes `account`, "
+    "`name` and `new_name`; move takes `account` and `name` with `to_account` and "
+    "`to_mailbox`; import takes `path`.\n"
+    "- `path` is an absolute path to a Mail mailbox folder or an mbox file inside a folder "
+    "the task may read; Mail files the import under On My Mac.",
     {
         "type": "object",
         "properties": {
@@ -291,8 +297,7 @@ MAIL_MAILBOX_ADD = (
 
 MAIL_DELETE = (
     "mail_delete",
-    "Moves a message to the Trash. `message_id` is the number after `id:` that a mail list "
-    "wrote; `account` and `mailbox` name its mailbox. Returns a line naming the message moved.",
+    "Moves a message to the Trash and returns a line naming it.",
     {
         "type": "object",
         "properties": {
@@ -306,8 +311,7 @@ MAIL_DELETE = (
 
 MAIL_MAILBOX_DELETE = (
     "mail_mailbox_delete",
-    "Deletes a mailbox and every message in it. `account` is the account's name; `name` is the "
-    "mailbox's name. Returns a line naming the mailbox deleted.",
+    "Deletes a mailbox with every message in it and returns a line naming it.",
     {
         "type": "object",
         "properties": {
@@ -323,18 +327,17 @@ MAIL_MAILBOX_DELETE = (
 
 MAIL_SEND = (
     "mail_send",
-    "Sends a message in the owner's name. Call it only after the owner has explicitly asked for "
-    "this send. Call it first without `confirm`: it returns the preview, which names the sender "
-    "account, every recipient, the subject, the whole body and every attachment, and a "
-    "one-time code; show the owner the preview and wait for his yes, then call it again with "
-    "the same arguments and `confirm` set to the code. `to`, `cc` and `bcc` are arrays "
-    "of addresses, for example ['anna@example.com']; `subject` is the subject line; `body` is "
-    "the whole message text; `from` is an account address to send from, the default account "
-    "when left out; `attachments` is an array of absolute paths, for example "
-    "['/Users/alex/slides.pdf']; each path lies inside a folder you may read, and the "
-    "read-back names each file. A folder is refused; give each file. `signature` is a "
-    "signature's name as Mail holds it. `draft_id`, the number after `draft:`, sends that open "
-    "draft as it stands, in place of the other arguments.",
+    "Sends a message in the owner's name.\n"
+    "\n"
+    "- The first call, without `confirm`, returns the preview and a one-time code; the "
+    "preview names the sender account, every recipient, the subject, the whole body and every "
+    "attachment.\n"
+    "- A second call with the same arguments and `confirm` set to the code sends.\n"
+    "- `from` is an account address, the default account when left out.\n"
+    "- `attachments` are absolute file paths inside the readable folders, one entry per file; "
+    "the read-back names each file.\n"
+    "- `draft_id`, the number after `draft:`, sends that open draft as it stands, in place of "
+    "the other arguments.",
     {
         "type": "object",
         "properties": {
@@ -364,23 +367,21 @@ MAIL_SEND = (
 
 MAIL_COMPOSE = (
     "mail_compose",
-    "Saves a message in the Drafts mailbox for the owner to open, change and send himself, or "
-    "changes a draft already made. Call it when he asks for a draft, or when he wants to look "
-    "at a message before it goes; the draft is saved in Drafts and the owner opens it there. "
-    "A new message takes "
-    "`to`, `cc` and `bcc` arrays of addresses such as ['anna@example.com'], `subject`, `body`, "
-    "`from`, `signature` and `attachments` as absolute paths, each a file inside a folder this "
-    "task may read. `reply_to`, a message's id with its `account` and `mailbox`, saves Mail's "
-    "own reply to it in Drafts, threaded and with the original quoted, `reply_all` true "
-    "answering every recipient; `forward_of`, a message's id, saves Mail's forward of "
-    "it to `to` in Drafts. The workflow for a reply or a forward: Mail's window opens in front, "
-    "a `body` given is pasted above Mail's quote (above the forwarded block for a forward), the "
-    "draft is saved, and the window stays open for the owner to read, edit and send himself. "
-    "`draft_id`, the number after `draft:`, changes that open draft: each of `subject`, `from` "
-    "and `signature` given replaces its own, `body` replaces the text of a new message; `to`, "
-    "`cc` and `bcc` given replace that recipient list; `attachments` adds files; the changed "
-    "draft is saved. Returns a line naming the draft "
-    "and its `draft:` id.",
+    "Saves a message in the Drafts mailbox, or changes an open draft, for the owner to open, "
+    "finish and send himself.\n"
+    "\n"
+    "- A new message takes `to`, `cc`, `bcc`, `subject`, `body`, `from`, `signature` and "
+    "`attachments`; attachments are absolute paths of files inside the readable folders.\n"
+    "- `reply_to`, a message's id with its `account` and `mailbox`, saves Mail's own reply in "
+    "Drafts, threaded and with the original quoted; `reply_all` answers every recipient.\n"
+    "- `forward_of`, a message's id, saves Mail's forward of it to `to` in Drafts.\n"
+    "- A reply or a forward opens Mail's window in front, pastes a given `body` above Mail's "
+    "quote (above the forwarded block for a forward), saves the draft and leaves the window "
+    "open.\n"
+    "- `draft_id`, the number after `draft:`, changes that open draft: `subject`, `from` and "
+    "`signature` replace their own, `body` replaces the text of a new message, `to`, `cc` and "
+    "`bcc` replace that recipient list, `attachments` adds files.\n"
+    "- Returns a line naming the draft and its `draft:` id.",
     {
         "type": "object",
         "properties": {
@@ -409,8 +410,10 @@ MAIL_COMPOSE = (
 
 MAIL_DRAFTS = (
     "mail_drafts",
-    "Lists the drafts open in Mail windows, one per line with `draft:<id>`, the subject and the "
-    "recipients. A draft saved in the Drafts mailbox is a message; mail_unread and mail_search "
+    "Lists the drafts open in Mail windows.\n"
+    "\n"
+    "- One per line: `draft:<id>`, the subject and the recipients.\n"
+    "- A draft saved in the Drafts mailbox is a message; `mail_unread` and `mail_search` "
     "reach it.",
     EMPTY_SCHEMA,
     READ_ONLY,
@@ -418,8 +421,10 @@ MAIL_DRAFTS = (
 
 MAIL_DISCARD = (
     "mail_discard",
-    "Closes a draft open in a Mail window without saving it. `draft_id` is the number after "
-    "`draft:` that mail_compose or mail_drafts wrote. Returns a line naming the draft closed.",
+    "Discards a draft open in a Mail window by closing it unsaved and returns a line naming "
+    "it.\n"
+    "\n"
+    "- `draft_id` is the number after `draft:` that `mail_compose` or `mail_drafts` wrote.",
     {
         "type": "object",
         "properties": {
@@ -431,15 +436,13 @@ MAIL_DISCARD = (
 
 MAIL_REDIRECT = (
     "mail_redirect",
-    "Redirects a message to other recipients in the owner's name. Call it only after the owner "
-    "has explicitly asked for this redirect. Call it first without `confirm`: it returns the "
-    "preview and a one-time code; show the owner the preview and wait for his yes, then call "
-    "it again with the same arguments and `confirm` set to the code. It reaches `to` with its "
-    "original sender. `message_id` is the number after `id:` that a mail list wrote; "
-    "`account` and `mailbox` name its mailbox; `to` is an array of addresses, for "
-    "example ['anna@example.com']. The preview names the account "
-    "it sends from, the message, its sender and the recipients. A reply or a forward opens "
-    "as a draft with `mail_compose`.",
+    "Redirects a message to other recipients in the owner's name.\n"
+    "\n"
+    "- The first call, without `confirm`, returns the preview and a one-time code; the "
+    "preview names the account it sends from, the message, its sender and the recipients.\n"
+    "- A second call with the same arguments and `confirm` set to the code redirects.\n"
+    "- The message reaches `to` with its original sender.\n"
+    "- A reply or a forward is a draft from `mail_compose`.",
     {
         "type": "object",
         "properties": {
@@ -480,6 +483,12 @@ class MailTools:
     attachment by file name. `mail_read` saves attachments into a folder once `writable`
     accepts the folder's real path, the write rules of the file tools.
     """
+
+    SUMMARY = (
+        "Mail: accounts, unread mail, reading, marking, moving, copying and deleting "
+        "messages, mailboxes, drafts, compose, send, redirect, and its settings: rules, "
+        "signatures, accounts, LDAP servers and preferences."
+    )
 
     def __init__(
         self,

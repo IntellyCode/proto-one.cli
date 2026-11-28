@@ -392,6 +392,25 @@ async def test_a_stop_key_after_one_piece_drops_its_stop(setup):
     assert setup.pasted == ["main branch"]
 
 
+async def test_the_sequence_of_five_pieces_writes_one_full_stop_between_sentences(setup):
+    setup.mode.enable("key")
+    pieces = [
+        "The kettle is boiling right now.",
+        "I never",
+        "I believe I meant something different. I'm not exactly sure what I meant with "
+        "yesterday's simplification.",
+        "Please give me quickly in one paragraph.",
+        "pros and cons and what do you mean by this?",
+    ]
+    for index, words in enumerate(pieces):
+        setup.mode.take(piece(*words.split(), at=index * 100.0))
+        await settle()
+    assert [len(pasted) for pasted in setup.pasted] == [28, 10, 104, 41, 45]
+    text = "".join(setup.pasted)
+    assert "simplification. Please" in text
+    assert ". ." not in text and ".." not in text
+
+
 async def test_question_marks_ellipses_and_abbreviations_stay_as_written(setup):
     setup.mode.enable("key")
     setup.mode.take(piece("Really?", at=0.0))

@@ -12,17 +12,20 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 NOW_PLAYING = (
     "music_now_playing",
-    "Says what plays in Music: the track, its artist and album, the position and the length. "
-    "It answers 'Nothing plays in Music.' while Music is stopped.",
+    "Says what plays in Music.\n"
+    "\n"
+    "- The answer holds the track, its artist and album, the position and the length.\n"
+    "- It answers 'Nothing plays in Music.' while Music is stopped.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
 
 CONTROL = (
     "music_control",
-    "Plays, pauses, stops, resumes, moves to the next track or back to the previous one, "
-    "returns to the start of the track (back_track), or rewinds and fast-forwards in Music. It "
-    "answers with the state after the action.",
+    "Plays, pauses, stops, resumes, skips to the next or previous track, restarts the track "
+    "(`back_track`), rewinds or fast-forwards in Music.\n"
+    "\n"
+    "- It answers with the state after the action.",
     {
         "type": "object",
         "properties": {
@@ -48,8 +51,10 @@ CONTROL = (
 
 SET = (
     "music_set",
-    "Sets Music's volume, mute, shuffle switch, repeat mode and playback position. A value "
-    "left out keeps its own. It answers with the state after the change.",
+    "Sets Music's volume, mute, shuffle switch, repeat mode and playback position.\n"
+    "\n"
+    "- A value left out keeps its own.\n"
+    "- It answers with the state after the change.",
     {
         "type": "object",
         "properties": {
@@ -77,9 +82,12 @@ SET = (
 
 SEARCH = (
     "music_search",
-    "Searches the Music library by name for songs, albums or artists. Each line carries the "
-    "track's `id:<id>`, which music_play and music_playlist_add take. To queue songs, add "
-    "them to a playlist with music_playlist_add and play the playlist.",
+    "Searches the Music library by name for songs, albums or artists.\n"
+    "\n"
+    "- Each line carries the track's `id:<id>`, which `music_play` and `music_playlist_add` "
+    "take.\n"
+    "- Songs queue through a playlist: `music_playlist_add`, then `music_play` on the "
+    "playlist.",
     {
         "type": "object",
         "properties": {
@@ -104,10 +112,13 @@ SEARCH = (
 
 PLAY = (
     "music_play",
-    "Plays a track by the id music_search gave, a playlist by name, or a whole album from the "
-    "library in track order, on shuffle when asked; give one of track_id, playlist and album. "
-    "An album plays through the playlist 'Album queue'. It answers with the state after the "
-    "change.",
+    "Plays a track, a playlist or an album in Music.\n"
+    "\n"
+    "- Give one of `track_id`, `playlist` and `album`; `track_id` is the id `music_search` "
+    "gave.\n"
+    "- An album plays in track order through the playlist 'Album queue', on shuffle when "
+    "asked.\n"
+    "- It answers with the state after the change.",
     {
         "type": "object",
         "properties": {
@@ -141,8 +152,9 @@ PLAYLISTS = (
 
 PLAYLIST_TRACKS = (
     "music_playlist_tracks",
-    "Lists the tracks of a Music playlist with their ids, which music_play takes and "
-    "music_playlist_remove removes.",
+    "Lists the tracks of a Music playlist with their ids.\n"
+    "\n"
+    "- `music_play` takes an id and `music_playlist_remove` removes it.",
     {
         "type": "object",
         "properties": {
@@ -162,8 +174,9 @@ PLAYLIST_TRACKS = (
 
 PLAYLIST_CREATE = (
     "music_playlist_create",
-    "Creates a Music playlist with the name given. A playlist that already carries the name "
-    "stays as it is.",
+    "Creates a Music playlist with the name given.\n"
+    "\n"
+    "- A playlist that carries the name already is kept as it is.",
     {
         "type": "object",
         "properties": {"name": {"type": "string", "description": "The new playlist's name."}},
@@ -186,8 +199,9 @@ PLAYLIST_RENAME = (
 
 PLAYLIST_ADD = (
     "music_playlist_add",
-    "Adds tracks to a Music playlist by the ids music_search gave. It answers with how many "
-    "tracks it added.",
+    "Adds tracks to a Music playlist by the ids `music_search` gave.\n"
+    "\n"
+    "- It answers with how many tracks it added.",
     {
         "type": "object",
         "properties": {
@@ -204,7 +218,9 @@ PLAYLIST_ADD = (
 
 PLAYLIST_REMOVE = (
     "music_playlist_remove",
-    "Removes a track from a Music playlist, keeping the track in the library.",
+    "Removes a track from a Music playlist.\n"
+    "\n"
+    "- The track stays in the library.",
     {
         "type": "object",
         "properties": {
@@ -220,7 +236,9 @@ PLAYLIST_REMOVE = (
 
 PLAYLIST_DELETE = (
     "music_playlist_delete",
-    "Deletes a Music playlist, keeping its songs in the library.",
+    "Deletes a Music playlist.\n"
+    "\n"
+    "- Its songs stay in the library.",
     {
         "type": "object",
         "properties": {"name": {"type": "string", "description": "The playlist's name."}},
@@ -230,8 +248,11 @@ PLAYLIST_DELETE = (
 
 RATE = (
     "music_rate",
-    "Marks the current track, or the track with the id given, as favorited, disliked, or with "
-    "a rating from 0 to 100, which is Music's own scale. A value left out keeps its own.",
+    "Marks the current track, or the track with the id given, as favorited, disliked or "
+    "rated.\n"
+    "\n"
+    "- A rating runs from 0 to 100, Music's own scale.\n"
+    "- A value left out keeps its own.",
     {
         "type": "object",
         "properties": {
@@ -253,8 +274,9 @@ RATE = (
 
 AIRPLAY = (
     "music_airplay",
-    "Lists Music's AirPlay devices with the one that plays selected. With names, those devices "
-    "become the selected ones.",
+    "Lists Music's AirPlay devices with the one that plays selected.\n"
+    "\n"
+    "- Device names given make those devices the selected ones.",
     {
         "type": "object",
         "properties": {
@@ -269,8 +291,9 @@ AIRPLAY = (
 
 EQ = (
     "music_eq",
-    "Sets Music's equalizer preset and on-off switch, and answers with the equalizer state "
-    "after.",
+    "Sets Music's equalizer preset and on-off switch.\n"
+    "\n"
+    "- It answers with the equalizer state after the change.",
     {
         "type": "object",
         "properties": {
@@ -288,6 +311,11 @@ class MusicTools:
     `music_playlist_remove` and `music_playlist_delete` resolve the item and answer with a line
     naming what left.
     """
+
+    SUMMARY = (
+        "Apple Music: now playing, playback control, search, playlists and their tracks, "
+        "ratings, AirPlay and the equaliser."
+    )
 
     def __init__(
         self,

@@ -18,29 +18,7 @@ def test_the_body_names_each_part_from_config():
     assert "I read files myself." in body
 
 
-def test_the_body_names_the_mac_areas_switched_on():
-    automation = CONFIG.automation.model_copy(
-        update={
-            "calendar": True,
-            "mail": True,
-            "music": True,
-            "spotify": True,
-            "chrome": True,
-            "safari": True,
-            "books": True,
-        }
-    )
+def test_the_body_ends_with_the_send_line_when_a_sending_area_is_on():
+    automation = CONFIG.automation.model_copy(update={"mail": True, "safari": True})
     body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
-    assert (
-        "I reach your calendar and reminders, your mail, Apple Music, and Spotify through my "
-        "own tools."
-    ) in body
-    assert "I browse in your own Safari and Chrome." in body
-    assert "I read your Apple Books library" in body
     assert body.endswith("A send waits for your yes to my read-back.")
-
-
-def test_the_body_names_the_screen_when_it_is_on():
-    automation = CONFIG.automation.model_copy(update={"screen": True})
-    body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
-    assert "your screen when you point me to it" in body

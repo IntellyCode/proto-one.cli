@@ -13,8 +13,15 @@ from jarvis.sdk.tool_fence import ToolFence
 
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
 DEFAULT_TOOLS: ToolsPreset = {"type": "preset", "preset": "claude_code"}
-CLI_TASK_TOOLS = [
+LONG_WORK_TOOLS = [
     "Agent",
+    "Artifact",
+    "ArtifactComments",
+    "ArtifactData",
+    "Workflow",
+    "ReportFindings",
+    "ListAgents",
+    "SendMessage",
     "TaskOutput",
     "TaskStop",
     "KillShell",
@@ -24,12 +31,18 @@ CLI_TASK_TOOLS = [
     "CronCreate",
     "CronDelete",
     "CronList",
+    "PushNotification",
+    "RemoteTrigger",
+    "EnterWorktree",
+    "ExitWorktree",
+    "DesignSync",
 ]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
 MIND_ROLE: Role = "responder"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 AGENT_ROLE: Role = "agent"
 PERSISTENT_ROLES: tuple[Role, ...] = (MIND_ROLE, AGENT_ROLE)
+WORKING_ROLES: tuple[Role, ...] = (MIND_ROLE, AGENT_ROLE)
 CHROME_TOOLS = "mcp__claude-in-chrome"
 ENTRYPOINT = "sdk-py-jarvis"
 
@@ -48,14 +61,16 @@ class ClientFactory:
     id.
 
     The `agent` role always opens at `permission_mode="auto"` with `tools` as its built-ins; its
-    `disallowed_tools` hold `Write`, `Edit` and `NotebookEdit` unless `writes` is set, and the
-    sub-agent, background-task, monitor, wakeup and cron tools (`CLI_TASK_TOOLS`); `Bash` stays
-    available to it.
+    `disallowed_tools` hold `Write`, `Edit` and `NotebookEdit` unless `writes` is set, which
+    makes them part of its tools; `Bash` stays available to it.
+
+    The `responder` and `agent` roles (`WORKING_ROLES`) disallow `LONG_WORK_TOOLS` in every
+    permission mode: the CLI's tools for long work apart from the owner (sub-agents, artifacts,
+    workflows, scheduling, monitors, notifications, worktrees, cross-session messaging).
 
     With `ClaudeConfig.permissions == "auto"`, the `responder` role opens at
     `permission_mode="auto"` with the Claude Code default tool preset (`DEFAULT_TOOLS`) as its
-    built-in tools. `disallowed_tools` holds the sub-agent and background-task tools
-    (`CLI_TASK_TOOLS`); a read-only auto session (`writes=False`) adds the four mutating
+    built-in tools. A read-only auto session (`writes=False`) disallows the four mutating
     built-ins. In auto mode `allowed_tools` holds the `Read`, `Glob`, `Grep`, `ToolSearch` and
     `Skill` entries of `tools` plus the MCP names, so every other call reaches the permission
     classifier. Every other session opens at `permission_mode="dontAsk"` with `tools` as its
@@ -201,7 +216,10 @@ class ClientFactory:
             tools = [*tools, "Skill"]
         writing = auto and writes
         closed = [name for name in DISALLOWED_TOOLS if role != AGENT_ROLE or name != "Bash"]
-        session_tools = [*tools, *(DISALLOWED_TOOLS if writing else [])]
+        session_tools = [
+            *tools,
+            *(name for name in DISALLOWED_TOOLS if writing and name not in tools),
+        ]
         mcp_names = [f"mcp__jarvis__{name}" for name in mcp_tools]
         allowed_tools = (
             [
@@ -220,7 +238,7 @@ class ClientFactory:
             allowed_tools += [f"mcp__{name}" for name in external]
         disallowed_tools = [
             *([] if writing else closed),
-            *(CLI_TASK_TOOLS if auto else []),
+            *(LONG_WORK_TOOLS if role in WORKING_ROLES else []),
         ]
         hooks: dict[Any, list[HookMatcher]] = {}
         if read_roots is not None:

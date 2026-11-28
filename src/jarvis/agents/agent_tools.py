@@ -12,8 +12,8 @@ if TYPE_CHECKING:
 
 _AGENT = {
     "type": "string",
-    "description": "The agent's core (`Core 3` or `3`), its name, its id, or the first 8 "
-    "characters of its id.",
+    "description": "The agent's core (`Core 3` or `3`), its name, its heading (the title "
+    "`agent_list` shows), its id, or the first 4 or more characters of its id.",
 }
 _START_SCHEMA = {
     "type": "object",
@@ -69,6 +69,11 @@ class AgentTools:
     `agent_delete` drops an agent. A refusal of `Agents` answers as the tool's reply.
     """
 
+    SUMMARY = (
+        "- Agents: your own agents: start, list, read, message, answer, interrupt, stop and "
+        "delete."
+    )
+
     def __init__(self, agents: "Agents", config: AgentsConfig):
         self._agents = agents
         self._config = config
@@ -82,8 +87,8 @@ class AgentTools:
             )(self._start),
             tool(
                 "agent_list",
-                "Lists the agents with a core as `Core N · name · status · task` and the recent "
-                "ones as `recent · name · finished <time> ago`.",
+                "Lists the agents with a core as `Core N · heading · status · task` and the recent "
+                "ones as `recent · heading · finished <time> ago`.",
                 EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._list),

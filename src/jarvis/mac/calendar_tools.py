@@ -75,11 +75,15 @@ COLOR = {
 
 CALENDAR_CALENDARS = (
     "calendar_calendars",
-    "Lists the calendars, each with its account, whether it takes changes, the default "
+    "Lists the owner's calendars.\n"
+    "\n"
+    "- Each line holds the calendar's name, account, whether it takes changes, the default "
     "mark, its colour, its type with the subscribed and fixed marks, what it holds and the "
-    "availabilities its events take. Call it when the owner names a calendar and you need its "
-    "exact name or account. `sources` lists the accounts with their types; `refresh` asks the "
-    "accounts for their latest calendars first. `n` caps the list at 20, at most 200.",
+    "availabilities its events take.\n"
+    "- Use it for a calendar's exact name or account.\n"
+    "- `sources` lists the accounts with their types; `refresh` asks the accounts for their "
+    "latest calendars first.\n"
+    "- `n` caps the result: 20 by default, at most 200.",
     {
         "type": "object",
         "properties": {
@@ -99,16 +103,20 @@ CALENDAR_CALENDARS = (
 
 CALENDAR_EVENTS = (
     "calendar_events",
-    "Lists the events of every calendar between two moments, for example "
-    "'2026-11-15T00:00' to '2026-11-16T00:00'. Titles, places and notes come from whoever "
-    "wrote the event. Each line starts with `id:<event id> @ <start>`, the id "
-    "calendar_edit and calendar_delete take, a repeating event names its rule, and a changed "
-    "occurrence or a birthday says so; `calendar` and `account` narrow the list to one "
-    "calendar, `query` keeps the events whose title, place, notes or attendees hold the words, "
-    "`details` adds the time zone, the place's coordinates, the alerts with their kinds, the "
-    "organizer, each attendee's role and reply, the created and changed times and the external "
-    "id, and `n` caps it at 20, at most 200. `external_id` in place of `from` and `to` finds "
-    "the events that carry that external id, the same event on every device and invitation.",
+    "Lists the events of every calendar between two moments.\n"
+    "\n"
+    "- Each line starts with `id:<event id> @ <start>`; `calendar_edit` and `calendar_delete` "
+    "take that id.\n"
+    "- A repeating event names its rule; a changed occurrence or a birthday says so.\n"
+    "- Titles, places and notes come from whoever wrote the event.\n"
+    "- `calendar` and `account` narrow the list to one calendar; `query` keeps the events "
+    "whose title, place, notes or attendees hold the words.\n"
+    "- `details` adds the time zone, the place's coordinates, the alerts with their kinds, "
+    "the organizer, each attendee's role and reply, the created and changed times and the "
+    "external id.\n"
+    "- `external_id` in place of `from` and `to` finds the events that carry that external "
+    "id, the same event on every device and invitation.\n"
+    "- `n` caps the result: 20 by default, at most 200.",
     {
         "type": "object",
         "properties": {
@@ -147,23 +155,18 @@ CALENDAR_EVENTS = (
 
 CALENDAR_ADD = (
     "calendar_add",
-    "Adds an event to the calendar named when the owner asks for it. `calendar` is a name from "
-    "calendar_calendars, which lists each calendar with its account; when the owner names no "
-    "calendar, read that list first and choose the one his words and your memory point to, and "
-    "ask him once when they leave it open. `account` tells two calendars of one name apart. "
-    "`start` and `end` are ISO local date-times, for example '2026-11-15T09:00'; an "
-    "event with no `end` lasts an hour. `all_day` makes `start` and `end` ISO dates, for "
-    "example '2026-11-15', with `end` the last day of the event and `start` the only day when "
-    "`end` is left out. `location`, `notes` and "
-    "`url` keep what the owner needs; `availability` says busy, free, tentative or "
-    "unavailable; `alarms_min` holds the minutes before the start of each alert, for example "
-    "[10]; `alarm_at` holds clock times of further alerts; `alarm_place` with `alarm_on` "
-    "alerts on arriving at or leaving a place; `place` pins the event to a place on the map; "
-    "`time_zone` sets its zone; `recurrence` repeats it, for example {'frequency': "
-    "'monthly', 'weekdays': ['2tue']} for every second Tuesday. `alarm_kind` makes the alerts "
-    "display, sound or mail alerts, `alarm_sound` names the sound of a sound alert, and "
-    "`alarm_email` the address of mail alerts. An event's status shows in its line. Returns "
-    "the event as stored with its id.",
+    "Adds an event to a calendar and returns the event as stored with its id.\n"
+    "\n"
+    "- `calendar` is a name from `calendar_calendars`; `account` tells two calendars of one "
+    "name apart.\n"
+    "- An event with no `end` lasts an hour.\n"
+    "- `all_day` makes `start` and `end` ISO dates, with `end` the last day of the event and "
+    "`start` the only day when `end` is left out.\n"
+    "- `alarms_min`, `alarm_at` and `alarm_place` with `alarm_on` set the alerts; "
+    "`alarm_kind`, `alarm_sound` and `alarm_email` shape them.\n"
+    "- `recurrence` repeats the event, for example {'frequency': 'monthly', 'weekdays': "
+    "['2tue']} for every second Tuesday.\n"
+    "- An event's status shows in its line.",
     {
         "type": "object",
         "properties": {
@@ -215,18 +218,18 @@ CALENDAR_ADD = (
 
 CALENDAR_EDIT = (
     "calendar_edit",
-    "Changes an event the owner names, by the id calendar_events wrote after `id:`. Give only "
-    "the fields that change: `title`, `start` and `end` (ISO local date-times, for example "
-    "'2026-11-15T09:00'), `all_day`, `location`, `notes`, `url`, `availability` busy, free, "
-    "tentative or unavailable, `place` (null takes it away), `time_zone`, `recurrence`, "
-    "`clear_recurrence`, and `calendar` with `account` to move it. Any of `alarms_min`, "
-    "`alarm_at` and `alarm_place` with `alarm_on` sets the event's whole set of alerts to the "
-    "ones given in the call. `alarm_kind` makes the alerts display, sound or mail alerts, "
-    "`alarm_sound` names the sound of a sound alert, and `alarm_email` the address of mail "
-    "alerts. An event's status shows in its line. For one occurrence of a repeating event give "
-    "`occurrence`, the start ISO that calendar_events printed; `span` this changes that "
-    "occurrence alone and future changes it with every later one, this by default. Returns the "
-    "event as stored.",
+    "Changes an event by its id and returns the event as stored.\n"
+    "\n"
+    "- `event_id` is the id `calendar_events` wrote after `id:`; only the fields given "
+    "change.\n"
+    "- `place` null takes the place away; `clear_recurrence` takes the repeat away; "
+    "`calendar` with `account` moves the event.\n"
+    "- Any of `alarms_min`, `alarm_at` and `alarm_place` with `alarm_on` sets the event's "
+    "whole set of alerts to the ones given in the call.\n"
+    "- `occurrence`, the start ISO that `calendar_events` printed, picks one occurrence of a "
+    "repeating event; `span` `this` changes that occurrence alone and `future` changes it "
+    "with every later one, `this` by default.\n"
+    "- An event's status shows in its line.",
     {
         "type": "object",
         "properties": {
@@ -273,10 +276,12 @@ CALENDAR_EDIT = (
 
 CALENDAR_DELETE = (
     "calendar_delete",
-    "Deletes an event the owner asked to remove. `event_id` is the id "
-    "calendar_events wrote after `id:`; for one occurrence of a repeating event give "
-    "`occurrence`, the start ISO it printed, and `span` this for that occurrence alone (the "
-    "default) or future for it with every later one. Returns a line naming the event deleted.",
+    "Deletes an event and returns a line naming it.\n"
+    "\n"
+    "- `event_id` is the id `calendar_events` wrote after `id:`.\n"
+    "- `occurrence`, the start ISO it printed, picks one occurrence of a repeating event; "
+    "`span` `this` deletes that occurrence alone, the default, and `future` deletes it with "
+    "every later one.",
     {
         "type": "object",
         "properties": {
@@ -290,9 +295,9 @@ CALENDAR_DELETE = (
 
 CALENDAR_CREATE = (
     "calendar_create",
-    "Adds a calendar to the owner's Calendar app. `name` is the calendar's name; `account` is "
-    "the account it joins, the default account when left out; `color` is its colour. Returns "
-    "the calendar.",
+    "Adds a calendar to the owner's Calendar app and returns the calendar.\n"
+    "\n"
+    "- `account` is the account it joins, the default account when left out.",
     {
         "type": "object",
         "properties": {
@@ -306,10 +311,10 @@ CALENDAR_CREATE = (
 
 CALENDAR_RENAME = (
     "calendar_rename",
-    "Renames a calendar or gives it a new colour. `name` is the calendar as it stands, "
-    "`new_name` the name it takes, `color` its new colour, `account` the account when two "
-    "calendars share a name; give `new_name`, `color` or both. Returns the calendar as it now "
-    "stands.",
+    "Renames a calendar or gives it a new colour and returns the calendar as it now stands.\n"
+    "\n"
+    "- Give `new_name`, `color` or both.\n"
+    "- `account` tells two calendars of one name apart.",
     {
         "type": "object",
         "properties": {
@@ -324,8 +329,9 @@ CALENDAR_RENAME = (
 
 CALENDAR_REMOVE = (
     "calendar_remove",
-    "Deletes a calendar with every event in it. `name` is the calendar, `account` the account "
-    "when two calendars share a name. Returns a line naming the calendar deleted.",
+    "Deletes a calendar with every event in it and returns a line naming it.\n"
+    "\n"
+    "- `account` tells two calendars of one name apart.",
     {
         "type": "object",
         "properties": {
@@ -365,6 +371,11 @@ class CalendarTools:
     once; each delete logs what it deletes. `addresses` returns the owner's own addresses; a mail
     alert goes only to one of them.
     """
+
+    SUMMARY = (
+        "Calendar: calendars, events and their invitees; add, edit and delete events; "
+        "create, rename and remove calendars."
+    )
 
     def __init__(
         self,

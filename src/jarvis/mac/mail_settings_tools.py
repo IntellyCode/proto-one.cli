@@ -51,27 +51,34 @@ REQUIRED = {
 MAIL_SETTINGS = (
     "mail_settings",
     "Reads and changes Mail's configuration: rules, signatures, account options, LDAP servers "
-    "and preferences. `op` picks the action. `rules` lists every rule with its conditions and "
-    "actions; `rule_add` creates the rule `name` from `conditions` and `props`; `rule_edit` "
-    "changes the rule `name`, `conditions` replacing all of its conditions; `rule_delete` "
-    "removes it; `apply_rule` runs it now on `message_ids` in `account` and `mailbox`. "
-    "`signatures` lists each signature with its text; `signature_add` and `signature_edit` take "
-    "`name` and `props` {name, content}; `signature_delete` removes one. `account` reads the "
-    "account `name`, and with `props` changes it. `ldap` lists the LDAP servers, and with "
-    "`name` and `props` changes one; `ldap_add` creates one; `ldap_delete` removes one. "
-    "`prefs` reads Mail's preferences with the primary address, the outbox and the background "
-    "activity count, and with `props` changes them. A rule that forwards, redirects, replies, "
-    "deletes or moves mail to a trash mailbox acts in the owner's name on every match. "
-    f"Rule props: {', '.join(RULE_PROPS)}; `move_message` and `copy_message` name a mailbox "
+    "and preferences.\n"
+    "\n"
+    "- `op` picks the action.\n"
+    "- `rules` lists every rule with its conditions and actions; `rule_add` creates the rule "
+    "`name` from `conditions` and `props`; `rule_edit` changes the rule `name`, `conditions` "
+    "replacing all of its conditions; `rule_delete` removes it; `apply_rule` runs it now on "
+    "`message_ids` in `account` and `mailbox`.\n"
+    "- `signatures` lists each signature with its text; `signature_add` and `signature_edit` "
+    "take `name` and `props` {name, content}; `signature_delete` removes one.\n"
+    "- `account` reads the account `name`, and with `props` changes it.\n"
+    "- `ldap` lists the LDAP servers, and with `name` and `props` changes one; `ldap_add` "
+    "creates one; `ldap_delete` removes one.\n"
+    "- `prefs` reads Mail's preferences with the primary address, the outbox and the "
+    "background activity count, and with `props` changes them.\n"
+    "- A rule that forwards, redirects, replies, deletes or moves mail to a trash mailbox acts "
+    "in the owner's name on every match.\n"
+    f"- Rule props: {', '.join(RULE_PROPS)}; `move_message` and `copy_message` name a mailbox "
     "as 'account/mailbox', `color_message` is blue, gray, green, orange, purple, red, yellow "
-    f"or none. A condition holds {', '.join(CONDITION_KEYS)}, in Mail's words: `rule_type` "
-    "such as 'from header', 'subject header', 'to or cc header', 'any recipient', 'message "
-    "content', 'header key' (with `header`), 'account'; `qualifier` such as 'does contain "
-    "value', 'does not contain value', 'begins with value', 'ends with value', 'equal to "
-    f"value'. Account props: {', '.join(ACCOUNT_PROPS)}; `message_caching` is 'all messages "
-    "but omit attachments' or 'all messages and their attachments'. LDAP props: "
-    f"{', '.join(LDAP_PROPS)}; `scope` is base, one level or subtree. Preference props: "
-    f"{', '.join(PREF_PROPS)}; `default_message_format` is 'plain format' or 'rich format'.",
+    "or none.\n"
+    f"- A condition holds {', '.join(CONDITION_KEYS)}, in Mail's words: `rule_type` such as "
+    "'from header', 'subject header', 'to or cc header', 'any recipient', 'message content', "
+    "'header key' (with `header`), 'account'; `qualifier` such as 'does contain value', 'does "
+    "not contain value', 'begins with value', 'ends with value', 'equal to value'.\n"
+    f"- Account props: {', '.join(ACCOUNT_PROPS)}; `message_caching` is 'all messages but "
+    "omit attachments' or 'all messages and their attachments'.\n"
+    f"- LDAP props: {', '.join(LDAP_PROPS)}; `scope` is base, one level or subtree.\n"
+    f"- Preference props: {', '.join(PREF_PROPS)}; `default_message_format` is 'plain format' "
+    "or 'rich format'.",
     {
         "type": "object",
         "properties": {
@@ -120,6 +127,8 @@ class MailSettingsTools:
     rule, signature or LDAP server delete, and an account change to a property of
     `GATED_ACCOUNT` log a line naming the change and one with its outcome.
     """
+
+    SUMMARY = ""
 
     def __init__(
         self,

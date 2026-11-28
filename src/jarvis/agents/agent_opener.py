@@ -56,9 +56,11 @@ class AgentOpener:
     skills), and the `jarvis` server: the tools of `mac_tools()` named in `JARVIS_TOOLS`, and
     `escalate`. The root is an added directory, the folder-policy hook bounds the file tools
     to the root and the policy's deny list, and a `PreToolUse` hook denies the names in
-    `SEND_TOOLS`. The session opens with replay, so the CLI echoes each prompt it takes up. With
-    `resume`, the session continues the persisted session of the record. The log line of each
-    open names the resident size of the process the open added.
+    `SEND_TOOLS`. The agent holds `Write`, `Edit` and `NotebookEdit` inside `write_roots`
+    (Jarvis's root under `auto`, none under `safe`). The session opens with replay, so the CLI
+    echoes each prompt it takes up. With `resume`, the session continues the persisted session of
+    the record. The log line of each open names the resident size of the process the open
+    added.
     """
 
     def __init__(
@@ -72,6 +74,7 @@ class AgentOpener:
         ask: Callable[[str, str, bool, str], Awaitable[str]],
         folders: AgentFolders,
         root: Path,
+        write_roots: list[Path],
     ):
         self._config = config
         self._gateway = gateway
@@ -82,6 +85,7 @@ class AgentOpener:
         self._ask = ask
         self._folders = folders
         self._root = root
+        self._write_roots = write_roots
         self._rss = ProcessRss()
 
     @property
@@ -110,6 +114,8 @@ class AgentOpener:
             mcp_tools=[tool.name for tool in tools],
             tools=SESSION_TOOLS,
             read_roots=[self._root],
+            write_roots=self._write_roots,
+            writes=bool(self._write_roots),
             add_dirs=[self._root],
             tool_search=self._config.tool_search,
             deny=self._policy.deny(),

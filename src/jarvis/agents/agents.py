@@ -3,6 +3,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool
@@ -81,6 +82,7 @@ class Agents:
         mac_tools: Callable[[], list[SdkMcpTool[Any]]],
         conversation: Callable[[], str | None],
         assistant: str,
+        write_roots: list[Path],
         clock: Callable[[], float] = time.time,
     ):
         self._config = config
@@ -93,13 +95,14 @@ class Agents:
         self._opener = AgentOpener(
             config,
             gateway,
-            AgentPrompt(prompts, skills, memory, run_dir),
+            AgentPrompt(prompts, skills, memory, run_dir, write_roots),
             skills,
             policy,
             mac_tools,
             self.ask,
             self._folders,
             paths.wiki_dir,
+            write_roots,
         )
         self._history = AgentHistory(owner, assistant, self._folders)
         self._agents: dict[str, Agent] = {}
@@ -197,7 +200,9 @@ class Agents:
         return list(agent.entries)
 
     def resolve(self, ref: str) -> str:
-        """Returns the id of the agent `ref` names: its id, its first characters or its name.
+        """Returns the id of the agent `ref` names.
+
+        `ref` is an id, an id prefix of 4 or more characters, a name, a heading or a core.
 
         Raises:
             ValueError: No agent or several agents match.
@@ -207,6 +212,10 @@ class Agents:
             agent.record.agent_id
             for agent in self._agents.values()
             if ref.lower() in (agent.record.agent_id, agent.record.name.lower())
+        ] or [
+            agent.record.agent_id
+            for agent in self._agents.values()
+            if agent.record.heading.lower() == ref.lower()
         ] or [
             agent.record.agent_id
             for agent in self._agents.values()

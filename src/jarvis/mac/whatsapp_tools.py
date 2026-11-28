@@ -18,8 +18,9 @@ RECENT = 5
 
 CHATS = (
     "whatsapp_chats",
-    "Lists the chat names of the owner's WhatsApp, one per line: the visible chat list, or the "
-    "chats that match `query` when one is given.",
+    "Lists the chat names of the owner's WhatsApp, one per line.\n"
+    "\n"
+    "- The visible chat list comes back; with `query`, the chats that match it.",
     {
         "type": "object",
         "properties": {
@@ -34,9 +35,10 @@ CHATS = (
 
 OPEN = (
     "whatsapp_open",
-    "Opens the WhatsApp chat with exactly this name and answers its header, a draft the "
-    "composer holds and the last five messages. A name that matches several chats answers the "
-    "candidates.",
+    "Opens the WhatsApp chat with exactly this name.\n"
+    "\n"
+    "- The answer holds the header, a draft the composer holds and the last five messages.\n"
+    "- A name that matches several chats answers the candidates.",
     {
         "type": "object",
         "properties": {
@@ -48,8 +50,9 @@ OPEN = (
 
 SCROLL = (
     "whatsapp_scroll",
-    "Scrolls the WhatsApp chat list or the open chat by pages and answers the chat names or "
-    "the messages now visible.",
+    "Scrolls the WhatsApp chat list or the open chat by pages.\n"
+    "\n"
+    "- The answer holds the chat names or the messages now visible.",
     {
         "type": "object",
         "properties": {
@@ -67,10 +70,10 @@ SCROLL = (
 
 SEND = (
     "whatsapp_send",
-    "Sends a WhatsApp message, one line or several, to the chat with exactly this name. Call it "
-    "only after the owner has explicitly asked for this send. Call it first without `confirm`: "
-    "it returns the preview and a one-time code; show the owner the preview and wait for his "
-    "yes, then call it again with the same arguments and `confirm` set to the code.",
+    "Sends a WhatsApp message, one line or several, to the chat with exactly this name.\n"
+    "\n"
+    "- The first call, without `confirm`, returns the preview and a one-time code.\n"
+    "- A second call with the same arguments and `confirm` set to the code sends.",
     {
         "type": "object",
         "properties": {
@@ -84,11 +87,12 @@ SEND = (
 
 SEND_FILE = (
     "whatsapp_send_file",
-    "Sends a file or a photo from a readable absolute path to the WhatsApp chat with exactly "
-    "this name, through the plus button, with an optional caption. Call it only after the "
-    "owner has explicitly asked for this send. Call it first without `confirm`: it returns the "
-    "preview and a one-time code; show the owner the preview and wait for his yes, then call "
-    "it again with the same arguments and `confirm` set to the code.",
+    "Sends a file or a photo to the WhatsApp chat with exactly this name, through the plus "
+    "button.\n"
+    "\n"
+    "- The file lies at a readable absolute path; a caption is optional.\n"
+    "- The first call, without `confirm`, returns the preview and a one-time code.\n"
+    "- A second call with the same arguments and `confirm` set to the code sends.",
     {
         "type": "object",
         "properties": {
@@ -109,8 +113,9 @@ SEND_FILE = (
 
 CALL = (
     "whatsapp_call",
-    "Starts a WhatsApp voice or video call with the chat of exactly this name, and answers that "
-    "WhatsApp offers no such call when the chat has none.",
+    "Starts a WhatsApp voice or video call with the chat of exactly this name.\n"
+    "\n"
+    "- The answer says that WhatsApp offers no such call when the chat has none.",
     {
         "type": "object",
         "properties": {
@@ -131,6 +136,11 @@ class WhatsAppTools:
     their send through `approval`: a call without `confirm` answers the preview and a code, a
     call with the code sends. `whatsapp_send_file` reads the file's real path through `readable`.
     """
+
+    SUMMARY = (
+        "WhatsApp: find and open chats, read and scroll them, send messages and files, "
+        "start calls."
+    )
 
     def __init__(
         self,

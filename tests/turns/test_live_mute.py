@@ -110,7 +110,15 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(config.access, config.paths, config.paths.data_dir / "run")
     brain = Brain(
-        config, gateway, memory, bus, owner, policy=policy, listening=listening, speakers=speakers
+        config,
+        gateway,
+        memory,
+        bus,
+        owner,
+        policy=policy,
+        tool_summary="",
+        listening=listening,
+        speakers=speakers,
     )
     clock = ConversationClock(config.turns, bus, memory.conversations, memory.turns)
     recorder = TurnRecorder(memory.turns, bus, clock, "voice", time.time)

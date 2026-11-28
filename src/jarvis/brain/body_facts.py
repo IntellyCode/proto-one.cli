@@ -7,9 +7,8 @@ class BodyFacts:
     """What Jarvis thinks, speaks, hears and remembers with, and where it lives, from config.
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
-    text-to-speech engines, the voice, the Mac areas switched on (`calendar`, `mail`, `music`,
-    `spotify`, `whatsapp`, `screen`, `chrome`, `safari` and `books`), the folder's path, in which
-    System 1 also writes under `claude.permissions: auto`.
+    text-to-speech engines, the voice, the areas that send (`mail`, `whatsapp` and `safari`), the
+    folder's path, in which System 1 also writes under `claude.permissions: auto`.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -26,44 +25,6 @@ class BodyFacts:
             f"{config.tts.voice}, also on this computer.",
             "I read files myself." + self._writes(),
         ]
-        areas = []
-        if config.automation.calendar:
-            areas.append("your calendar and reminders")
-        if config.automation.mail:
-            areas.append("your mail")
-        if config.automation.music:
-            areas.append("Apple Music")
-        if config.automation.spotify:
-            areas.append("Spotify")
-        if config.automation.screen:
-            areas.append(
-                "your screen when you point me to it, the field you type in, and your clipboard"
-            )
-        if areas:
-            reach = areas[0]
-            if len(areas) > 1:
-                reach = ", ".join(areas[:-1]) + f", and {areas[-1]}"
-            lines.append(f"I reach {reach} through my own tools.")
-        browsers = [
-            name
-            for name, on in (
-                ("Safari", config.automation.safari),
-                ("Chrome", config.automation.chrome),
-            )
-            if on
-        ]
-        if browsers:
-            lines.append(f"I browse in your own {' and '.join(browsers)}.")
-        if config.automation.whatsapp:
-            lines.append(
-                "I use your WhatsApp: I find and open chats, scroll, send messages, files and "
-                "photos, and start calls."
-            )
-        if config.automation.books:
-            lines.append(
-                "I read your Apple Books library: its books, your progress, and your highlights "
-                "and notes."
-            )
         if config.automation.mail or config.automation.whatsapp or config.automation.safari:
             lines.append("A send waits for your yes to my read-back.")
         return "## My body\n" + " ".join(lines)

@@ -37,6 +37,8 @@ class ToolsBuilder:
         async def present() -> str:
             return ""
 
+        config_dir = config.claude.config_dir
+        chrome_env = {"CLAUDE_CONFIG_DIR": str(config_dir)} if config_dir else {}
         parts.mac = Mac(
             config.automation,
             parts.owner.label,
@@ -48,5 +50,6 @@ class ToolsBuilder:
             readable=check.reason,
             writable=check.write_reason,
             task=lambda: CALLER,
+            chrome_env=chrome_env,
         )
         parts.skills = Skills(BUNDLED_PLUGIN, config.owner_plugin_dir)

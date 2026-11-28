@@ -37,18 +37,23 @@ TEXT = {"type": "string", "description": "The text to write."}
 
 DOCUMENTS = (
     "iwork_documents",
-    "Lists the documents open in Pages, Keynote and Numbers that you may read, each with "
-    "its app, name, path and whether it holds unsaved changes. Apps that are closed stay closed.",
+    "Lists the readable documents open in Pages, Keynote and Numbers.\n"
+    "\n"
+    "- Each line holds the app, name, path and whether the document holds unsaved changes.\n"
+    "- Apps that are closed stay closed.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
 
 READ = (
     "iwork_read",
-    "Opens a Pages, Keynote or Numbers document in the background when it is closed and returns "
-    "its content as text: a Pages body by section with its placeholder tags, a Keynote deck's "
-    "slides with titles, bodies, presenter notes and transitions, or a Numbers document's "
-    "tables as tab-separated rows. A long text ends with the offset that continues it.",
+    "Returns the content of a Pages, Keynote or Numbers document as text.\n"
+    "\n"
+    "- A closed document opens in the background.\n"
+    "- A Pages body comes by section with its placeholder tags; a Keynote deck comes with "
+    "each slide's title, body, presenter notes and transitions; a Numbers document comes as "
+    "its tables in tab-separated rows.\n"
+    "- A long text ends with the offset that continues it.",
     {
         "type": "object",
         "properties": {
@@ -92,8 +97,11 @@ READ = (
 
 CREATE = (
     "iwork_create",
-    "Makes a new Pages, Keynote or Numbers document, picked by the path's ending, and saves it "
-    "at that path inside the write folders; it stays open for edits.",
+    "Makes a new Pages, Keynote or Numbers document and saves it at a path inside the write "
+    "folders.\n"
+    "\n"
+    "- The path's ending picks the app.\n"
+    "- The document stays open for edits.",
     {
         "type": "object",
         "properties": {
@@ -110,9 +118,11 @@ CREATE = (
 
 SAVE = (
     "iwork_save",
-    "Saves a document inside the write folders, or saves it as a new file there with "
-    "`save_as`; the open document then lives at the new path. `password` with `hint` sets the "
-    "document's password, and `remove_password` with the current `password` removes it.",
+    "Saves a document inside the write folders.\n"
+    "\n"
+    "- `save_as` saves it as a new file there; the open document then lives at the new path.\n"
+    "- `password` with `hint` sets the document's password; `remove_password` with the "
+    "current `password` removes it.",
     {
         "type": "object",
         "properties": {
@@ -135,17 +145,22 @@ SAVE = (
 
 EXPORT = (
     "iwork_export",
-    "Exports a readable document to a new file inside the write folders. Pages takes "
-    "PDF, Microsoft Word, EPUB, unformatted text, formatted text and Pages 09; Keynote PDF, "
-    "Microsoft PowerPoint, HTML, QuickTime movie, slide images and Keynote 09; Numbers PDF, "
-    "Microsoft Excel, CSV and Numbers 09. `options` takes the app's export options by name: "
-    "Pages title, author, genre, language, publisher, cover, fixed_layout, password, "
-    "password_hint, image_quality (Good, Better, Best), include_comments, include_annotations; "
-    "Keynote compression_factor, image_format (JPEG, PNG, TIFF), movie_format (format360p to "
-    "format2160p, native size), movie_codec, movie_framerate, export_style (IndividualSlides, "
-    "SlideWithNotes, Handouts), all_stages, skipped_slides, borders, slide_numbers, date, "
-    "raw_kpf, password, password_hint, include_comments, pdf_image_quality; Numbers "
-    "exclude_summary_worksheet, password, password_hint, image_quality, include_comments.",
+    "Exports a readable document to a new file inside the write folders.\n"
+    "\n"
+    "- Pages takes PDF, Microsoft Word, EPUB, unformatted text, formatted text and Pages 09; "
+    "Keynote takes PDF, Microsoft PowerPoint, HTML, QuickTime movie, slide images and Keynote "
+    "09; Numbers takes PDF, Microsoft Excel, CSV and Numbers 09.\n"
+    "- `options` takes the app's export options by name.\n"
+    "- Pages options: title, author, genre, language, publisher, cover, fixed_layout, "
+    "password, password_hint, image_quality (Good, Better, Best), include_comments, "
+    "include_annotations.\n"
+    "- Keynote options: compression_factor, image_format (JPEG, PNG, TIFF), movie_format "
+    "(format360p to format2160p, native size), movie_codec, movie_framerate, export_style "
+    "(IndividualSlides, SlideWithNotes, Handouts), all_stages, skipped_slides, borders, "
+    "slide_numbers, date, raw_kpf, password, password_hint, include_comments, "
+    "pdf_image_quality.\n"
+    "- Numbers options: exclude_summary_worksheet, password, password_hint, image_quality, "
+    "include_comments.",
     {
         "type": "object",
         "properties": {
@@ -160,9 +175,11 @@ EXPORT = (
 
 CLOSE = (
     "iwork_close",
-    "Closes a document you opened or created. A document inside the write folders saves "
-    "as it closes; any other document closes when it holds no changes. Documents the owner "
-    "opened stay open.",
+    "Closes a document Jarvis opened or created.\n"
+    "\n"
+    "- A document inside the write folders saves as it closes; any other document closes when "
+    "it holds no changes.\n"
+    "- Documents the owner opened stay open.",
     {
         "type": "object",
         "properties": {
@@ -251,22 +268,27 @@ REQUIRED = {
     "set_document": ("props",),
 }
 SHARED_DESCRIPTION = (
-    " Every app also takes the shared ops on a table (the place's first by default, or "
-    "`table`): `add_table` (`name`, `rows`, `columns`), `delete_table`, `set_table` (`props`: "
-    "name, row_count, column_count, header_row_count, header_column_count, footer_row_count), "
+    "\n"
+    "- Every app takes the shared table ops on the place's first table, or on `table`: "
+    "`add_table` (`name`, `rows`, `columns`), `delete_table`, `set_table` (`props`: name, "
+    "row_count, column_count, header_row_count, header_column_count, footer_row_count), "
     "`set_cells` (`values`, rows of values from cell `start` on; a text starting with = enters "
     "a formula), `set_range` (`range`, `value` for its top-left cell, `props`: format, "
     "font_name, font_size, text_color, background_color, alignment, vertical_alignment, "
-    "text_wrap), `merge`, `unmerge`, `clear` (`range`), `sort` (`column` letter, `direction`, "
-    "`range` of rows), `add_rows` and `add_columns` (`count`), `delete_rows` (`row`, `count`), "
-    "`delete_columns` (`column`, `count`), `row_height` (`row`, `height`), `column_width` "
-    "(`column`, `width`); on items: `add_item` (`item`, `props`: position as [x, y], width, "
-    "height, rotation, opacity, locked, text, font, size, color, description, "
-    "reflection_showing, reflection_value; `file` for an image, movie or audio clip), "
-    "`set_item` and `delete_item` (`item`, `index`, `props`); and `set_document` (`props`). "
-    "A merge stays inside the header rows, the header columns, the footer rows or the body; a "
-    "write into a merged range lands in its top-left cell. Colours read like #FF8800. "
-    "iwork_save keeps the edits."
+    "text_wrap), `merge`, `unmerge`, `clear` (`range`) and `sort` (`column` letter, "
+    "`direction`, `range` of rows).\n"
+    "- Row and column ops: `add_rows` and `add_columns` (`count`), `delete_rows` (`row`, "
+    "`count`), `delete_columns` (`column`, `count`), `row_height` (`row`, `height`) and "
+    "`column_width` (`column`, `width`).\n"
+    "- Item ops: `add_item` (`item`, `props`: position as [x, y], width, height, rotation, "
+    "opacity, locked, text, font, size, color, description, reflection_showing, "
+    "reflection_value; `file` for an image, movie or audio clip), `set_item` and `delete_item` "
+    "(`item`, `index`, `props`).\n"
+    "- `set_document` (`props`) sets the document's properties.\n"
+    "- A merge stays inside the header rows, the header columns, the footer rows or the "
+    "body; a write into a merged range lands in its top-left cell.\n"
+    "- Colours read like #FF8800.\n"
+    "- `iwork_save` keeps the edits."
 )
 SHARED_PROPERTIES = {
     "table": {"type": "string", "description": "The table's name; the place's first by default."},
@@ -333,15 +355,18 @@ def _edit(name: str, description: str, ops: list[str], properties: dict) -> tupl
 
 PAGES_EDIT = _edit(
     "pages_edit",
-    "Edits a Pages document inside the write folders. `append` adds `text` as a new "
-    "paragraph at the end; `replace` swaps the one passage matching `find` exactly, inside one "
-    "paragraph, for `text` and keeps the rest of the document as it stands; `set_body` writes "
-    "the whole body in the body style; `fill_placeholder` fills the template placeholder `tag` "
-    "with `text`; `set_section` writes `text` as section `section`'s body; `set_page` writes "
-    "`text` as page `page`'s body; `retag_placeholder` renames placeholder `tag` to `new_tag`; "
-    "`style` sets "
-    "paragraph `paragraph`'s `font`, `size` and `color`. The place of tables and items is page "
-    "`page`, page 1 by default; `set_document` takes facing_pages.",
+    "Edits a Pages document inside the write folders.\n"
+    "\n"
+    "- `append` adds `text` as a new paragraph at the end; `replace` swaps the one passage "
+    "matching `find` exactly, inside one paragraph, for `text` and keeps the rest of the "
+    "document as it stands; `set_body` writes the whole body in the body style.\n"
+    "- `fill_placeholder` fills the template placeholder `tag` with `text`; "
+    "`retag_placeholder` renames placeholder `tag` to `new_tag`.\n"
+    "- `set_section` writes `text` as section `section`'s body; `set_page` writes `text` as "
+    "page `page`'s body.\n"
+    "- `style` sets paragraph `paragraph`'s `font`, `size` and `color`.\n"
+    "- The place of tables and items is page `page`, page 1 by default; `set_document` takes "
+    "facing_pages.",
     [
         "append",
         "replace",
@@ -381,20 +406,24 @@ PLAY_ACTIONS = [
 
 KEYNOTE_EDIT = _edit(
     "keynote_edit",
-    "Edits and plays a Keynote deck inside the write folders. `add_slide` appends a "
-    "slide in `layout` with any of `title`, `body` and `notes`; `set_slide` changes slide `n`'s "
-    "`layout`, `title`, `body`, `notes`, `skipped`, `title_showing` and `body_showing`; "
-    "`remove_slide` removes slide `n`; `duplicate_slide` copies slide `n` after slide `to` "
-    "(itself by default); `move_slide` moves slide `n` to position `to`; `transition` sets "
-    "slide `n`'s `effect`, such as dissolve or push, with `duration`, `delay` and `automatic`, "
-    "true or false; "
-    "`make_image_slides` adds one slide per image of `files`, with `set_titles` and `layout`; "
-    "`play` runs `action` start (from slide `n`), next, previous, stop, show_slide_switcher, "
+    "Edits and plays a Keynote deck inside the write folders.\n"
+    "\n"
+    "- `add_slide` appends a slide in `layout` with any of `title`, `body` and `notes`; "
+    "`set_slide` changes slide `n`'s `layout`, `title`, `body`, `notes`, `skipped`, "
+    "`title_showing` and `body_showing`.\n"
+    "- `remove_slide` removes slide `n`; `duplicate_slide` copies slide `n` after slide `to` "
+    "(itself by default); `move_slide` moves slide `n` to position `to`.\n"
+    "- `transition` sets slide `n`'s `effect`, such as dissolve or push, with `duration`, "
+    "`delay` and `automatic`, true or false.\n"
+    "- `make_image_slides` adds one slide per image of `files`, with `set_titles` and "
+    "`layout`.\n"
+    "- `play` runs `action` start (from slide `n`), next, previous, stop, show_slide_switcher, "
     "hide_slide_switcher, move_slide_switcher_forward, move_slide_switcher_backward, "
-    "cancel_slide_switcher or accept_slide_switcher. A chart is `add_item` with item chart. "
-    "The place of tables and items is slide `n`; `set_document` takes slide_numbers_showing, "
-    "auto_loop, auto_play, auto_restart, maximum_idle_duration, width, height, theme and "
-    "current_slide.",
+    "cancel_slide_switcher or accept_slide_switcher.\n"
+    "- A chart is `add_item` with item chart.\n"
+    "- The place of tables and items is slide `n`; `set_document` takes "
+    "slide_numbers_showing, auto_loop, auto_play, auto_restart, maximum_idle_duration, width, "
+    "height, theme and current_slide.",
     [
         "add_slide",
         "set_slide",
@@ -434,12 +463,15 @@ KEYNOTE_EDIT = _edit(
 
 NUMBERS_EDIT = _edit(
     "numbers_edit",
-    "Edits a Numbers document inside the write folders. `add_sheet` adds the sheet "
-    "`name`, `delete_sheet` deletes `sheet`, `rename_sheet` names `sheet` `name`; on a table, "
-    "`transpose` swaps rows and columns, `remove` removes `row` or `column`, and "
+    "Edits a Numbers document inside the write folders.\n"
+    "\n"
+    "- `add_sheet` adds the sheet `name`, `delete_sheet` deletes `sheet`, `rename_sheet` names "
+    "`sheet` `name`.\n"
+    "- On a table, `transpose` swaps rows and columns, `remove` removes `row` or `column`, and "
     "`add_row_above`, `add_row_below`, `add_column_before` and `add_column_after` insert beside "
-    "`cell`. The place of tables and items is `sheet`, the first by default; `set_table` also "
-    "takes filtered, header_rows_frozen and header_columns_frozen; `set_document` takes "
+    "`cell`.\n"
+    "- The place of tables and items is `sheet`, the first by default; `set_table` also takes "
+    "filtered, header_rows_frozen and header_columns_frozen; `set_document` takes "
     "active_sheet.",
     [
         "add_sheet",
@@ -475,6 +507,11 @@ class IWorkTools:
     the caller, named by `task()`, that started it: only that caller moves or stops it, and its
     close of the deck or `end(task_id)` stops it. Reads end at `guard` characters.
     """
+
+    SUMMARY = (
+        "Pages, Keynote and Numbers: list, read, create, save, export, close and delete "
+        "documents."
+    )
 
     def __init__(
         self,

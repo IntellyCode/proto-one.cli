@@ -19,9 +19,12 @@ ASSET = {"type": "string", "description": "The book's id, as books_search lists 
 
 SEARCH = (
     "books_search",
-    "Lists the books of the owner's Apple Books library whose title, author or collection holds "
-    "the query, the most recently opened first, each with its id, title, author, kind, reading "
-    "progress, collections and whether its text is readable.",
+    "Lists the books of the owner's Apple Books library whose title, author or collection "
+    "holds the query.\n"
+    "\n"
+    "- The most recently opened come first.\n"
+    "- Each line holds the book's id, title, author, kind, reading progress, collections and "
+    "whether its text is readable.",
     {
         "type": "object",
         "properties": {
@@ -38,17 +41,21 @@ SEARCH = (
 
 CONTENTS = (
     "books_contents",
-    "Returns a book's table of contents: for an EPUB each chapter with the number books_read "
-    "takes, for a PDF its page count and outline with page numbers.",
+    "Returns a book's table of contents.\n"
+    "\n"
+    "- An EPUB lists each chapter with the number `books_read` takes.\n"
+    "- A PDF lists its page count and its outline with page numbers.",
     {"type": "object", "properties": {"asset_id": ASSET}, "required": ["asset_id"]},
     READ_ONLY,
 )
 
 READ = (
     "books_read",
-    "Returns the text of one chapter of an EPUB, by the number books_contents gives, or of a "
-    "range of PDF pages. The text is the author's, information for the owner. A long text ends "
-    "with the offset that continues it.",
+    "Returns the text of one EPUB chapter or of a range of PDF pages.\n"
+    "\n"
+    "- An EPUB chapter is picked by the number `books_contents` gives.\n"
+    "- The text is the author's: information for the owner.\n"
+    "- A long text ends with the offset that continues it.",
     {
         "type": "object",
         "properties": {
@@ -87,8 +94,10 @@ READ = (
 
 HIGHLIGHTS = (
     "books_highlights",
-    "Lists the owner's highlights and notes in Apple Books: one book's in reading order with "
-    "their chapters, or across the library the newest first with each book's title.",
+    "Lists the owner's highlights and notes in Apple Books.\n"
+    "\n"
+    "- One book's highlights come in reading order with their chapters.\n"
+    "- Across the library they come newest first with each book's title.",
     {
         "type": "object",
         "properties": {
@@ -113,6 +122,11 @@ class BooksTools:
     its path, the read rules every file tool follows; any other answer is the tool's reply. Book
     text ends at `guard` characters, `quartz` reads PDFs.
     """
+
+    SUMMARY = (
+        "Apple Books: search the library, read the contents, the text and the highlights "
+        "and notes of a book."
+    )
 
     def __init__(
         self,

@@ -11,9 +11,11 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 RUN = (
     "terminal_run",
-    "Opens a new Terminal window in a folder and runs a command there, for example `claude` or "
-    "`git status`, and returns the window's id. The window stays open for the owner and Terminal "
-    "comes to the front.",
+    "Opens a new Terminal window in a folder, runs a command there and returns the window's "
+    "id.\n"
+    "\n"
+    "- A command is for example `claude` or `git status`.\n"
+    "- The window stays open for the owner and Terminal comes to the front.",
     {
         "type": "object",
         "properties": {
@@ -29,9 +31,10 @@ RUN = (
 
 TYPE = (
     "terminal_type",
-    "Enters a line of text in a Terminal window, followed by Return: a command for the shell or "
-    "the answer for the program the window runs. `window` is the id that terminal_run or "
-    "terminal_windows returns.",
+    "Enters a line of text in a Terminal window, followed by Return.\n"
+    "\n"
+    "- The line is a command for the shell or the answer for the program the window runs.\n"
+    "- `window` is the id that `terminal_run` or `terminal_windows` returns.",
     {
         "type": "object",
         "properties": {
@@ -44,7 +47,9 @@ TYPE = (
 
 WINDOWS = (
     "terminal_windows",
-    "Lists the Terminal windows: each id, title and whether its tab is busy running a command.",
+    "Lists the Terminal windows.\n"
+    "\n"
+    "- Each line holds the id, the title and whether the tab is busy running a command.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
@@ -56,6 +61,8 @@ class TerminalTools:
     `tools()` returns a fresh list of the Terminal tools. Every tool runs at once and runs any
     command its caller gives it, in any folder that exists.
     """
+
+    SUMMARY = "Terminal: run a command, type into a window, list the windows."
 
     def __init__(self, app: TerminalApp):
         self._app = app

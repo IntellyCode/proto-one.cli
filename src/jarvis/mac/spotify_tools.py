@@ -12,18 +12,23 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 NOW_PLAYING = (
     "spotify_now_playing",
-    "Says what plays in Spotify: the track, its artist and album, the position and the length, "
-    "then the track's URI and details (album artist, track and disc number, play count, starred, "
-    "whether repeating and shuffling are available, artwork address). spotify_play replays the "
-    "URI. It answers 'Nothing plays in Spotify.' while Spotify is stopped.",
+    "Says what plays in Spotify.\n"
+    "\n"
+    "- The answer holds the track, its artist and album, the position and the length, then "
+    "the track's URI and details: album artist, track and disc number, play count, starred, "
+    "whether repeating and shuffling are available, and the artwork address.\n"
+    "- `spotify_play` replays the URI.\n"
+    "- It answers 'Nothing plays in Spotify.' while Spotify is stopped.",
     EMPTY_SCHEMA,
     READ_ONLY,
 )
 
 CONTROL = (
     "spotify_control",
-    "Plays, pauses, toggles between them with playpause, moves to the next track or returns to "
-    "the previous one in Spotify. It answers with the state after the action.",
+    "Plays, pauses, toggles between them with `playpause`, skips to the next track or returns "
+    "to the previous one in Spotify.\n"
+    "\n"
+    "- It answers with the state after the action.",
     {
         "type": "object",
         "properties": {
@@ -39,8 +44,10 @@ CONTROL = (
 
 SET = (
     "spotify_set",
-    "Sets Spotify's volume, shuffle switch, repeat switch and playback position. A value left "
-    "out keeps its own. It answers with the state after the change.",
+    "Sets Spotify's volume, shuffle switch, repeat switch and playback position.\n"
+    "\n"
+    "- A value left out keeps its own.\n"
+    "- It answers with the state after the change.",
     {
         "type": "object",
         "properties": {
@@ -63,9 +70,10 @@ SET = (
 
 PLAY = (
     "spotify_play",
-    "Plays a Spotify track, album, playlist or artist by its URI, for example "
-    "spotify:track:4uLU6hMCjMI75M1A2tKUQC. A link https://open.spotify.com/track/<id> gives "
-    "spotify:track:<id>; find a link with web search when the owner names a song.",
+    "Plays a Spotify track, album, playlist or artist by its URI.\n"
+    "\n"
+    "- A URI looks like spotify:track:4uLU6hMCjMI75M1A2tKUQC.\n"
+    "- A link https://open.spotify.com/track/<id> gives spotify:track:<id>.",
     {
         "type": "object",
         "properties": {
@@ -90,6 +98,8 @@ class SpotifyTools:
     `tools()` returns a fresh list of every Spotify tool; each answers with the player's
     state after the change.
     """
+
+    SUMMARY = "Spotify: now playing, playback control, volume, and playing a track or playlist."
 
     def __init__(self, player: PlayerRemote, remote: SpotifyRemote):
         self._player = player

@@ -184,7 +184,8 @@ Asks for: `automation.screen: true` and Accessibility for typing.
 - Any job in Chrome: "Book the table on the restaurant's website."
 
 Asks for: `automation.chrome: true` and the Claude in Chrome extension installed in Chrome.
-Chrome opens in the background on the first use.
+Chrome opens in the background on the first use, and the first use waits until the extension
+is connected.
 
 ## Your Claude Code sessions
 
@@ -236,7 +237,7 @@ Asks for: `skills.owner_plugin_dir` for your own skills; the bundled skills need
 ## Long work in the background
 
 Quick things Jarvis does at once. Longer research, a search across many files, a calculation, he
-hands to an agent, a Claude Code research helper of his own that runs in the background while you
+hands to an agent, a Claude Code helper of his own that runs in the background while you
 talk. Small changes Jarvis makes himself; a larger build goes to a Claude Code session of yours. He says it is running. A finished task is silent and he keeps the result until
 you ask. When an agent asks a question, Jarvis answers it himself when the conversation or his
 memory holds the answer; a question only you can answer reaches you as a chime, or as "do you
@@ -253,10 +254,10 @@ complete; when you ask him to wait, he takes no actions until you say to go ahea
 
 ## Agents
 
-An agent is a Claude Code research helper Jarvis opens for one task and holds himself. It finds,
-reads, runs and reports, and its work leaves every file as it found it. It works on Sonnet at
-medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill and
-ToolSearch, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
+An agent is a Claude Code helper Jarvis opens for one task and holds himself. It finds,
+reads, runs, writes inside Jarvis's folder under `claude.permissions: auto`, and reports. It works
+on Sonnet at medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill,
+Write, Edit, NotebookEdit and ToolSearch, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
 chats, and your skills, and it knows your facts and standing preferences. Up to sixteen agents run
 at once (`agents.max_running`), each holding one core (Core 1, Core 2, ...) and lighting its tile of the Brain's GPU. Jarvis starts, reads, messages, interrupts, stops and
 deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
@@ -278,6 +279,10 @@ it has opened.
 
 ## Memory
 
+Jarvis's prompts (`config/personality/core.md`, `config/prompts/responder.md`, `agent.md`) were
+reworked on 2026-11-28; the turns logged after that date are the baseline for judging how well
+he gets you.
+
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
 of every session and after each handover. His memory pass, a Sonnet session beside him that
 holds the bundled plugin's `landau-thinking` and `skill-template` skills, reads the conversation at each quit, each
@@ -298,6 +303,11 @@ The same pass forms a skill, in your skill template in your plugin folder's `ski
 holds the rule). Corrections of that kind enter the skill as mistake entries; a pattern across
 entries becomes a rule marked *(proposed)* and listed in the memory file until you confirm or
 drop it.
+The pass reads each preference and mistake against Jarvis's brief, the system prompt he speaks
+from (`config/personality/core.md` and `config/prompts/responder.md`, sent in the pass's message
+under `# The brief`). The file keeps what is particular to you; a line the brief already states
+stays out, and a rule that holds for any owner joins Proposed rules as `brief: <rule>` for you to
+confirm.
 When `skills.owner_plugin_dir` sits inside a git repository you already have, each pass first commits your uncommitted edits as
 `Owner edits`, then commits every skill it writes as its own commit by `Jarvis <jarvis@localhost>`
 with a one-line summary; the history shows who changed what. Jarvis creates no repository.

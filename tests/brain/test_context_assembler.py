@@ -1,5 +1,6 @@
 import re
 import time
+from pathlib import Path
 
 import pytest
 
@@ -37,6 +38,7 @@ def assembler(
         PromptLibrary(paths.config_dir / "prompts", paths.data_dir / "run", named, "Jarvis"),
         named,
         config,
+        "- Reminders: lists and reminders.",
         listening,
     )
 
@@ -98,9 +100,7 @@ async def test_turn_context_reads_said_aloud_then_time_then_the_interruption(con
     assert context.said_ids == ["T-2", "T-3"]
 
 
-async def test_an_answer_cut_mid_reply_shows_what_was_heard_and_what_stayed_unsaid(
-    config, memory
-):
+async def test_an_answer_cut_mid_reply_shows_what_was_heard_and_what_stayed_unsaid(config, memory):
     now = time.time()
     await memory.conversations.open("C-1", now - 60)
     await memory.turns.append(
@@ -245,15 +245,26 @@ async def test_an_unknown_owner_name_is_said(config, memory):
     ]
 
 
-async def test_the_session_prompt_holds_the_essay_the_prompt_the_body_and_the_home(
-    config, memory
-):
+async def test_the_session_prompt_holds_the_essay_the_prompt_the_body_and_the_home(config, memory):
     context = assembler(config, memory)
     text = (await context.session_prompt("responder-1", None, [])).path.read_text()
     assert text.startswith(context.constitution())
     assert text.rindex("## My body") < text.rindex("## Where I live")
     assert text.rstrip().endswith("I read anything in it myself.")
     assert "## This conversation so far" not in text
+
+
+async def test_the_session_prompt_holds_the_summary_where_the_prompt_places_it(config, memory):
+    text = (
+        await assembler(config, memory).session_prompt("responder-1", None, [])
+    ).path.read_text()
+    assert "- Reminders: lists and reminders." in text
+    assert "{tool_summary}" not in text
+
+
+def test_the_shipped_responder_prompt_places_the_summary_once():
+    prompt = (Path(__file__).parents[2] / "config" / "prompts" / "responder.md").read_text()
+    assert prompt.splitlines().count("{tool_summary}") == 1
 
 
 async def test_the_session_prompt_holds_the_memory_file_whole_after_the_home(config, memory):

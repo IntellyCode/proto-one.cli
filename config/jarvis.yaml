@@ -156,7 +156,7 @@ responder:
 
 automation:
   # Claude in Chrome for System 1; Chrome opens in the background on the first browser call and
-  # waits up to chrome_ready_s seconds for its extension.
+  # is ready when its paired extension is listed on the bridge, within chrome_ready_s seconds.
   chrome: false
   chrome_bundle: com.google.Chrome
   chrome_ready_s: 20.0

@@ -2,10 +2,23 @@ from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from claude_agent_sdk import tool
 
+from jarvis.mac.app_front_tools import AppFrontTools
+from jarvis.mac.books_tools import BooksTools
+from jarvis.mac.calendar_tools import CalendarTools
+from jarvis.mac.iwork_tools import IWorkTools
 from jarvis.mac.mac_tools import MacTools
+from jarvis.mac.mail_settings_tools import MailSettingsTools
+from jarvis.mac.mail_tools import MailTools
+from jarvis.mac.music_tools import MusicTools
+from jarvis.mac.reminders_tools import RemindersTools
+from jarvis.mac.safari_tools import SafariTools
 from jarvis.mac.screen_tools import ScreenTools
+from jarvis.mac.spotify_tools import SpotifyTools
+from jarvis.mac.terminal_tools import TerminalTools
+from jarvis.mac.whatsapp_tools import WhatsAppTools
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 
 
@@ -33,8 +46,9 @@ class FakeTyper:
 class FakeSet:
     """A tool set holding one tool per name, each answering its own name."""
 
-    def __init__(self, *names: str):
+    def __init__(self, *names: str, summary: str = ""):
         self._names = names
+        self.SUMMARY = summary
 
     def tools(self) -> list[Any]:
         """Returns a fresh tool per name."""
@@ -50,6 +64,35 @@ def _answer(name: str) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
 
 def screen(typer: FakeTyper) -> ScreenTools:
     return ScreenTools(SimpleNamespace(), SimpleNamespace(), typer, present, "the owner")
+
+
+def test_summary_lists_the_lines_of_the_sets_in_order_and_skips_empty_ones():
+    hands = MacTools(
+        [FakeSet(summary="Mail: mail."), FakeSet(summary=""), FakeSet(summary="Music: songs.")]
+    )
+    assert hands.summary() == ["- Mail: mail.", "- Music: songs."]
+
+
+@pytest.mark.parametrize(
+    "tool_set",
+    [
+        AppFrontTools,
+        BooksTools,
+        CalendarTools,
+        IWorkTools,
+        MailSettingsTools,
+        MailTools,
+        MusicTools,
+        RemindersTools,
+        SafariTools,
+        ScreenTools,
+        SpotifyTools,
+        TerminalTools,
+        WhatsAppTools,
+    ],
+)
+def test_every_tool_set_carries_a_summary_string(tool_set):
+    assert isinstance(tool_set.SUMMARY, str)
 
 
 def test_every_switch_off_serves_no_tool():
