@@ -162,7 +162,7 @@ def _hands(state: BrainState) -> Caption:
     cores = "\n".join(state.lit_titles)
     parts = []
     if state.working_count:
-        parts.append(f"working {state.working_count}" if state.working_count > 1 else "working")
+        parts.append("working")
     if state.asking:
         parts.append(f"asks {len(state.asking)}")
     word = " · ".join(parts)

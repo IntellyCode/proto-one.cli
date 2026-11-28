@@ -382,7 +382,7 @@ stored without one shows its name with spaces and a capital.
 The Tasks tab turns brass while an agent runs. In the
 Transcript an agent shows as its `agent_start` block, headed with its core and title, which turns to
 `Core N finished`, `asks`, `stopped` or `failed` as the agent proceeds. The status bar reads
-`working 2` while two agents run and `asks N` while N wait for an answer. Speech goes to Jarvis. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
+`working` while agents run and `asks N` while N wait for an answer. Speech goes to Jarvis. The prompt `❯` sits at the bottom. The Brain is a drawing of a chip whose
 blocks (performance cores, GPU, system cache, enclave, audio ADC and DAC, power manager) light up
 as the parts of Jarvis work; click the voice or ear block to open the Transcript. The ← and →
 keys move between views while the input line is empty, Esc moves between the input line and the

@@ -27,9 +27,8 @@ class StatusBar(Static):
     the owner speaks or pauses, `speaking` while audio plays, `typing` while a reply is written,
     `closing` during shutdown, `transcribing` while transcription mode is on and `quiet` otherwise,
     a muted microphone included. Slot 2 reads `thinking` while System 1 generates and no audio
-    plays. Slot 3 reads `working` while a tool runs or an agent runs without an open question,
-    with the count of those agents plus a running tool after it when above one (`working 2`); a
-    fourth word reads `asks N` while N agents wait for an answer. Three empty slots read `idle`
+    plays. Slot 3 reads `working` while a tool runs or an agent runs without an open question;
+    a fourth word reads `asks N` while N agents wait for an answer. Three empty slots read `idle`
     unless the microphone is muted, and slots 1 and 2 stay empty while the mind or the
     microphone loads. The
     right side carries the muted indicator, drawn in the faint engraving and the dim bold name of
@@ -58,7 +57,6 @@ class StatusBar(Static):
         """Redraws the bar for the monotonic time `now`."""
         state = self._state
         working = state.working_count > 0
-        counted = state.working_count > 1
         words = ("", "", "working" if working else "")
         if not loading(state.systems):
             words = slots(
@@ -75,7 +73,6 @@ class StatusBar(Static):
         words = tuple(w for w in words if not (w == "idle" and state.asking))
         words = (*words, "asks" if state.asking else "")
         labels = {
-            "working": f"working {state.working_count}" if counted else "working",
             "asks": f"asks {len(state.asking)}",
         }
         self.word = SEPARATOR.join(labels.get(word, word) for word in words if word)

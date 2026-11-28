@@ -530,7 +530,7 @@ async def test_working_counts_the_running_agents():
         assert app.bar.word.endswith("working")
         bus.publish(AgentChanged(ts=TS, agent_id="a", core=1, status="running", running_count=2))
         await settle(pilot)
-        assert app.bar.word.endswith("working 2")
+        assert app.bar.word.endswith("working")
         bus.publish(AgentChanged(ts=TS, agent_id="a", core=1, status="idle", running_count=0))
         await settle(pilot)
         assert "working" not in app.bar.word
