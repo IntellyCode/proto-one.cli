@@ -16,11 +16,14 @@ from jarvis.audio.duplex_child import (
     DAC,
     FRAME_RECORD,
     GAP,
+    IN_LATENCY,
     INPUT_OVERFLOW,
     INPUT_UNDERFLOW,
     LATE,
+    OUT_LATENCY,
     OVERRUN,
     PLAY_RATE,
+    SWAP,
     UNDERFLOW,
 )
 from jarvis.audio.duplex_handle import DuplexHandle
@@ -34,6 +37,7 @@ from jarvis.helpers.sample_ring import SampleRing
 
 MIC_BLOCK = 512
 GC_PAUSE_S = 0.005
+LATENCY_LOG_S = 1.0
 ANOMALIES = 512
 LEAD_S = 0.1
 PLAY_RING = PLAY_RATE
@@ -77,6 +81,12 @@ class DuplexAudio:
     helper continues at the rings' positions, so at most the samples in flight are lost,
     playback resumes from the ring and the canceller re-adapts; dropouts count on across runs.
     The third crash within a minute leaves the helper stopped and calls `on_failed(text)`.
+
+    The helper's `SWAP` anomaly (its canceller renewed at the first reply after an audio slip)
+    logs INFO. Its `IN_LATENCY` and `OUT_LATENCY` anomalies (the stream's input and output
+    latency in milliseconds, NaN for an unknown side) update the latest pair, and one INFO line
+    `Audio latency: input {a} ms, output {b} ms` logs per pump when none logged in the last
+    `LATENCY_LOG_S` seconds (an unknown side prints `?`).
 
     The helper records timing anomalies in a ring and this class keeps them in a bounded buffer
     of `(kind, wall time, milliseconds, generation)` tuples: `dac` when `outputBufferDacTime`
@@ -134,6 +144,8 @@ class DuplexAudio:
         self._readies = 0
         self._offset = 0
         self._dropouts = 0
+        self._latency: dict[int, float] = {}
+        self._latency_logged: float | None = None
         self._spans = EchoSpans(dump, self._flush_timing)
 
     def output_stream(self, **kwargs: Any) -> DuplexHandle:
@@ -246,13 +258,21 @@ class DuplexAudio:
 
     def _pump(self) -> None:
         play_ring, frame_ring, anomaly_ring = self._rings
+        latency_seen = False
         for kind, wall, ms in anomaly_ring.read(ANOMALY_RING).tolist():
             if kind == UNDERFLOW:
                 logger.warning("Speaker underflow")
             elif kind == CLOCKS:
                 logger.info("Separate audio streams: their clocks differ by {:.1f} ms", ms)
+            elif kind == SWAP:
+                logger.info("Echo canceller renewed at the start of a reply after an audio slip")
+            elif kind in (IN_LATENCY, OUT_LATENCY):
+                self._latency[kind] = ms
+                latency_seen = True
             else:
                 self._anomalies.append((KINDS[kind], wall, ms, 0))
+        if latency_seen:
+            self._log_latency()
         records = frame_ring.read(FRAME_RING)
         if len(records):
             near = records["near"].reshape(-1)
@@ -271,6 +291,15 @@ class DuplexAudio:
             else:
                 play(self._block, len(self._block), None, sd.CallbackFlags())
             play_ring.write(self._block[:, 0])
+
+    def _log_latency(self) -> None:
+        now = self._clock()
+        if self._latency_logged is not None and now - self._latency_logged < LATENCY_LOG_S:
+            return
+        self._latency_logged = now
+        sides = [self._latency.get(kind, float("nan")) for kind in (IN_LATENCY, OUT_LATENCY)]
+        text = [f"{ms:.1f} ms" if ms == ms else "?" for ms in sides]
+        logger.info("Audio latency: input {}, output {}", *text)
 
     def _gc_hook(self, phase: str, info: dict[str, int]) -> None:
         if phase == "start":

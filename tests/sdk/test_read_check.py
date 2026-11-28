@@ -1,6 +1,9 @@
 import os
 
+from jarvis.config.access_config import AccessConfig
+from jarvis.config.paths_config import PathsConfig
 from jarvis.sdk.read_check import ReadCheck
+from jarvis.sdk.worker_policy import WorkerPolicy
 
 
 async def test_a_file_inside_a_read_root_is_readable(tmp_path):
@@ -65,3 +68,23 @@ async def test_a_check_with_the_root_as_write_root_writes_inside_it_and_nowhere_
 async def test_a_check_without_write_roots_refuses_every_write(tmp_path):
     check = ReadCheck([tmp_path], [], tmp_path)
     assert await check.write_reason(str(tmp_path / "a.md")) is not None
+
+
+async def test_the_data_folder_is_closed_except_its_workspace(tmp_path):
+    root = tmp_path / "root"
+    data = tmp_path / "data"
+    root.mkdir()
+    (data / "memory").mkdir(parents=True)
+    (data / "workspace").mkdir()
+    for name in ("jarvis.db", "memory/MEMORY.md", "workspace/a.md"):
+        (data / name).write_text("x")
+    paths = PathsConfig(
+        data_dir=data, models_dir=tmp_path / "m", config_dir=tmp_path / "c", wiki_dir=root
+    )
+    deny = WorkerPolicy(AccessConfig(deny_read=[]), paths, tmp_path).deny()
+    check = ReadCheck([root, paths.workspace_dir], deny, tmp_path, [root, paths.workspace_dir])
+    assert await check.reason(str(data / "workspace" / "a.md")) is None
+    assert await check.write_reason(str(data / "workspace" / "a.md")) is None
+    assert "closed to every session" in await check.reason(str(data / "jarvis.db"))
+    assert "closed to every session" in await check.reason(str(data / "memory" / "MEMORY.md"))
+    assert await check.reason(str(data)) is not None

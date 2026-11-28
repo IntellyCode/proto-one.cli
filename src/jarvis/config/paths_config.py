@@ -15,10 +15,16 @@ class PathsConfig(BaseModel):
 
     Every path is absolute after validation: a relative path resolves against the project folder.
     `wiki_dir` takes `~` for the home folder and is the root folder Jarvis reads anywhere in;
-    the heartbeat finds the wikis inside it on its own.
+    the heartbeat finds the wikis inside it on its own. `workspace_dir` is the folder where Jarvis
+    keeps what it makes, `data_dir/workspace`.
     """
 
     data_dir: AbsolutePath
     models_dir: AbsolutePath
     config_dir: AbsolutePath
     wiki_dir: HomePath
+
+    @property
+    def workspace_dir(self) -> Path:
+        """The folder where Jarvis keeps what it makes."""
+        return self.data_dir / "workspace"

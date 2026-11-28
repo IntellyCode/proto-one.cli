@@ -346,12 +346,14 @@ class SafariTools:
     `safari_upload` reads a file once `readable` returns None for its path.
     Page text, page source and JavaScript answers end at their character caps, the tab list at
     `TAB_CAP` tabs.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Safari: your own window with tabs, page text, links, find, bookmarks, clicks, "
         "forms, uploads and scripts."
     )
+    JUDGED: frozenset[str] = frozenset({"safari_js", "safari_click", "safari_submit"})
 
     def __init__(
         self,

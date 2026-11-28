@@ -135,12 +135,14 @@ class WhatsAppTools:
     opened and scrolled and calls start at once; `whatsapp_send` and `whatsapp_send_file` stage
     their send through `approval`: a call without `confirm` answers the preview and a code, a
     call with the code sends. `whatsapp_send_file` reads the file's real path through `readable`.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "WhatsApp: find and open chats, read and scroll them, send messages and files, "
         "start calls."
     )
+    JUDGED: frozenset[str] = frozenset({"whatsapp_send", "whatsapp_send_file", "whatsapp_call"})
 
     def __init__(
         self,

@@ -506,12 +506,14 @@ class IWorkTools:
     document class, and every media file they place passes `readable`. A slideshow belongs to
     the caller, named by `task()`, that started it: only that caller moves or stops it, and its
     close of the deck or `end(task_id)` stops it. Reads end at `guard` characters.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Pages, Keynote and Numbers: list, read, create, save, export, close and delete "
         "documents."
     )
+    JUDGED: frozenset[str] = frozenset({"iwork_delete"})
 
     def __init__(
         self,

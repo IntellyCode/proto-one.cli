@@ -97,9 +97,11 @@ class SpotifyTools:
 
     `tools()` returns a fresh list of every Spotify tool; each answers with the player's
     state after the change.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = "Spotify: now playing, playback control, volume, and playing a track or playlist."
+    JUDGED: frozenset[str] = frozenset()
 
     def __init__(self, player: PlayerRemote, remote: SpotifyRemote):
         self._player = player

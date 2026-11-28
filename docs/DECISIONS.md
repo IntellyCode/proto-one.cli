@@ -7825,3 +7825,109 @@ line against it, and lists a rule that holds for any owner as `brief: <rule>` in
 between the three prompt files and the memory file (plans/r13c_prompts/MAPPING.md). Turns logged
 after 2026-11-28 are the new baseline for reading corrections; the owner's live memory file before
 the rework is `data/memory/MEMORY.pre-r13c.md`.
+
+## D-526 Jarvis's one-way tools reach the permission classifier
+
+**Status:** accepted, 2026-11-28.
+
+**Decision:** which Jarvis tools Claude Code's auto-mode classifier judges for System 1.
+
+**Chosen option:** each tool set declares `JUDGED`, beside its `SUMMARY`; `MacTools.judged()`
+and `SessionTools.JUDGED` make System 1's set, `JarvisTools.judged` lists it, and
+`ClientFactory` leaves those names out of `allowed_tools` under `claude.permissions: auto`. Under
+`safe` every Jarvis tool stays allowed. Agents keep their tools and the `SEND_TOOLS` fence. The
+approval matrix:
+
+| Act | Tools | Gate |
+|---|---|---|
+| Read, look, search; Jarvis's own state | every read tool, `mute`, `reload`, agents, intentions, `lexicon_correct`, `owner_name`, `off_record`, `transcribe`, `watch_session` | pre-approved |
+| Bounded creates and edits, typing | adds, edits, marks, moves, playback, `type_text`, `copy_text`, `safari_fill`, `safari_upload`, `safari_open`, `safari_navigate`, iWork edits | pre-approved |
+| Arbitrary code | `terminal_run`, `terminal_type`, `safari_js` | classifier |
+| Mail, WhatsApp, Safari sends | `mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`, `safari_submit`, `safari_click` | read-back with code, then classifier |
+| Session messages | `message_session`, `interrupt_session` | classifier |
+| Calls | `whatsapp_call` | classifier |
+| Deletes | `mail_delete`, `mail_mailbox_delete`, `mail_discard`, `mail_settings`, `calendar_delete`, `calendar_remove`, `reminder_delete`, `reminders_list_delete`, `iwork_delete`, `music_playlist_delete`, `music_playlist_remove` | classifier, no read-back |
+
+**Reason:** one-way acts reach the classifier, which reads the conversation and also stops a
+model that replays a send's confirmation code without the owner's yes; reversible acts stay fast.
+The read-back serves the sends whose words leave in the owner's name (mail, WhatsApp, Safari); a
+delete the owner names runs at once. The classifier's handling of an MCP tool outside
+`allowed_tools` was checked with the bundled CLI (cc_version 2.1.319) through a scripted local
+proxy, no model call (research/notes/r13d_approval.md).
+
+## D-527 Messages to the owner's Claude Code sessions go at once
+
+**Status:** accepted, 2026-11-28.
+
+**Decision:** how `message_session` and `interrupt_session` reach a session.
+
+**Chosen option:** each call writes the message at once; the read-back, `OwnerTurn`,
+`Confirmation`, `Responder.answering` and `sessions.approval_s` leave. `responder.md` states that
+a session message goes at once and that a send runs on the owner's own words.
+
+**Reason:** the owner's sessions are his own tools beside him; the classifier (D-526) judges each
+message, and the prompt carries the rule of his words.
+
+## D-528 Jarvis keeps what it makes in its workspace
+
+**Status:** accepted, 2026-11-28.
+
+**Decision:** where Jarvis's sessions write files of their own.
+
+**Chosen option:** `<data_dir>/workspace/` (`PathsConfig.workspace_dir`), created at startup, is a
+read root of System 1, the agents and the Mac tools in both modes and a write root under `auto`.
+`WorkerPolicy.deny()` closes the rest of the data folder by one pattern pair per entry directly
+inside it other than `workspace`, both spellings, read at each call; the settings file and
+`FolderPolicyHook` take the same list. `Preflight.write_locations` lists the workspace folder.
+Body facts say "I keep what I make in my workspace, ..." under `auto`.
+
+**Reason:** Claude Code's deny rules win over allow rules and a `!` carve-out reaches no `//`
+rule (permissions documentation, "Read and Edit"), so the open folder is expressed by denying its
+siblings. The settings file holds the per-entry pairs and no rule for the bare data folder, which
+the CLI reads as the folder and everything in it. Measured with the bundled CLI and the scripted
+proxy (research/notes/r13d_approval.md): Read and a Bash write inside `workspace` pass; Read, `cat`
+and a redirect into `memory` and `cat` of `jarvis.db` are denied; an entry created after the
+settings file stays open to the CLI until the next session start.
+
+## D-529 The echo canceller renews at the first reply after an audio slip
+
+**Status:** accepted, 2026-11-28.
+
+**Decision:** how the helper's AEC3 recovers when the audio clocks slip.
+
+**Chosen option:** an input overflow or underflow, a DAC step or a late callback marks the
+canceller stale and logs the stream's input and output latency (one INFO line per burst, and at
+open). At the first played block of the next reply (non-zero playback after `GAP_S` of zeros)
+with the mark set, `EchoReset` swaps in a spare canceller built off the callback, logs one INFO
+line and builds the next spare; at most one swap per reply.
+
+**Reason:** call apps slip the audio clocks (the echo lag moves from 150 ms to 170-177 ms) and
+duck Jarvis's echo; the adapted canceller then removed 2 dB, a fresh one at the span start 33-36
+dB in the first 0.65 s (dumps of 2026-11-28 17:23 and 18:52-18:53). A spare builds in 0.15 ms and
+swaps in 0.1 us, so speech waits on nothing. The offline replay (research/notes/r13d_echo.md)
+shows each swap on a span's first non-zero block and the swapped span at 33.4 dB; `GAP_S` lives
+in `echo_reset.py` so the helper process imports no logging module.
+
+## D-530 The occasional doubled ". " of transcription comes from the receiving box
+
+**Status:** accepted, 2026-11-28. Follows D-525.
+
+**Decision:** whether Jarvis's transcription changes for the doubled full stop.
+
+**Chosen option:** left as it is.
+
+**Reason:** Jarvis's logged paste lengths sum to the message minus exactly those two characters, at
+a paste that begins with ". " (5 occurrences, 1 of 9 such pastes in one message); the input box
+that receives the paste doubles it.
+
+## D-531 Pocket TTS heteronyms vary from run to run
+
+**Status:** accepted, 2026-11-28.
+
+**Decision:** whether Jarvis corrects heteronym readings of Pocket TTS.
+
+**Chosen option:** left as it is.
+
+**Reason:** Pocket TTS reads graphemes with no G2P and samples at temperature 0.3, so heteronyms
+vary: "live today" read /laɪv/ in 22 of 24 runs and /lɪv/ in 2; "We live in Munich" /lɪv/ in 12
+of 12.

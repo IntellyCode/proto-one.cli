@@ -1,6 +1,7 @@
 import gc
 import sys
 import traceback
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -8,6 +9,7 @@ import sounddevice as sd
 
 from jarvis.audio.duplex_child import ANOMALY_RECORD, FRAME_RECORD, PLAY_RATE, DuplexChild
 from jarvis.audio.echo_canceller import RATE, EchoCanceller
+from jarvis.audio.echo_reset import EchoReset
 from jarvis.audio.stream_guard import StreamGuard
 from jarvis.audio.two_stream_child import TwoStreamChild
 from jarvis.helpers.helper_channel import HelperChannel
@@ -21,9 +23,11 @@ def main() -> None:
 
     The spec names the three rings (`play`, `frames`, `anomalies`, each with its capacity), the
     devices, the blocksize, the duplex stream's `latency`, `echo_cancel`, `noise_suppression` and
-    the wake descriptor. The helper attaches the rings, builds one `EchoCanceller`, and opens one
+    the wake descriptor. The helper attaches the rings and opens one
     duplex `sounddevice.Stream` at 24 kHz on a `DuplexChild` behind a `StreamGuard`, reporting
-    ready with mode `duplex`. When PortAudio refuses the duplex stream, it opens an output stream
+    ready with mode `duplex`. Each child runs on its own `EchoReset`, which holds the live
+    `EchoCanceller` and a spare built ahead of time, and renews the canceller at the first
+    reply after an audio slip. When PortAudio refuses the duplex stream, it opens an output stream
     at 24 kHz and an input stream at 16 kHz on a `TwoStreamChild`, each behind its own guard, and
     reports ready with mode `separate` and the duplex error as `reason`; when PortAudio refuses
     those too, it reports `failed` with both errors and exits 1. Then it freezes and disables the
@@ -41,15 +45,12 @@ def main() -> None:
                 ("anomalies", ANOMALY_RECORD),
             )
         )
-        canceller = EchoCanceller(spec["noise_suppression"], spec["echo_cancel"])
         try:
-            guards, streams = _open_duplex(spec, play, frames, anomalies, canceller, channel)
+            guards, streams = _open_duplex(spec, play, frames, anomalies, channel)
             channel.ready(mode="duplex")
         except (sd.PortAudioError, ValueError) as duplex_error:
             try:
-                guards, streams = _open_separate(
-                    spec, play, frames, anomalies, canceller, channel
-                )
+                guards, streams = _open_separate(spec, play, frames, anomalies, channel)
             except (sd.PortAudioError, ValueError) as separate_error:
                 channel.failed(
                     f"duplex stream: {duplex_error}; separate streams: {separate_error}"
@@ -70,15 +71,20 @@ def main() -> None:
         sys.exit(1)
 
 
+def _echo(spec: dict[str, Any], rate: int, on_swap: Callable[[], None]) -> EchoReset:
+    noise_suppression, echo_cancel = spec["noise_suppression"], spec["echo_cancel"]
+    return EchoReset(lambda: EchoCanceller(noise_suppression, echo_cancel), rate, on_swap)
+
+
 def _open_duplex(
     spec: dict[str, Any],
     play: SampleRing,
     frames: SampleRing,
     anomalies: SampleRing,
-    canceller: EchoCanceller,
     channel: HelperChannel,
 ) -> tuple[list[StreamGuard], list[Any]]:
-    child = DuplexChild(play, frames, anomalies, canceller, channel.wake)
+    echo = _echo(spec, PLAY_RATE, lambda: child.swapped())
+    child = DuplexChild(play, frames, anomalies, echo, channel.wake)
     guard = StreamGuard(child.callback, channel.error)
     options: dict[str, Any] = {}
     if spec["latency"] is not None:
@@ -107,10 +113,10 @@ def _open_separate(
     play: SampleRing,
     frames: SampleRing,
     anomalies: SampleRing,
-    canceller: EchoCanceller,
     channel: HelperChannel,
 ) -> tuple[list[StreamGuard], list[Any]]:
-    child = TwoStreamChild(play, frames, anomalies, canceller, channel.wake)
+    echo = _echo(spec, RATE, lambda: child.swapped())
+    child = TwoStreamChild(play, frames, anomalies, echo, channel.wake)
     speaker = StreamGuard(child.play_callback, channel.error)
     microphone = StreamGuard(child.hear_callback, channel.error)
     output = sd.OutputStream(

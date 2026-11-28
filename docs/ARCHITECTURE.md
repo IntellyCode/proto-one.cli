@@ -31,9 +31,10 @@ The local, sub-second layer follows every turn: Silero VAD, Smart Turn, the end-
 backchannel guard and the barge-in detector, whose `ForegroundGate` admits speech over playback
 that stands above the room's floor by `audio.foreground_margin_db`. System 1's `jarvis` tools (the
 Mac apps, the screen, transcription, `mute`, `reload`, the intentions and the Claude Code session
-tools) load on demand through `ToolSearch` when `responder.tool_search` is on. Every tool runs at
-once; a send stages with its full read-back in the tool result and runs on the owner's next yes
-(3.29). A finished Claude Code session reaches System 1 as an interjection when the floor is free.
+tools) load on demand through `ToolSearch` when `responder.tool_search` is on. Under `auto`, the
+arbitrary-action, send, delete, call and click tools reach Claude Code's classifier and the rest
+are pre-approved; mail, WhatsApp and Safari sends stage with their full read-back in the tool
+result and run on the owner's next yes, and every other tool runs at once (3.29). A finished Claude Code session reaches System 1 as an interjection when the floor is free.
 
 Every prompt follows one paradigm (`config/prompts/paradigm.md`, section 3.21): lines of the shape
 `[tag]: text`, the owner's speech named by his label, and signal tags for what the parts of Jarvis
@@ -187,7 +188,7 @@ blocksize, the latency, `echo_cancel` and `noise_suppression`. The helper opens 
 input stream (`TwoStreamChild`) and `ready(mode="separate", reason=...)`. Both modes write the same
 frame and anomaly records, so the main process has one audio path. The rings outlive a restart:
 the new helper attaches the same segments and continues at their positions, so a crash loses at
-most the samples in flight, playback resumes from the ring and AEC3 re-adapts. A stopped audio
+most the samples in flight, playback resumes from the ring and AEC3 re-adapts (a fresh canceller starts with each helper). A stopped audio
 helper reports the `microphone` system failed. The audio helper imports numpy, `soxr`,
 `sounddevice` and `livekit.rtc` (about 52 MB peak at import, 60 MB with the canceller built).
 
@@ -223,7 +224,11 @@ frame records and the timing anomalies, and the player's callback runs in the ma
 block, resamples it and the microphone block to 16 kHz, and passes each 10 ms frame with the
 block played in the same callback through one livekit module (`EchoCanceller`: AEC3 set by
 `audio.echo_cancel`, the high-pass filter, noise suppression set by `audio.noise_suppression`
-(off), delay estimated by AEC3) that lives for the run. Devices that refuse a shared stream get
+(off), delay estimated by AEC3) held by an `EchoReset`: the live canceller plus a spare built ahead of
+time by a daemon thread. An input overflow or underflow, a DAC step or a late callback marks the
+live canceller stale; at the first played block of the next reply (non-zero playback after `GAP_S`,
+1.5 s, of zeros) the callback assigns the spare, once per reply, and the thread builds the next one.
+The helper also logs the stream's input and output latency at open and at each slip. Devices that refuse a shared stream get
 separate streams in the same helper (`TwoStreamChild`), aligned by PortAudio's
 `outputBufferDacTime` and `inputBufferAdcTime` through a `PlaybackReference`. While a lane plays, `HalfDuplex` calls `SpeechInput.set_echo_listening(True)`, which
 runs the cleaned blocks through the ordinary path (VAD, hysteresis, transcriber) with the VAD state cleared, and speech that passes `ForegroundGate` once `audio.barge_in_ms` (300) of speech has accumulated within one second makes `SpeechInput` publish `VoiceBargeIn`
@@ -1031,10 +1036,6 @@ class TaskAdmission:                   # task_admission.py; the folder and write
     def __init__(self, root: Path, trusted: list[Path], auto: bool): ...
     def admit(self, cwd: str | None, writes: list[str], owner: bool) -> tuple[str | None, list[str], str | None]: ...
 
-class OwnerTurn:                       # owner_turn.py; whether a turn is the owner's own
-    def __init__(self, turns: TurnLog, speakers: SpeakerRuns | None): ...
-    async def holds(self, turn_id: str | None) -> bool: ...
-
 class SendApproval:                    # mac/send_approval.py; the two-step check of the send tools
     def __init__(self, ttl_s: float = CODE_TTL_S, clock: Callable[[], float] = time.monotonic): ...
     async def send(self, tool: str, args: dict[str, Any], preview: str,
@@ -1071,7 +1072,7 @@ class TaskOrigin(BaseModel):            # task_origin.py; where a task request c
     conversation_id: str | None; origin_turn_id: str | None; requester_turn_id: str | None
 
 class TaskTools:                       # task_tools.py; the task tools both selves serve
-    def __init__(self, tasks: TaskPort, admission: TaskAdmission, owner: OwnerTurn,
+    def __init__(self, tasks: TaskPort, admission: TaskAdmission,
                  origin: Callable[[], Awaitable[TaskOrigin]],
                  started_by: Literal["quick", "reflection"], owner_label: str,
                  clock: Callable[[], float] = time.time): ...
@@ -1199,8 +1200,7 @@ tools of `places`, `intentions`, `night`, `findings`, `CuriosityTools`' `direct_
 `pause_reading`, and `SelfTools`' `reload` and `shut_down`; `tools` returns a fresh list per
 consumer. `recall_about(person)` returns what memory holds about a person, one `<kind> <id>: <text>`
 line each, through `Retriever.about` and the privacy gate. `forget`, `restore_memory`,
-`correct_memory`, `unpin` and `off_record` check `OwnerTurn.holds` on the asking turn and return
-their result lines; `off_record` marks the asking turn off the record as it switches the span, and
+`correct_memory`, `unpin` and `off_record` return their result lines; `off_record` marks the asking turn off the record as it switches the span, and
 with `earlier` it marks the person's turn before that one and Jarvis's reply to it too (D-244);
 `trace(claim)` asks `Provenance` for the sources of a belief, publishes
 `TraceShown` and returns the lines. `DayLines.lines` builds the first turn's `[Last time]`,
@@ -1567,7 +1567,7 @@ class WorkerPolicy:                    # worker_policy.py; the session's setting
     def trusted(self) -> list[Path]: ...                    # the Jarvis repository, then the trusted folders
     def jarvis_roots(self) -> list[Path]: ...
     def write(self, name: str, writes: bool, jarvis: bool = False) -> Path: ...
-    # permissions.deny from access.deny_read with the data folder, the Bash denies, and the
+    # permissions.deny from access.deny_read with every data entry but workspace, the Bash denies, and the
     # sandbox key when WORKER_SANDBOX is on (D-275)
 
 class RunSink(Protocol):               # run_sink.py; implemented by memory.SdkRunLog
@@ -1625,7 +1625,11 @@ that id; `resume=<session_id>` reopens it; `replay=True` adds `replay-user-messa
 echoes each query when it takes it up (D-170). An option set with `read_roots` carries
 `FolderPolicyHook` on `Read|Glob|Grep|Write|Edit|NotebookEdit`, `settings` names the session's
 deny-rule file and `add_dirs` carries `write_roots`; `loop_guard=True` adds `RepeatBreakerHook`.
-With `claude.permissions` `auto`, the `worker` role opens with `permission_mode="auto"`, an empty
+With `claude.permissions` `auto`, the `responder` role opens with `permission_mode="auto"` and an
+`allowed_tools` of the read built-ins plus `mcp__jarvis__<name>` for each MCP tool outside
+`judged_tools`; the judged names (`MacTools.judged()` with `SessionTools.JUDGED`, listed by
+`JarvisTools.judged`) stay out of it, so the permission classifier judges each call of them. The
+`worker` role opens with `permission_mode="auto"`, an empty
 `disallowed_tools` for a writing task, the four mutating built-ins in `disallowed_tools` for a
 read-only task, the web tools in `tools` so each call reaches the classifier, and
 `setting_sources=["project"]` with an `env` that leaves `CLAUDE_CODE_DISABLE_CLAUDE_MDS` unset in a
@@ -2655,8 +2659,8 @@ appears in the read-back reports the characters typed.
 
 The owner rule. `TaskPresence.absence()` reads the record of the running task through `CURRENT`,
 matches the record's `conversation_id` against the open conversation from
-`parts.clock.conversation_id`, and asks `OwnerTurn.present` whether that conversation's latest
-user turn is the owner's own and ended within `automation.screen_presence_s` seconds. The look, the
+`parts.clock.conversation_id`, and checks that the conversation's latest
+user turn ended within `automation.screen_presence_s` seconds. The look, the
 typing and the copy run while `absence()` returns an empty string; every other answer is `ABSENT`,
 the one clause that names the three conditions. System 1's `copy_text` comes from the screen set's
 `quick_tools()`, whose clipboard copy runs on System 1's own owner check. A task with `screen` or

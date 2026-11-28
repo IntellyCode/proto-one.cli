@@ -196,8 +196,7 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
 - "Tell the session in my website folder to run the tests." The message runs after the
   session's current turn, and Jarvis tells you when the session replies. A session with
   background agents or commands still running gets a second notice when all its work is done.
-  A message you asked for goes out at once. A message Jarvis sends on his own initiative is read
-  back to you first and goes out after your yes.
+  Every message goes out at once.
 - "Tell me when that session is done." Jarvis watches any session, whoever started its turn, and
   says so once when the session turns idle, when it closes, or that it finished without a reply.
 - "What did that session last say?" Jarvis reads the session's latest message; a count and an
@@ -416,10 +415,15 @@ permission mode `auto`:
 - `claude.permissions: safe`, the default, makes every part of Jarvis read-only.
 - `claude.permissions: auto` lets Jarvis write wherever he reads.
 
+**His workspace.** Jarvis keeps what he makes in `data/workspace/`, readable always and writable
+under `auto`. The rest of `data/` stays closed to him.
+
 **What waits for your yes.** Every send: emails, WhatsApp messages and files, and Safari form
 submits. Jarvis shows you the send in full, with its recipient, account, subject, text and attachments.
 Your yes, typed or spoken, makes him call the tool again with its one-time code, and the send
-goes out; the code lapses after 10 minutes. Every other step, deletes included, runs when you ask for it.
+goes out; the code lapses after 10 minutes. Under `claude.permissions: auto`, Claude Code's permission
+check judges each terminal command, page script, page click, send, delete and call before it runs,
+and an act it declines comes back to Jarvis with its reason. Every other step runs when you ask for it.
 
 **What stays on your Mac.** Hearing, speech and the turn log's search run on the Mac. The log and
 his state live in the `data/` folder inside `jarvis`. What he thinks and says goes through Claude

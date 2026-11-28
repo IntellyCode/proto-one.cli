@@ -310,12 +310,14 @@ class MusicTools:
     `tools()` returns a fresh list of every Music tool. Every tool runs at once;
     `music_playlist_remove` and `music_playlist_delete` resolve the item and answer with a line
     naming what left.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Apple Music: now playing, playback control, search, playlists and their tracks, "
         "ratings, AirPlay and the equaliser."
     )
+    JUDGED: frozenset[str] = frozenset({"music_playlist_delete", "music_playlist_remove"})
 
     def __init__(
         self,

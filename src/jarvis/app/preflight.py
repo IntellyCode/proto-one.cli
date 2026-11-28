@@ -136,6 +136,7 @@ class Preflight:
             "database WAL file": data_dir / "jarvis.db-wal",
             "database shared-memory file": data_dir / "jarvis.db-shm",
             "backups directory": data_dir / "backups",
+            "workspace directory": config.paths.workspace_dir,
             "personality directory": data_dir / "personality",
             "traits file": data_dir / "personality" / "traits.md",
             "agents directory": data_dir / "agents",

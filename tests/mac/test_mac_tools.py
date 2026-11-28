@@ -1,6 +1,8 @@
+import inspect
 from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from claude_agent_sdk import tool
@@ -46,9 +48,10 @@ class FakeTyper:
 class FakeSet:
     """A tool set holding one tool per name, each answering its own name."""
 
-    def __init__(self, *names: str, summary: str = ""):
+    def __init__(self, *names: str, summary: str = "", judged: tuple[str, ...] = ()):
         self._names = names
         self.SUMMARY = summary
+        self.JUDGED = frozenset(judged)
 
     def tools(self) -> list[Any]:
         """Returns a fresh tool per name."""
@@ -73,26 +76,69 @@ def test_summary_lists_the_lines_of_the_sets_in_order_and_skips_empty_ones():
     assert hands.summary() == ["- Mail: mail.", "- Music: songs."]
 
 
-@pytest.mark.parametrize(
-    "tool_set",
-    [
-        AppFrontTools,
-        BooksTools,
-        CalendarTools,
-        IWorkTools,
-        MailSettingsTools,
-        MailTools,
-        MusicTools,
-        RemindersTools,
-        SafariTools,
-        ScreenTools,
-        SpotifyTools,
-        TerminalTools,
-        WhatsAppTools,
-    ],
-)
+TOOL_SETS = [
+    AppFrontTools,
+    BooksTools,
+    CalendarTools,
+    IWorkTools,
+    MailSettingsTools,
+    MailTools,
+    MusicTools,
+    RemindersTools,
+    SafariTools,
+    ScreenTools,
+    SpotifyTools,
+    TerminalTools,
+    WhatsAppTools,
+]
+
+
+@pytest.mark.parametrize("tool_set", TOOL_SETS)
 def test_every_tool_set_carries_a_summary_string(tool_set):
     assert isinstance(tool_set.SUMMARY, str)
+
+
+@pytest.mark.parametrize("tool_set", TOOL_SETS)
+def test_every_judged_name_is_a_tool_of_its_set(tool_set):
+    parameters = inspect.signature(tool_set).parameters
+    hands = tool_set(**{name: MagicMock() for name in parameters})
+    served = {definition.name for definition in hands.tools()}
+    assert tool_set.JUDGED <= served
+
+
+def test_the_judged_tools_are_the_deletes_the_sends_the_calls_and_the_code_runners():
+    judged = frozenset().union(*(tool_set.JUDGED for tool_set in TOOL_SETS))
+    assert judged == {
+        "terminal_run",
+        "terminal_type",
+        "safari_js",
+        "safari_click",
+        "safari_submit",
+        "mail_send",
+        "mail_redirect",
+        "mail_delete",
+        "mail_mailbox_delete",
+        "mail_discard",
+        "mail_settings",
+        "whatsapp_send",
+        "whatsapp_send_file",
+        "whatsapp_call",
+        "calendar_delete",
+        "calendar_remove",
+        "reminder_delete",
+        "reminders_list_delete",
+        "iwork_delete",
+        "music_playlist_delete",
+        "music_playlist_remove",
+    }
+
+
+def test_judged_is_the_union_of_the_judged_names_of_the_sets():
+    hands = MacTools(
+        [FakeSet("a", "b", judged=("b",)), FakeSet("c", judged=("c",)), FakeSet("d")]
+    )
+    assert hands.judged() == {"b", "c"}
+    assert MacTools([]).judged() == frozenset()
 
 
 def test_every_switch_off_serves_no_tool():

@@ -121,12 +121,14 @@ class BooksTools:
     `file` before it is read. Every database and book file opens once `readable` returns None for
     its path, the read rules every file tool follows; any other answer is the tool's reply. Book
     text ends at `guard` characters, `quartz` reads PDFs.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Apple Books: search the library, read the contents, the text and the highlights "
         "and notes of a book."
     )
+    JUDGED: frozenset[str] = frozenset()
 
     def __init__(
         self,

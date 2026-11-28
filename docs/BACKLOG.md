@@ -53,9 +53,9 @@ C5. **A DeepSeek tool (plugin, off by default).** DeepSeek is a tool Jarvis can 
     The tool starts a Claude Code CLI session pointed at DeepSeek's Anthropic-compatible API
     through per-session environment variables, after a short probe of which CLI features behave
     the same. Denis (2026-11-13).
-C6. **A guest's words after a read-back.** A guest's words first after a read-back hold the
-    action until System 1 drops it or `approval_s` (600 s) ends it, and the owner's later yes
-    meets the "another voice" reply.
+C6. **A guest's words after a read-back.** A guest's words first after a mail, WhatsApp or Safari
+    read-back leave the staged send waiting until System 1 drops it or its code's `CODE_TTL_S`
+    (600 s) ends it.
 C7. **The gate's kept turns off the record.** Off the record the gate reads kept turns alone, so a
     read-back's action expires.
 C8. **Full Disk Access for Mail search.** Full Disk Access makes Mail search faster; the owner's

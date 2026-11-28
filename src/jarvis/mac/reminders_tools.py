@@ -406,12 +406,14 @@ class RemindersTools:
     Reading tools return one reminder per line, `id:<id>` first. Acting tools, deletes
     included, call the book with the arguments they take and run at once; each delete logs what
     it deletes.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Reminders: lists, open and completed reminders; add, edit, flag, complete and "
         "delete reminders and lists."
     )
+    JUDGED: frozenset[str] = frozenset({"reminder_delete", "reminders_list_delete"})
 
     def __init__(
         self,

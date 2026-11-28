@@ -101,7 +101,7 @@ class Agents:
             mac_tools,
             self.ask,
             self._folders,
-            paths.wiki_dir,
+            [paths.wiki_dir, paths.workspace_dir],
             write_roots,
         )
         self._history = AgentHistory(owner, assistant, self._folders)

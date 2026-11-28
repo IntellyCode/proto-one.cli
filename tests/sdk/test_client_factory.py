@@ -129,6 +129,25 @@ def test_an_auto_responder_allows_the_read_tools_and_the_jarvis_tools_alone():
     assert options.disallowed_tools == [*MUTATING, *LONG_WORK_TOOLS]
 
 
+def test_an_auto_responder_leaves_the_judged_tools_out_of_allowed_tools():
+    options = responder("auto", tools=[*READ_TOOLS], judged_tools=["mute", "missing"])
+    assert options.allowed_tools == [*READ_TOOLS] + [
+        f"mcp__jarvis__{n}" for n in RESPONDER_MCP if n != "mute"
+    ]
+
+
+def test_a_safe_responder_allows_the_judged_tools():
+    options = responder("safe", judged_tools=["mute"])
+    assert "mcp__jarvis__mute" in options.allowed_tools
+
+
+def test_the_agent_options_ignore_an_empty_judged_set_under_auto():
+    plain = agent("auto")
+    empty = agent("auto", judged_tools=[])
+    assert plain.allowed_tools == empty.allowed_tools
+    assert plain.disallowed_tools == empty.disallowed_tools
+
+
 def test_an_auto_responder_opens_with_the_default_tool_preset():
     options = responder("auto")
     assert options.tools == DEFAULT_TOOLS == {"type": "preset", "preset": "claude_code"}

@@ -54,13 +54,13 @@ class AgentOpener:
     of `AgentFolders` (the run folder, or the legacy folder of a session that sits there), with the
     prompt of `AgentPrompt`, the tools `SESSION_TOOLS`, `ToolSearch` and `Skill` (the owner's
     skills), and the `jarvis` server: the tools of `mac_tools()` named in `JARVIS_TOOLS`, and
-    `escalate`. The root is an added directory, the folder-policy hook bounds the file tools
-    to the root and the policy's deny list, and a `PreToolUse` hook denies the names in
-    `SEND_TOOLS`. The agent holds `Write`, `Edit` and `NotebookEdit` inside `write_roots`
-    (Jarvis's root under `auto`, none under `safe`). The session opens with replay, so the CLI
-    echoes each prompt it takes up. With `resume`, the session continues the persisted session of
-    the record. The log line of each open names the resident size of the process the open
-    added.
+    `escalate`. The roots (Jarvis's root and workspace) are added directories, the folder-policy
+    hook bounds the file tools to the roots and the policy's deny list, and a `PreToolUse` hook
+    denies the names in `SEND_TOOLS`. The agent holds `Write`, `Edit` and `NotebookEdit` inside
+    `write_roots` (Jarvis's root and workspace under `auto`, none under `safe`). The session
+    opens with replay, so the CLI echoes each prompt it takes up. With `resume`, the session
+    continues the persisted session of the record. The log line of each open names the resident
+    size of the process the open added.
     """
 
     def __init__(
@@ -73,7 +73,7 @@ class AgentOpener:
         mac_tools: Callable[[], list[SdkMcpTool[Any]]],
         ask: Callable[[str, str, bool, str], Awaitable[str]],
         folders: AgentFolders,
-        root: Path,
+        roots: list[Path],
         write_roots: list[Path],
     ):
         self._config = config
@@ -84,7 +84,7 @@ class AgentOpener:
         self._mac_tools = mac_tools
         self._ask = ask
         self._folders = folders
-        self._root = root
+        self._roots = roots
         self._write_roots = write_roots
         self._rss = ProcessRss()
 
@@ -113,10 +113,10 @@ class AgentOpener:
             mcp=create_sdk_mcp_server("jarvis", tools=tools),
             mcp_tools=[tool.name for tool in tools],
             tools=SESSION_TOOLS,
-            read_roots=[self._root],
+            read_roots=self._roots,
             write_roots=self._write_roots,
             writes=bool(self._write_roots),
-            add_dirs=[self._root],
+            add_dirs=self._roots,
             tool_search=self._config.tool_search,
             deny=self._policy.deny(),
             settings=self._policy.write(f"agent-{record.short_id}"),

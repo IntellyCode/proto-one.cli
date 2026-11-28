@@ -29,7 +29,8 @@ class CoreBuilder:
     name, the time sense, the prompt library, `Shutdown`, `Startup` with every system it
     declares, the reload store with the saved state it takes, and the empty holders of the
     background tasks. `open` reads those parts, runs the first startup round (the database), then
-    sets the gateway with its usage gate, the session policy, the lexicon and the speaker runs,
+    creates the workspace folder (`paths.workspace_dir`), sets the gateway with its usage
+    gate, the session policy, the lexicon and the speaker runs,
     and registers the lexicon for the second round.
     """
 
@@ -111,6 +112,7 @@ class CoreBuilder:
         )
         if parts.gateway.usage is not None:
             await parts.gateway.usage.load()
+        paths.workspace_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         parts.policy = WorkerPolicy(config.access, paths, run_dir)
         parts.lexicon = Lexicon(memory, parts.owner, config)
         parts.runs = SpeakerRuns(parts.owner)

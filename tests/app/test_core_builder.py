@@ -44,5 +44,6 @@ async def test_open_runs_the_first_round_and_sets_the_parts_built_on_memory(
         assert parts.resume is None
         assert (parts.tasks, parts.dropping) == ([], set())
         assert parts.gateway.usage is None
+        assert config.paths.workspace_dir.is_dir()
     finally:
         await parts.memory.close()

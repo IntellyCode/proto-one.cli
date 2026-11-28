@@ -22,3 +22,13 @@ def test_the_body_ends_with_the_send_line_when_a_sending_area_is_on():
     automation = CONFIG.automation.model_copy(update={"mail": True, "safari": True})
     body = BodyFacts(CONFIG.model_copy(update={"automation": automation})).body()
     assert body.endswith("A send waits for your yes to my read-back.")
+
+
+
+def test_the_workspace_sentence_follows_auto_permissions():
+    def home(permissions: str) -> str:
+        claude = CONFIG.claude.model_copy(update={"permissions": permissions})
+        return BodyFacts(CONFIG.model_copy(update={"claude": claude})).home()
+
+    assert f"I keep what I make in my workspace, {CONFIG.paths.workspace_dir}." in home("auto")
+    assert "workspace" not in home("safe")

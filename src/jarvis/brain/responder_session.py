@@ -111,10 +111,17 @@ class ResponderSession:
         """Connects the session with `prompt` as its system prompt.
 
         With `rewind`, the session resumes the history of that session id up to that message
-        uuid, under a new session id.
+        uuid, under a new session id. Each open logs the jarvis tools the permission classifier
+        judges.
         """
         self._prompt = prompt
         self._rewind = rewind
+        judged = self._tools.judged
+        logger.info(
+            "Responder session judges {} jarvis tools by the classifier: {}",
+            len(judged),
+            ", ".join(judged) or "none",
+        )
         self._session = await self._gateway.open(
             "responder",
             self._config.effort,
@@ -123,6 +130,7 @@ class ResponderSession:
             cwd=self._cwd,
             mcp=self._tools.server(),
             mcp_tools=self._tools.names,
+            judged_tools=self._tools.judged,
             tools=READ_TOOLS if self._config.read_files else [],
             read_roots=self._read_roots,
             write_roots=self._write_roots,

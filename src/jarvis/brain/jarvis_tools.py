@@ -17,7 +17,8 @@ class JarvisTools:
     INFO line, `Tool <name> returned: <text>`, with the first 300 characters of its result text.
     A handler that raises is logged with its traceback at ERROR and answers `The tool failed:
     <error>`; `on_action` hears successful calls only, as `on_action(name, args, result)` with
-    the text of the result. Every call runs at once.
+    the text of the result. Every call runs at once. `judged` names the tools the permission
+    classifier judges under `claude.permissions: auto`; `judged` lists those of them served.
     """
 
     def __init__(
@@ -25,8 +26,10 @@ class JarvisTools:
         on_action: Callable[[str, dict[str, Any], str], None],
         listening: ListeningPort | None = None,
         extra: Sequence[SdkMcpTool[Any]] = (),
+        judged: frozenset[str] = frozenset(),
     ):
         self._on_action = on_action
+        self._judged = judged
         self._listening = listening
         self.tools: list[SdkMcpTool[Any]] = []
         if listening is not None:
@@ -60,6 +63,11 @@ class JarvisTools:
             return result
 
         return run
+
+    @property
+    def judged(self) -> list[str]:
+        """Returns the served tool names the permission classifier judges, in server order."""
+        return [name for name in self.names if name in self._judged]
 
     @property
     def names(self) -> list[str]:

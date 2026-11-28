@@ -1,10 +1,8 @@
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool
 
-from jarvis.brain.confirmation import Confirmation
 from jarvis.bus.event_bus import EventBus
 from jarvis.config.sessions_config import SessionsConfig
 from jarvis.sessions.process_check import ProcessCheck
@@ -22,17 +20,14 @@ class Sessions:
 
     The projects folder is `<claude_config_dir>/projects` when `claude_config_dir` is set and
     `config.projects_dir` otherwise. `read_tools` list and read the sessions; `tools` also
-    message and interrupt them, under the rule of `SessionTools`.
+    message and interrupt them.
     """
 
     def __init__(
         self,
         config: SessionsConfig,
         bus: EventBus,
-        asked: Callable[[], Awaitable[bool]],
-        confirm: Callable[[float], Awaitable[Confirmation]],
         owner_label: str,
-        window_s: float,
         claude_config_dir: Path | None,
     ) -> None:
         registry = SessionRegistry(config.registry_dir, ProcessCheck())
@@ -54,10 +49,6 @@ class Sessions:
             transcript,
             SessionIndex(projects_dir),
             config.read_max,
-            asked,
-            confirm,
-            owner_label,
-            window_s,
         )
         self.read_tools: list[SdkMcpTool[Any]] = tools.read_tools
         self.tools: list[SdkMcpTool[Any]] = tools.tools

@@ -73,3 +73,13 @@ async def test_a_raising_tool_is_logged_and_answers_that_it_failed():
 
 def test_the_server_is_named_jarvis():
     assert JarvisTools(lambda name, args, result: None).server()["name"] == "jarvis"
+
+
+def test_judged_lists_the_served_tools_inside_the_judged_set_in_server_order():
+    extra = [tool(name, name, EMPTY)(remember_place) for name in ("a", "b", "c")]
+    tools = JarvisTools(
+        lambda name, args, result: None, extra=extra, judged=frozenset({"c", "a", "missing"})
+    )
+    assert tools.judged == ["a", "c"]
+    assert tools.names == ["a", "b", "c"]
+    assert JarvisTools(lambda name, args, result: None, extra=extra).judged == []

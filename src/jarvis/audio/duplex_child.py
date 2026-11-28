@@ -6,7 +6,8 @@ from typing import Any
 import numpy as np
 import soxr
 
-from jarvis.audio.echo_canceller import FRAME, RATE, EchoCanceller
+from jarvis.audio.echo_canceller import FRAME, RATE
+from jarvis.audio.echo_reset import EchoReset
 from jarvis.helpers.sample_ring import SampleRing
 
 PLAY_RATE = 24_000
@@ -22,27 +23,32 @@ FRAME_RECORD = np.dtype(
 )
 ANOMALY_RECORD = np.dtype([("kind", np.uint8), ("wall", np.float64), ("ms", np.float32)])
 DAC, LATE, GAP, UNDERFLOW, OVERRUN, CLOCKS = 1, 2, 3, 4, 5, 6
+SWAP, IN_LATENCY, OUT_LATENCY = 7, 8, 9
 INPUT_OVERFLOW, INPUT_UNDERFLOW = 1, 2
 
 
 class DuplexChild:
     """The per-callback work of the duplex stream, run in the audio helper.
 
-    `callback` has the signature of a `sounddevice.Stream` callback at 24 kHz, one channel each
-    way. It fills `outdata` from `play`, with zeros where the ring is short, resamples the
-    microphone block and the played block to 16 kHz with two identical `soxr` streams, runs the
-    `canceller` on whole 10 ms frames and writes one `FRAME_RECORD` per frame to `frames`: the
-    microphone, the reference, the cleaned samples, the wall-clock time of the frame's first
-    sample (the callback's `inputBufferAdcTime` moved onto the wall clock by `wall() -
-    currentTime`, with the resampler's held-back samples added to the sample index), the running
-    dropout count and the input flags. Input overflow, input underflow and output underflow
+    `callback` has the signature of a `sounddevice.Stream` callback at 24 kHz, one channel each way.
+    It fills `outdata` from `play`, with zeros where the ring is short, resamples the microphone
+    block and the played block to 16 kHz with two identical `soxr` streams, runs the canceller that
+    `echo` returns for the played block on whole 10 ms frames and writes one `FRAME_RECORD` per
+    frame to `frames`: the microphone, the reference, the cleaned samples, the wall-clock time of
+    the frame's first sample (the callback's `inputBufferAdcTime` moved onto the wall clock by
+    `wall() - currentTime`, with the resampler's held-back samples added to the sample index), the
+    running dropout count and the input flags. Input overflow, input underflow and output underflow
     count as dropouts. `anomalies` receives `ANOMALY_RECORD`s: `LATE` when the interval since the
     previous callback exceeds two block durations (by `clock`), `DAC` when `outputBufferDacTime`
-    advances by more than half a block away from the block's duration, `GAP` with the
-    milliseconds of zeros played for a short ring, `UNDERFLOW` for an output underflow and
-    `OVERRUN` for a frame dropped because `frames` is full; `CLOCKS` carries the milliseconds
-    between the clocks of two separate streams and comes from `TwoStreamChild`. `tick` (the
-    helper channel's `wake`) runs at the end of every callback.
+    advances by more than half a block away from the block's duration, `GAP` with the milliseconds
+    of zeros played for a short ring, `UNDERFLOW` for an output underflow and `OVERRUN` for a frame
+    dropped because `frames` is full; `CLOCKS` carries the milliseconds between the clocks of two
+    separate streams and comes from `TwoStreamChild`. An input flag, a `LATE` and a `DAC` each call
+    `echo.mark()` and write an `IN_LATENCY` anomaly with `(currentTime - inputBufferAdcTime)` and an
+    `OUT_LATENCY` anomaly with `(outputBufferDacTime - currentTime)`, in milliseconds (NaN when a
+    time is missing); the first callback writes the pair too. `swapped` writes a `SWAP` anomaly; it
+    is the `on_swap` of the `EchoReset`. `tick` (the helper channel's `wake`) runs at the end of
+    every callback.
     """
 
     def __init__(
@@ -50,7 +56,7 @@ class DuplexChild:
         play: SampleRing,
         frames: SampleRing,
         anomalies: SampleRing,
-        canceller: EchoCanceller,
+        echo: EchoReset,
         tick: Callable[[], None],
         wall: Callable[[], float] = time.time,
         clock: Callable[[], float] = time.perf_counter,
@@ -58,7 +64,7 @@ class DuplexChild:
         self._play = play
         self._frames = frames
         self._anomalies = anomalies
-        self._canceller = canceller
+        self._echo = echo
         self._tick = tick
         self._wall = wall
         self._clock = clock
@@ -84,6 +90,8 @@ class DuplexChild:
         status: Any,
     ) -> None:
         """Handles one duplex callback."""
+        if self._last_call is None:
+            self._latency(time_info)
         self._note_timing(frames, time_info)
         got = self._play.read_into(outdata[:, 0])
         if got < frames:
@@ -96,6 +104,7 @@ class DuplexChild:
             flags |= INPUT_UNDERFLOW
         if flags:
             self._dropouts += 1
+            self._slipped(time_info)
         if getattr(status, "output_underflow", False):
             self._dropouts += 1
             self._anomaly(UNDERFLOW, 0.0)
@@ -108,7 +117,8 @@ class DuplexChild:
         self._pending_far = np.concatenate((self._pending_far, far16))
         whole = min(len(self._pending_near), len(self._pending_far)) // FRAME * FRAME
         if whole:
-            clean = self._canceller.process(self._pending_near[:whole], self._pending_far[:whole])
+            canceller = self._echo.canceller(outdata[:, 0])
+            clean = canceller.process(self._pending_near[:whole], self._pending_far[:whole])
             for start in range(0, whole, FRAME):
                 self._write_frame(start, clean, flags)
             self._pending_near = self._pending_near[whole:]
@@ -128,6 +138,21 @@ class DuplexChild:
         if not self._frames.write(record):
             self._anomaly(OVERRUN, 0.0)
 
+    def swapped(self) -> None:
+        """Records that the echo canceller was renewed."""
+        self._anomaly(SWAP, 0.0)
+
+    def _slipped(self, time_info: Any) -> None:
+        self._echo.mark()
+        self._latency(time_info)
+
+    def _latency(self, time_info: Any) -> None:
+        current = getattr(time_info, "currentTime", 0.0)
+        adc = getattr(time_info, "inputBufferAdcTime", 0.0)
+        dac = getattr(time_info, "outputBufferDacTime", 0.0)
+        self._anomaly(IN_LATENCY, (current - adc) * 1000 if current and adc else float("nan"))
+        self._anomaly(OUT_LATENCY, (dac - current) * 1000 if current and dac else float("nan"))
+
     def _anomaly(self, kind: int, ms: float) -> None:
         self._note["kind"][0] = kind
         self._note["wall"][0] = self._wall()
@@ -140,10 +165,12 @@ class DuplexChild:
         last, self._last_call = self._last_call, now
         if last is not None and now - last > 2 * block:
             self._anomaly(LATE, (now - last) * 1000)
+            self._slipped(time_info)
         dac = getattr(time_info, "outputBufferDacTime", 0.0)
         previous, self._last_dac = self._last_dac, dac
         if dac and previous and abs(dac - previous - block) > block / 2:
             self._anomaly(DAC, (dac - previous) * 1000)
+            self._slipped(time_info)
 
     def _stamp(self, index: int) -> float:
         while len(self._markers) > 1 and self._markers[1][0] <= index:

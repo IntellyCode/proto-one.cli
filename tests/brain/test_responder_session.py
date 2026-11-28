@@ -88,6 +88,7 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
     assert options["auto_compact"] is False
     assert options["mcp"]["name"] == "jarvis"
     assert options["mcp_tools"] == tools.names
+    assert options["judged_tools"] == tools.judged
 
 
 async def test_the_session_holds_the_read_tools_over_its_folder(session, gateway, tmp_path):

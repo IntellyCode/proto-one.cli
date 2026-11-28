@@ -8,7 +8,8 @@ class BodyFacts:
 
     Each clause comes from one config value: the mind's effort, the speech-to-text and
     text-to-speech engines, the voice, the areas that send (`mail`, `whatsapp` and `safari`), the
-    folder's path, in which System 1 also writes under `claude.permissions: auto`.
+    folder's path, in which System 1 also writes under `claude.permissions: auto`, where the
+    workspace sentence names `paths.workspace_dir`.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -34,6 +35,7 @@ class BodyFacts:
         paths = self._config.paths
         return "## Where I live\n" + (
             f"My folder is {paths.wiki_dir}. I read anything in it myself.{self._writes()}"
+            f"{self._workspace()}"
         )
 
     def _writes(self) -> str:
@@ -41,6 +43,12 @@ class BodyFacts:
         if self._config.claude.permissions != "auto":
             return ""
         return " I write in it too."
+
+    def _workspace(self) -> str:
+        """Returns the sentence naming the workspace, empty while System 1 reads only."""
+        if self._config.claude.permissions != "auto":
+            return ""
+        return f" I keep what I make in my workspace, {self._config.paths.workspace_dir}."
 
 
 def _engine(name: str) -> str:

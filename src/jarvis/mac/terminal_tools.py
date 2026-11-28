@@ -76,9 +76,11 @@ class TerminalTools:
     `tools()` returns a fresh list of the Terminal tools. Every tool runs at once and runs any
     command its caller gives it, in any folder that exists. `terminal_read` returns at most
     `read_chars` characters, the end of the window's scrollback.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = "Terminal: run a command, type into a window, read a window, list the windows."
+    JUDGED: frozenset[str] = frozenset({"terminal_run", "terminal_type"})
 
     def __init__(self, app: TerminalApp, read_chars: int):
         self._app = app

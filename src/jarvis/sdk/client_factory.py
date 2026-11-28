@@ -72,10 +72,10 @@ class ClientFactory:
     `permission_mode="auto"` with the Claude Code default tool preset (`DEFAULT_TOOLS`) as its
     built-in tools. A read-only auto session (`writes=False`) disallows the four mutating
     built-ins. In auto mode `allowed_tools` holds the `Read`, `Glob`, `Grep`, `ToolSearch` and
-    `Skill` entries of `tools` plus the MCP names, so every other call reaches the permission
-    classifier. Every other session opens at `permission_mode="dontAsk"` with `tools` as its
-    built-ins, allows all of `tools` and the MCP names, and lists the four mutating built-ins
-    in `disallowed_tools`.
+    `Skill` entries of `tools` plus the MCP names outside `judged_tools`, so every other call and
+    each judged tool's call reaches the permission classifier. Every other session opens at
+    `permission_mode="dontAsk"` with `tools` as its built-ins, allows all of `tools` and the MCP
+    names, and lists the four mutating built-ins in `disallowed_tools`.
 
     `fenced_tools` names tools the session may never call; a `PreToolUse` hook (`ToolFence`)
     denies them under every MCP server.
@@ -121,6 +121,7 @@ class ClientFactory:
         tools: Sequence[str] = (),
         mcp: McpSdkServerConfig | None = None,
         mcp_tools: Sequence[str] = (),
+        judged_tools: Sequence[str] = (),
         prompt_context: Callable[[], Awaitable[str]] | None = None,
         read_roots: list[Path] | None = None,
         write_roots: Sequence[Path] = (),
@@ -154,6 +155,8 @@ class ClientFactory:
             tools: The built-in tools allowed; outside auto mode also the session's built-ins.
             mcp: The in-process MCP server registered as `jarvis`.
             mcp_tools: The tool names of `mcp`, allowed as `mcp__jarvis__<name>`.
+            judged_tools: The names in `mcp_tools` the permission classifier judges; under `auto`
+                they stay out of `allowed_tools`, and under `safe` they are allowed.
             prompt_context: Returns the `additionalContext` of each `UserPromptSubmit`.
             read_roots: The roots the file tools read from; `None` opens the session without the
                 folder-policy hook.
@@ -220,7 +223,11 @@ class ClientFactory:
             *tools,
             *(name for name in DISALLOWED_TOOLS if writing and name not in tools),
         ]
-        mcp_names = [f"mcp__jarvis__{name}" for name in mcp_tools]
+        mcp_names = [
+            f"mcp__jarvis__{name}"
+            for name in mcp_tools
+            if not auto or name not in judged_tools
+        ]
         allowed_tools = (
             [
                 name

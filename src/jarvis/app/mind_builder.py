@@ -12,7 +12,6 @@ from jarvis.audio.transcription import Transcription
 from jarvis.brain import Brain
 from jarvis.brain.lexicon_tools import LexiconTools
 from jarvis.brain.owner_tools import OwnerTools
-from jarvis.brain.owner_turn import OwnerTurn
 from jarvis.brain.record_tools import RecordTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
@@ -31,7 +30,8 @@ class MindBuilder:
     gate, the screen and transcription tools, `mute`, `reload` and `shut_down`, `off_record`,
     `lexicon_correct`, the intention tools, the agent tools of `Agents` and the Claude Code
     session tools, and whose plugins are the owner's skills root
-    `owner_plugin_dir`; then it restores the brain from the saved state. It reads the
+    `owner_plugin_dir`, and whose `judged` set is `MacTools.judged()` with `SessionTools.JUDGED`
+    when the `Sessions` bridge is on; then it restores the brain from the saved state. It reads the
     parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn
     controller and the speech parts at call time.
     """
@@ -66,15 +66,11 @@ class MindBuilder:
             lambda: parts.brain.responder.origin[1],
             lambda: parts.cues.chime() if parts.cues is not None else None,
         )
-        owner_turn = OwnerTurn(memory.turns)
         parts.sessions = (
             Sessions(
                 config.sessions,
                 parts.bus,
-                asked=lambda: owner_turn.holds(parts.brain.responder.answering),
-                confirm=owner_turn.confirmation,
                 owner_label=parts.owner.label,
-                window_s=config.sessions.approval_s,
                 claude_config_dir=config.claude.config_dir,
             )
             if config.sessions.enabled
@@ -108,7 +104,11 @@ class MindBuilder:
                     parts.owner.label,
                 )
         parts.riders = Riders()
-        writes = [config.paths.wiki_dir] if config.claude.permissions == "auto" else []
+        writes = (
+            [config.paths.wiki_dir, config.paths.workspace_dir]
+            if config.claude.permissions == "auto"
+            else []
+        )
         parts.agents = Agents(
             config.agents,
             config.paths,
@@ -164,6 +164,8 @@ class MindBuilder:
             chrome=None if parts.mac.chrome is None else parts.mac.chrome.ready,
             write_roots=list(writes),
             plugins=parts.skills.plugins(),
+            judged=parts.mac.tools.judged()
+            | (frozenset() if parts.sessions is None else SessionTools.JUDGED),
         )
         parts.skills.log_loaded()
         if parts.resume is not None:

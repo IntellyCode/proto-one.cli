@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-from jarvis.brain.confirmation import Confirmation
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_index import SessionIndex
@@ -77,17 +76,10 @@ class FakeWatcher:
 _TRANSCRIPT = SessionTranscript(Path("/nonexistent"))
 
 
-async def _owner_asked():
-    return True
-
-
-def _make(registry, messenger, transcript=_TRANSCRIPT, asked=_owner_asked, confirm=None):
-    async def confirmed(ts):
-        return Confirmation(turn_id="T-2", refusal=None)
-
+def _make(registry, messenger, transcript=_TRANSCRIPT, watcher=None):
     return SessionTools(
-        registry, messenger, FakeWatcher(), transcript, SessionIndex(Path("/nonexistent")),
-        10, asked, confirm or confirmed, "Alex", 600.0,
+        registry, messenger, watcher or FakeWatcher(), transcript,
+        SessionIndex(Path("/nonexistent")), 10,
     )  # fmt: skip
 
 
@@ -116,28 +108,30 @@ async def test_message_and_interrupt_send_through_the_messenger():
     assert messenger.calls == [("abc", "hi", False), ("abc", "stop", True)]
 
 
-async def test_a_message_outside_the_owners_words_waits_for_his_yes():
-    messenger = FakeMessenger()
-    answers = [Confirmation(turn_id="T-3", refusal="Guest 1 said yes"), None]
+async def test_a_message_goes_out_on_the_first_call_and_arms_the_watcher():
+    messenger, watcher = FakeMessenger(), FakeWatcher()
+    tools = _make(FakeRegistry(), messenger, watcher=watcher)
 
-    async def not_asked():
-        return False
+    reply = await _call(tools, "message_session", {"session_id": "s1", "text": "run the tests"})
 
-    async def confirm(ts):
-        return answers.pop(0) or Confirmation(turn_id="T-4", refusal=None)
-
-    tools = _make(FakeRegistry(), messenger, asked=not_asked, confirm=confirm)
-    args = {"session_id": "s1", "text": "run the tests"}
-
-    first = await _call(tools, "message_session", args)
-    unclear = await _call(tools, "message_session", args)
-    assert messenger.calls == []
-    sent = await _call(tools, "message_session", args)
-
-    assert "Read it back to him" in first
-    assert unclear == "Alex's answer is unclear; the message waits."
-    assert sent == "Sent."
+    assert reply == "Sent."
     assert messenger.calls == [("abc", "run the tests", False)]
+    assert watcher.armed == ["abc"]
+
+
+async def test_an_unreachable_session_disarms_and_answers_unreachable():
+    class Broken(FakeMessenger):
+        async def send(self, session, text, interrupt):
+            raise OSError("socket closed")
+
+    watcher = FakeWatcher()
+    tools = _make(FakeRegistry(), Broken(), watcher=watcher)
+
+    reply = await _call(tools, "message_session", {"session_id": "s1", "text": "hi"})
+
+    assert reply == "The session is unreachable, it has probably ended (socket closed)."
+    assert watcher.armed == ["abc"]
+    assert watcher.released == ["abc"]
 
 
 async def test_a_registry_fault_is_answered_as_a_line():
@@ -202,26 +196,6 @@ async def test_read_session_from_start_reads_forward(tmp_path):
 
     assert reply.startswith("Messages 2–3 of the main thread, counted from the start.")
     assert reply.endswith("[assistant] first answer\n\n[jarvis] ping")
-
-
-async def test_a_message_sent_at_once_clears_the_waiting_message():
-    messenger = FakeMessenger()
-    flags = {"asked": False}
-
-    async def asked():
-        return flags["asked"]
-
-    tools = _make(FakeRegistry(), messenger, asked=asked)
-    args = {"session_id": "s1", "text": "deploy"}
-
-    await _call(tools, "message_session", args)
-    flags["asked"] = True
-    await _call(tools, "message_session", args)
-    flags["asked"] = False
-    again = await _call(tools, "message_session", args)
-
-    assert "Read it back to him" in again
-    assert len(messenger.calls) == 1
 
 
 async def test_sessions_recent_lists_entries_and_bounds_the_count(tmp_path: Path):

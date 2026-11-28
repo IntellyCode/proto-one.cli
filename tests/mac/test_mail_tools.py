@@ -520,14 +520,15 @@ async def test_mail_move_files_the_message_in_another_mailbox():
     assert result["content"][0]["text"] == "Moved message 7 to work/Later."
 
 
-async def test_a_move_to_a_german_trash_trashes_the_message_at_once():
+async def test_a_move_to_a_german_trash_is_refused_with_a_reply_naming_mail_delete():
     editor = FakeEditor(trash={("iCloud", "Papierkorb")})
     sender = FakeSender()
-    await find(mail_tools(editor=editor, sender=sender), "mail_move").handler(
+    result = await find(mail_tools(editor=editor, sender=sender), "mail_move").handler(
         {"message_id": 7, "to_account": "iCloud", "to_mailbox": "Papierkorb"}
     )
     assert editor.move_calls == []
-    assert sender.trash_calls == [(7, "", "inbox")]
+    assert sender.trash_calls == []
+    assert "mail_delete" in result["content"][0]["text"]
 
 
 async def test_mail_copy_calls_the_editor():

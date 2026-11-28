@@ -42,7 +42,8 @@ class Brain:
     gives the responder the words of each turn joined with the speech held before it. `riders`
     holds the items that ride with the responder's next query. `policy` gives System 1's session
     its deny patterns and the settings file that carries them. `tool_summary` is the app lines the
-    session prompt carries. `extra` tools are served beside the responder's own. `chrome` opens
+    session prompt carries. `extra` tools are served beside the responder's own; `judged` names
+    the tools the permission classifier judges under `claude.permissions: auto`. `chrome` opens
     the session with the Claude in Chrome integration, and `write_roots` are the folders it writes
     in under `claude.permissions: auto`. `plugins` are the plugin roots System 1 and its subagents
     load their skills from. `memory_pass` keeps the
@@ -67,6 +68,7 @@ class Brain:
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
         plugins: list[Path] | None = None,
+        judged: frozenset[str] = frozenset(),
     ):
         run_dir = config.paths.data_dir / "run"
         prompts = PromptLibrary(
@@ -80,6 +82,7 @@ class Brain:
             lambda name, args, result: self.responder.record_action(name, args, result),
             listening=listening,
             extra=extra,
+            judged=judged,
         )
         self.voice = Voice(ReplyReader())
         self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
@@ -118,7 +121,7 @@ class Brain:
             ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd),
             self.hearing,
             config.responder,
-            [config.paths.wiki_dir],
+            [config.paths.wiki_dir, config.paths.workspace_dir],
             policy.deny(),
             policy.write("read"),
             bus,

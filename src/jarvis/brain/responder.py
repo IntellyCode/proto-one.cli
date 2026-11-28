@@ -260,7 +260,6 @@ class Responder:
         self._floor: Subscription | None = None
         self._floor_task: asyncio.Task[None] | None = None
         self._origin: tuple[str | None, str | None] = (None, None)
-        self._answering: str | None = None
         self._prompt: SessionPrompt | None = None
         self._resume_point: tuple[str, str] | None = None
         self._resume_seed: tuple[str | None, list[str]] = (None, [])
@@ -303,15 +302,6 @@ class Responder:
         """Returns the conversation id and turn id of the latest answered turn."""
         conversation_id, turn_id = self._origin
         return (conversation_id or self._conversation_id, turn_id)
-
-    @property
-    def answering(self) -> str | None:
-        """Returns the owner turn the running query answers.
-
-        A query whose every line comes from the owner's turn names it; a query that carries
-        riders, and an injection query, answer None.
-        """
-        return self._answering
 
     @property
     def job_id(self) -> str:
@@ -623,7 +613,6 @@ class Responder:
         generation.settled = False
         self._draining = generation
         self._origin = (turn.conversation_id, turn.turn_id)
-        self._answering = None if generation.carried_riders else turn.turn_id
         generation.exchange.bind(turn.conversation_id, turn.utterance_id)
         generation.consuming = True
         ended = False
@@ -671,7 +660,6 @@ class Responder:
         if self._origin[0] != conversation_id:
             self._origin = (conversation_id, None)
         async with self._lock:
-            self._answering = None
             try:
                 session = await self._connected()
             except UsagePausedError as paused:
@@ -1104,7 +1092,6 @@ class Responder:
             if self._prompt is not None:
                 self._prompt.said.update(context.said_ids)
             riders = self._take_riders()
-            self._answering = None if riders else turn.turn_id
             carried = _rider_lines(riders)
             text = "\n".join([*carried, text])
             at = len(self._handover.lines)
@@ -1318,7 +1305,6 @@ class Responder:
                 self._handover.clear()
                 self._catch_up = []
                 self._origin = (None, None)
-                self._answering = None
                 self._generation = None
                 self._carry = []
                 self._due = False

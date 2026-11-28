@@ -165,7 +165,6 @@ responder:
 | `sessions.start_wait_s` | `3.0` | seconds a message you sent watches whether the session starts its turn |
 | `sessions.idle_grace_s` | `2.0` | seconds he waits for a session to go idle after its turn ends before he reports a reply with work still running |
 | `sessions.read_max` | `10` | the most messages he reads back from a session at once |
-| `sessions.approval_s` | `600` | seconds a message he sends to a session on his own initiative waits for your yes |
 | `agents.max_running` | `16` | the most agents that start or run at once, a guard against runaway parallelism, and the number of cores; each runs a Claude Code process of about 210 MB |
 | `agents.keep_s` | `600` | seconds a finished agent keeps its card and its core before it moves to Recent on the Tasks page |
 | `agents.model` | `sonnet` | the model of every agent |

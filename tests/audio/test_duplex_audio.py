@@ -11,8 +11,9 @@ import soxr
 from loguru import logger
 
 from jarvis.audio.duplex_audio import DuplexAudio
-from jarvis.audio.duplex_child import ANOMALY_RECORD, FRAME_RECORD, DuplexChild
+from jarvis.audio.duplex_child import ANOMALY_RECORD, FRAME_RECORD, PLAY_RATE, DuplexChild
 from jarvis.audio.echo_canceller import EchoCanceller
+from jarvis.audio.echo_reset import EchoReset
 from jarvis.audio.two_stream_child import TwoStreamChild
 from jarvis.helpers.helper_error import HelperError
 from jarvis.helpers.sample_ring import SampleRing
@@ -65,9 +66,14 @@ class FakeHelper:
             )
         ]
         self.rings.extend(rings)
-        canceller = EchoCanceller(self.spec["noise_suppression"], self.spec["echo_cancel"])
+        noise_suppression, echo_cancel = self.spec["noise_suppression"], self.spec["echo_cancel"]
+        echo = EchoReset(
+            lambda: EchoCanceller(noise_suppression, echo_cancel),
+            PLAY_RATE if self.mode == "duplex" else 16_000,
+            lambda: self.child.swapped(),
+        )
         child = DuplexChild if self.mode == "duplex" else TwoStreamChild
-        self.child = child(*rings, canceller, self.kwargs["on_wake"], self.wall, self.clock)
+        self.child = child(*rings, echo, self.kwargs["on_wake"], self.wall, self.clock)
         ready = {"mode": self.mode}
         if self.mode == "separate":
             ready["reason"] = "Invalid sample rate"
@@ -305,12 +311,16 @@ def test_a_stopped_helper_reaches_the_failure_callback():
 
 
 def timing_run(
-    steps: list[tuple[float, float]], latency: str | float | None = None, spoken: int = 10
+    steps: list[tuple[float, float]],
+    latency: str | float | None = None,
+    spoken: int = 10,
+    level: str = "WARNING",
+    speaking: Callable[[int], bool] | None = None,
 ) -> tuple[list[str], FakeHelper]:
     """Drives a duplex stream through `steps` of (clock, DAC time) per callback.
 
-    The player speaks in its first `spoken` callbacks and is silent after them. Returns the
-    WARNING messages logged and the helper.
+    The player speaks in its first `spoken` callbacks and is silent after them, or where
+    `speaking` holds. Returns the messages logged at `level` and above and the helper.
     """
     helpers: list[FakeHelper] = []
     now = [0.0]
@@ -318,13 +328,13 @@ def timing_run(
     duplex = audio(helpers, clock=lambda: now[0], latency=latency)
 
     def player(outdata, frames, time_info, status):
-        outdata.fill(0.1 if calls[0] < spoken else 0)
+        outdata.fill(0.1 if (speaking or (lambda n: n < spoken))(calls[0]) else 0)
         calls[0] += 1
 
     output = speaker(duplex, player)
     output.start()
     messages: list[str] = []
-    sink = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level=level)
     status = SimpleNamespace(input_overflow=False, output_underflow=False)
     near = np.zeros((BLOCK, 1), np.float32)
     out = np.zeros((BLOCK, 1), np.float32)
@@ -372,3 +382,19 @@ def test_the_play_lead_is_two_blocks_when_a_block_exceeds_the_default_lead():
     assert helpers[0].spec["play"]["capacity"] >= 3 * 2400
     output.close()
     assert audio([])._lead == 2400
+
+
+def test_a_swap_logs_its_line_at_the_first_reply_after_a_slip():
+    steps = clean_steps(5) + [(0.14 + 0.02 * i, 1.14 + 0.02 * i) for i in range(5)]
+    steps += clean_steps(100, start=10)
+    messages, _ = timing_run(steps, level="INFO", speaking=lambda n: n < 3 or n >= 95)
+    swaps = [m for m in messages if m.startswith("Echo canceller renewed")]
+    assert swaps == ["Echo canceller renewed at the start of a reply after an audio slip"]
+
+
+def test_latency_records_within_a_second_log_one_line():
+    steps = clean_steps(5) + [(0.14 + 0.02 * i, 1.14 + 0.02 * i) for i in range(5)]
+    messages, _ = timing_run(steps, level="INFO")
+    lines = [m for m in messages if m.startswith("Audio latency")]
+    assert len(lines) == 1
+    assert lines[0].startswith("Audio latency: input ")

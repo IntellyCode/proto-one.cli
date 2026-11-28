@@ -126,9 +126,11 @@ class MailSettingsTools:
     forwards, redirects, replies, deletes or moves mail into a mailbox named in `TRASH_NAMES`, a
     rule, signature or LDAP server delete, and an account change to a property of
     `GATED_ACCOUNT` log a line naming the change and one with its outcome.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = ""
+    JUDGED: frozenset[str] = frozenset({"mail_settings"})
 
     def __init__(
         self,

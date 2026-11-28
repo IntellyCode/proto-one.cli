@@ -44,10 +44,11 @@ async def test_the_agent_session_opens_with_the_write_roots_it_was_given(write_r
         lambda: [],
         MagicMock(),
         MagicMock(),
-        Path("/root"),
+        [Path("/root"), Path("/work")],
         write_roots,
     )
     await opener.open(MagicMock(), False)
     kwargs = gateway.open.call_args.kwargs
+    assert kwargs["read_roots"] == kwargs["add_dirs"] == [Path("/root"), Path("/work")]
     assert kwargs["write_roots"] == write_roots
     assert kwargs["writes"] is bool(write_roots)

@@ -8,11 +8,15 @@ from jarvis.audio.duplex_child import (
     DAC,
     FRAME_RECORD,
     GAP,
+    IN_LATENCY,
     LATE,
+    OUT_LATENCY,
     PLAY_RATE,
+    SWAP,
     DuplexChild,
 )
 from jarvis.audio.echo_canceller import FRAME, EchoCanceller
+from jarvis.audio.echo_reset import EchoReset
 from jarvis.helpers.sample_ring import SampleRing
 
 BLOCK = 480
@@ -27,15 +31,19 @@ class Rings:
         self.frames = SampleRing.create(512, FRAME_RECORD)
         self.anomalies = SampleRing.create(64, ANOMALY_RECORD)
         self.ticks = 0
+        self.echo = EchoReset(lambda: EchoCanceller(False, True), PLAY_RATE, self._swapped)
         self.child = DuplexChild(
             self.play,
             self.frames,
             self.anomalies,
-            EchoCanceller(False, True),
+            self.echo,
             self._tick,
             wall=lambda: 100.0 + self.now,
             clock=lambda: self.now,
         )
+
+    def _swapped(self):
+        self.child.swapped()
 
     def _tick(self):
         self.ticks += 1
@@ -80,8 +88,7 @@ def test_a_short_play_ring_plays_zeros_and_records_a_gap(rings: Rings):
     rings.play.write(np.full(BLOCK - 120, 0.25, np.float32))
     out = rings.call(np.zeros((BLOCK, 1), np.float32))
     assert (out[: BLOCK - 120] == 0.25).all() and (out[BLOCK - 120 :] == 0).all()
-    kind, _, ms = rings.anomalies.read(1)[0]
-    assert kind == GAP
+    kind, _, ms = [row for row in rings.anomalies.read(8).tolist() if row[0] == GAP][0]
     assert ms == pytest.approx(120 / PLAY_RATE * 1000)
 
 
@@ -91,7 +98,7 @@ def test_a_late_callback_and_a_dac_step_land_in_the_anomaly_ring(rings: Rings):
         rings.now = now
         rings.call(silence, dac=dac)
     found = [(kind, round(float(ms))) for kind, _, ms in rings.anomalies.read(64).tolist()]
-    assert [item for item in found if item[0] != GAP] == [(LATE, 100), (DAC, 60)]
+    assert [item for item in found if item[0] in (LATE, DAC)] == [(LATE, 100), (DAC, 60)]
 
 
 def test_frame_stamps_advance_by_one_sixteen_thousandth_per_sample(rings: Rings):
@@ -104,3 +111,35 @@ def test_frame_stamps_advance_by_one_sixteen_thousandth_per_sample(rings: Rings)
     assert len(stamps) > 10
     assert stamps[0] == pytest.approx(100.0 - 0.01 - held_back / 16_000, abs=1e-6)
     assert np.allclose(np.diff(stamps), FRAME / 16_000, atol=1e-6)
+
+
+OVERFLOW = SimpleNamespace(input_overflow=True, input_underflow=False, output_underflow=False)
+
+
+def test_an_input_flag_marks_the_canceller_and_writes_the_latency_pair(rings: Rings):
+    silence = np.zeros((BLOCK, 1), np.float32)
+    rings.call(silence, dac=1.03, adc=1.0, current=1.01)
+    rings.anomalies.read(64)
+    rings.call(silence, dac=1.05, adc=1.02, current=1.03, status=OVERFLOW)
+    found = {kind: ms for kind, _, ms in rings.anomalies.read(64).tolist()}
+    assert found[IN_LATENCY] == pytest.approx(10.0, abs=0.01)
+    assert found[OUT_LATENCY] == pytest.approx(20.0, abs=0.01)
+    assert rings.echo._stale
+
+
+def test_the_first_callback_writes_the_latency_pair_without_a_mark(rings: Rings):
+    rings.call(np.zeros((BLOCK, 1), np.float32), dac=1.03)
+    kinds = [kind for kind, _, _ in rings.anomalies.read(64).tolist()]
+    assert IN_LATENCY in kinds and OUT_LATENCY in kinds
+    assert not rings.echo._stale
+
+
+def test_a_reply_after_a_gap_of_zeros_with_the_mark_writes_one_swap(rings: Rings):
+    silence = np.zeros((BLOCK, 1), np.float32)
+    rings.call(silence, status=OVERFLOW)
+    assert rings.echo.wait_spare(5.0)
+    rings.play.write(np.full(4 * BLOCK, 0.1, np.float32))
+    for _ in range(6):
+        rings.call(silence)
+    kinds = [kind for kind, _, _ in rings.anomalies.read(64).tolist()]
+    assert kinds.count(SWAP) == 1

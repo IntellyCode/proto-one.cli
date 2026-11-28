@@ -14,9 +14,11 @@ class AppFrontTools:
 
     `tools()` returns a fresh list holding it. The tool brings forward the window Jarvis worked
     in for one app it drives, so the owner sees it; the app's content stays as it is.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = "Any app: bring its window to the front."
+    JUDGED: frozenset[str] = frozenset()
 
     def __init__(self, front: AppFront):
         self._front = front

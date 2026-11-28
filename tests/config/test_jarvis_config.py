@@ -212,7 +212,6 @@ EXPECTED = {
         "start_wait_s": 3.0,
         "idle_grace_s": 2.0,
         "read_max": 10,
-        "approval_s": 600.0,
     },
     "budget": {"daily_usd": {"summary": 20.0}},
     "usage": {

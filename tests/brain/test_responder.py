@@ -425,15 +425,6 @@ async def test_inject_tells_alex_through_the_same_session(responder, gateway):
     ]
 
 
-async def test_answering_names_the_turn_of_mind_and_none_during_an_injection(responder, gateway):
-    gateway.script("responder", reply("Hello."), reply("By the way, ", "the page changed."))
-    await responder.start()
-    await collect_mind(responder.mind(user_turn("T-1")))
-    assert responder.answering == "T-1"
-    await collect_mind(responder.inject(TASK, "C-1"))
-    assert responder.answering is None
-
-
 async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text(
     responder, gateway, bus, notebook
 ):

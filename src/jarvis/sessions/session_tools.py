@@ -1,11 +1,7 @@
-import time
-from collections.abc import Awaitable, Callable
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool, tool
-from pydantic import BaseModel
 
-from jarvis.brain.confirmation import Confirmation
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 from jarvis.sessions.recent_session import RecentSession
 from jarvis.sessions.session_format_error import SessionFormatError
@@ -67,40 +63,22 @@ _RECENT_SCHEMA = {
 _CLIP_CHARS = 4000
 _OPENING_CHARS = 300
 
-READ_BACK = (
-    "This message started outside {owner}'s own words. Read it back to him, word for word where "
-    "it matters, and call this tool again after his yes."
-)
-UNCLEAR = "{owner}'s answer is unclear; the message waits."
-
-
-class PendingMessage(BaseModel):
-    """A session message waiting for the owner's yes, staged at `staged_ts`."""
-
-    text: str
-    interrupt: bool
-    staged_ts: float
-
 
 class SessionTools:
     """The tools that reach the owner's Claude Code sessions.
 
     `read_tools` list, read and watch sessions and list the recent stored ones; `send_tools`
-    message and interrupt them, and `tools` holds both. A message goes out at once when the turn
-    System 1 answers is the owner's own
-    (`asked`). Any other message waits, one per session: the reply asks System 1 to read it
-    back, and a later call for the same session within `window_s` seconds sends the waiting text
-    once `confirm` finds the owner's yes since it was staged; an unclear answer keeps it waiting.
-    A later call with a different text, or a waiting message older than `window_s`, stages the
-    new text and asks for the read-back again. A message sent at once clears the session's
-    waiting message. A message or interrupt arms the session in the
-    watcher before it is written, and an unreachable session disarms.
+    message and interrupt them, and `tools` holds both. A message or interrupt goes out when
+    called, and arms the session in the watcher before it is written; an unreachable session
+    disarms.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "- Claude Code sessions: his open sessions: list, read, watch, message, "
         "interrupt; his stored sessions: recent."
     )
+    JUDGED: frozenset[str] = frozenset({"message_session", "interrupt_session"})
 
     def __init__(
         self,
@@ -110,11 +88,6 @@ class SessionTools:
         transcript: SessionTranscript,
         index: SessionIndex,
         read_max: int,
-        asked: Callable[[], Awaitable[bool]],
-        confirm: Callable[[float], Awaitable[Confirmation]],
-        owner_label: str,
-        window_s: float,
-        clock: Callable[[], float] = time.time,
     ) -> None:
         self._registry = registry
         self._transcript = transcript
@@ -122,12 +95,6 @@ class SessionTools:
         self._read_max = read_max
         self._messenger = messenger
         self._watcher = watcher
-        self._asked = asked
-        self._confirm = confirm
-        self._owner = owner_label
-        self._window_s = window_s
-        self._clock = clock
-        self._pending: dict[str, PendingMessage] = {}
         self.read_tools: list[SdkMcpTool[Any]] = [
             tool(
                 "list_sessions",
@@ -249,19 +216,9 @@ class SessionTools:
     async def _send(self, args: dict[str, Any], interrupt: bool) -> str:
         try:
             session = await self._registry.find(args["session_id"])
-            message = PendingMessage(
-                text=args["text"], interrupt=interrupt, staged_ts=self._clock()
-            )
-            if await self._asked():
-                self._pending.pop(session.session_id, None)
-            else:
-                waiting = await self._waiting(session.session_id, message)
-                if waiting is not None:
-                    return waiting
-                message = self._pending.pop(session.session_id)
             self._watcher.arm(session)
             try:
-                return await self._messenger.send(session, message.text, message.interrupt)
+                return await self._messenger.send(session, args["text"], interrupt)
             except BaseException:
                 self._watcher.unarm(session.session_id)
                 raise
@@ -271,20 +228,6 @@ class SessionTools:
             return str(exc)
         except OSError as exc:
             return f"The session is unreachable, it has probably ended ({exc})."
-
-    async def _waiting(self, session_id: str, message: PendingMessage) -> str | None:
-        """Returns the reply for a message that waits, or None once the owner's yes sends it."""
-        pending = self._pending.get(session_id)
-        if (
-            pending is None
-            or pending.text != message.text
-            or message.staged_ts - pending.staged_ts > self._window_s
-        ):
-            self._pending[session_id] = message
-            return READ_BACK.format(owner=self._owner)
-        if (await self._confirm(pending.staged_ts)).refusal is not None:
-            return UNCLEAR.format(owner=self._owner)
-        return None
 
 
 def _recent_entry(session: RecentSession) -> str:

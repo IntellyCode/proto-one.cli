@@ -61,31 +61,66 @@ def test_the_file_is_private(policy):
     assert path.stat().st_mode & 0o777 == 0o600
 
 
-def test_the_policy_closes_the_whole_data_folder(tmp_path):
-    policy = build(tmp_path, ["**/.env"])
+def data_folder(tmp_path: Path) -> Path:
     data = tmp_path / "data"
-    assert str(data) in policy.deny()
-    assert f"{data}/**" in policy.deny()
-    real = tmp_path / "real_data"
-    real.mkdir()
-    data.symlink_to(real)
-    linked = build(tmp_path, ["**/.env"])
-    real_spelling = os.path.realpath(data)
-    assert linked.deny()[-4:] == [
-        str(data),
-        f"{data}/**",
-        real_spelling,
-        f"{real_spelling}/**",
+    (data / "memory").mkdir(parents=True)
+    (data / "workspace").mkdir()
+    (data / "jarvis.db").write_text("db")
+    return data
+
+
+def test_the_policy_closes_every_data_entry_but_the_workspace(tmp_path):
+    data = data_folder(tmp_path)
+    deny = build(tmp_path, ["**/.env"]).deny()
+    assert deny == [
+        "**/.env",
+        f"{data}/jarvis.db",
+        f"{data}/jarvis.db/**",
+        f"{data}/memory",
+        f"{data}/memory/**",
     ]
-    assert not any(
-        word in pattern
-        for pattern in linked.deny()
-        for word in ("jarvis.db", "backups", "local.yaml")
-    )
+    assert not any("workspace" in pattern for pattern in deny)
 
 
-def test_the_settings_file_denies_reads_in_the_data_folder(tmp_path):
-    policy = build(tmp_path)
-    rules = read(policy.write("x"))["permissions"]["deny"]
+def test_the_policy_adds_the_real_spelling_of_a_linked_data_folder(tmp_path):
+    real = tmp_path / "real_data"
+    (real / "memory").mkdir(parents=True)
     data = tmp_path / "data"
-    assert f"Read(//{str(data)[1:]}/**)" in rules
+    data.symlink_to(real)
+    deny = build(tmp_path).deny()
+    real_spelling = os.path.realpath(data)
+    assert deny == [
+        f"{data}/memory",
+        f"{data}/memory/**",
+        f"{real_spelling}/memory",
+        f"{real_spelling}/memory/**",
+    ]
+
+
+def test_an_entry_created_after_construction_appears_at_the_next_call(tmp_path):
+    data = data_folder(tmp_path)
+    policy = build(tmp_path)
+    (data / "echo_dumps").mkdir()
+    assert f"{data}/echo_dumps/**" in policy.deny()
+    rules = read(policy.write("x"))["permissions"]["deny"]
+    assert f"Read(//{str(data)[1:]}/echo_dumps/**)" in rules
+
+
+def test_the_settings_file_denies_the_entries_and_names_no_workspace_rule(tmp_path):
+    data = data_folder(tmp_path)
+    rules = read(build(tmp_path).write("x"))["permissions"]["deny"]
+    assert f"Read(//{str(data)[1:]}/memory/**)" in rules
+    assert f"Edit(//{str(data)[1:]}/jarvis.db)" in rules
+    assert not any("workspace" in rule for rule in rules)
+
+
+def test_the_settings_file_holds_no_rule_for_the_bare_data_folder_or_the_workspace(tmp_path):
+    data = data_folder(tmp_path)
+    (data / "workspace" / "sub").mkdir()
+    rules = read(build(tmp_path).write("x"))["permissions"]["deny"]
+    bare = str(data)[1:]
+    for tool in ("Read", "Edit"):
+        assert f"{tool}(//{bare})" not in rules
+        assert f"{tool}(//{bare}/**)" not in rules
+    assert not any(f"//{bare}/workspace" in rule for rule in rules)
+    assert all(f"//{bare}/" in rule or "osascript" in rule or "shortcuts" in rule for rule in rules)

@@ -6,9 +6,8 @@ from loguru import logger
 from jarvis.audio.echo_canceller import RATE
 from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.echo_health import EchoHealth
+from jarvis.audio.echo_reset import GAP_S
 from jarvis.audio.echo_span import EchoSpan
-
-GAP_S = 1.5
 
 
 class EchoSpans:

@@ -212,7 +212,7 @@ MAIL_MOVE = (
     "Files a message in another mailbox and returns a line naming where it went.\n"
     "\n"
     "- A move to a trash mailbox, a folder inside one, or a mailbox whose place Mail leaves "
-    "undecided moves the message to the Trash, as `mail_delete` does.",
+    "undecided is refused with a reply naming `mail_delete`, the tool that deletes.",
     {
         "type": "object",
         "properties": {
@@ -482,12 +482,22 @@ class MailTools:
     it, and `mail_mailbox_add` imports a mailbox the same way. The preview names each
     attachment by file name. `mail_read` saves attachments into a folder once `writable`
     accepts the folder's real path, the write rules of the file tools.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Mail: accounts, unread mail, reading, marking, moving, copying and deleting "
         "messages, mailboxes, drafts, compose, send, redirect, and its settings: rules, "
         "signatures, accounts, LDAP servers and preferences."
+    )
+    JUDGED: frozenset[str] = frozenset(
+        {
+            "mail_send",
+            "mail_redirect",
+            "mail_delete",
+            "mail_mailbox_delete",
+            "mail_discard",
+        }
     )
 
     def __init__(
@@ -626,7 +636,7 @@ class MailTools:
     async def _move(self, args: dict[str, Any]) -> dict[str, Any]:
         to_account = args.get("to_account", "")
         if await self._editor.is_trash(to_account, args["to_mailbox"]):
-            return await self._delete(args)
+            return text("That mailbox is a trash mailbox; mail_delete deletes a message.")
         line = await self._editor.move(
             args["message_id"], _account(args), _mailbox(args), to_account, args["to_mailbox"]
         )

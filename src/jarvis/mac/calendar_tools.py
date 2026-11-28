@@ -370,12 +370,14 @@ class CalendarTools:
     event. Acting tools, deletes included, call the book with the arguments they take and run at
     once; each delete logs what it deletes. `addresses` returns the owner's own addresses; a mail
     alert goes only to one of them.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Calendar: calendars, events and their invitees; add, edit and delete events; "
         "create, rename and remove calendars."
     )
+    JUDGED: frozenset[str] = frozenset({"calendar_delete", "calendar_remove"})
 
     def __init__(
         self,

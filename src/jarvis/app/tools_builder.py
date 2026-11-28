@@ -11,10 +11,9 @@ class ToolsBuilder:
     """Builds the hands of a run: the Mac part and the owner's skills.
 
     The Mac part's sends take a `confirm` code; it reads and writes by one `ReadCheck`
-    on Jarvis's root and deny list, with Jarvis's root as its write folder
-    under `claude.permissions: auto` and none under `safe`, and names `jarvis` as the caller of
-    every tool call. `Skills` holds the bundled plugin and the owner's
-    plugin root (`owner_plugin_dir`).
+    on Jarvis's root, its workspace and the deny list, with both as its write folders under
+    `claude.permissions: auto` and none under `safe`, and names `jarvis` as the caller of every
+    tool call. `Skills` holds the bundled plugin and the owner's plugin root (`owner_plugin_dir`).
     """
 
     def __init__(self, config: JarvisConfig):
@@ -29,9 +28,14 @@ class ToolsBuilder:
         config = self._config
         paths = config.paths
 
-        writes = [paths.wiki_dir] if config.claude.permissions == "auto" else []
+        writes = (
+            [paths.wiki_dir, paths.workspace_dir] if config.claude.permissions == "auto" else []
+        )
         check = ReadCheck(
-            [paths.wiki_dir], parts.policy.deny(), paths.data_dir / "run" / "responder", writes
+            [paths.wiki_dir, paths.workspace_dir],
+            parts.policy.deny(),
+            paths.data_dir / "run" / "responder",
+            writes,
         )
 
         async def present() -> str:

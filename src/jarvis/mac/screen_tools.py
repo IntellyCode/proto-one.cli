@@ -131,12 +131,14 @@ class ScreenTools:
     `TextTyper.put_front`, and its `copy_text`.
     `view()` returns the
     front window with a note for the screen task's next message.
+    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "The screen: look at a window or the whole screen, type into the field in front, "
         "fill the clipboard."
     )
+    JUDGED: frozenset[str] = frozenset()
 
     def __init__(
         self,

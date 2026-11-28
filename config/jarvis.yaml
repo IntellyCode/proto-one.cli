@@ -247,7 +247,6 @@ sessions:
   start_wait_s: 3.0  # seconds a sent message watches the receiver's status
   idle_grace_s: 2.0  # seconds a turn end waits for the idle flip before a reply notice
   read_max: 10  # most messages one read_session call returns
-  approval_s: 600.0  # seconds a message System 1 sends on its own waits for the owner's yes
 
 agents:
   # Jarvis's own agents: Claude Code research helpers Jarvis opens for long tasks.
