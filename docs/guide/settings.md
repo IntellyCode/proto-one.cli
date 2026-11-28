@@ -40,7 +40,7 @@ Each switch is `false` by default. Set it to `true` to use that app.
 | `automation.whatsapp` | WhatsApp |
 | `automation.books` | Apple Books |
 | `automation.iwork` | Pages, Keynote and Numbers |
-| `automation.terminal` | Terminal: windows opened in a folder, lines entered in a window |
+| `automation.terminal` | Terminal: windows opened in a folder, lines entered in a window, a window's text read (`automation.terminal_read_chars` bounds one read) |
 | `automation.screen` | looking at your screen, typing at your cursor, the clipboard |
 | `automation.chrome` | Chrome, through the Claude in Chrome extension |
 

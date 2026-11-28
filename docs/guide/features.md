@@ -103,10 +103,11 @@ Safari stays in the background; the form stays unsent until you say so.
 ## Terminal
 
 - "Open a Terminal in the repo and run git status." "Start Claude in the thesis folder."
-- "Type yes in that window."
+- "Type yes in that window." "What does that Terminal window say?"
 
 Jarvis opens a Terminal window in the folder and runs the command in it, `claude` included; the
-window stays yours. Every command runs.
+window stays yours. Every command runs. He reads a window's text: the end of its scrollback,
+up to `automation.terminal_read_chars` characters.
 
 Asks for: `automation.terminal: true` and Automation of Terminal.
 
@@ -202,6 +203,10 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
 - "What did that session last say?" Jarvis reads the session's latest message; a count and an
   offset page through earlier messages, and `from_start` counts from the session's first message.
 - "Stop that session and tell it to fix the header instead."
+- "Which Claude sessions did I work in lately?" Jarvis lists the stored sessions, open or closed,
+  newest first, each with its title, folder, last activity, last prompt and the opening of its
+  latest reply; a folder limits the list to one project. To continue one, he opens a Terminal in
+  the session's folder and runs `claude --resume <id>` there.
 
 Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resync_s`,
 `sessions.debounce_s`, `sessions.start_wait_s`, `sessions.idle_grace_s` and

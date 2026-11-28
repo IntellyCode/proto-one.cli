@@ -175,6 +175,8 @@ automation:
   spotify: false
   # Terminal: a window opened in a folder and lines entered in a window; every command runs.
   terminal: false
+  # terminal_read_chars bounds one terminal_read reply: the end of the window's scrollback.
+  terminal_read_chars: 20000
   # Safari: tabs, page text, links, bookmarks, clicks, fills and file uploads; a submit waits for
   # his yes.
   safari: false

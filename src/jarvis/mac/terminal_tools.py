@@ -45,6 +45,21 @@ TYPE = (
     },
 )
 
+READ = (
+    "terminal_read",
+    "Returns the text of a Terminal window: the end of its scrollback, the visible screen "
+    "included.\n"
+    "\n"
+    "- `window` is the id that `terminal_run` or `terminal_windows` returns.\n"
+    "- A long scrollback is clipped at the front and the reply says how many characters.",
+    {
+        "type": "object",
+        "properties": {"window": {"type": "integer", "description": "The window's id."}},
+        "required": ["window"],
+    },
+    READ_ONLY,
+)
+
 WINDOWS = (
     "terminal_windows",
     "Lists the Terminal windows.\n"
@@ -59,19 +74,22 @@ class TerminalTools:
     """The Terminal tools of System 1.
 
     `tools()` returns a fresh list of the Terminal tools. Every tool runs at once and runs any
-    command its caller gives it, in any folder that exists.
+    command its caller gives it, in any folder that exists. `terminal_read` returns at most
+    `read_chars` characters, the end of the window's scrollback.
     """
 
-    SUMMARY = "Terminal: run a command, type into a window, list the windows."
+    SUMMARY = "Terminal: run a command, type into a window, read a window, list the windows."
 
-    def __init__(self, app: TerminalApp):
+    def __init__(self, app: TerminalApp, read_chars: int):
         self._app = app
+        self._read_chars = read_chars
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns a fresh list of the Terminal tools."""
         return [
             tool(*RUN)(guarded(self._run)),
             tool(*TYPE)(guarded(self._type)),
+            tool(*READ)(guarded(self._read)),
             tool(*WINDOWS)(guarded(self._windows)),
         ]
 
@@ -89,6 +107,13 @@ class TerminalTools:
     async def _type(self, args: dict[str, Any]) -> dict[str, Any]:
         await self._app.enter(args["window"], args["text"])
         return text(f"Entered the line in Terminal window {args['window']}.")
+
+    async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
+        screen = (await self._app.text(args["window"])).rstrip()
+        if len(screen) <= self._read_chars:
+            return text(screen or f"Terminal window {args['window']} holds no text.")
+        cut = len(screen) - self._read_chars
+        return text(f"[{cut} earlier characters clipped]\n{screen[cut:]}")
 
     async def _windows(self, args: dict[str, Any]) -> dict[str, Any]:
         lines = await self._app.windows()

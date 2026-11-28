@@ -4,6 +4,7 @@ from pathlib import Path
 from jarvis.brain.confirmation import Confirmation
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
+from jarvis.sessions.session_index import SessionIndex
 from jarvis.sessions.session_tools import SessionTools
 from jarvis.sessions.session_transcript import SessionTranscript
 
@@ -85,8 +86,8 @@ def _make(registry, messenger, transcript=_TRANSCRIPT, asked=_owner_asked, confi
         return Confirmation(turn_id="T-2", refusal=None)
 
     return SessionTools(
-        registry, messenger, FakeWatcher(), transcript, 10, asked, confirm or confirmed,
-        "Alex", 600.0,
+        registry, messenger, FakeWatcher(), transcript, SessionIndex(Path("/nonexistent")),
+        10, asked, confirm or confirmed, "Alex", 600.0,
     )  # fmt: skip
 
 
@@ -221,3 +222,31 @@ async def test_a_message_sent_at_once_clears_the_waiting_message():
 
     assert "Read it back to him" in again
     assert len(messenger.calls) == 1
+
+
+async def test_sessions_recent_lists_entries_and_bounds_the_count(tmp_path: Path):
+    projects = tmp_path / "p" / "-work-site"
+    projects.mkdir(parents=True)
+    for n in range(3):
+        (projects / f"s{n}.jsonl").write_text(
+            json.dumps(
+                {"type": "ai-title", "aiTitle": f"T{n}", "cwd": "/work/site", "entrypoint": "cli"}
+            )
+            + "\n"
+            + json.dumps({"type": "last-prompt", "lastPrompt": "p" * 400}) + "\n"
+        )  # fmt: skip
+    tools = _make(FakeRegistry(), FakeMessenger())
+    tools._index = SessionIndex(tmp_path / "p")
+    tools._read_max = 2
+
+    reply = await _call(tools, "sessions_recent", {"folder": "/work/site", "count": 5})
+
+    assert reply.count("folder: /work/site") == 2
+    assert "last active: " in reply and "[clipped 100 more characters]" in reply
+    assert "latest reply: \n" in reply + "\n"
+
+
+async def test_sessions_recent_says_when_nothing_is_stored():
+    tools = _make(FakeRegistry(), FakeMessenger())
+
+    assert await _call(tools, "sessions_recent") == "No stored sessions found."

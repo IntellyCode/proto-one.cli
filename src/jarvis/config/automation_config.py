@@ -23,7 +23,8 @@ class AutomationConfig(BaseModel):
     folders; `iwork_guard` is the most characters one read returns, and one iWork call ends
     within `iwork_timeout_s` seconds. `screen` serves the screen tools: a look at the owner's
     screen, typing at his caret and the clipboard. `terminal` serves the Terminal tools: a window
-    opened in a folder, lines entered in a window. Every osascript call ends within
+    opened in a folder, lines entered in a window, a window's text read (`terminal_read_chars` is
+    the most characters of scrollback one read returns). Every osascript call ends within
     `osa_timeout_s` seconds, every Music library call within `library_timeout_s` seconds, and
     the tools read app state every `poll_s` seconds.
     """
@@ -50,6 +51,7 @@ class AutomationConfig(BaseModel):
     iwork_timeout_s: PositiveFloat
     screen: bool
     terminal: bool
+    terminal_read_chars: PositiveInt
     osa_timeout_s: PositiveFloat
     library_timeout_s: PositiveFloat
     poll_s: PositiveFloat

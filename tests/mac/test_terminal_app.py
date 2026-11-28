@@ -1,6 +1,6 @@
 import pytest
 
-from jarvis.mac.terminal_app import ENTER, OPEN, RAISE, WINDOWS, TerminalApp
+from jarvis.mac.terminal_app import ENTER, OPEN, RAISE, TEXT, WINDOWS, TerminalApp
 
 
 class FakeRunner:
@@ -43,3 +43,9 @@ async def test_raise_last_targets_the_window_last_opened_or_entered():
     await app.enter(413, "yes")
     await app.raise_last()
     assert runner.calls[-1] == (RAISE, ("413",))
+
+
+async def test_text_reads_the_scrollback_of_the_window_by_id():
+    runner = FakeRunner("$ ls\nfile")
+    assert await TerminalApp(runner).text(412) == "$ ls\nfile"
+    assert runner.calls == [(TEXT, ("412",))]

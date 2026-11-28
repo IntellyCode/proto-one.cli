@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool
@@ -7,6 +8,7 @@ from jarvis.brain.confirmation import Confirmation
 from jarvis.bus.event_bus import EventBus
 from jarvis.config.sessions_config import SessionsConfig
 from jarvis.sessions.process_check import ProcessCheck
+from jarvis.sessions.session_index import SessionIndex
 from jarvis.sessions.session_messenger import SessionMessenger
 from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_tools import SessionTools
@@ -18,8 +20,9 @@ from jarvis.watch import DirectoryWatch
 class Sessions:
     """The bridge to the owner's Claude Code sessions: its tools and its watcher.
 
-    `read_tools` list and read the sessions; `tools` also message and interrupt them, under the
-    rule of `SessionTools`.
+    The projects folder is `<claude_config_dir>/projects` when `claude_config_dir` is set and
+    `config.projects_dir` otherwise. `read_tools` list and read the sessions; `tools` also
+    message and interrupt them, under the rule of `SessionTools`.
     """
 
     def __init__(
@@ -30,10 +33,12 @@ class Sessions:
         confirm: Callable[[float], Awaitable[Confirmation]],
         owner_label: str,
         window_s: float,
+        claude_config_dir: Path | None,
     ) -> None:
         registry = SessionRegistry(config.registry_dir, ProcessCheck())
         messenger = SessionMessenger(registry, owner_label, config.start_wait_s, config.poll_s)
-        transcript = SessionTranscript(config.projects_dir)
+        projects_dir = claude_config_dir / "projects" if claude_config_dir else config.projects_dir
+        transcript = SessionTranscript(projects_dir)
         self._watcher = SessionWatcher(
             registry,
             transcript,
@@ -47,6 +52,7 @@ class Sessions:
             messenger,
             self._watcher,
             transcript,
+            SessionIndex(projects_dir),
             config.read_max,
             asked,
             confirm,

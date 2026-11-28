@@ -7,7 +7,9 @@ from pydantic import BaseModel
 
 from jarvis.brain.confirmation import Confirmation
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.sessions.recent_session import RecentSession
 from jarvis.sessions.session_format_error import SessionFormatError
+from jarvis.sessions.session_index import SessionIndex
 from jarvis.sessions.session_messenger import SessionMessenger
 from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_transcript import SessionTranscript
@@ -48,7 +50,22 @@ _READ_SCHEMA = {
     },
     "required": ["session_id"],
 }
+_RECENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "folder": {
+            "type": "string",
+            "description": "The absolute path of a project folder; given, only its sessions list.",
+        },
+        "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most sessions to list; 10 by default.",
+        },
+    },
+}
 _CLIP_CHARS = 4000
+_OPENING_CHARS = 300
 
 READ_BACK = (
     "This message started outside {owner}'s own words. Read it back to him, word for word where "
@@ -68,8 +85,9 @@ class PendingMessage(BaseModel):
 class SessionTools:
     """The tools that reach the owner's Claude Code sessions.
 
-    `read_tools` list, read and watch sessions; `send_tools` message and interrupt them, and `tools`
-    holds both. A message goes out at once when the turn System 1 answers is the owner's own
+    `read_tools` list, read and watch sessions and list the recent stored ones; `send_tools`
+    message and interrupt them, and `tools` holds both. A message goes out at once when the turn
+    System 1 answers is the owner's own
     (`asked`). Any other message waits, one per session: the reply asks System 1 to read it
     back, and a later call for the same session within `window_s` seconds sends the waiting text
     once `confirm` finds the owner's yes since it was staged; an unclear answer keeps it waiting.
@@ -81,7 +99,7 @@ class SessionTools:
 
     SUMMARY = (
         "- Claude Code sessions: his open sessions: list, read, watch, message, "
-        "interrupt."
+        "interrupt; his stored sessions: recent."
     )
 
     def __init__(
@@ -90,6 +108,7 @@ class SessionTools:
         messenger: SessionMessenger,
         watcher: SessionWatcher,
         transcript: SessionTranscript,
+        index: SessionIndex,
         read_max: int,
         asked: Callable[[], Awaitable[bool]],
         confirm: Callable[[float], Awaitable[Confirmation]],
@@ -99,6 +118,7 @@ class SessionTools:
     ) -> None:
         self._registry = registry
         self._transcript = transcript
+        self._index = index
         self._read_max = read_max
         self._messenger = messenger
         self._watcher = watcher
@@ -115,6 +135,19 @@ class SessionTools:
                 EMPTY_SCHEMA,
                 READ_ONLY,
             )(self._list),
+            tool(
+                "sessions_recent",
+                "Lists the owner's interactive Claude Code sessions, open or closed, newest "
+                "first.\n"
+                "\n"
+                "- Each entry holds the id, title, folder, last activity, last prompt and the "
+                "opening of the latest assistant text.\n"
+                "- `folder` limits the list to one project; `count` bounds it, 10 by default.\n"
+                "- `claude --resume <id>` finds a session from the session's own folder: open "
+                "the Terminal in that folder (`terminal_run`) and run it there.",
+                _RECENT_SCHEMA,
+                READ_ONLY,
+            )(self._recent),
             tool(
                 "read_session",
                 "Reads one of the owner's Claude Code sessions: the latest assistant message, or "
@@ -158,6 +191,13 @@ class SessionTools:
         return text(
             "\n".join(f"{s.session_id} {s.line()}" for s in sessions) or "No open sessions."
         )
+
+    async def _recent(self, args: dict[str, Any]) -> dict[str, Any]:
+        count = min(int(args.get("count", 10)), self._read_max)
+        found = self._index.recent(args.get("folder"), count)
+        if not found:
+            return text("No stored sessions found.")
+        return text("\n\n".join(_recent_entry(s) for s in found))
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         count = min(int(args.get("count", 1)), self._read_max)
@@ -247,7 +287,17 @@ class SessionTools:
         return None
 
 
-def _clip(body: str) -> str:
-    if len(body) <= _CLIP_CHARS:
+def _recent_entry(session: RecentSession) -> str:
+    return (
+        f"{session.session_id} {session.title or '(untitled)'}\n"
+        f"folder: {session.folder or '(unknown)'}\n"
+        f"last active: {session.modified:%Y-%m-%d %H:%M}\n"
+        f"last prompt: {_clip(session.last_prompt, _OPENING_CHARS)}\n"
+        f"latest reply: {_clip(session.last_reply, _OPENING_CHARS)}"
+    )
+
+
+def _clip(body: str, limit: int = _CLIP_CHARS) -> str:
+    if len(body) <= limit:
         return body
-    return f"{body[:_CLIP_CHARS]}\n[clipped {len(body) - _CLIP_CHARS} more characters]"
+    return f"{body[:limit]}\n[clipped {len(body) - limit} more characters]"

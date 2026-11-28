@@ -139,9 +139,7 @@ class Mac:
         if config.music or config.spotify:
             from jarvis.mac.player_remote import PlayerRemote
 
-            player = PlayerRemote(
-                runner, launcher, keeper, config.poll_s, config.osa_timeout_s
-            )
+            player = PlayerRemote(runner, launcher, keeper, config.poll_s, config.osa_timeout_s)
         if config.music:
             bundles["Music"] = "com.apple.Music"
             from jarvis.mac.music_library import MusicLibrary
@@ -212,7 +210,7 @@ class Mac:
             from jarvis.mac.terminal_tools import TerminalTools
 
             terminal = TerminalApp(runner)
-            sets.append(TerminalTools(terminal))
+            sets.append(TerminalTools(terminal, config.terminal_read_chars))
         if config.books:
             bundles["Books"] = "com.apple.iBooksX"
             import Foundation
@@ -254,23 +252,23 @@ class Mac:
                 for name in ("Pages", "Keynote", "Numbers")
             )
             self._iwork = IWorkTools(
-                    IWorkDocuments(
-                        {".pages": pages, ".key": keynote, ".numbers": numbers},
-                        keeper,
-                        Foundation,
-                        config.poll_s,
-                        config.iwork_timeout_s,
-                    ),
-                    PagesDocument(pages),
-                    KeynoteDocument(keynote),
-                    NumbersDocument(numbers),
-                    IWorkContent(),
-                    owner_label,
-                    readable,
-                    writable,
-                    config.iwork_guard,
-                    task,
-                )
+                IWorkDocuments(
+                    {".pages": pages, ".key": keynote, ".numbers": numbers},
+                    keeper,
+                    Foundation,
+                    config.poll_s,
+                    config.iwork_timeout_s,
+                ),
+                PagesDocument(pages),
+                KeynoteDocument(keynote),
+                NumbersDocument(numbers),
+                IWorkContent(),
+                owner_label,
+                readable,
+                writable,
+                config.iwork_guard,
+                task,
+            )
             sets.append(self._iwork)
         self.chrome = None
         if config.chrome:

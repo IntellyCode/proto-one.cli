@@ -52,9 +52,7 @@ class MindBuilder:
             memory.database,
             propose=lambda proposal: parts.controller.propose_speech(proposal),
             parse=lambda text: parts.brain.personality.time.parse(text),
-            time_text=lambda ts: parts.brain.personality.time.local(ts).strftime(
-                "%a %d %b %H:%M"
-            ),
+            time_text=lambda ts: parts.brain.personality.time.local(ts).strftime("%a %d %b %H:%M"),
             conversation=lambda: parts.brain.responder.origin,
             delivered=lambda since: memory.proposals.delivered_refs(since),
         )
@@ -77,6 +75,7 @@ class MindBuilder:
                 confirm=owner_turn.confirmation,
                 owner_label=parts.owner.label,
                 window_s=config.sessions.approval_s,
+                claude_config_dir=config.claude.config_dir,
             )
             if config.sessions.enabled
             else None

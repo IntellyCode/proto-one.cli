@@ -22,6 +22,11 @@ RAISE = """on run argv
 		return "ok"
 	end tell
 end run"""
+TEXT = """on run argv
+	tell application "Terminal"
+		return history of selected tab of window id ((item 1 of argv) as integer)
+	end tell
+end run"""
 WINDOWS = """tell application "Terminal"
 	set out to {}
 	repeat with w in windows
@@ -37,10 +42,12 @@ class TerminalApp:
     """Opens Terminal windows and runs text in them through AppleScript `do script`.
 
     `open(folder, command)` opens a new window whose shell changes to `folder` and runs `command`
-    when it is not empty, brings Terminal to the front and returns the window's id.
+    when it is not empty, brings Terminal to the front and returns the id of the window holding the
+    new tab.
     `enter(window, text)` runs `text` as a line in the selected tab of the window with that id.
     `raise_last()` puts the window Jarvis last opened or entered a line in at the front of
     Terminal's windows and activates Terminal.
+    `text(window)` returns the whole scrollback text of the window's selected tab.
     `windows()` returns one `id<TAB>title<TAB>busy` line per window. Every call runs one fixed
     script of this module through `OsaRunner`, with its values as argv; Terminal's scripting
     needs the Automation permission only.
@@ -59,6 +66,10 @@ class TerminalApp:
         """Runs `text` as a line in the selected tab of the window with id `window`."""
         await self._runner.applescript(ENTER, str(window), text)
         self._window = window
+
+    async def text(self, window: int) -> str:
+        """Returns the scrollback text of the selected tab of the window with id `window`."""
+        return await self._runner.applescript(TEXT, str(window))
 
     async def windows(self) -> list[str]:
         """Returns one `id<TAB>title<TAB>busy` line per Terminal window."""

@@ -41,6 +41,7 @@ def automation(**changes) -> AutomationConfig:
         "iwork_timeout_s": 120.0,
         "screen": False,
         "terminal": False,
+        "terminal_read_chars": 20000,
         "osa_timeout_s": 15.0,
         "library_timeout_s": 60.0,
         "poll_s": 0.25,
@@ -128,7 +129,13 @@ async def test_safari_on_builds_the_safari_tools():
 async def test_terminal_on_builds_the_terminal_tools():
     mac = make_mac(automation(terminal=True))
     names = {definition.name for definition in mac.tools.tools()}
-    assert names == {"terminal_run", "terminal_type", "terminal_windows", "show_app"}
+    assert names == {
+        "terminal_run",
+        "terminal_type",
+        "terminal_read",
+        "terminal_windows",
+        "show_app",
+    }
 
 
 async def test_books_on_builds_the_books_tools():
@@ -174,8 +181,10 @@ async def test_a_worker_reads_a_book_within_its_read_rules_and_meets_their_refus
             "ZISFINISHED INTEGER, ZSTOREID TEXT, ZDATASOURCEIDENTIFIER TEXT, ZISHIDDEN INTEGER, "
             "ZLASTOPENDATE REAL)"
         )
-        db.execute("CREATE TABLE ZBKCOLLECTION (Z_PK INTEGER, ZTITLE TEXT, ZCOLLECTIONID TEXT, "
-                   "ZDELETEDFLAG INTEGER)")
+        db.execute(
+            "CREATE TABLE ZBKCOLLECTION (Z_PK INTEGER, ZTITLE TEXT, ZCOLLECTIONID TEXT, "
+            "ZDELETEDFLAG INTEGER)"
+        )
         db.execute("CREATE TABLE ZBKCOLLECTIONMEMBER (ZCOLLECTION INTEGER, ZASSET INTEGER)")
         db.executemany(
             "INSERT INTO ZBKLIBRARYASSET VALUES (?, ?, ?, '', 1, ?, 0, 0, NULL, '', 0, 0)",

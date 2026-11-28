@@ -10,8 +10,9 @@ class SessionsConfig(BaseModel):
     """The bridge to the owner's own Claude Code sessions.
 
     `registry_dir` holds one `<pid>.json` file per live session and `projects_dir` holds their
-    transcripts. The watcher polls the registry when the directory changes, after `debounce_s`
-    seconds of quiet, and every `resync_s` seconds. A sent message polls the registry every `poll_s`
+    transcripts (`claude.config_dir`, when set, supplies `<config_dir>/projects` in its place).
+    The watcher polls the registry when the directory changes, after `debounce_s` seconds of
+    quiet, and every `resync_s` seconds. A sent message polls the registry every `poll_s`
     seconds and watches the receiver's status for `start_wait_s` seconds.
     A turn end that arrives while the status is busy waits `idle_grace_s` seconds for the idle
     flip before the watcher reports a reply with background work.
