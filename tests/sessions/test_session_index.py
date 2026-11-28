@@ -68,7 +68,7 @@ def test_a_session_without_title_or_prompt_has_empty_fields(tmp_path: Path):
     assert (mid.title, mid.last_prompt, mid.last_reply) == ("", "", "")
 
 
-def test_recent_holds_only_cli_sessions_and_fills_the_count_from_further_down(tmp_path: Path):
+def test_recent_holds_client_sessions_and_fills_the_count_from_further_down(tmp_path: Path):
     projects = _tree(tmp_path)
     for name, entrypoint, mtime in (
         ("jarvis", "sdk-py-jarvis", 5000),
@@ -82,3 +82,15 @@ def test_recent_holds_only_cli_sessions_and_fills_the_count_from_further_down(tm
     found = SessionIndex(projects).recent(None, 2)
 
     assert [s.session_id for s in found] == ["new", "mid"]
+
+
+def test_recent_holds_an_editor_session(tmp_path: Path):
+    projects = _tree(tmp_path)
+    _write(
+        projects, "-work-api", "editor",
+        [{"type": "user", "cwd": "/work/api", "entrypoint": "claude-vscode"}], 9000,
+    )  # fmt: skip
+
+    found = SessionIndex(projects).recent(None, 1)
+
+    assert [s.session_id for s in found] == ["editor"]

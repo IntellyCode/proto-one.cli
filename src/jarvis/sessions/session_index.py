@@ -16,8 +16,10 @@ class SessionIndex:
     def recent(self, folder: str | None, count: int) -> list[RecentSession]:
         """Returns up to `count` interactive sessions by file modification time, newest first.
 
-        A session counts when its transcript entries carry the entrypoint `cli`; files are read
-        in order until `count` sessions are found.
+        A session counts when its transcript entries carry the entrypoint of a Claude Code client,
+        such as `cli` or `claude-vscode`; every entrypoint that starts with `sdk-` is an Agent SDK
+        launch, Jarvis's own sessions included. Files are read in order until `count` sessions
+        are found.
 
         `folder` is the absolute path of a project folder and limits the list to its sessions;
         None lists every project. A transcript line that fails to parse is skipped.
@@ -49,7 +51,10 @@ def _summary(path: Path) -> RecentSession | None:
                 continue
             if not isinstance(entry, dict):
                 continue
-            interactive = interactive or entry.get("entrypoint") == "cli"
+            entrypoint = entry.get("entrypoint")
+            interactive = interactive or (
+                isinstance(entrypoint, str) and not entrypoint.startswith("sdk-")
+            )
             kind = entry.get("type")
             if kind == "ai-title":
                 title = entry.get("aiTitle") or title
