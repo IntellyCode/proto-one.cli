@@ -120,7 +120,6 @@ EXPECTED = {
         "interrupt_sentences": 3,
         "queue_sentences": 5,
         "tick_ms": 100,
-        "conversation_idle_s": 600,
         "backchannel_ms": 800,
         "backchannel_settle_ms": 500,
         "loop_stall_s": 5.0,

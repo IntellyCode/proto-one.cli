@@ -31,7 +31,7 @@ STATE_SPOTIFY = """on run argv
     set trackNo to ""
     set discNo to ""
     set playedCount to ""
-    set artwork to ""
+    set artworkUrl to ""
     set repeatFlag to ""
     set shuffleFlag to ""
     try
@@ -50,7 +50,7 @@ STATE_SPOTIFY = """on run argv
       set playedCount to (played count of current track) as text
     end try
     try
-      set artwork to (artwork url of current track) as text
+      set artworkUrl to (artwork url of current track) as text
     end try
     try
       set repeatFlag to (repeating enabled) as text
@@ -62,7 +62,7 @@ STATE_SPOTIFY = """on run argv
       (album of current track) & tab & (player position as text) & tab & ¬
       ((duration of current track) as text) & tab & (spotify url of current track) & tab & ¬
       starredFlag & tab & albumArtist & tab & trackNo & tab & discNo & tab & playedCount & ¬
-      tab & artwork & tab & repeatFlag & tab & shuffleFlag
+      tab & artworkUrl & tab & repeatFlag & tab & shuffleFlag
   end tell
 end run"""
 ACT = """on run argv

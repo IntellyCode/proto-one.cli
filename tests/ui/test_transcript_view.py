@@ -196,6 +196,16 @@ async def test_a_tool_block_draws_on_one_line_and_opens_to_its_result():
     assert view.printed[1].startswith("▸ mail_draft")
 
 
+async def test_set_tool_result_with_a_name_renames_the_block():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        number = view.add_tool("agent_start", "{}", "(running)")
+        view.set_tool_result(number, "Core 1 runs", name="agent_start · Core 1")
+        await pilot.pause()
+        assert view.printed[-1] == "▸ agent_start · Core 1({})"
+
+
 async def test_a_labelled_tool_row_draws_label_tool_and_time_on_one_row():
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:

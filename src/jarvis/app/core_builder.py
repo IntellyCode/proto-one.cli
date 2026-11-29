@@ -72,7 +72,7 @@ class CoreBuilder:
             *(("microphone",) if self._voice else ()),
         )
         parts.reload_store = ReloadStore(run_dir / "reload.json")
-        parts.resume = parts.reload_store.take(time.time(), config.turns.conversation_idle_s)
+        parts.resume = parts.reload_store.take(time.time())
         parts.tasks = []
         parts.dropping = set()
 

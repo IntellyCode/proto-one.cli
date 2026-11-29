@@ -8,13 +8,14 @@ from loguru import logger
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.responder import LISTENING, PRIME, Responder
+from jarvis.brain.responder import LISTENING, PRIME, SCHEMA_TOOL, Responder
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     AgentChanged,
     AnswerUnit,
     ConversationEnded,
+    ConversationStarted,
     ExchangeRecorded,
     FinalTranscript,
     HandoverState,
@@ -23,7 +24,11 @@ from jarvis.contracts import (
     Injection,
     MindActivity,
     PlaybackChanged,
+    SessionHandedOver,
     SpeechStarted,
+    ToolAnswered,
+    ToolCalled,
+    ToolRowsDropped,
     Word,
 )
 from jarvis.sdk import rolling_handover
@@ -32,6 +37,8 @@ from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
+from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_reply import text
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_paused_error import UsagePausedError
@@ -271,40 +278,57 @@ async def test_two_concurrent_minds_run_one_after_the_other(responder, gateway):
     assert order == ["a1 a2 a3", "b1 b2"]
 
 
-async def test_conversation_end_rotates_the_session(responder, gateway, bus):
-    gateway.script("responder")
-    gateway.script("responder", reply("Fresh."))
+async def test_a_conversation_end_keeps_the_session(responder, gateway, bus):
+    gateway.script("responder", reply("Kept."))
     await responder.start()
     bus.publish(
         ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
     )
-    async with asyncio.timeout(2.0):
-        while len(gateway.opens) < 2:
-            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
     chunks = await collect_mind(responder.mind(user_turn()))
-    assert len(gateway.opens) == 2
-    assert gateway.sessions[0].closed
-    assert chunks == ["Fresh."]
-    assert gateway.sessions[1].prompts == [asked()]
-    assert gateway.opens[0]["job_id"] != gateway.opens[1]["job_id"]
-    assert "## This conversation so far" not in gateway.opens[1]["system_prompt"].read_text()
+    assert len(gateway.opens) == 1
+    assert not gateway.sessions[0].closed
+    assert chunks == ["Kept."]
 
 
-async def test_a_failed_rotation_opens_a_fresh_session_on_the_next_turn(responder, gateway, bus):
-    gateway.script("responder")
+async def test_a_listening_reply_after_a_handover_releases_in_the_new_conversation(
+    responder, gateway, bus
+):
+    gateway.script("responder", reply("One."), reply("Two."))
     await responder.start()
+    await collect_mind(responder.mind(user_turn("T-1")))
+    assert responder.origin == ("C-1", "T-1")
     bus.publish(
-        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
+        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=1)
     )
-    async with asyncio.timeout(2.0):
-        while len(gateway.opens) < 2:
-            await asyncio.sleep(0.01)
-    gateway.script("responder", reply("Fresh."))
-    chunks = await collect_mind(responder.mind(user_turn()))
-    assert gateway.sessions[0].closed
-    assert len(gateway.opens) == 3
-    assert chunks == ["Fresh."]
-    assert gateway.sessions[1].prompts == [asked()]
+    bus.publish(ConversationStarted(ts=2.0, conversation_id="C-2"))
+    await until(lambda: responder._conversation_id == "C-2")
+    started = await listen(responder)
+    assert started.conversation_id == "C-2"
+    second = turn(
+        "T-2", "C-2", time.time(), "How are", speaker="user", was_interrupted=False,
+        utterance_id="U-1",
+    )
+    assert await collect_mind(responder.mind(second, speech_end_ts=10.05)) == ["Two."]
+    assert started.state == "live"
+    assert responder.origin == ("C-2", "T-2")
+
+
+async def test_a_rewound_reply_drops_the_rows_of_its_tool_calls(responder, gateway, bus):
+    events = aiter(bus.subscribe(ToolRowsDropped))
+    started = await unheard(
+        responder,
+        gateway,
+        [[CallTool(SCHEMA_TOOL, {"query": "note"}), TextDelta(text="Fine. "), Hold()]],
+        [reply("Next.")],
+    )
+    assert not started.acted
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    dropped = await asyncio.wait_for(anext(events), 1.0)
+    assert dropped.call_ids == started.call_ids and len(dropped.call_ids) == 1
 
 
 async def test_a_turn_refused_while_usage_is_spent_raises_the_gate_line(responder, gateway):
@@ -449,6 +473,30 @@ async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text
     assert action.endswith("-> Noted ambiguity aversion.")
     assert exchange.lines[-1] == f"{SAID}I'll look. On it."
     assert notebook.notes == ["ambiguity aversion"]
+
+
+async def test_a_tool_call_publishes_its_call_then_its_answer_then_the_exchange(
+    responder, gateway, bus
+):
+    gateway.script(
+        "responder",
+        [
+            ToolStarted(name="mcp__jarvis__note"),
+            ToolCall(name="mcp__jarvis__note", input={"text": "milk"}, id="t-1"),
+            ToolOutcome(tool_use_id="t-1", text="saved\n  ok", is_error=False),
+            TextDelta(text="On it."),
+            RESULT,
+        ],
+    )
+    await responder.start()
+    events = aiter(bus.subscribe(ToolCalled, ToolAnswered, ExchangeRecorded))
+    await collect_mind(responder.mind(user_turn("T-1")))
+    called = await asyncio.wait_for(anext(events), 1.0)
+    answered = await asyncio.wait_for(anext(events), 1.0)
+    exchange = await asyncio.wait_for(anext(events), 1.0)
+    assert (called.call_id, called.name, called.args) == ("t-1", "note", '{"text": "milk"}')
+    assert (answered.call_id, answered.result, answered.failed) == ("t-1", "saved ok", False)
+    assert isinstance(exchange, ExchangeRecorded)
 
 
 def heard_run(text: str, start: float = 0.0, end: float = 1.0) -> Heard:
@@ -791,6 +839,20 @@ async def test_the_reported_context_hands_over_to_a_seeded_session_and_the_cycle
     assert "Earlier, in summary:\nsummary 2\n" in conversation_section(gateway.opens[2])
 
 
+async def test_each_handover_publishes_one_session_handed_over(rolling, gateway, bus):
+    responder, _ = rolling
+    handed = bus.subscribe(SessionHandedOver)
+    gateway.script("responder", reply_at(150, "Two urns."))
+    gateway.script("responder", PRIMED)
+    await responder.start()
+    first = responder.job_id
+    await collect_mind(responder.mind(user_turn("T-1")))
+    await until(lambda: responder.job_id != first)
+    await asyncio.sleep(0.05)
+    handed.close()
+    assert [type(event) for event in [event async for event in handed]] == [SessionHandedOver]
+
+
 async def test_the_swap_waits_for_the_reply_in_progress_and_catches_up_on_it(rolling, gateway):
     responder, summarizer = rolling
     gateway.script(
@@ -1103,18 +1165,6 @@ async def test_an_agent_report_reaches_the_session_after_a_fork_switch(responder
     assert gateway.sessions[1].prompts[-1].endswith("[Agent tea]: finished: Three PDFs.")
 
 
-async def test_an_agent_report_reaches_the_session_opened_by_a_rotation(responder, gateway, bus):
-    gateway.script("responder")
-    gateway.script("responder", reply("<|nothing|>"))
-    await responder.start()
-    bus.publish(
-        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
-    )
-    await until(lambda: len(gateway.opens) == 2)
-    assert await collect_mind(responder.inject(AGENT_REPORT, "C-2")) == []
-    assert gateway.sessions[1].prompts == ["[Agent tea]: finished: Three PDFs."]
-
-
 async def test_a_fork_with_no_piece_is_discarded_when_the_reply_plays(responder, gateway, bus):
     started = await unheard(
         responder, gateway, [[TextDelta(text="Fine. "), Hold()], reply("Sure.")], []
@@ -1273,17 +1323,6 @@ async def test_a_cue_without_an_utterance_leaves_the_count(responder, gateway, b
     assert responder._sentences == 3
 
 
-async def test_the_conversation_end_resets_the_count(responder, gateway, bus):
-    gateway.script("responder", reply("<|nothing|>"))
-    await responder.start()
-    first = await listen(responder, THREE)
-    await until(lambda: first.finished)
-    bus.publish(
-        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
-    )
-    await until(lambda: responder._sentences == 0)
-
-
 async def test_abbreviations_hold_the_count_below_the_interrupt_rule(responder, gateway):
     gateway.script("responder", reply("<|nothing|>"), reply("<|nothing|>"))
     await responder.start()
@@ -1424,23 +1463,6 @@ async def test_start_deletes_the_transcripts_left_in_the_project_folder(
     gateway.script("responder")
     await responder.start()
     assert not left.exists()
-
-
-async def test_conversation_end_deletes_the_session_it_rotates_away_from(
-    responder, gateway, bus, config
-):
-    gateway.script("responder")
-    gateway.script("responder")
-    await responder.start()
-    live = transcript(config, gateway.opens[0]["session_id"])
-    bus.publish(
-        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
-    )
-    async with asyncio.timeout(2.0):
-        while len(gateway.opens) < 2:
-            await asyncio.sleep(0.01)
-    assert gateway.opens[0]["session_id"] != gateway.opens[1]["session_id"]
-    assert not live.exists()
 
 
 async def test_close_keeps_the_live_transcript_until_delete_transcripts(

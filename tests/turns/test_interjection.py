@@ -39,7 +39,7 @@ class Rig:
         self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
         self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
         clock = ConversationClock(
-            CONFIG.turns, self.bus, FakeConversationStore(), self.log, self.time.now
+            self.bus, FakeConversationStore(), self.log, self.time.now
         )
         self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
         self.queue = ProposalQueue(self.bus, FakeProposalStore(), self.machine, Riders())

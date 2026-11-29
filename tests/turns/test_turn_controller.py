@@ -76,7 +76,6 @@ class Rig:
     def __init__(
         self,
         voice: bool,
-        idle_s: int,
         echo_cancel: bool = False,
     ):
         turns = DEFAULTS.turns
@@ -92,12 +91,10 @@ class Rig:
         self.proposals = FakeProposalStore()
         self.conversations = FakeConversationStore()
         self.clock = ConversationClock(
-            turns.model_copy(update={"conversation_idle_s": idle_s}),
             self.bus,
             self.conversations,
             self.turns,
             self.time.now,
-            self.time.sleep,
         )
         self.riders = Riders()
         self.responder.riders = self.riders
@@ -218,8 +215,8 @@ async def advance_until(
 async def make():
     rigs: list[Rig] = []
 
-    async def build(voice=True, idle_s=600, echo_cancel=False) -> Rig:
-        rigs.append(Rig(voice, idle_s, echo_cancel))
+    async def build(voice=True, echo_cancel=False) -> Rig:
+        rigs.append(Rig(voice, echo_cancel))
         await settle()
         return rigs[-1]
 
@@ -650,15 +647,16 @@ async def test_deferred_proposal_expires(make):
     assert [e.outcome for e in rig.of(ProposalResolved)] == ["deferred", "expired"]
 
 
-async def test_conversation_ends_once_after_the_idle_timeout(make):
-    rig = await make(voice=False, idle_s=5)
+async def test_a_conversation_spans_a_long_silence(make):
+    rig = await make(voice=False)
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="hello"))
     await rig.time.advance(2.0)
-    await rig.time.advance(5.0)
-    await rig.time.advance(10.0)
-    (ended,) = rig.of(ConversationEnded)
-    assert ended.n_turns == 2
-    assert {t.conversation_id for t in rig.turns.records} == {ended.conversation_id}
+    await rig.time.advance(900.0)
+    rig.publish(UserTextSubmitted(ts=rig.time.now(), text="hello again"))
+    await rig.time.advance(2.0)
+    assert rig.of(ConversationEnded) == []
+    assert len({t.conversation_id for t in rig.turns.records}) == 1
+    assert len(rig.turns.records) == 4
 
 
 async def test_typed_text_turn_runs_in_text_mode(make):

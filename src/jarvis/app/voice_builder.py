@@ -159,7 +159,7 @@ class VoiceBuilder:
         config = self._config
         memory = parts.memory
         await parts.startup.run()
-        parts.clock = ConversationClock(config.turns, parts.bus, memory.conversations, memory.turns)
+        parts.clock = ConversationClock(parts.bus, memory.conversations, memory.turns)
         parts.controller = TurnController(
             config.turns,
             config.audio,

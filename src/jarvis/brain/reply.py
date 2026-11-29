@@ -47,7 +47,8 @@ class Reply:
 
     `sent` is the text of the reply's latest query as the session received it, `anchor` the
     session's transcript point when that query started, `said_ids` the assistant turn ids whose
-    `[Said aloud]` lines its turn context carried, and `acted` marks a tool call of the reply.
+    `[Said aloud]` lines its turn context carried, `acted` marks a tool call of the reply and
+    `call_ids` name its tool calls.
     `prefix` is the text of a superseded reply's query that this reply's query repeats ahead of
     its own lines, on a session rewound past that reply.
     """
@@ -85,6 +86,7 @@ class Reply:
         self.anchor: tuple[str, str] | None = None
         self.said_ids: list[str] = []
         self.acted = False
+        self.call_ids: list[str] = []
         self.prefix = ""
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None

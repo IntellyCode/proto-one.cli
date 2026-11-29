@@ -89,9 +89,10 @@ flowchart LR
 5. `SpeechOutput` synthesises each clause with Pocket TTS and plays it; the assistant
    `TurnRecord` holds the spoken words.
 6. A long conversation rolls: at 500,000 tokens a background handover opens a new session seeded
-   with a Sonnet summary plus the most recent 128,000 tokens verbatim (D-039). Ten minutes after
-   the last turn `ConversationClock` publishes `ConversationEnded` and the responder rotates to a
-   clean session.
+   with a Sonnet summary plus the most recent 128,000 tokens verbatim (D-039). The session
+   lives until shutdown or the handover: `Responder` publishes `SessionHandedOver` as each handover
+   swaps in its session, `ConversationClock` publishes `ConversationEnded` there and at shutdown,
+   and the next touch opens the next conversation.
 
 ---
 
@@ -145,7 +146,7 @@ pending lines; the reflection's pending lines are its queued thoughts and its ta
 the mute state, `PeopleState` (voice tracks, temporary guests, people present),
 the requests of queued and running tasks with their core numbers, and the typed-mode flag. The
 file is written atomically. The same command line starts again through `os.execve`. The new
-process takes the file once and honours it when it is at most `turns.conversation_idle_s` old:
+process takes the file once and honours it when it is at most an hour old (`reload_store.MAX_AGE_S`):
 the orphan close leaves the saved conversation open, `ConversationClock` resumes it, the mind and
 the reflection open with their carried history, people, mute, typed mode and core numbers return,
 the saved tasks are submitted again from their original requests and the transcript refills from
@@ -392,7 +393,9 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `final_transcript.py` | `FinalTranscript` | `utterance_id`, `text` (lexicon-corrected), `raw_text`, `words`, `tokens: list[Token]`, `corrections: list[Correction]`, `t_start`, `t_end`, `mean_confidence: float \| None` (mean token confidence) | SpeechInput (returned by `flush()` and published) -> HearingNotes |
 | `turn_state_changed.py` | `TurnStateChanged` | `old: TurnState`, `new: TurnState` | TurnStateMachine -> JarvisTui |
 | `turn_recorded.py` | `TurnRecorded` | `record: TurnRecord` | TurnRecorder -> JarvisTui, LineUI, MaintenanceRunner, TurnSignalDetector, ReflectionLoop |
-| `exchange_recorded.py` | `ExchangeRecorded` | `conversation_id`, `turn_id`, `lines: list[str]` | Exchange -> ReflectionLoop |
+| `exchange_recorded.py` | `ExchangeRecorded` | `conversation_id`, `turn_id`, `lines: list[str]` | Exchange |
+| `tool_called.py` | `ToolCalled` | `call_id`, `name`, `args` | Responder -> JarvisTui |
+| `tool_answered.py` | `ToolAnswered` | `call_id`, `result`, `failed` | Responder -> JarvisTui |
 | `user_text_submitted.py` | `UserTextSubmitted` | `text` | JarvisTui, LineUI -> TurnController |
 | `stop_requested.py` | `StopRequested` | `source: Literal["key"]` | JarvisTui, LineUI -> TurnController |
 | `listening_changed.py` | `ListeningChanged` | `muted: bool`, `reason: ListenReason` (`idle`, `said_for_else`, `owner`, `name`) | Listening -> JarvisTui |
@@ -400,6 +403,7 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `proposal_resolved.py` | `ProposalResolved` | `proposal_id`, `source_ref`, `outcome: ProposalOutcome \| Literal["expired", "delivered"]` | ProposalQueue -> MemoryStore, JarvisTui |
 | `conversation_started.py` | `ConversationStarted` | `conversation_id` | ConversationClock -> Heartbeat, JarvisTui |
 | `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts`, `n_turns` | ConversationClock -> Responder, Reflector, Heartbeat, MaintenanceRunner |
+| `session_handed_over.py` | `SessionHandedOver` | (`ts` only) | Responder -> ConversationClock |
 | `sdk_run_recorded.py` | `SdkRunRecorded` | `record: SdkRunRecord` | SdkSession -> JarvisTui |
 | `speech_segment.py` | `SpeechSegment` | `utterance_id`, `segment_id`, `start_ts`, `end_ts`, `samples: np.ndarray` (16 kHz float32) | SpeechInput, MutedNameSearch -> SpeakerLabeller |
 | `playback_changed.py` | `PlaybackChanged` | `playing: bool`, `utterance_id: str \| None` | AudioPlayer, TextSpeechOutput -> JarvisTui |
@@ -525,7 +529,7 @@ the YAML defaults):
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `echo_cancel=True`, `noise_suppression=False`, `barge_in_ms=300`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
 | `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480` (at least 48, the samples of one clip-edge fade), `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`), `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) and `qwen_lead_ms=300` (the audio a Qwen clause buffers before it plays and again after it runs dry) |
-| `TurnsConfig` | `start_silence_s=0.4` (the silence after which System 1 starts its reply), `silent_close_s=8.0` (the silence that closes an utterance after a reply of nothing), `tick_ms=100`, `conversation_idle_s=600`; `commit_fast_ms=250`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule`; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
+| `TurnsConfig` | `start_silence_s=0.4` (the silence after which System 1 starts its reply), `silent_close_s=8.0` (the silence that closes an utterance after a reply of nothing), `tick_ms=100`; `commit_fast_ms=250`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule`; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
 | `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
 | `AutomationConfig` | `chrome=False`, `chrome_bundle="com.google.Chrome"`, `chrome_ready_s=20.0`, `calendar=False`, `eventkit_timeout_s=10.0`, `mail=False`, `mail_model="haiku"`, `mail_timeout_s=480.0`, `mail_guard=40000`, `music=False`, `spotify=False`, `osa_timeout_s=15.0`, `library_timeout_s=60.0`, `poll_s=0.25`, `approval_s=600.0` (3.29) |
 | `MemoryConfig` | `embed_model="nomic-ai/nomic-embed-text-v1.5"`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=450` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `initial_stability_days=14.0` (FSRS's first stability for a Good rating; a new fact stays in the core this long), `stability_guard_days=36500.0` (the runaway guard on stability, FSRS's maximum interval), `core_min_retrievability=0.9` (a fact stays in the core while recalled at FSRS's target retention), `archive_below_retrievability=0.5` (a fact or episode archives once more likely forgotten than recalled), `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan: InjectionScanConfig` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
@@ -809,7 +813,7 @@ class ProposalGate:                    # proposal_gate.py; pure rules over GateC
 class ConversationClock:               # conversation_clock.py
     async def touch(self, now: float) -> str: ...               # returns the open conversation id, opening one if needed
     async def end(self) -> bool: ...                            # ends the open conversation now (shutdown)
-    async def run(self) -> None: ...                            # publishes ConversationEnded after conversation_idle_s
+    async def run(self) -> None: ...                            # publishes ConversationEnded at each SessionHandedOver
     @property
     def conversation_id(self) -> str | None: ...
 
@@ -1244,9 +1248,9 @@ One `ResponderSession` per conversation: role `responder`, the model from `claud
 (Haiku in the shipped config) at `responder.effort` (`medium`) with `responder.thinking`
 (`adaptive`), the `jarvis` tools, and `auto_compact=False` (`DISABLE_AUTO_COMPACT=1`). The session
 keeps the CLI's defaults for turns and budget. `responder.warm_at_start` sends one minimal query
-when the first session opens. On `ConversationEnded` the responder closes the session, clears the
-conversation's lines and summary, and opens the next session in the background with a fresh
-session prompt, so each conversation starts clean and the next turn finds a connected client.
+when the first session opens. The session lives until shutdown or the handover; `ConversationStarted` and
+`ConversationEnded` set the conversation id the turns carry, and each handover publishes
+`SessionHandedOver`.
 Queries run one at a time under an `asyncio.Lock`.
 
 `mind(turn)`:
@@ -1300,6 +1304,13 @@ carries the lines of every piece it answered, ends once its generation ended and
 released or superseded, and publishes when it said or did something; an exchange that published
 nothing hands its context lines to the next listening exchange.
 
+Each tool call of System 1's main thread publishes `ToolCalled` (the call id, the name without the
+`mcp__jarvis__` prefix, the arguments as JSON) as `ResponderSession` hands it to `on_call`, and
+`ToolAnswered` (the call id, the result text with whitespace runs joined, `failed`) as its outcome
+reaches `on_outcome`, a cut query's outcomes included. A call still open when its stream ends is
+answered `Interrupted` with `failed`. `JarvisTui` draws the block at `ToolCalled` and completes it
+at `ToolAnswered`.
+
 The prompt is `responder.md`, which includes `jarvis.md` and `paradigm.md` (3.21). It states,
 as positive rules, how System 1 thinks and where it routes (reason hard questions out first,
 answer easy turns at once, call `remember` at once, answer from `[Memory]` gists as recollection,
@@ -1322,7 +1333,7 @@ before the commit. The responder counts the complete sentences of the owner's sp
 closes a known abbreviation counts zero; a pause inside a sentence counts its words with the
 sentence it completes). The count belongs to the floor (D-501): it starts at zero, returns to zero
 when the audio of a reply of Jarvis starts playing (`PlaybackChanged` with an utterance id, read
-on the responder's bus subscription beside `SpeechStarted`) and when the conversation ends, and
+on the responder's bus subscription beside `SpeechStarted`), and
 carries across utterances. While fewer than `turns.interrupt_sentences` (3) have been sent, each
 piece is sent at once: it interrupts a generation that still writes and opens a new query, or
 opens a query under the session lock. From then on pieces queue while a listening reply exists and
@@ -1348,7 +1359,7 @@ reply's query (`resume`, `resume_session_at`, `fork_session=True`), beside the l
 piece that supersedes the reply while the fork is open switches the conversation to the fork, closes
 the old session, and sends the reply's own query text followed by the piece's speech, with no
 `[Listening]` line for that reply. A fork still opening at the piece is discarded and the piece takes
-the `[Listening]` path; the reply's release, a query of another kind and rotation discard the fork.
+the `[Listening]` path; the reply's release and a query of another kind discard the fork.
 A released reply keeps the `[Said aloud]` fact path.
 
 A tool call of a listening reply runs the moment System 1 makes it, while the owner keeps
@@ -3047,7 +3058,7 @@ navigations stay inside that folder through `LocalOnly`.
 
 | Role | Client and lifetime | Model | Effort | Built-in tools | MCP tools | cwd | Hooks | Limits | Prompt |
 |---|---|---|---|---|---|---|---|---|---|
-| responder (System 1, mind and voice) | `ClaudeSDKClient`, one per conversation, the next opened in the background at conversation end and at each handover | haiku | `responder.effort` (medium) | `Read`, `Glob`, `Grep` with `responder.read_files` | `start_task`, `task_status`, `cancel_task`, `message_task`, `task_result`, `answer_task`, `relaunch_task`, `recall_deep`, `remember`, `mute`, `lexicon_correct`, `introduce`, `correct_speaker`, `forget_person`; `look` in the camera stage | `data/run/responder` | `FolderPolicyHook`; `UserPromptSubmit` returns the `TurnContext`; the request timeout and retry of D-079 | thinking adaptive, partial messages on, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns | file: `SessionPrompt` |
+| responder (System 1, mind and voice) | `ClaudeSDKClient`, one per run, the next opened in the background at each handover | haiku | `responder.effort` (medium) | `Read`, `Glob`, `Grep` with `responder.read_files` | `start_task`, `task_status`, `cancel_task`, `message_task`, `task_result`, `answer_task`, `relaunch_task`, `recall_deep`, `remember`, `mute`, `lexicon_correct`, `introduce`, `correct_speaker`, `forget_person`; `look` in the camera stage | `data/run/responder` | `FolderPolicyHook`; `UserPromptSubmit` returns the `TurnContext`; the request timeout and retry of D-079 | thinking adaptive, partial messages on, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns | file: `SessionPrompt` |
 | reflect (System 2, the silent self) | `ClaudeSDKClient`, one per conversation, replaced at a `RollingHandover`; opened on the first pass | opus | `reflection.effort` (medium) | `Read`, `Glob`, `Grep` over the root folder | `pass_thought`, `start_task`, `tasks`, `task_result`, `message_task`, `cancel_task`, `relaunch_task`, `subscribe`, `recall_deep` | root folder | `FolderPolicyHook` | thinking adaptive, `DISABLE_AUTO_COMPACT=1`, the CLI's default turns; handover at 500,000 tokens | file: rendered `reflect.md` with the `[Core]` lines of the learned principles and the calibration blocks |
 | worker | `ClaudeSDKClient`, one per task, persisted under its `session_id` and reopened with `resume` | the task's model, `claude.roles.worker` (opus) as the default | per task: low, medium, high | `Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`; with `claude.permissions: auto` also the mutating built-ins | `think`, `recall_deep` | the task's folder or the root | `FolderPolicyHook`, `RepeatBreakerHook`, the `WorkerPolicy` settings file | `workers.max_budget_usd` $5/$10/$20 | file: `TaskContext.system_prompt_path` |
 | escalation | `ClaudeSDKClient`, one per item | opus | from the request (high by default) | none | none | `data/run/escalation` | none | `workers.escalation_budget_usd` ($2) | file: `config/prompts/escalation.md` |

@@ -19,7 +19,7 @@ START = 1_000_000.0
 def recorder() -> tuple[PauseRecorder, FakePauseLog]:
     log = FakePauseLog()
     clock = ConversationClock(
-        DEFAULTS.turns, RecordingBus(), FakeConversationStore(), FakeTurnLog()
+        RecordingBus(), FakeConversationStore(), FakeTurnLog()
     )
     return PauseRecorder(log, clock), log
 

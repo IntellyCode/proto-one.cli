@@ -4,7 +4,6 @@ import re
 from jarvis.contracts import (
     AgentChanged,
     ClauseStarted,
-    ConversationEnded,
     ConversationStarted,
     Correction,
     Event,
@@ -55,7 +54,7 @@ class BrainReducer:
     `shown_until` and its
     partials show the words that start at or after that time, the next `TurnProvisional` of the
     utterance clears the time, and a voice user `TurnRecorded` removes every provisional utterance
-    and shown time with the partials it closes, as a `ConversationEnded` does. A voice user
+    and shown time with the partials it closes. A voice user
     `TurnRecorded` with `utterance_open` keeps the utterance open and moves its shown time to the
     end of the turn, so the live partial shows the words after the turn. A `QueueNoted` appends to
     `notes`, which keeps the last `NOTE_LIMIT`.
@@ -153,10 +152,6 @@ class BrainReducer:
                 state.runs.append(record)
             case ProposalResolved(outcome="delivered"):
                 state.pulses["voice"] = now
-            case ConversationEnded():
-                state.provisional.clear()
-                state.shown_until.clear()
-                state.provisional_end.clear()
             case ConversationStarted():
                 state.turns = 0
 

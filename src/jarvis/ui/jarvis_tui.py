@@ -26,9 +26,7 @@ from jarvis.contracts import (
     AgentFinished,
     AgentOutput,
     ClauseStarted,
-    ConversationEnded,
     ConversationStarted,
-    ExchangeRecorded,
     ListeningChanged,
     MindActivity,
     PartialTranscript,
@@ -40,6 +38,9 @@ from jarvis.contracts import (
     SpeechStopped,
     StopRequested,
     SystemStatusChanged,
+    ToolAnswered,
+    ToolCalled,
+    ToolRowsDropped,
     TranscriptionChanged,
     TurnProvisional,
     TurnRecord,
@@ -71,6 +72,7 @@ from jarvis.ui.system_layouts import SystemLayouts
 from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.tasks_pane import TasksPane
 from jarvis.ui.terminal_driver import TerminalDriver
+from jarvis.ui.tool_frame import RUNNING
 from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.turn_block import GAP
@@ -87,14 +89,15 @@ EVENTS = (
     TurnProvisional,
     TurnWithdrawn,
     QueueNoted,
-    ConversationEnded,
     ListeningChanged,
     MindActivity,
     TranscriptionChanged,
     SdkRunRecorded,
     ProposalResolved,
     ConversationStarted,
-    ExchangeRecorded,
+    ToolCalled,
+    ToolAnswered,
+    ToolRowsDropped,
     PlaybackChanged,
     ClauseStarted,
     SpeechStarted,
@@ -243,6 +246,7 @@ class JarvisTui(App[None]):
         self.agent_view = self.tasks.agent_view
         self._summaries = AgentSummaries()
         self._blocks: dict[str, int] = {}
+        self._calls: dict[str, tuple[int, str, str]] = {}
         self._outcomes: dict[str, str] = {}
         self._agents = sources.agents
         self._open: str | None = None
@@ -570,19 +574,27 @@ class JarvisTui(App[None]):
             keys.update(self._keys(event.size.width))
             self._redraw()
 
-    def _tool_block(self, name: str, args: str, result: str) -> None:
-        """Draws a tool call; an agent tool names its core in the header."""
-        agent_id, core = self._agent_of(name, args, result)
-        if core is None:
-            self.transcript.add_tool(name, args, result)
+    def _tool_called(self, event: ToolCalled) -> None:
+        """Draws the running block of a tool call; an agent tool names its core in the header."""
+        _, core = self._agent_of(event.name, event.args, "")
+        name = event.name if core is None else f"{event.name} · Core {core}"
+        number = self.transcript.add_tool(name, event.args, RUNNING)
+        self._calls[event.call_id] = (number, event.name, event.args)
+
+    def _tool_answered(self, event: ToolAnswered) -> None:
+        """Completes the block of a tool call with its result; an agent start keeps its outcome."""
+        if event.call_id not in self._calls:
             return
-        if name != "agent_start" or not agent_id:
-            self.transcript.add_tool(f"{name} · Core {core}", args, result)
-            return
-        number = self.transcript.add_tool(
-            f"{name} · Core {core}", args, self._outcomes.get(agent_id, result)
-        )
-        self._blocks[agent_id] = number
+        number, name, args = self._calls.pop(event.call_id)
+        shown = event.result
+        if event.failed and not shown.lower().startswith("error"):
+            shown = f"Error: {shown}"
+        agent_id, core = self._agent_of(name, args, shown)
+        header = name if core is None else f"{name} · Core {core}"
+        if name == "agent_start" and agent_id:
+            self._blocks[agent_id] = number
+            shown = self._outcomes.get(agent_id, shown)
+        self.transcript.set_tool_result(number, shown, name=header)
 
     def _agent_of(self, name: str, args: str, result: str) -> tuple[str | None, int | None]:
         if not name.startswith("agent_") or self._agents is None:
@@ -644,9 +656,14 @@ class JarvisTui(App[None]):
                 case TurnProvisional(utterance_id=utterance_id, text=text):
                     label = self._printer.live_label(utterance_id)
                     self.transcript.add_provisional(utterance_id, label, text)
-                case ExchangeRecorded():
-                    for call in self._printer.tool_calls(event):
-                        self._tool_block(*call)
+                case ToolCalled():
+                    self._tool_called(event)
+                case ToolAnswered():
+                    self._tool_answered(event)
+                case ToolRowsDropped(call_ids=call_ids):
+                    for call_id in call_ids:
+                        if call_id in self._calls:
+                            self.transcript.remove_tool(self._calls.pop(call_id)[0])
                 case QueueNoted():
                     pass
                 case AgentOutput(agent_id=agent_id, entry=entry):
@@ -658,7 +675,7 @@ class JarvisTui(App[None]):
                 case MuteToggleRequested():
                     if self._mute is not None:
                         await self.action_toggle_mute()
-                case ConversationEnded() | TranscriptionChanged():
+                case TranscriptionChanged():
                     self.transcript.remove_provisional()
                 case _:
                     line = self._printer.format(event)

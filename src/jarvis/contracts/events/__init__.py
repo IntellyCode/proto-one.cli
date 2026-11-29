@@ -20,11 +20,15 @@ from jarvis.contracts.events.queue_noted import QueueNoted
 from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
 from jarvis.contracts.events.session_bridge_fault import SessionBridgeFault
 from jarvis.contracts.events.session_finished import SessionFinished
+from jarvis.contracts.events.session_handed_over import SessionHandedOver
 from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.stop_requested import StopRequested
 from jarvis.contracts.events.system_status_changed import SystemStatusChanged
+from jarvis.contracts.events.tool_answered import ToolAnswered
+from jarvis.contracts.events.tool_called import ToolCalled
+from jarvis.contracts.events.tool_rows_dropped import ToolRowsDropped
 from jarvis.contracts.events.transcription_changed import TranscriptionChanged
 from jarvis.contracts.events.transcription_toggle_requested import (
     TranscriptionToggleRequested,
@@ -60,11 +64,15 @@ __all__ = [
     "SdkRunRecorded",
     "SessionBridgeFault",
     "SessionFinished",
+    "SessionHandedOver",
     "SpeechSegment",
     "SpeechStarted",
     "SpeechStopped",
     "StopRequested",
     "SystemStatusChanged",
+    "ToolAnswered",
+    "ToolCalled",
+    "ToolRowsDropped",
     "TranscriptionChanged",
     "TranscriptionToggleRequested",
     "TurnProvisional",

@@ -18,7 +18,7 @@ from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.piece import Piece, batch_heard
 from jarvis.brain.reply import YIELDED, Reply, words
-from jarvis.brain.responder_session import ResponderSession
+from jarvis.brain.responder_session import JARVIS_PREFIX, ResponderSession
 from jarvis.brain.said_line import SaidLine
 from jarvis.brain.session_fork import SessionFork
 from jarvis.brain.session_prompt import SessionPrompt
@@ -40,9 +40,13 @@ from jarvis.contracts import (
     InjectionKind,
     MindActivity,
     PlaybackChanged,
+    SessionHandedOver,
     SignalLine,
     SpeechStarted,
     SystemPhase,
+    ToolAnswered,
+    ToolCalled,
+    ToolRowsDropped,
     TurnRecord,
 )
 from jarvis.ids import new_id
@@ -52,6 +56,8 @@ from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.session_files import SessionFiles
+from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.signals.signal_renderer import SignalRenderer
@@ -135,7 +141,7 @@ class Responder:
     query repeats the superseded query's text ahead of the piece's speech, with no `[Listening]`
     line for that reply. A fork that is still opening at the piece is discarded and the piece
     takes the `[Listening]` path; a fork is also discarded when its reply is released, when
-    another query clears it, and at rotation. The retired session's transcript stays until a
+    another query clears it. The retired session's transcript stays until a
     query starts on a session whose `point` names its own id, so a second rewind finds its anchor
     in the transcript the first rewind resumed from.
 
@@ -152,12 +158,14 @@ class Responder:
     Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and
     context lines the turn carried, one `[Action]` line per tool call with its result, and the
     `[Said aloud]` text. An `inject()` reply publishes it when it said or did something, under the
-    injection's `source_ref`.
+    injection's `source_ref`. Each tool call of System 1 publishes `ToolCalled` as it is issued and
+    `ToolAnswered` when its result returns; a call still open when its query ends is answered as
+    `Interrupted`, failed.
 
-    Queries run one at a time under a lock. On `ConversationEnded` the session closes and the next
-    one opens in the background with a fresh session prompt, so the next turn finds a connected
-    client. A rotation that fails is logged, and the next turn opens the fresh session itself.
-    The turn context carries the `[Said aloud]` lines the session lacks, and the session prompt's
+    Queries run one at a time under a lock. The session lives until shutdown or the handover,
+    and each handover publishes `SessionHandedOver` as its successor takes over.
+    `ConversationStarted` and `ConversationEnded` set the conversation id the turns carry. The
+    turn context carries the `[Said aloud]` lines the session lacks, and the session prompt's
     `said` records each one it carried, so a spoken line enters a session once. A reply that ends
     without answer text, as an error or without a result, raises `RuntimeError` unless
     `interrupt()` cut it.
@@ -170,9 +178,8 @@ class Responder:
     those cases. `connection_trouble` is true from a spoken connection line until the next
     completed query.
 
-    Within one conversation the context rolls; a rotation clears the conversation's lines and
-    summary, so each conversation starts clean. Every exchange adds one line per speaker to the
-    conversation's lines. `RollingHandover` describes the handover at `handover_at` and
+    The context rolls through the session's life. Every exchange adds one line per speaker to the
+    session's lines. `RollingHandover` describes the handover at `handover_at` and
     `force_at`: a new session is seeded with the summary and the most recent lines, primed with
     one query, and swapped in under the lock between two replies. The lines exchanged in the old
     session while the handover ran open the first prompt of the new session. The first handover
@@ -266,7 +273,7 @@ class Responder:
         self._closed_point: tuple[str, str] | None = None
         self._inherited: str | None = None
         self._subscription: Subscription | None = None
-        self._rotation: asyncio.Task[None] | None = None
+        self._following: asyncio.Task[None] | None = None
         self._catch_up: list[str] = []
         self._handover: RollingHandover[ResponderSession, SessionPrompt] = RollingHandover(
             handover_at=config.handover_at,
@@ -326,7 +333,7 @@ class Responder:
         return None if result is None else result.context_tokens
 
     async def start(self) -> SystemPhase:
-        """Opens the session of the first conversation and starts rotating on conversation end.
+        """Opens System 1's session and starts following the conversation id.
 
         A restored state that holds a transcript point resumes that transcript under a new
         session id, with the summary and carried lines its session opened with, and keeps it
@@ -357,13 +364,13 @@ class Responder:
             logger.warning("Responder session stays closed: {}", error)
             phase = "failed"
         self._subscription = self._bus.subscribe(ConversationEnded, ConversationStarted)
-        self._rotation = asyncio.create_task(self._rotate(self._subscription))
+        self._following = asyncio.create_task(self._follow_conversation(self._subscription))
         self._floor = self._bus.subscribe(SpeechStarted, PlaybackChanged, AgentChanged)
         self._floor_task = asyncio.create_task(self._watch_floor(self._floor))
         return phase
 
     async def close(self):
-        """Stops rotating and handing over, then closes the session.
+        """Stops following the conversation and handing over, then closes the session.
 
         Each step runs for the parts that started. The live session closes and its transcript
         stays until `delete_transcripts()`; `snapshot()` keeps the closed session's point.
@@ -388,9 +395,9 @@ class Responder:
             if self._subscription is not None:
                 self._subscription.close()
                 self._subscription = None
-            if self._rotation is not None:
-                rotation, self._rotation = self._rotation, None
-                await rotation
+            if self._following is not None:
+                following, self._following = self._following, None
+                await following
         finally:
             await self._fork.close()
             await self._handover.close()
@@ -825,6 +832,8 @@ class Responder:
                 self._prompt.said.difference_update(generation.said_ids)
         self._kept.append(old)
         self._fork.retire(old, keep_transcript=True)
+        if generation.call_ids:
+            self._bus.publish(ToolRowsDropped(ts=time.time(), call_ids=generation.call_ids))
         return True
 
     async def _watch_floor(self, subscription: Subscription):
@@ -1239,6 +1248,28 @@ class Responder:
     def _tool_done(self):
         self._signal()
 
+    def _tool_called(self, call: ToolCall):
+        if self._running is not None:
+            self._running.call_ids.append(call.id)
+        self._bus.publish(
+            ToolCalled(
+                ts=time.time(),
+                call_id=call.id,
+                name=call.name.removeprefix(JARVIS_PREFIX),
+                args=json.dumps(call.input, ensure_ascii=False),
+            )
+        )
+
+    def _tool_answered(self, outcome: ToolOutcome):
+        self._bus.publish(
+            ToolAnswered(
+                ts=time.time(),
+                call_id=outcome.tool_use_id,
+                result=" ".join(outcome.text.split()),
+                failed=outcome.is_error,
+            )
+        )
+
     def _text_started(self):
         """Marks the reply as writing and cuts it when pieces wait in the queue."""
         self._writing = True
@@ -1275,6 +1306,7 @@ class Responder:
     ):
         self._prompt = prompt
         self._catch_up = caught_up
+        self._bus.publish(SessionHandedOver(ts=time.time()))
 
     async def _connected(self) -> ResponderSession:
         if self._handover.session is None:
@@ -1293,35 +1325,13 @@ class Responder:
             logger.exception("Responder session close after a usage limit failed")
         self._clear_kept()
 
-    async def _rotate(self, subscription: Subscription):
+    async def _follow_conversation(self, subscription: Subscription):
         async for event in subscription:
             if isinstance(event, ConversationStarted):
                 self._conversation_id = event.conversation_id
-                continue
-            self._conversation_id = None
-            self._fork.discard("the conversation ended")
-            async with self._lock:
-                session = self._handover.session
-                self._handover.clear()
-                self._catch_up = []
+            else:
+                self._conversation_id = None
                 self._origin = (None, None)
-                self._generation = None
-                self._carry = []
-                self._due = False
-                self._sentences = 0
-                self._queued, self._queued_sentences = [], 0
-                try:
-                    if session is not None:
-                        await session.discard()
-                    self._clear_kept()
-                    await self._open()
-                except UsagePausedError:
-                    logger.info("Responder session stays closed after rotation: usage paused")
-                except Exception as error:
-                    if connection_trouble(error):
-                        logger.warning("Responder rotation failed: {}", error)
-                    else:
-                        logger.exception("Responder session rotation failed")
 
     async def _end(self, session: ResponderSession):
         if self._closing:
@@ -1360,6 +1370,8 @@ class Responder:
             self._tool_done,
             self._text_started,
             self.record_action,
+            self._tool_called,
+            self._tool_answered,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,

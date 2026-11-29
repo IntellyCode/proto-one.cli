@@ -37,6 +37,8 @@ async def opened(
     read_files: bool = True,
     on_text=lambda: None,
     on_action=lambda name, args, result: None,
+    on_call=lambda call: None,
+    on_outcome=lambda outcome: None,
 ):
     session = ResponderSession(
         gateway,
@@ -51,6 +53,8 @@ async def opened(
         on_tool_done=lambda: None,
         on_text=on_text,
         on_action=on_action,
+        on_call=on_call,
+        on_outcome=on_outcome,
         plugins=[],
     )
     await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))
@@ -250,3 +254,69 @@ async def test_a_jarvis_tool_call_leaves_its_action_to_the_tools(gateway, tools,
     )
     [_ async for _ in session.stream("calendar", TurnContext(text="ctx", injected_ids=[]))]
     assert actions == []
+
+
+async def test_each_main_thread_call_reaches_on_call_then_on_outcome_in_order(
+    gateway, tools, config, tmp_path
+):
+    seen = []
+    gateway.script(
+        "responder",
+        [
+            ToolStarted(name="mcp__jarvis__note"),
+            ToolCall(name="mcp__jarvis__note", input={}, id="t-1"),
+            TextDelta(text="Wait. "),
+            ToolOutcome(tool_use_id="t-1", text="saved", is_error=False),
+            ToolCall(name="Bash", input={}, id="t-2", agent="a-1"),
+            ToolOutcome(tool_use_id="t-2", text="agent", is_error=False, agent="a-1"),
+            RESULT,
+        ],
+    )
+    session = await opened(
+        gateway,
+        tools,
+        config,
+        tmp_path,
+        on_call=lambda call: seen.append(("call", call.id)),
+        on_outcome=lambda outcome: seen.append(("outcome", outcome.tool_use_id)),
+    )
+    [_ async for _ in session.stream("note", TurnContext(text="ctx", injected_ids=[]))]
+    assert seen == [("call", "t-1"), ("outcome", "t-1")]
+
+
+async def test_an_outcome_after_a_cut_still_reaches_on_outcome(gateway, tools, config, tmp_path):
+    seen = []
+    gateway.script(
+        "responder",
+        [
+            ToolCall(name="Bash", input={}, id="t-1"),
+            TextDelta(text="Later. "),
+            ToolOutcome(tool_use_id="t-1", text="done", is_error=False),
+            RESULT,
+        ],
+    )
+    holder = []
+    session = await opened(
+        gateway,
+        tools,
+        config,
+        tmp_path,
+        on_call=lambda call: setattr(holder[0], "_cut", True),
+        on_outcome=lambda outcome: seen.append(outcome.text),
+    )
+    holder.append(session)
+    units = [_ async for _ in session.stream("run", TurnContext(text="ctx", injected_ids=[]))]
+    assert units == [] and seen == ["done"]
+
+
+async def test_a_call_open_when_the_stream_ends_is_answered_as_interrupted(
+    gateway, tools, config, tmp_path
+):
+    seen = []
+    gateway.script("responder", [ToolCall(name="Bash", input={}, id="t-1"), RESULT])
+    session = await opened(
+        gateway, tools, config, tmp_path, on_outcome=lambda outcome: seen.append(outcome)
+    )
+    [_ async for _ in session.stream("run", TurnContext(text="ctx", injected_ids=[]))]
+    assert [(o.tool_use_id, o.text, o.is_error) for o in seen] == [("t-1", "Interrupted", True)]
+

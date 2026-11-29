@@ -14,6 +14,9 @@ from jarvis.contracts import (
     ExchangeRecorded,
     StopRequested,
     SystemStatus,
+    ToolAnswered,
+    ToolCalled,
+    ToolRowsDropped,
     TurnStateChanged,
     TurnView,
     UserTextSubmitted,
@@ -340,12 +343,42 @@ async def test_the_transcript_follows_turns_that_arrive_between_partials():
         assert transcript.max_scroll_y - transcript.scroll_y <= 1
 
 
+def rows(app) -> str:
+    return "\n".join(line.text for line in app.transcript.lines)
+
+
+async def test_a_failed_tool_answer_turns_the_one_row_into_a_cross():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        bus.publish(ToolAnswered(ts=TS, call_id="k1", result="disk full", failed=True))
+        await settle(pilot)
+        assert rows(app).count("note") == 1
+        assert "✕ note" in rows(app)
+
+
+async def test_a_dropped_reply_takes_its_tool_rows_out_of_the_transcript():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        bus.publish(ToolCalled(ts=TS, call_id="k2", name="look", args="{}"))
+        await settle(pilot)
+        bus.publish(ToolRowsDropped(ts=TS, call_ids=["k1"]))
+        bus.publish(ToolAnswered(ts=TS, call_id="k1", result="late", failed=False))
+        await settle(pilot)
+        assert "note" not in rows(app)
+        assert "look" in rows(app)
+
+
 async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_the_prompt():
     async with running(first="transcript") as (bus, app, pilot, _):
         assert current(app) == "transcript"
         assert str(app.query_one("#caret", Static).render()) == "❯"
         assert app.focused is app.query_one(MessageBox)
         await pilot.press(*"hi", "enter")
+        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args='{"text": "milk"}'))
+        await settle(pilot)
+        assert app.transcript.printed == ["You: hi", '▸ note({"text": "milk"})']
+        assert "● note" in rows(app) and "✓" not in rows(app)
+        bus.publish(ToolAnswered(ts=TS, call_id="k1", result="saved", failed=False))
         bus.publish(
             ExchangeRecorded(
                 ts=TS,
@@ -355,6 +388,7 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
             )
         )
         await settle(pilot)
+        assert "✓ note" in rows(app) and "●" not in rows(app)
         app.write("Noted.")
         await settle(pilot)
         assert app.transcript.printed == ["You: hi", '▸ note({"text": "milk"})', "Jarvis: Noted."]

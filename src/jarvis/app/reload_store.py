@@ -5,6 +5,8 @@ from loguru import logger
 
 from jarvis.app.reload_state import ReloadState
 
+MAX_AGE_S = 3600.0
+
 
 class ReloadStore:
     """The reload file: one `ReloadState` handed from a process to its successor."""
@@ -21,12 +23,12 @@ class ReloadStore:
             file.write(state.model_dump_json())
         os.replace(temporary, self._path)
 
-    def take(self, now: float, max_age_s: float) -> ReloadState | None:
+    def take(self, now: float) -> ReloadState | None:
         """Reads and removes the reload file.
 
         Returns:
             The saved state, or None when the file is absent, unreadable, or saved more than
-            `max_age_s` seconds before `now`; an unreadable file is logged.
+            `MAX_AGE_S` (one hour) before `now`; an unreadable file is logged.
         """
         if not self._path.exists():
             return None
@@ -36,4 +38,4 @@ class ReloadStore:
             logger.warning("Reload file {} is unreadable: {}", self._path, error)
             state = None
         self._path.unlink(missing_ok=True)
-        return state if state is not None and now - state.saved_ts <= max_age_s else None
+        return state if state is not None and now - state.saved_ts <= MAX_AGE_S else None

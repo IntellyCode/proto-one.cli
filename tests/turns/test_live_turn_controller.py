@@ -106,7 +106,7 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
     speech_in = FakeSpeechInput()
     speech_out = FakeSpeechOutput(wall)
     turns = FakeTurnLog()
-    clock = ConversationClock(config.turns, bus, FakeConversationStore(), turns)
+    clock = ConversationClock(bus, FakeConversationStore(), turns)
     controller = TurnController(
         config.turns,
         config.audio,

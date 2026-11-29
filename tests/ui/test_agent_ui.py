@@ -17,7 +17,8 @@ from jarvis.contracts import (
     AgentOutput,
     AgentQuestion,
     AgentRecord,
-    ExchangeRecorded,
+    ToolAnswered,
+    ToolCalled,
     TurnView,
     UserTextSubmitted,
 )
@@ -563,20 +564,15 @@ async def test_the_transcript_holds_no_agent_lines_and_names_cores_in_tool_block
         )
         await settle(pilot)
         assert app.transcript.printed == []
-        bus.publish(
-            ExchangeRecorded(
-                ts=TS,
-                conversation_id="c",
-                turn_id="t",
-                lines=[
-                    '[Action]: agent_start({"task": "x"}) -> '
-                    f"Core 1 (id {alpha.agent_id}) runs: alpha",
-                    '[Action]: agent_message({"agent": "Core 2", "text": "hi"}) -> Sent.',
-                    '[Action]: agent_read({"agent": "beta"}) -> ok',
-                    '[Action]: note({"text": "milk"}) -> saved',
-                ],
-            )
-        )
+        calls = [
+            ("agent_start", '{"task": "x"}', f"Core 1 (id {alpha.agent_id}) runs: alpha"),
+            ("agent_message", '{"agent": "Core 2", "text": "hi"}', "Sent."),
+            ("agent_read", '{"agent": "beta"}', "ok"),
+            ("note", '{"text": "milk"}', "saved"),
+        ]
+        for number, (name, args, result) in enumerate(calls):
+            bus.publish(ToolCalled(ts=TS, call_id=f"k{number}", name=name, args=args))
+            bus.publish(ToolAnswered(ts=TS, call_id=f"k{number}", result=result, failed=False))
         await settle(pilot)
         printed = "\n".join(app.transcript.printed)
         assert "▸ agent_start · Core 1(" in printed
@@ -590,11 +586,11 @@ async def test_the_transcript_holds_no_agent_lines_and_names_cores_in_tool_block
         printed = "\n".join(app.transcript.printed)
         assert "Core 1 finished" in printed and "runs: alpha" not in printed
         bus.publish(
-            ExchangeRecorded(
-                ts=TS,
-                conversation_id="c",
-                turn_id="t2",
-                lines=['[Action]: agent_read({"agent": "Core 1"}) -> Report: the tea is green'],
+            ToolCalled(ts=TS, call_id="k9", name="agent_read", args='{"agent": "Core 1"}')
+        )
+        bus.publish(
+            ToolAnswered(
+                ts=TS, call_id="k9", result="Report: the tea is green", failed=False
             )
         )
         await settle(pilot)

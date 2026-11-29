@@ -43,7 +43,9 @@ class ResponderSession:
     outcome its time since the tool call started. `on_tool` receives the name of each tool call
     as it starts, after the sentence written before it, and `on_tool_done` hears each tool
     outcome. `on_action` receives the name, input and result of each built-in tool call System 1
-    makes (the `jarvis` tools report through `JarvisTools`).
+    makes (the `jarvis` tools report through `JarvisTools`). `on_call` receives each tool call of
+    the main thread as it is issued, and `on_outcome` its outcome, also after `interrupt()`; a
+    call still open when the stream ends reaches `on_outcome` as an `Interrupted` error.
     `on_text` hears the first text of each assistant step, at the start of a query and after each
     tool outcome, before the sentence that text forms leaves `stream()`. The session opens with
     replay, and `tool_running` reads whether a tool call of the
@@ -76,6 +78,8 @@ class ResponderSession:
         on_tool_done: Callable[[], None],
         on_text: Callable[[], None],
         on_action: Callable[[str, dict[str, Any], str], None],
+        on_call: Callable[[ToolCall], None],
+        on_outcome: Callable[[ToolOutcome], None],
         plugins: list[Path],
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
@@ -95,6 +99,9 @@ class ResponderSession:
         self._on_tool_done = on_tool_done
         self._on_text = on_text
         self._on_action = on_action
+        self._on_call = on_call
+        self._on_outcome = on_outcome
+        self._open: dict[str, ToolCall] = {}
         self._calls: dict[str, ToolCall] = {}
         self._plugins = plugins
         self._chrome = chrome
@@ -165,6 +172,8 @@ class ResponderSession:
             self._on_tool_done,
             self._on_text,
             self._on_action,
+            self._on_call,
+            self._on_outcome,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,
@@ -199,47 +208,56 @@ class ResponderSession:
         started_ts = asked_ts = time.monotonic()
         first = True
         stepping = True
-        async for message in self._session.ask(text):
-            if self._cut:
-                continue
-            match message:
-                case TextDelta():
-                    if stepping and message.text:
-                        stepping = False
-                        self._on_text()
-                    if first:
-                        first = False
+        try:
+            async for message in self._session.ask(text):
+                if isinstance(message, ToolOutcome):
+                    self._answered(message)
+                if self._cut:
+                    continue
+                match message:
+                    case TextDelta():
+                        if stepping and message.text:
+                            stepping = False
+                            self._on_text()
+                        if first:
+                            first = False
+                            logger.info(
+                                "Responder first token in {:.2f} s", time.monotonic() - asked_ts
+                            )
+                        for unit in answer.feed(message.text):
+                            yield AnswerUnit(text=unit)
+                    case ToolStarted():
+                        for unit in answer.flush():
+                            yield AnswerUnit(text=unit + " ")
+                        self._tools_running += 1
+                        self._on_tool(message.name)
+                        started_ts = time.monotonic()
+                    case ToolCall(agent=None):
+                        self._open[message.id] = message
+                        self._on_call(message)
+                        if not message.name.startswith(JARVIS_PREFIX):
+                            self._calls[message.id] = message
+                    case ToolOutcome():
+                        call = self._calls.pop(message.tool_use_id, None)
+                        if call is not None:
+                            self._on_action(call.name, call.input, message.text)
+                        logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
+                        self._tools_running = max(0, self._tools_running - 1)
+                        stepping = True
+                        self._on_tool_done()
+                    case RunResult():
+                        self.result = message
                         logger.info(
-                            "Responder first token in {:.2f} s", time.monotonic() - asked_ts
+                            "Responder usage: input {} cache_read {} cache_creation {}",
+                            message.input_tokens,
+                            message.cache_read_tokens,
+                            message.cache_creation_tokens,
                         )
-                    for unit in answer.feed(message.text):
-                        yield AnswerUnit(text=unit)
-                case ToolStarted():
-                    for unit in answer.flush():
-                        yield AnswerUnit(text=unit + " ")
-                    self._tools_running += 1
-                    self._on_tool(message.name)
-                    started_ts = time.monotonic()
-                case ToolCall() if not (
-                    message.name.startswith(JARVIS_PREFIX) or message.agent is not None
-                ):
-                    self._calls[message.id] = message
-                case ToolOutcome():
-                    call = self._calls.pop(message.tool_use_id, None)
-                    if call is not None:
-                        self._on_action(call.name, call.input, message.text)
-                    logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
-                    self._tools_running = max(0, self._tools_running - 1)
-                    stepping = True
-                    self._on_tool_done()
-                case RunResult():
-                    self.result = message
-                    logger.info(
-                        "Responder usage: input {} cache_read {} cache_creation {}",
-                        message.input_tokens,
-                        message.cache_read_tokens,
-                        message.cache_creation_tokens,
-                    )
+        finally:
+            for call in list(self._open.values()):
+                self._answered(
+                    ToolOutcome(tool_use_id=call.id, text="Interrupted", is_error=True)
+                )
         if self._tools_running:
             self._tools_running = 0
             self._on_tool_done()
@@ -271,6 +289,10 @@ class ResponderSession:
     def delete_transcript(self):
         """Deletes the session's transcript."""
         self._files.delete(self.session_id)
+
+    def _answered(self, outcome: ToolOutcome):
+        if outcome.agent is None and self._open.pop(outcome.tool_use_id, None) is not None:
+            self._on_outcome(outcome)
 
     async def _context(self) -> str:
         return self._pending

@@ -7931,3 +7931,50 @@ that receives the paste doubles it.
 **Reason:** Pocket TTS reads graphemes with no G2P and samples at temperature 0.3, so heteronyms
 vary: "live today" read /laɪv/ in 22 of 24 runs and /lɪv/ in 2; "We live in Munich" /lɪv/ in 12
 of 12.
+
+## D-532 The Spotify state script names its locals apart from Spotify's dictionary
+
+**Status:** accepted, 2026-11-29.
+
+**Decision:** how the now-playing script of Spotify names its variables.
+
+**Chosen option:** every variable `STATE_SPOTIFY` assigns is an identifier free in Spotify's
+scripting dictionary; the artwork address is `artworkUrl`. A test pins the assigned names
+against the dictionary's single-word terms.
+
+**Reason:** inside `tell application "Spotify"` a name of the dictionary resolves to Spotify's
+property, and assigning to `artwork` raised -10006 after `spotify_play` had started playback.
+
+## D-533 The conversation lasts as long as System 1's session
+
+**Status:** accepted, 2026-11-29. Supersedes D-007; amends D-081, D-162 and D-508.
+
+**Decision:** when a conversation ends.
+
+**Chosen option:** System 1's session and the conversation live from the first touch of a run
+until shutdown or the 500k handover. `Responder` publishes `SessionHandedOver` as each handover
+swaps in its session, and `ConversationClock.run` ends the conversation there; shutdown ends it
+through `clock.end()`; the next touch opens the next conversation. The responder keeps its
+session across every conversation boundary and reads `ConversationStarted` and
+`ConversationEnded` for the conversation id alone. Off the record lasts until the owner switches
+back or the conversation ends at shutdown or a handover. A reload restores the conversation
+whenever the reload file is at most an hour old (`reload_store.MAX_AGE_S`).
+
+**Reason:** the summary carry-over D-007 relied on is gone, and the 500k handover bounds the
+session's history; Denis's decision of 2026-11-29.
+
+## D-534 Tool rows appear as System 1 calls the tool
+
+**Status:** accepted, 2026-11-29.
+
+**Decision:** when the transcript shows System 1's tool calls.
+
+**Chosen option:** `ResponderSession` hands each main-thread `ToolCall` to `on_call` and each
+`ToolOutcome` to `on_outcome`, cut or not, and closes a call still open at the stream's end as
+`Interrupted`. `Responder` publishes `ToolCalled` (call id, name, JSON arguments) and
+`ToolAnswered` (call id, result text, failed). `JarvisTui` draws a row with `●` at the call and
+completes it with `✓` or `✕` at the answer; `ExchangeRecorded` keeps its `[Action]` lines and
+the transcript draws from the two tool events alone. A `jarvis` tool whose handler raises
+answers with `is_error`.
+
+**Reason:** Denis's decision of 2026-11-29: the transcript follows the work as it happens.

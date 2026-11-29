@@ -2,7 +2,7 @@ from pydantic import BaseModel, PositiveFloat, PositiveInt
 
 
 class TurnsConfig(BaseModel):
-    """Turn timing and the conversation idle timeout.
+    """Turn timing.
 
     System 1 starts its reply once the speaker has been silent `start_silence_s` after the VAD
     stop; the transcript of the utterance starts `transcript_lead_s` after the stop. After a
@@ -22,7 +22,6 @@ class TurnsConfig(BaseModel):
     interrupt_sentences: PositiveInt
     queue_sentences: PositiveInt
     tick_ms: int
-    conversation_idle_s: int
     backchannel_ms: int
     backchannel_settle_ms: int
     transcript_lead_s: PositiveFloat = 0.15

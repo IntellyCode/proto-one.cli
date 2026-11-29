@@ -67,7 +67,7 @@ class Rig:
             self.machine, self.speech_out, self.responder, self.time.now
         )
         clock = ConversationClock(
-            TURNS, self.bus, FakeConversationStore(), self.log, self.time.now, self.time.sleep
+            self.bus, FakeConversationStore(), self.log, self.time.now
         )
         recorder = self.recorder = TurnRecorder(
             self.log, self.bus, clock, "voice", self.time.now

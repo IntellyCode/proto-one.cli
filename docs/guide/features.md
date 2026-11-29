@@ -330,8 +330,9 @@ Asks for: nothing; `memory_file.enabled` switches it off.
 
 - "Off the record." / "Forget what I just said." / "Back on the record."
 
-Jarvis takes the conversation off the record: from your word until you go back on, or the
-conversation ends, every turn, yours and his, stays in the conversation and out of his memory.
+Jarvis takes the conversation off the record: from your word until you go back on, Jarvis
+shuts down, or the 500k handover ends the conversation, every turn, yours and his, stays in the
+conversation and out of his memory.
 "Forget what I just said" takes your last remark and his reply to it off the record too. Speech
 that Jarvis answers with nothing, meant for someone else, stays out of memory as well.
 
@@ -353,7 +354,8 @@ The screen opens on the Brain (Ctrl-B), the first view, to the left of the Trans
 Transcript shows the whole conversation under the labels You and Jarvis, one line per speaker
 until a pause of five seconds or another speaker, with a blank line before each change of speaker and before the tool blocks that follow a turn, with the words being heard and spoken at the
 bottom. Each tool call Jarvis makes shows as a one-line block, a triangle,
-the tool's name and its arguments; a click opens a block to show its result and collapses it
+the tool's name and its arguments, from the moment Jarvis calls the tool: the block carries `●`
+while the tool runs and takes `✓` or `✕` when the result returns; a click opens a block to show its result and collapses it
 again, and Ctrl-O opens every block, or collapses every block when all are open; the scroll
 position stays where it is. With the Transcript focused (Esc) Tab and Shift-Tab choose another
 block and Enter opens it. The Tasks page (Ctrl-G, the third tab) shows each agent with a core as a framed card one slot tall. The top edge

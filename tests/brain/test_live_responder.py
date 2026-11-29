@@ -12,8 +12,11 @@ from jarvis.config import JarvisConfig
 from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import (
     AnswerUnit,
+    ExchangeRecorded,
     Heard,
     HeardRun,
+    ToolAnswered,
+    ToolCalled,
     TurnRecord,
 )
 from jarvis.memory import MemoryStore
@@ -81,12 +84,14 @@ SLOW_SECONDS = 3.0
 
 
 LOOKUPS: list[float] = []
+ORDER: list[str] = []
 
 
 @tool("slow_lookup", "Looks up a key and returns its value. It takes a few seconds.", {"key": str})
 async def slow_lookup(args: dict) -> dict:
     LOOKUPS.append(time.monotonic())
     await asyncio.sleep(SLOW_SECONDS)
+    ORDER.append("lookup returned")
     return {"content": [{"type": "text", "text": "The value of the key is 42 lighthouses."}]}
 
 
@@ -160,6 +165,44 @@ async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path:
     await memory.close()
     assert ran
     assert "42" in answer or "FORTY" in answer.upper()
+
+
+@pytest.mark.sdk
+@pytest.mark.parametrize("model", ["sonnet"])
+async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(
+    tmp_path: Path, model
+):
+    brain, memory, bus = await live_brain(tmp_path, model, extra=[slow_lookup])
+    ORDER.clear()
+    answers: list[ToolAnswered] = []
+    lookups: set[str] = set()
+
+    async def record():
+        async for event in bus.subscribe(ToolCalled, ToolAnswered, ExchangeRecorded):
+            if isinstance(event, ToolCalled) and event.name == "slow_lookup":
+                lookups.add(event.call_id)
+            if isinstance(event, ToolCalled | ToolAnswered) and event.call_id not in lookups:
+                continue
+            ORDER.append(type(event).__name__)
+            if isinstance(event, ToolAnswered):
+                answers.append(event)
+
+    watcher = asyncio.create_task(record())
+    units = [
+        unit.text
+        async for unit in brain.responder.mind(
+            voice_turn("Look up the key alpha with the slow_lookup tool."), 1.0
+        )
+    ]
+    await asyncio.sleep(0.5)
+    watcher.cancel()
+    print(f"{model}: order {ORDER}; units {units!r}")
+    await brain.close(False)
+    await memory.close()
+    assert ORDER.index("ToolCalled") < ORDER.index("lookup returned")
+    assert ORDER.index("lookup returned") < ORDER.index("ToolAnswered")
+    assert ORDER.index("ToolAnswered") < ORDER.index("ExchangeRecorded")
+    assert "42 lighthouses" in answers[0].result
 
 
 async def until_lookup():

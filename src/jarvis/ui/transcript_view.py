@@ -126,12 +126,25 @@ class TranscriptView(FollowingLog):
         self._show_tool(self._entries[-1])
         return self._selected
 
-    def set_tool_result(self, number: int, result: str) -> None:
-        """Replaces the result of block `number` and redraws the pane."""
+    def set_tool_result(self, number: int, result: str, name: str | None = None) -> None:
+        """Replaces the result of block `number`, and its name when `name` is given, and redraws."""
         for index, held in enumerate(self._entries):
             if held[:2] == ("tool", number):
-                self._entries[index] = (*held[:4], result, *held[5:])
+                self._entries[index] = (
+                    *held[:2],
+                    held[2] if name is None else name,
+                    held[3],
+                    result,
+                    *held[5:],
+                )
         self._replay(lambda label, _: label)
+
+    def remove_tool(self, number: int) -> None:
+        """Removes block `number` and redraws."""
+        kept = [entry for entry in self._entries if entry[:2] != ("tool", number)]
+        if len(kept) != len(self._entries):
+            self._entries = kept
+            self._replay(lambda label, _: label)
 
     def toggle_tool(self) -> None:
         """Opens the selected block when it is collapsed and collapses it when it is open."""

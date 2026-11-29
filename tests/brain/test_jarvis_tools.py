@@ -66,6 +66,7 @@ async def test_a_raising_tool_is_logged_and_answers_that_it_failed():
         logger.remove(sink)
 
     assert text_of(reply) == "The tool failed: boom"
+    assert reply["is_error"] is True
     assert any("ERROR Tool boom raised with {}" in line for line in lines)
     assert any("Tool boom returned: The tool failed: boom" in line for line in lines)
     assert seen == []

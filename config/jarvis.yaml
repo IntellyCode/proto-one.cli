@@ -128,7 +128,6 @@ turns:
   interrupt_sentences: 3
   queue_sentences: 5
   tick_ms: 100
-  conversation_idle_s: 600
   backchannel_ms: 800
   backchannel_settle_ms: 500
   # A loop stall longer than this writes every thread's stack to logs/stalls.log.

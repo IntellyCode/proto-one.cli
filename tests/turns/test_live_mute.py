@@ -120,7 +120,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
         listening=listening,
         speakers=speakers,
     )
-    clock = ConversationClock(config.turns, bus, memory.conversations, memory.turns)
+    clock = ConversationClock(bus, memory.conversations, memory.turns)
     recorder = TurnRecorder(memory.turns, bus, clock, "voice", time.time)
     try:
         await asyncio.wait_for(brain.responder.start(), 60)

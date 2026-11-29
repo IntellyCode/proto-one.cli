@@ -2,7 +2,7 @@ import stat
 from pathlib import Path
 
 from jarvis.app.reload_state import ReloadState
-from jarvis.app.reload_store import ReloadStore
+from jarvis.app.reload_store import MAX_AGE_S, ReloadStore
 from jarvis.contracts import HandoverState
 
 
@@ -21,15 +21,15 @@ def state(saved_ts: float = 100.0) -> ReloadState:
 def test_a_saved_state_comes_back_whole_and_the_file_is_removed(tmp_path: Path):
     store = ReloadStore(tmp_path / "run" / "reload.json")
     store.save(state())
-    assert store.take(110.0, 600.0) == state()
+    assert store.take(110.0) == state()
     assert not (tmp_path / "run" / "reload.json").exists()
-    assert store.take(110.0, 600.0) is None
+    assert store.take(110.0) is None
 
 
 def test_a_state_older_than_the_window_is_dropped_and_removed(tmp_path: Path):
     store = ReloadStore(tmp_path / "reload.json")
     store.save(state(saved_ts=100.0))
-    assert store.take(1_000.0, 600.0) is None
+    assert store.take(100.0 + MAX_AGE_S + 1) is None
     assert not (tmp_path / "reload.json").exists()
 
 

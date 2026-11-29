@@ -1,14 +1,11 @@
-import json
 import math
 
-from jarvis.contracts import Correction, Event, ExchangeRecorded, TurnRecord, TurnRecorded
+from jarvis.contracts import Correction, Event, TurnRecord, TurnRecorded
 
 PARTIAL_PREFIX = "  ... "
 USER_LABEL = "You"
 ASSISTANT_LABEL = "Jarvis"
 ROWS = 3
-ACTION_PREFIX = "[Action]: "
-ACTION_ARROW = ") -> "
 SENTENCE_MARKS = ".?!"
 
 
@@ -17,12 +14,10 @@ class TranscriptPrinter:
 
     The owner's turns, spoken and typed, print under `user_label`, a spoken one with each corrected
     span in the `corrected` class, and so does the utterance still being heard (`live_label`).
-    `tool_calls` returns the name, arguments and result of each `[Action]` line of an
-    `ExchangeRecorded`. Jarvis's
-    turns print under `Jarvis`, as written by the text speech output. `revealed` returns the words
-    of Jarvis's reply spoken so far. `live_segments` drops the sentence mark that ends the live
-    partial. `partial_segments` cuts the live partial to one line of the terminal width and
-    `partial_rows` wraps it over the latest rows.
+    Jarvis's turns print under `Jarvis`, as written by the text speech output. `revealed` returns
+    the words of Jarvis's reply spoken so far. `live_segments` drops the sentence mark that ends
+    the live partial. `partial_segments` cuts the live partial to one line of the terminal width
+    and `partial_rows` wraps it over the latest rows.
     """
 
     def __init__(self, user_label: str = USER_LABEL) -> None:
@@ -43,24 +38,6 @@ class TranscriptPrinter:
     def live_label(self, utterance_id: str | None) -> str:
         """Returns the label of the utterance still being heard, the owner's."""
         return self._user_label
-
-    def tool_calls(self, event: ExchangeRecorded) -> list[tuple[str, str, str]]:
-        """Returns the name, the arguments as one line and the result of each tool call."""
-        calls = []
-        for line in event.lines:
-            if not line.startswith(ACTION_PREFIX):
-                continue
-            body = line.removeprefix(ACTION_PREFIX)
-            name, _, rest = body.partition("(")
-            args, _, result = rest.partition(ACTION_ARROW)
-            try:
-                args, end = json.JSONDecoder().raw_decode(rest)
-                result = rest[end:].removeprefix(ACTION_ARROW)
-                args = json.dumps(args, ensure_ascii=False)
-            except ValueError:
-                pass
-            calls.append((name, args, result))
-        return calls
 
     def spoken(self, text: str) -> str:
         """Returns the line of one clause of Jarvis's speech."""

@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from jarvis.mac.access_error import AccessError
@@ -6,6 +8,7 @@ from jarvis.mac.player_remote import (
     BUNDLES,
     MUSIC_ACT,
     SETTINGS_MUSIC,
+    STATE_MUSIC,
     STATE_SPOTIFY,
     PlayerRemote,
 )
@@ -147,6 +150,29 @@ async def test_spotify_duration_is_read_in_milliseconds():
     assert playing.position_s == 12.5
     assert playing.duration_s == 240.0
     assert runner.calls == [(STATE_SPOTIFY, ())]
+
+
+DICTIONARY_TERMS = {
+    "artwork",
+    "starred",
+    "name",
+    "artist",
+    "album",
+    "duration",
+    "popularity",
+    "id",
+    "repeating",
+    "shuffling",
+    "track",
+    "position",
+}
+
+
+@pytest.mark.parametrize("script", [STATE_SPOTIFY, STATE_MUSIC])
+def test_state_scripts_assign_no_dictionary_term(script):
+    assigned = set(re.findall(r"^\s*set (\w+) to", script, flags=re.MULTILINE))
+    assert assigned
+    assert not assigned & DICTIONARY_TERMS
 
 
 async def test_the_action_word_goes_as_argv():

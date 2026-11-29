@@ -16,8 +16,9 @@ class JarvisTools:
     transcription, reload and Claude Code session tools and the send gate. Every call logs one
     INFO line, `Tool <name> returned: <text>`, with the first 300 characters of its result text.
     A handler that raises is logged with its traceback at ERROR and answers `The tool failed:
-    <error>`; `on_action` hears successful calls only, as `on_action(name, args, result)` with
-    the text of the result. Every call runs at once. `judged` names the tools the permission
+    <error>` with `is_error`, which marks the call failed;
+    `on_action` hears successful calls only, as `on_action(name, args, result)` with the text of
+    the result. Every call runs at once. `judged` names the tools the permission
     classifier judges under `claude.permissions: auto`; `judged` lists those of them served.
     """
 
@@ -54,7 +55,7 @@ class JarvisTools:
                 result = await handler(args)
             except Exception as exc:
                 logger.exception("Tool {} raised with {}", name, args)
-                failed = text(f"The tool failed: {exc}")
+                failed = {**text(f"The tool failed: {exc}"), "is_error": True}
                 logger.info("Tool {} returned: {}", name, _result_text(failed)[:300])
                 return failed
             reply = _result_text(result)

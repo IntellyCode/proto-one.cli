@@ -1,4 +1,4 @@
-from jarvis.contracts import ExchangeRecorded, TurnRecorded
+from jarvis.contracts import TurnRecorded
 from jarvis.ui.transcript_printer import TranscriptPrinter
 from tests.contracts.samples import CORRECTION, TS, TURN_RECORD
 
@@ -61,20 +61,6 @@ def test_a_voice_final_keeps_its_marks():
     assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: Today."
 
 
-
-
-def test_tool_calls_read_the_action_lines_of_an_exchange():
-    event = ExchangeRecorded(
-        ts=TS,
-        conversation_id="c",
-        turn_id="t",
-        lines=[
-            "[Heard]: hi",
-            '[Action]: note({"text": "a) -> b"}) -> saved   ok',
-            "[Said aloud]: done",
-        ],
-    )
-    assert PRINTER.tool_calls(event) == [("note", '{"text": "a) -> b"}', "saved   ok")]
 
 
 def test_the_owner_label_is_the_printers_argument():
