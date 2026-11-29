@@ -21,6 +21,13 @@ uv run jarvis fetch-models
 uv run jarvis
 ```
 
+To start Jarvis from any folder with plain `jarvis`, run `uv run jarvis install-command` once. It
+writes `~/.local/bin/jarvis`, a two-line launcher that runs `uv run --project <this clone> jarvis`
+with your arguments, so every start uses this clone's environment, configuration and `data/`, and
+relative paths you type keep meaning the folder you are in. `--path FILE` puts the launcher
+elsewhere; a different program already at that path stays untouched and the command says so.
+`~/.local/bin` is on the PATH where uv and Claude Code are installed; elsewhere, add it.
+
 `init` runs these steps and prints one line for each:
 
 1. It asks `May I add a short section to ~/.claude/CLAUDE.md so your Claude Code sessions know
@@ -178,7 +185,7 @@ on in System Settings, Privacy & Security, then quit Terminal and open it again.
 | Microphone | Microphone | hearing you; asked at the first start |
 | Automation | Automation | Mail, Music, Spotify, Safari, Reminders, Pages, Keynote and Numbers |
 | Calendars, Reminders | Calendars, Reminders | reading and adding events and reminders |
-| Accessibility | Accessibility | transcription and typing where your cursor is (`automation.screen`), WhatsApp, and writing in Mail |
+| Accessibility | Accessibility | typing where your cursor is (`automation.screen`), the paste of a transcription (a bound `transcribe` key), WhatsApp, and writing in Mail |
 | Screen Recording | Screen & System Audio Recording | looking at your screen (`look_at_screen`, `automation.screen`) |
 | Full Disk Access | Full Disk Access | reading your Safari bookmarks |
 

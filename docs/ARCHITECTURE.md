@@ -644,20 +644,22 @@ sentence carrying the name (its start is the first word after a sentence mark or
 reopens the utterance with that audio, publishes `NameHeard` and opens the gate; the sentence
 becomes the first turn. While muted, everything heard stays on the machine.
 
-Transcription mode (D-476). `Transcription` keeps the listening gate closed and switches
-`SpeechInput.set_transcribing(True)`, so every utterance takes the ordinary path with no foreground
-hold. The utterance tracker hands each piece it builds at a pause, aligned word by word and
-completed from the final transcript at `turns.silent_close_s`, to `Transcription.take` in place of
-the responder, by the mode at the moment the pause opened: a piece is pasted through
-`TextTyper.transcribe` with one trailing space unless Accessibility clearly reports something other
-than text in focus, and such a piece joins a collection on the clipboard, fresh after
-`listen.transcribe_collect_s` quiet seconds. A piece with the owner's name in a sentence the
-foreground gate admits ends the mode and opens the gate; its words before the name paste and his
-turn starts at the name. The global key `transcribe` (Control+Command+Z) toggles the mode; System
-1's `transcribe` tool starts it as the gate closes at the end of its reply. Ending it by the key
-pastes the open utterance's unsent words, drops it and returns the speech input to the muted path.
-`Cues` plays the on sound at an opening by the name or the mute key and at the mode's start, and the
-off sound at a closing by the mute key and at the mode's end by the key or the tool.
+Transcription mode (D-536). The global key `transcribe`, bound through `ui.global_keys` (no key
+is bound by default), toggles the mode. The first press closes the listening gate
+(`mute_for_transcription`), starts a `Dictation` in `SpeechInput` and shows the badge recording;
+`SpeechInput` sends every block that passes the half-duplex gate to the `Dictation`, which streams
+it to Parakeet. In each partial the words up to the last `.`, `?` or `!` that another word follows
+are the settled part; when it reads the same in two partials in a row and ends within the stream's
+timed span, its lexicon-corrected text is committed, the audio up to that word's end is dropped and
+the stream starts again there. When the audio since the last commit nears the timed span, the
+`Dictation` cuts at the quietest stretch, queues one batch pass over the audio before it and
+restarts the stream, so a long pause keeps the recording bounded. The next press (or any opening
+of the gate) ends the dictation at once, queueing its last batch pass and releasing the stream, and
+finishes in the background: the badge shows the last pass, the committed text, the cut passes and
+the last pass join with single spaces, the whole text goes on the clipboard and in with one
+Command-V through `TextTyper.paste`, wherever the focus is, and the badge settles and hides unless
+a newer recording has started. A cue during a recording leaves the dictation's stream alone. The
+`TranscriptionBadge` helper process draws the recording (`jarvis.badge`).
 
 The muted path hears whole sentences. `MutedNameSearch` begins each muted generation on the
 retained audio from `listen.preroll_s` (1.0 s) before the VAD onset, so the first syllable

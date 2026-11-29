@@ -7680,7 +7680,7 @@ slug, and `name` keeps addressing stable.
 
 ## D-519 Transcription defers the full stop; no Accessibility text writes
 
-**Status:** accepted, 2026-11-27. Amends D-490, D-502.
+**Status:** accepted, 2026-11-27. Amends D-490, D-502. Superseded by D-536, 2026-11-29.
 
 **Decision:**
 - Parakeet ends each piece at a pause with a full stop. `Transcription` writes a piece that ends
@@ -7910,7 +7910,7 @@ in `echo_reset.py` so the helper process imports no logging module.
 
 ## D-530 The occasional doubled ". " of transcription comes from the receiving box
 
-**Status:** accepted, 2026-11-28. Follows D-525.
+**Status:** accepted, 2026-11-28. Follows D-525. D-536's single paste ends the doubled ". ".
 
 **Decision:** whether Jarvis's transcription changes for the doubled full stop.
 
@@ -7978,3 +7978,52 @@ the transcript draws from the two tool events alone. A `jarvis` tool whose handl
 answers with `is_error`.
 
 **Reason:** Denis's decision of 2026-11-29: the transcript follows the work as it happens.
+
+## D-535 One `jarvis` command starts the clone from any folder
+
+**Status:** accepted, 2026-11-29.
+
+**Decision:** how the owner starts Jarvis without changing into the repository.
+
+**Chosen option:** `jarvis install-command [--path FILE]` writes `~/.local/bin/jarvis` (the
+default path), a shell script marked as the launcher that runs
+`exec uv run --project <repository> jarvis "$@"`. Every start uses the clone's `.venv`,
+configuration and `data/`, which Jarvis finds from its own file location, and relative arguments
+such as `--config ./x.yaml` keep meaning the folder the owner typed in. A later run replaces an
+earlier launcher; a file without the launcher's marker stays untouched and the command exits 1.
+
+**Reason:** Denis's decision of 2026-11-29: `jarvis` works from any folder. A launcher script keeps
+every package inside the project's `.venv`, the one place packages are installed.
+
+## D-536 Transcription records and pastes once
+
+**Status:** accepted, 2026-11-29; supersedes D-519.
+
+**Decision:** how transcription turns speech into text at the cursor.
+
+**Chosen option:** transcription is off until `ui.global_keys` binds `transcribe`; the shipped
+configuration binds no key. The first press closes the listening gate and starts a `Dictation`:
+`SpeechInput` sends every block that passes the half-duplex gate to it, and it streams the audio
+to Parakeet. In each partial, the words up to the last `.`, `?` or `!` that another word follows
+are the settled part; when it reads the same in `STABLE_PARTIALS` (2) partials in a row and ends
+within the stream's timed span, its lexicon-corrected text is committed, the audio up to that
+word's end is dropped and the stream starts again there. A comma commits nothing. When the audio since the last commit nears the timed span (2 s
+below it), the recording cuts at the quietest stretch, queues a batch pass over the audio before it and
+restarts the stream. The next press
+runs one batch pass over the audio the commits left, joins the committed text and that pass's text
+with single spaces, puts the whole text on the clipboard and presses Command-V once through
+`TextTyper.paste`, whatever holds the focus; the text stays on the clipboard. The per-piece
+pasting, the held full stop, the clipboard collection and `listen.transcribe_collect_s`, the
+focus and selection checks, System 1's `transcribe` tool and the end of the mode by the owner's
+name are gone. A `TranscriptionBadge` helper process shows the recording: a dark 44 x 22 point
+pill with three brass dots that stretch with the microphone level, a light that runs across them
+during the last pass and a settle at the paste; a non-activating panel on every Space, visible
+only while a recording runs, dragged anywhere inside a screen's visible frame and remembered in
+`data/badge.json`.
+
+**Reason:** Denis's decision of 2026-11-29, after OpenWhispr: dictation without a model behind it
+reads best as one paste of the finished text, and most people already run a dictation app, so
+the mode is opt-in. Measured on five synthetic multi-sentence clips (`research/notes/
+r13_transcription_v2.md`), two identical partials commit as early as one and leave 5 of 22
+sentences for the final pass, against 10 at three. One paste of the whole text also ends the
+doubled `. ` of D-530, which appeared at the boundary between two pastes.

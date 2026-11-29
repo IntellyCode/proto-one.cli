@@ -80,8 +80,9 @@ Press Ctrl-D, or say "Jarvis, shut down."
 
 ## Global keys
 
-Option+Command+\` interrupts, Control+Command+M toggles the mute and Control+Command+Z toggles
-transcription, from any app and under every keyboard layout. `ui.global_keys` sets them
+Option+Command+\` interrupts and Control+Command+M toggles the mute, from any app and under every
+keyboard layout; a `transcribe` key you bind starts and ends a transcription recording
+([Features](features.md)). `ui.global_keys` sets them
 ([Settings](settings.md)); they need no macOS permission. A high note plays when the mute key
 unmutes him or transcription starts, and the same note lower when the mute key mutes him or the
 transcription key ends it; `listen.wake_sound` and `listen.off_sound` choose the two sounds.

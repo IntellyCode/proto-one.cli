@@ -60,7 +60,7 @@ EndOfTurnMode = Literal[
 ]
 BridgeSource = Literal["clip_bank", "none"]
 ListenReason = Literal["idle", "said_for_else", "owner", "name", "transcribe", "resume"]
-TranscriptionSource = Literal["key", "tool", "unmute"]
+TranscriptionSource = Literal["key", "unmute"]
 Effort = Literal["low", "medium", "high"]
 SelfEffort = Literal["medium", "high"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]

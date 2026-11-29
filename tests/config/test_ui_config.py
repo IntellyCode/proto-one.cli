@@ -12,9 +12,14 @@ BASE = {
 }
 
 
-def test_the_global_keys_default_to_interrupt_mute_and_transcribe():
+def test_the_global_keys_default_to_interrupt_and_mute_and_leave_transcription_off():
     assert UiConfig(**BASE).global_keys == GLOBAL_KEYS
-    assert GLOBAL_KEYS["transcribe"] == "ctrl+cmd+z"
+    assert "transcribe" not in GLOBAL_KEYS
+
+
+def test_a_transcription_key_is_accepted_when_bound():
+    keys = {**GLOBAL_KEYS, "transcribe": "ctrl+cmd+z"}
+    assert UiConfig(**BASE, global_keys=keys).global_keys == keys
 
 
 def test_a_map_with_some_of_the_keys_registers_those():

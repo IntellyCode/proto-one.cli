@@ -90,10 +90,9 @@ listen:
   # The off cue: the mute key closes listening, or the transcription key ends transcription;
   # derived is the on cue a minor third lower, or an absolute path to any sound file.
   off_sound: derived
-  # Transcription with something other than text clearly in focus collects the pieces on the
-  # clipboard; a collecting piece after this many quiet seconds starts a fresh collection. A
-  # piece that lands in a field brings the whole collection in ahead of it, whatever its age.
-  transcribe_collect_s: 30
+  # True plays the on and off cues at a recording's start and end; false plays none there, and
+  # the listening cues stay as set.
+  transcription_sound: true
 
 tts:
   engine: pocket
@@ -281,11 +280,13 @@ ui:
   # stops Jarvis speaking; mute toggles the owner's microphone mute (the M key's action).
   # Combination: modifiers ctrl, option, cmd, shift, then one key by physical position (letters,
   # digits, space, grave). `grave` is the key left of Z on an ISO keyboard (left of 1 on ANSI).
-  # null switches both off. Control+Option is VoiceOver's modifier pair.
+  # null switches them off. Control+Option is VoiceOver's modifier pair. transcribe, unbound here,
+  # switches transcription on: its first press starts a recording, the next press pastes the
+  # whole text once at the cursor (and leaves it on the clipboard), e.g. `transcribe: ctrl+cmd+z`
+  # in config/local.yaml under ui.global_keys. It needs Accessibility for the terminal app.
   global_keys:
     interrupt: option+cmd+grave
     mute: ctrl+cmd+m
-    transcribe: ctrl+cmd+z
 
 time:
   timezone: null

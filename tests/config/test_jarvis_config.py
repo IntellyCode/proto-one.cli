@@ -89,7 +89,7 @@ EXPECTED = {
         "wake_sound": Path("/System/Library/Sounds/Glass.aiff"),
         "wake_sound_gain_db": 0,
         "off_sound": "derived",
-        "transcribe_collect_s": 30.0,
+        "transcription_sound": True,
     },
     "tts": {
         "engine": "pocket",
@@ -235,7 +235,6 @@ EXPECTED = {
         "global_keys": {
             "interrupt": "option+cmd+grave",
             "mute": "ctrl+cmd+m",
-            "transcribe": "ctrl+cmd+z",
         },
     },
     "time": {"timezone": None},

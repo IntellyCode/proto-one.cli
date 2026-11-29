@@ -151,34 +151,34 @@ happen inside the root, so writing needs
 
 - "Look at my screen and help me with this form."
 - "Type this where my cursor is." "Copy that to the clipboard."
-- "Paste what I say into this field." Jarvis types your words at the cursor of the app in front,
-  so he works as a transcriber in any text field.
+- "Type 'see you at eight' into this field." Jarvis types the text at the cursor of the app in
+  front.
 
 Asks for: `automation.screen: true`. Screen & System Audio Recording for looking, Accessibility
 for typing, and Automation of System Events.
 
 ## Transcription
 
-- Press Control+Command+Z, or say "Jarvis, transcribe what I say from now on."
+Transcription is off until you bind its key: add `transcribe: ctrl+cmd+z` (or any combination)
+under `ui.global_keys` in `config/local.yaml`.
 
-Jarvis mutes himself, the status bar reads `transcribing`, and everything the microphone hears is
-typed at your cursor in the app in front, one piece at each pause. When
-something other than text clearly holds the focus, such as a button, a list or a Finder window, the
-pieces collect on the clipboard instead, for you to paste later; after `listen.transcribe_collect_s`
-quiet seconds (30) the next collecting words start a fresh collection, and the collection goes in
-ahead of the next piece that lands in a field, whatever its age. A piece goes in after any text you selected. The transcriber ends each piece at a pause with a full
-stop, and Jarvis holds that full stop back: the next piece writes it, after a single space when it
-starts with a lowercase letter (your sentence went on) and in front of a space otherwise, and the
-end of transcription drops the last one, typing nothing at the cursor. A question mark, an exclamation mark, an
-ellipsis and an abbreviation such as "e.g." go in as spoken, followed by a space. Collected pieces
-follow the same rule inside their text. Pieces that wait for System 1 together join the same way.
-Press Control+Command+Z
-again to end it: what you collected goes in at the cursor when a field holds the focus, and he stays
-muted. Say his
-name with a comma ("Jarvis, fix that sentence") and transcription ends, he listens again, and those
-words go to him. The on sound plays when it starts, and the off sound when the key ends it.
+- Press the key and speak; press it again when you are done.
 
-Asks for: `automation.screen: true` and Accessibility for typing.
+The first press starts a recording: Jarvis mutes himself, the status bar reads `transcribing`, and
+a small badge appears, three brass dots in a dark pill that rise with your voice and rest when you
+are silent. While you speak, Parakeet transcribes in the background, and every sentence that has
+held steady (it ends in `.`, `?` or `!`, another word follows it, and it reads the same in two
+partials in a row) is kept and its audio let go, so the end comes quickly. The second press
+transcribes what is left, puts the whole text on the clipboard and pastes it once with
+Command-V into whatever holds the focus; the text stays on the clipboard. The badge runs a light
+across its dots while the last part transcribes, gathers them when the text goes in, and hides.
+Drag the badge anywhere on the screen outside the menu bar and the Dock; it comes back where you
+left it (`data/badge.json`). Jarvis stays muted after a recording, and unmuting him ends one. The
+on sound plays when a recording starts, and the off sound when the key ends it;
+`listen.transcription_sound: false` silences both.
+
+Asks for: Accessibility for the terminal app that runs Jarvis, for the paste.
+
 
 ## Chrome
 
@@ -393,7 +393,7 @@ toggles his mute.
 The transcript shows your words as soon as Jarvis starts on them, dim until they are final. Your
 words stay on screen when Jarvis sets the reply aside while the live line shows the words after
 them; the cut point "…" on Jarvis's line shows a reply that your voice or the key cut. The status bar shows three slots joined by "·": the audio (`listening`, `speaking`, `typing`,
-`closing`, `transcribing` while transcription types your words into a field, or `quiet`, which a
+`closing`, `transcribing` while a transcription recording runs, or `quiet`, which a
 muted microphone also shows beside the MUTED mark; that mark reads TRANSCRIBING while transcription
 is on), the mind (`thinking` while Jarvis generates and no audio plays) and the hands (`working`
 while a tool runs). Three empty slots read `idle`, and slots combine, as in `listening ·

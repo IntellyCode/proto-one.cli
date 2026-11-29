@@ -25,8 +25,9 @@ class Cues:
     path, the off cue is that file, decoded the same way. `run()` follows `ListeningChanged` and
     `TranscriptionChanged` on `bus` and calls `play`: the on cue when the owner's name or his mute
     key opens the gate and when transcription starts; the off cue when his mute key closes the gate
-    and when his key or System 1's tool ends transcription. The gate's other closings, and
+    and when his key ends transcription. The gate's other closings, and
     transcription ending at an opening of the gate, play nothing, so one switch plays one cue.
+    With `transcription_sound` false, the transcription events play nothing.
     `chime()` plays the on cue on System 1's call.
     """
 
@@ -37,8 +38,10 @@ class Cues:
         gain_db: float,
         bus: EventBus,
         play: Callable[[np.ndarray], None],
+        transcription_sound: bool,
     ):
         self._bus = bus
+        self._transcription_sound = transcription_sound
         self._play = play
         self.on = _decode(on_path, gain_db)
         self.off = _lowered(self.on) if off == "derived" else _decode(off, gain_db)
@@ -56,9 +59,9 @@ class Cues:
                         self._sound(self.on, "on")
                     case ListeningChanged(muted=True, reason="owner"):
                         self._sound(self.off, "off")
-                    case TranscriptionChanged(on=True):
+                    case TranscriptionChanged(on=True) if self._transcription_sound:
                         self._sound(self.on, "on")
-                    case TranscriptionChanged(on=False, source="key" | "tool"):
+                    case TranscriptionChanged(on=False, source="key") if self._transcription_sound:
                         self._sound(self.off, "off")
         finally:
             subscription.close()

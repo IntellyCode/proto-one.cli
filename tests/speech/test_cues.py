@@ -15,13 +15,14 @@ TINK = Path("/System/Library/Sounds/Tink.aiff")
 
 
 def cues(off: Path | str = "derived", gain_db: float = -6) -> Cues:
-    return Cues(GLASS, off, gain_db, EventBus(asyncio.get_running_loop()), lambda samples: None)
+    bus = EventBus(asyncio.get_running_loop())
+    return Cues(GLASS, off, gain_db, bus, lambda samples: None, True)
 
 
-async def run_cues(*events) -> tuple[Cues, list[np.ndarray]]:
+async def run_cues(*events, transcription_sound: bool = True) -> tuple[Cues, list[np.ndarray]]:
     bus = EventBus(asyncio.get_running_loop())
     played: list[np.ndarray] = []
-    player = Cues(GLASS, "derived", -6, bus, played.append)
+    player = Cues(GLASS, "derived", -6, bus, played.append, transcription_sound)
     task = asyncio.create_task(player.run())
     await settle()
     for event in events:
@@ -69,7 +70,7 @@ async def test_a_finished_agent_plays_nothing():
 
 async def test_the_chime_plays_the_on_cue():
     played: list[np.ndarray] = []
-    player = Cues(GLASS, "derived", -6, EventBus(asyncio.get_running_loop()), played.append)
+    player = Cues(GLASS, "derived", -6, EventBus(asyncio.get_running_loop()), played.append, True)
     player.chime()
     assert [len(samples) for samples in played] == [len(player.on)]
 
@@ -86,10 +87,22 @@ async def test_the_gates_other_closings_play_nothing():
     assert played == []
 
 
-async def test_transcription_on_plays_on_and_its_key_or_tool_end_plays_off():
-    player, played = await run_cues(mode(True, "key"), mode(False, "key"), mode(False, "tool"))
+async def test_transcription_on_plays_on_and_its_key_end_plays_off():
+    player, played = await run_cues(mode(True, "key"), mode(False, "key"))
     on, off = len(player.on), len(player.off)
-    assert [len(samples) for samples in played] == [on, off, off]
+    assert [len(samples) for samples in played] == [on, off]
+
+
+async def test_a_silent_transcription_plays_no_cue_at_start_or_end():
+    _, played = await run_cues(mode(True, "key"), mode(False, "key"), transcription_sound=False)
+    assert played == []
+
+
+async def test_a_silent_transcription_leaves_the_listening_cues():
+    player, played = await run_cues(
+        gate(False, "name"), gate(True, "owner"), mode(True, "key"), transcription_sound=False
+    )
+    assert [len(samples) for samples in played] == [len(player.on), len(player.off)]
 
 
 async def test_the_name_ending_transcription_plays_the_on_cue_alone():
@@ -105,7 +118,7 @@ async def test_a_failing_play_leaves_the_task_running():
         calls.append(1)
         raise RuntimeError("no stream")
 
-    task = asyncio.create_task(Cues(GLASS, "derived", -6, bus, play).run())
+    task = asyncio.create_task(Cues(GLASS, "derived", -6, bus, play, True).run())
     await settle()
     for _ in range(2):
         bus.publish(gate(False, "name"))

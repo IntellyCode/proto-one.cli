@@ -112,6 +112,7 @@ class VoiceBuilder:
                 config.listen.wake_sound_gain_db,
                 parts.bus,
                 lambda samples: parts.tts.play_cue(samples),
+                config.listen.transcription_sound,
             )
             if self._voice and sound is not None
             else None
@@ -176,7 +177,6 @@ class VoiceBuilder:
             parts.clock,
             NameGate(config.listen, parts.lexicon.matcher),
             muted=lambda: parts.listening is not None and parts.listening.muted,
-            transcription=parts.transcription,
         )
 
 

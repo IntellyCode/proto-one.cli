@@ -10,6 +10,7 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.app import JarvisApp
+from jarvis.app.command_installer import CommandInstaller
 from jarvis.app.data_folder import DataFolder
 from jarvis.app.initializer import Initializer
 from jarvis.app.jarvis_app import RELOAD_CODE
@@ -39,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     `jarvis` starts voice mode, `jarvis --text` the brain alone with typed input,
     `jarvis fetch-models [--list] [NAME ...]` downloads model weights, or with `--list` prints
     each model's state and folder and downloads nothing,
+    `jarvis install-command [--path FILE]` writes the launcher of `CommandInstaller` (default
+    `~/.local/bin/jarvis`) and exits 1 when another program holds that path,
     `jarvis memory-seed` writes `data/memory/MEMORY.md` from the old memories in the database
     when the file is absent, and exits 1 when it exists or the seed fails, and
     `jarvis init [--claude-md PATH] [--claude-md-section] [--preset FILE] [--data-dir PATH]` offers
@@ -66,6 +69,13 @@ def main(argv: list[str] | None = None) -> int:
         data_dir = args.data_dir.resolve()
         paths = PathsConfig.model_validate(config.paths.model_dump() | {"data_dir": data_dir})
         config = config.model_copy(update={"paths": paths})
+    if args.command == "install-command":
+        try:
+            print(CommandInstaller(PROJECT).install(args.path.expanduser()))
+        except (OSError, FileExistsError) as exc:
+            print(f"jarvis: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "init":
         path = args.claude_md.expanduser()
         preset = args.preset or config.paths.config_dir / "presets" / "jarvis.md"
@@ -217,6 +227,15 @@ def _parser() -> argparse.ArgumentParser:
         "names", nargs="*", choices=MODEL_NAMES, help="models to fetch; the default set if none"
     )
     commands.add_parser("memory-seed", help="write the first memory file from the old memories")
+    install = commands.add_parser(
+        "install-command", help="write a `jarvis` launcher that starts this install from any folder"
+    )
+    install.add_argument(
+        "--path",
+        type=Path,
+        default=Path("~/.local/bin/jarvis"),
+        help="where the launcher goes; ~/.local/bin/jarvis when left out",
+    )
     init = commands.add_parser("init", help="first-install steps; safe to run again")
     init.add_argument(
         "--claude-md",

@@ -4,10 +4,10 @@ from pydantic import BaseModel, Field, field_validator
 
 from jarvis.hotkeys.key_combo import KeyCombo
 
+GLOBAL_KEY_NAMES = ("interrupt", "mute", "transcribe")
 GLOBAL_KEYS = {
     "interrupt": "option+cmd+grave",
     "mute": "ctrl+cmd+m",
-    "transcribe": "ctrl+cmd+z",
 }
 
 
@@ -20,8 +20,9 @@ class UiConfig(BaseModel):
     carry it and 256 colours for the rest. `global_keys` maps `interrupt`, `mute` and
     `transcribe` to key combinations (`ctrl`, `option`, `cmd`, `shift` and one key by physical
     position) that work in every app and keyboard layout; the defaults are Option+Command+`grave`
-    (the key left of Z on an ISO keyboard), Control+Command+M and Control+Command+Z; a map that
-    holds some of the names registers those, and null switches them off.
+    (the key left of Z on an ISO keyboard) and Control+Command+M, and `transcribe` has no
+    default, so transcription stays off until a key is bound; a map that holds some of the names
+    registers those, and null switches them off.
     """
 
     show_partials: bool
@@ -36,7 +37,7 @@ class UiConfig(BaseModel):
     def _combinations_parse(cls, keys: dict[str, str] | None) -> dict[str, str] | None:
         if keys is None:
             return None
-        if not set(keys) <= set(GLOBAL_KEYS):
+        if not set(keys) <= set(GLOBAL_KEY_NAMES):
             raise ValueError("global_keys holds interrupt, mute and transcribe")
         for text in keys.values():
             KeyCombo.parse(text)

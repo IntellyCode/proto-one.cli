@@ -760,3 +760,39 @@ async def test_a_run_on_stream_near_timed_s_cuts_at_its_latest_silence(setup):
     assert len(transcriber.began) == 2
     assert transcriber.began[-1][1] == pytest.approx(silence_start + 4 * BLOCK_S)
     assert transcriber.began[-1][1] - origin < transcriber.timed_s
+
+
+async def test_a_dictation_takes_every_block_and_its_partials_and_returns_its_text(setup, gate):
+    speech, events = setup
+    feed = Feeder()
+    mute(speech, gate, True)
+    speech.start_dictation()
+    await feed(tone(0.9), SILENCE, tone(0.9))
+    queued = await events.drain()
+    assert [e.muted for e in queued if isinstance(e, VadFrame)] == [False] * 3
+    assert edges(queued) == []
+    transcriber = FakeTranscriber.last
+    assert transcriber.began[-1][1] == pytest.approx(100.0)
+    assert [len(audio) for audio in transcriber.fed[-3:]] == [BLOCK_SIZE] * 3
+    words = [Word(text="Hi.", start_ts=100.0, end_ts=100.04), Word(text="Then", start_ts=100.05,
+             end_ts=100.08)]
+    for _ in range(2):
+        transcriber.on_partial("Hi. Then", words, [], 100.1)
+    await asyncio.sleep(0)
+    text = await speech.finish_dictation()
+    assert text == "Hello Hello"
+    assert await speech.finish_dictation() == ""
+
+
+async def test_a_cue_during_a_dictation_leaves_its_stream_alone(setup, gate):
+    speech, _ = setup
+    feed = Feeder()
+    mute(speech, gate, True)
+    speech.start_dictation()
+    await feed(tone(0.9), tone(0.9))
+    transcriber = FakeTranscriber.last
+    abandoned, began = transcriber.abandoned, len(transcriber.began)
+    speech.set_echo_listening(True)
+    speech.set_user_muted(True)
+    assert transcriber.abandoned == abandoned
+    assert len(transcriber.began) == began

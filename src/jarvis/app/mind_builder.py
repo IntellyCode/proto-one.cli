@@ -7,14 +7,16 @@ from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.self_tools import SelfTools
 from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.audio.listening import Listening
-from jarvis.audio.name_gate import NameGate
 from jarvis.audio.transcription import Transcription
+from jarvis.badge import TranscriptionBadge
 from jarvis.brain import Brain
 from jarvis.brain.lexicon_tools import LexiconTools
 from jarvis.brain.owner_tools import OwnerTools
 from jarvis.brain.record_tools import RecordTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
+from jarvis.mac.clipboard import Clipboard
+from jarvis.mac.text_typer import TextTyper
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.sessions import Sessions
 from jarvis.sessions.session_tools import SessionTools
@@ -26,8 +28,9 @@ class MindBuilder:
 
     It sets `Agents` over the brain's write roots, the intentions, the reload trigger, the
     shutdown trigger, the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
-    gate and transcription, the riders, and the brain, whose tools are the Mac tools, the send
-    gate, the screen and transcription tools, `mute`, `reload` and `shut_down`, `off_record`,
+    gate and, when `ui.global_keys` binds `transcribe`, transcription with its badge (over the Mac
+    part's typer, or one of its own), the riders, and the brain, whose tools are the Mac tools,
+    the send gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`,
     `lexicon_correct`, the intention tools, the agent tools of `Agents` and the Claude Code
     session tools, and whose plugins are the owner's skills root
     `owner_plugin_dir`, and whose `judged` set is `MacTools.judged()` with `SessionTools.JUDGED`
@@ -92,16 +95,13 @@ class MindBuilder:
                 lambda muted: parts.speech_in.set_user_muted(muted),
                 drop_listening_utterance,
             )
-            if config.automation.screen and parts.mac.typer is not None:
+            if "transcribe" in (config.ui.global_keys or {}):
                 parts.transcription = Transcription(
                     parts.bus,
                     lambda: parts.listening,
                     lambda: parts.speech_in,
-                    parts.mac.typer,
-                    lambda: parts.controller.flush_transcribed(),
-                    NameGate(config.listen, parts.lexicon.matcher),
-                    config.listen.transcribe_collect_s,
-                    parts.owner.label,
+                    parts.mac.typer or _typer(),
+                    TranscriptionBadge(config.paths.data_dir / "badge.json"),
                 )
         parts.riders = Riders()
         writes = (
@@ -152,7 +152,6 @@ class MindBuilder:
             riders=parts.riders,
             extra=[
                 *parts.mac.tools.tools(),
-                *([] if parts.transcription is None else parts.transcription.tools()),
                 *self_tools.tools,
                 *RecordTools(memory.turns, lambda: parts.brain.responder.origin).tools,
                 *LexiconTools(parts.lexicon).tools,
@@ -170,3 +169,13 @@ class MindBuilder:
         parts.skills.log_loaded()
         if parts.resume is not None:
             parts.brain.restore(parts.resume.mind, parts.resume.conversation_id)
+
+
+def _typer() -> TextTyper:
+    import AppKit
+    import ApplicationServices
+    import Quartz
+
+    return TextTyper(
+        ApplicationServices, AppKit, Quartz, Clipboard(AppKit.NSPasteboard.generalPasteboard())
+    )

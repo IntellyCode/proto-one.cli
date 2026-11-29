@@ -37,6 +37,13 @@ models, the bundled skills in `plugin/` and the macOS permissions of the switche
 ends with the next command. A second run changes nothing and says so. Edits to his character go
 into the preset file, followed by `uv run jarvis init`.
 
+To start Jarvis from any folder with plain `jarvis`, run `uv run jarvis install-command` once. It
+writes `~/.local/bin/jarvis`, a two-line launcher that runs `uv run --project <this clone> jarvis`
+with your arguments, so every start uses this clone's environment, configuration and `data/`, and
+relative paths you type keep meaning the folder you are in. `--path FILE` puts the launcher
+elsewhere; a different program already at that path stays untouched and the command says so.
+`~/.local/bin` is on the PATH where uv and Claude Code are installed; elsewhere, add it.
+
 Skills load from two plugin folders. The built-in `plugin/` in the repository holds Jarvis's own
 skills. Your plugin folder, `data/plugin/` by default, holds your skills in its `skills/` folder.
 To use skills you already have, set `skills.owner_plugin_dir` in `config/local.yaml` to the plugin

@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
@@ -9,6 +9,7 @@ import numpy as np
 import sounddevice
 from loguru import logger
 
+from jarvis.audio.dictation import Dictation
 from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.guard_stats import GuardStats
 from jarvis.audio.mic_stream import SAMPLE_RATE, MicStream
@@ -30,7 +31,6 @@ from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.vad_frame import VadFrame
 from jarvis.contracts.events.voice_barge_in import VoiceBargeIn
 from jarvis.contracts.records.correction import Correction
-from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.word import Word
 from jarvis.ids import new_id
@@ -53,8 +53,10 @@ class SpeechInput:
     utterance open, the block goes to `MutedNameSearch`, which keeps it in the retained window
     and searches it for the owner's name, corrected by the `names` matcher; the bus sees
     `VadFrame`s alone until a hit reopens one utterance and publishes `NameHeard`.
-    While `set_transcribing(True)` holds, every block takes the ordinary path below whatever the
-    gate; `name_admitted(hit)` asks the foreground gate about the sentence of a name hit.
+    While a dictation runs, from `start_dictation()` to `finish_dictation()`, every block that
+    passes the half-duplex gate goes to the `Dictation`, which streams it to Parakeet and receives
+    every partial, and the bus sees a `VadFrame` per block carrying its level; `finish_dictation()`
+    returns the recording's text.
     `set_echo_listening(active)` marks playback guarded by echo cancellation: activating drops an
     open utterance, and while it holds the cleaned blocks take the ordinary path below. A speech
     start during that playback waits on the foreground gate: its `SpeechStarted` and its latest
@@ -106,7 +108,7 @@ class SpeechInput:
         self._barging = False
         self._bursts: list[list[float | None]] = []
         self._pending = False
-        self._transcribing = False
+        self._dictation: Dictation | None = None
         self._held: SpeechStarted | None = None
         self._held_partial: tuple[str, list[Word], list[Token], float] | None = None
         self._bus = bus
@@ -181,14 +183,28 @@ class SpeechInput:
         self._reset_partial_correction()
         self._silences.clear()
 
-    def set_transcribing(self, on: bool):
-        """Takes every utterance on the ordinary path while `on` holds, the gate's state aside."""
-        self._transcribing = on
+    def start_dictation(self):
+        """Drops any open utterance and sends every following block to a new `Dictation`."""
+        self.abandon()
+        self._dictation = Dictation(
+            self._transcriber, lambda words: self._lexicon.correct_words(words)[0]
+        )
 
-    def name_admitted(self, hit: NameHit) -> bool:
-        """Returns whether the sentence carrying `hit` stands above the room as foreground."""
-        span = self._buffer.between(hit.sentence_start_ts, hit.end_ts)
-        return self._foreground.admits(span, "name")
+    def finish_dictation(self) -> Coroutine[Any, Any, str]:
+        """Ends the running dictation at once and returns the coroutine of its whole text.
+
+        The recording's last pass is queued and its stream released before the call returns, so a
+        dictation started next owns the transcriber; the coroutine yields an empty text when no
+        dictation ran.
+        """
+        dictation, self._dictation = self._dictation, None
+        if dictation is None:
+            return self._no_dictation()
+        return dictation.finish()
+
+    @staticmethod
+    async def _no_dictation() -> str:
+        return ""
 
     def set_echo_listening(self, active: bool):
         """Marks playback guarded by echo cancellation while `active` is true.
@@ -258,8 +274,12 @@ class SpeechInput:
         self._hysteresis.reset()
 
     def abandon(self):
-        """Drops the current utterance and any wake segment in progress."""
-        self._transcriber.abandon()
+        """Drops the current utterance and any wake segment in progress.
+
+        A running dictation keeps its stream.
+        """
+        if self._dictation is None:
+            self._transcriber.abandon()
         self._buffer.clear()
         self._reset_sentences()
         self._reset_partial_correction()
@@ -302,9 +322,13 @@ class SpeechInput:
                 self.abandon()
             self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=True))
             return
+        if self._dictation is not None:
+            self._dictation.feed(block, ts)
+            self._bus.publish(VadFrame(ts=ts, prob=0.0, rms=rms, muted=False))
+            return
         if not self._playing() and (self._buffer.utterance_id is None or self._pending):
             self._foreground.hear(rms)
-        if self._user_muted() and not self._transcribing and self._buffer.utterance_id is None:
+        if self._user_muted() and self._buffer.utterance_id is None:
             self._stats.user_muted += 1
             self._search.feed(block, ts, rms)
             return
@@ -423,6 +447,9 @@ class SpeechInput:
     def _publish_partial(
         self, text: str, words: list[Word], tokens: list[Token], audio_end_ts: float
     ):
+        if self._dictation is not None:
+            self._dictation.partial(words)
+            return
         if self._buffer.utterance_id is None:
             if self._user_muted():
                 self._search.hear(tokens)

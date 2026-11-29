@@ -18,11 +18,10 @@ class ListenConfig(BaseModel):
     before the roll. `wake_sound` is the absolute path of the on cue, which plays at
     `wake_sound_gain_db` decibels when the owner's name or mute key opens the closed gate and
     when transcription starts; null switches both cues off. `off_sound` is the off cue, which
-    plays when the mute key closes the gate and when transcription ends at the owner's key or by
-    System 1's tool: `derived` makes it the on cue a minor third lower at every start, and an
-    absolute path plays that file. In transcription mode, pieces held back from a focus that is
-    clearly no text collect on the clipboard, and speech that starts after
-    `transcribe_collect_s` quiet seconds starts a fresh collection. `wake` sets the rule that
+    plays when the mute key closes the gate and when transcription ends at the owner's key:
+    `derived` makes it the on cue a minor third lower at every start, and an absolute path plays
+    that file. `transcription_sound` false makes a recording's start and end play no cue.
+    `wake` sets the rule that
     judges the name: `general` accepts a comma after the name, or a sentence mark after it with
     a comma or sentence mark before it (the start of the text counts as a sentence mark);
     `strict` accepts a comma after the name.
@@ -42,7 +41,7 @@ class ListenConfig(BaseModel):
     wake_sound: Path | None
     wake_sound_gain_db: float
     off_sound: Path | Literal["derived"]
-    transcribe_collect_s: float
+    transcription_sound: bool
 
     @model_validator(mode="after")
     def _absolute_sound(self) -> Self:

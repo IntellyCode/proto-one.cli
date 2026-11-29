@@ -110,28 +110,7 @@ Parts = tuple[UtteranceTracker, TurnStateMachine, Pause, Commits, Responder, Fak
 BUS = RecordingBus()
 
 
-class Transcribing:
-    """Transcription mode that is on, records each piece and wakes on `Jarvis,`."""
-
-    on = True
-
-    def __init__(self):
-        self.pasted: list[str] = []
-
-    def take(self, words: FinalTranscript) -> int | None:
-        """Records a pasted piece, or pastes the words before `Jarvis,` and returns its index."""
-        texts = [word.text for word in words.words]
-        if "Jarvis," in texts:
-            index = texts.index("Jarvis,")
-            if index:
-                self.pasted.append(" ".join(texts[:index]))
-            self.on = False
-            return index
-        self.pasted.append(words.text)
-        return None
-
-
-def tracker(transcription: Transcribing | None = None) -> Parts:
+def tracker() -> Parts:
     machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
     pause, commits, responder = Pause(), Commits(), Responder()
     speech_in = FakeSpeechInput()
@@ -145,16 +124,13 @@ def tracker(transcription: Transcribing | None = None) -> Parts:
         speech_in,
         bus=BUS,
         now=lambda: NOW,
-        transcription=transcription,
     )
     BUS.events.clear()
     return utterance, machine, pause, commits, responder, speech_in
 
 
-async def paused(
-    text: str = "what is the plan", transcription: Transcribing | None = None
-) -> Parts:
-    utterance, machine, pause, commits, responder, speech_in = tracker(transcription)
+async def paused(text: str = "what is the plan") -> Parts:
+    utterance, machine, pause, commits, responder, speech_in = tracker()
     await utterance.speech_started(NOW, NOW)
     utterance.stopped(NOW + 1.0)
     speech_in.final = final(text, NOW + 1.0)
@@ -348,85 +324,3 @@ async def test_words_of_the_transcript_the_pieces_missed_go_out_before_the_commi
     await utterance.advance(NOW + 1.5)
     assert [text for text, _, _ in responder.started] == ["start the report", "and the budget"]
     assert commits.commits == []
-
-
-async def test_transcription_takes_each_piece_in_place_of_the_responder():
-    transcription = Transcribing()
-    await paused("the first sentence.", transcription)
-    assert transcription.pasted == ["the first sentence."]
-    assert BUS.of(TurnProvisional) == []
-
-
-async def test_a_pause_of_1_2_s_pastes_both_sentences():
-    transcription = Transcribing()
-    utterance, _, _, _, responder, speech_in = await paused("One sentence.", transcription)
-    await utterance.speech_started(NOW + 2.2, NOW + 2.2)
-    speech_in.final = grown(speech_in.final, "And another.", NOW + 3.5)
-    utterance.stopped(NOW + 3.5)
-    await utterance.open_pause(NOW + 3.5 + TURNS.start_silence_s)
-    assert transcription.pasted == ["One sentence.", "And another."]
-    assert responder.started == []
-
-
-async def test_a_dictation_longer_than_20_s_with_no_pause_pastes_every_word_once():
-    transcription = Transcribing()
-    said = " ".join(f"word{index}" for index in range(80))
-    utterance, machine, _, _, responder, speech_in = tracker(transcription)
-    await utterance.speech_started(NOW - 25.0, NOW - 25.0)
-    utterance.stopped(NOW)
-    speech_in.final = final(said, NOW)
-    await utterance.open_pause(NOW + TURNS.start_silence_s)
-    speech_in.final = grown(speech_in.final, "and the tail.", NOW + 0.5)
-    await utterance.advance(NOW + TURNS.silent_close_s)
-    pasted = " ".join(transcription.pasted).split()
-    assert pasted == [*said.split(), "and", "the", "tail."]
-    assert machine.state == "idle"
-    assert responder.started == []
-
-
-async def test_a_piece_with_the_name_goes_to_the_responder_and_starts_his_turn():
-    transcription = Transcribing()
-    utterance, _, _, _, responder, speech_in = await paused("Dear Anna,", transcription)
-    await utterance.speech_started(NOW + 1.6, NOW + 1.6)
-    speech_in.final = grown(speech_in.final, "Jarvis, fix that.", NOW + 3.0)
-    utterance.stopped(NOW + 3.0)
-    await utterance.open_pause(NOW + 3.0 + TURNS.start_silence_s)
-    assert transcription.pasted == ["Dear Anna,"]
-    assert [text for text, _, _ in responder.started] == ["Jarvis, fix that."]
-    assert BUS.of(TurnProvisional)[-1].text == "Jarvis, fix that."
-
-
-async def test_the_words_before_the_name_paste_and_the_rest_goes_to_the_responder():
-    transcription = Transcribing()
-    _, _, _, _, responder, _ = await paused("Best regards. Jarvis, send it.", transcription)
-    assert transcription.pasted == ["Best regards."]
-    assert [text for text, _, _ in responder.started] == ["Jarvis, send it."]
-
-
-async def test_ending_the_mode_mid_utterance_pastes_the_remainder():
-    transcription = Transcribing()
-    utterance, _, _, _, responder, speech_in = await paused("One sentence.", transcription)
-    await utterance.speech_started(NOW + 1.6, NOW + 1.6)
-    transcription.on = False
-    speech_in.final = grown(speech_in.final, "and the rest", NOW + 2.5)
-    await utterance.flush_transcribed()
-    assert transcription.pasted == ["One sentence.", "and the rest"]
-    assert responder.started == []
-
-
-async def test_a_key_during_the_transcript_read_keeps_the_pauses_destination():
-    transcription = Transcribing()
-    utterance, _, _, _, responder, speech_in = tracker(transcription)
-    await utterance.speech_started(NOW, NOW)
-    utterance.stopped(NOW + 1.0)
-    speech_in.final = final("still dictated here", NOW + 1.0)
-    read = speech_in.transcript
-
-    async def keyed():
-        transcription.on = False
-        return await read()
-
-    speech_in.transcript = keyed
-    await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
-    assert transcription.pasted == ["still dictated here"]
-    assert responder.started == []

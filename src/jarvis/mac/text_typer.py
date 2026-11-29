@@ -8,35 +8,11 @@ from loguru import logger
 
 from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.front_app import FrontApp
-from jarvis.mac.text_field import TextField
-from jarvis.mac.text_insert import TextInsert
 
 V_KEY = 9
-AX_TIMEOUT_S = 0.5
 CHUNK_UNITS = 20
 TYPED_UNITS = 2000
 CHUNK_PAUSE_S = 0.002
-FINDER = "com.apple.finder"
-NON_TEXT_ROLES = {
-    "AXButton",
-    "AXCheckBox",
-    "AXRadioButton",
-    "AXPopUpButton",
-    "AXMenuButton",
-    "AXList",
-    "AXOutline",
-    "AXTable",
-    "AXBrowser",
-    "AXMenu",
-    "AXMenuBar",
-    "AXMenuBarItem",
-    "AXMenuItem",
-    "AXImage",
-    "AXSlider",
-    "AXTabGroup",
-    "AXToolbar",
-    "AXWindow",
-}
 TYPED_BROWSERS = {
     "com.google.Chrome",
     "org.chromium.Chromium",
@@ -67,11 +43,8 @@ class TextTyper:
     whole characters of at most `CHUNK_UNITS` units, posted to the browser's own process. One
     typing or copy runs at a time, and a call cancelled before its paste puts nothing in.
 
-    Transcription reads the field with `focus` and puts each piece in with `insert`. `focus`
-    holds a piece back only where Accessibility clearly reports something other than text in
-    focus: a focused element with a role of `NON_TEXT_ROLES`, or a Finder view. An editable
-    answer, a web area, a group, no focused element, a timeout of `AX_TIMEOUT_S` and every other
-    answer put the piece in. The Accessibility queries run off the event loop.
+    `paste(text)` puts `text` on the clipboard and presses Command-V once, whatever holds the
+    focus, for transcription; the text stays on the clipboard.
     """
 
     def __init__(self, ax: Any, apps: Any, quartz: Any, clipboard: Clipboard):
@@ -81,7 +54,6 @@ class TextTyper:
         self._front = FrontApp(apps, quartz)
         self._clipboard = clipboard
         self._gate = asyncio.Lock()
-        self._warned = False
 
     async def put(self, text: str, app: str) -> str:
         """Puts `text` into `app` and returns one line saying where it went."""
@@ -90,86 +62,6 @@ class TextTyper:
     async def put_front(self, text: str) -> str:
         """Puts `text` into the app in front now and returns one line saying where it went."""
         return (await self._put_front(text))[1]
-
-    async def focus(self) -> TextField | None:
-        """Returns the field in focus in the app in front, or None where no text goes in.
-
-        None stands for no app in front, a missing Accessibility grant, which logs one WARNING,
-        and a focus that is clearly no text.
-        """
-        front = self._front.current()
-        if front is None:
-            return None
-        if not self._ax.AXIsProcessTrusted():
-            if not self._warned:
-                self._warned = True
-                logger.warning("Transcription puts nothing in: {}", AX_ACCESS)
-            return None
-        field = TextField(
-            app=front.localizedName(),
-            bundle_id=str(front.bundleIdentifier() or ""),
-            pid=front.processIdentifier(),
-            element=None,
-        )
-        return await asyncio.to_thread(self._focused, field)
-
-    async def insert(self, field: TextField, text: str) -> TextInsert | None:
-        """Puts `text` into `field` after its selection and returns where it went.
-
-        A non-empty selection collapses to its end first, so the text goes in after it; the
-        text stays on the clipboard. Returns None, with nothing put in, when the field's app
-        has left the front or the selection stays.
-        """
-        return await self._gated(lambda cancelled: self._insert(field, text, cancelled))
-
-    def _focused(self, field: TextField) -> TextField | None:
-        ax = self._ax
-        app = ax.AXUIElementCreateApplication(field.pid)
-        ax.AXUIElementSetMessagingTimeout(app, AX_TIMEOUT_S)
-        error, focused = ax.AXUIElementCopyAttributeValue(app, "AXFocusedUIElement", None)
-        if error or focused is None:
-            return field
-        ax.AXUIElementSetMessagingTimeout(focused, AX_TIMEOUT_S)
-        error, role = ax.AXUIElementCopyAttributeValue(focused, "AXRole", None)
-        if not error and role is not None:
-            role = str(role)
-            if role in NON_TEXT_ROLES or (field.bundle_id == FINDER and role == "AXScrollArea"):
-                return None
-        return field.model_copy(update={"element": focused})
-
-    async def _insert(
-        self, field: TextField, text: str, cancelled: threading.Event
-    ) -> TextInsert | None:
-        kept, start = await asyncio.to_thread(self._caret_to_end, field.element)
-        if not kept:
-            return None
-        pasted, _ = await self._paste(text, field.app, field.pid, field.bundle_id, cancelled)
-        return TextInsert(field=field, start=start, text=text) if pasted else None
-
-    def _caret_to_end(self, element: Any) -> tuple[bool, int | None]:
-        selection = self._selection(element)
-        if selection is None:
-            return True, None
-        location, length = selection
-        if length == 0:
-            return True, location
-        moved = not self._set_range(element, location + length, 0)
-        return moved, location + length
-
-    def _selection(self, element: Any) -> tuple[int, int] | None:
-        ax = self._ax
-        if element is None:
-            return None
-        error, value = ax.AXUIElementCopyAttributeValue(element, "AXSelectedTextRange", None)
-        if error or value is None:
-            return None
-        known, (location, length) = ax.AXValueGetValue(value, ax.kAXValueCFRangeType, None)
-        return (location, length) if known else None
-
-    def _set_range(self, element: Any, location: int, length: int) -> int:
-        ax = self._ax
-        value = ax.AXValueCreate(ax.kAXValueCFRangeType, ax.CFRange(location, length))
-        return ax.AXUIElementSetAttributeValue(element, "AXSelectedTextRange", value)
 
     async def _put_front(self, text: str) -> tuple[bool, str]:
         front = self._front.current()
@@ -192,6 +84,17 @@ class TextTyper:
             return False, self._answer(name, AX_ACCESS)
         pid = front.processIdentifier()
         return await self._gated(lambda cancelled: self._paste(text, name, pid, bundle, cancelled))
+
+    async def paste(self, text: str):
+        """Puts `text` on the clipboard and presses Command-V once, in its turn at the gate."""
+        await self._gated(lambda cancelled: self._paste_any(text, cancelled))
+
+    async def _paste_any(self, text: str, cancelled: threading.Event):
+        if cancelled.is_set():
+            return
+        self._clipboard.put(text)
+        self._command_v()
+        logger.info("Pasted {} characters into the front app", len(text))
 
     async def copy(self, text: str):
         """Puts `text` on the clipboard in its turn at the gate."""

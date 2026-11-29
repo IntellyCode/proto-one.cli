@@ -2,10 +2,8 @@
 import asyncio
 
 import pytest
-from loguru import logger
 
 from jarvis.mac import text_typer
-from jarvis.mac.text_insert import TextInsert
 from jarvis.mac.text_typer import AX_ACCESS, TextTyper, typing_chunks
 
 APPS = {
@@ -281,81 +279,10 @@ def test_typing_chunks_hold_whole_characters_and_fold_a_lone_tail():
     assert typing_chunks("y" * 2001) is None
 
 
-async def transcribe(typer: TextTyper, text: str) -> TextInsert | None:
-    field = await typer.focus()
-    return None if field is None else await typer.insert(field, text)
+async def test_a_paste_puts_the_text_on_the_clipboard_and_presses_command_v_once():
+    typer, clipboard, quartz = build(900)
 
+    await typer.paste("Two sentences. One paste.")
 
-async def test_a_transcription_goes_into_a_text_field_and_leaves_the_text():
-    typer, clipboard, quartz = build()
-
-    insert = await transcribe(typer, "Hello there. ")
-
-    assert insert is not None and (insert.start, insert.text) == (0, "Hello there. ")
-    assert insert.field.element == "focused"
-    assert clipboard.texts == ["Hello there. "]
+    assert clipboard.texts == ["Two sentences. One paste."]
     assert quartz.command_v()
-
-
-async def test_a_web_area_a_group_no_focus_and_a_timeout_all_put_the_piece_in():
-    for ax in (FakeAx(role="AXWebArea"), FakeAx(role="AXGroup"), FakeAx(role=None),
-               FakeAx(error=-25204)):
-        typer, _, quartz = build(ax=ax)
-
-        assert await transcribe(typer, "Hello there. ") is not None
-        assert quartz.command_v()
-
-
-async def test_a_clear_non_text_focus_holds_the_piece_back():
-    for pid, role in ((501, "AXButton"), (501, "AXOutline"), (501, "AXWindow"),
-                      (900, "AXScrollArea")):
-        typer, clipboard, quartz = build(pid, role=role)
-
-        assert await typer.focus() is None
-        assert (clipboard.texts, quartz.posted) == ([], [])
-
-
-async def test_the_focus_query_carries_the_accessibility_timeout():
-    ax = FakeAx()
-    typer, _, _ = build(ax=ax)
-
-    await typer.focus()
-    assert ax.timeouts == [0.5, 0.5]
-
-
-async def test_the_same_field_read_twice_is_equal():
-    typer, _, _ = build()
-
-    assert await typer.focus() == await typer.focus()
-
-
-async def test_a_missing_grant_takes_nothing_and_warns_once():
-    lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(message.record["message"]), level="WARNING")
-    typer, clipboard, _ = build(trusted=False)
-
-    assert await typer.focus() is None
-    assert await typer.focus() is None
-    logger.remove(sink)
-    assert len(lines) == 1
-    assert clipboard.texts == []
-
-
-async def test_a_selection_collapses_to_its_end_before_the_paste():
-    ax = FakeAx(selection=(4, 6))
-    typer, _, quartz = build(ax=ax)
-
-    insert = await transcribe(typer, "after it ")
-
-    assert ax.selection == (10, 0)
-    assert insert is not None and insert.start == 10
-    assert quartz.command_v()
-
-
-async def test_a_selection_that_stays_takes_nothing():
-    ax = FakeAx(selection=(4, 6))
-    ax.refuse.add("AXSelectedTextRange")
-    typer, clipboard, quartz = build(ax=ax)
-
-    assert await transcribe(typer, "after it ") is None
-    assert (clipboard.texts, quartz.posted) == ([], [])
