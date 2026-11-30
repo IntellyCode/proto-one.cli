@@ -240,3 +240,17 @@ def test_strict_wake_needs_a_comma_after_the_name(listen, lexicon):
     assert strict.match(sentence) is None
     assert general.addresses("Open mail. Jarvis.")
     assert not strict.addresses("Open mail. Jarvis.")
+
+
+def test_the_address_classifier_judges_in_place_of_the_comma(listen, lexicon):
+    heard: list[str] = []
+
+    def addressing(text: str) -> bool:
+        heard.append(text)
+        return "time" in text
+
+    gate = NameGate(listen, lexicon, addressing)
+
+    assert gate.match(tokens("Jarvis what time is it?", 100.0)) is not None
+    assert gate.match(tokens("Honestly, Jarvis, the project is slow.", 100.0)) is None
+    assert heard == ["[NAME] what time is it?", "Honestly, [NAME], the project is slow."]

@@ -11,11 +11,12 @@ from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 
 RUN = (
     "terminal_run",
-    "Opens a new Terminal window in a folder, runs a command there and returns the window's "
-    "id.\n"
+    "Opens a new Terminal tab in a folder in the background, runs a command there and returns "
+    "its window's id.\n"
     "\n"
     "- A command is for example `claude` or `git status`.\n"
-    "- The window stays open for the owner and Terminal comes to the front.",
+    "- The tab stays open for the owner; Terminal stays behind the app in front, and "
+    "`show_app` brings it forward.",
     {
         "type": "object",
         "properties": {

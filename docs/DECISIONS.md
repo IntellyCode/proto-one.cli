@@ -1441,7 +1441,7 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 
 **Basis:** Denis's resolution of F7 and F8 on 2026-11-10; tests over each rule form and its mentions; measurement E6 (30 addressing and 30 mentioning sentences, English and a second language) reports precision, recall and false wakes per hour.
 
-**Status:** decided by Denis; E6 pending
+**Status:** decided by Denis; E6 pending. Superseded for the muted gate by D-539 (the address classifier).
 
 ## D-069 End of turn without word lists
 
@@ -7728,7 +7728,7 @@ pause reads as one sentence in every app, with Accessibility used for reading an
   `tts.engine` is `qwen`); `--list` prints each model's state, folder and repository and downloads
   nothing. The Pocket TTS weights fill the Hugging Face hub cache; the other models fill `models/`.
 
-**Why:** a clone of `lean` has to work for a new user and for an owner of a `main` data folder
+**Why:** a clone of `main` has to work for a new user and for an owner of an earlier Jarvis data folder
 without the owner's own skills folder; the bundled copies carry the memory pass's two skills, and
 the backup keeps the earlier data recoverable.
 
@@ -8027,3 +8027,58 @@ the mode is opt-in. Measured on five synthetic multi-sentence clips (`research/n
 r13_transcription_v2.md`), two identical partials commit as early as one and leave 5 of 22
 sentences for the final pass, against 10 at three. One paste of the whole text also ends the
 doubled `. ` of D-530, which appeared at the boundary between two pastes.
+
+
+## D-537 An armed session reports the reply to Jarvis's message
+
+**Status:** accepted, 2026-11-30.
+
+**Decision:** how the session watcher finds the reply to a message Jarvis sent.
+
+**Chosen option:** `SessionTranscript.jarvis_turn` returns the turn whose start line, or an
+attachment inside it, is the last message Jarvis sent, wherever turns that peers, task
+notifications or the owner started after it put it, with its report, its report id, whether it
+holds its `turn_duration` entry and whether a turn the owner typed followed. `SessionWatcher`
+publishes that turn's report once it has ended (its `turn_duration` entry or the idle flip) and
+its report id differs from the reply on record at `arm`. `watch` reports the reply to Jarvis's
+last message when no turn the owner typed followed it. An armed session that leaves the watch
+with no new report logs one INFO line.
+
+**Why:** on 2026-11-30 a session's turn holding Jarvis's message ended at 19:32:43, a background
+agent's message opened a new turn 23 ms later, and the watcher, which read only the newest turn,
+dropped the session at its idle flip without publishing; Jarvis learned of the reply only by asking.
+
+## D-538 terminal_run opens its tab in the background
+
+**Status:** accepted, 2026-11-30.
+
+**Decision:** whether opening a Terminal tab brings Terminal forward.
+
+**Chosen option:** `TerminalApp.open` runs `do script` without `activate` and reads the id of the
+window that holds the tab `do script` returns. The app in front keeps the focus; on a Mac set to
+prefer tabs the tab joins the front Terminal window. `show_app` brings Terminal forward when the
+owner asks.
+
+**Why:** Terminal's scripting creates no tab (`make new tab` fails with "AppleEvent handler
+failed", measured 2026-11-30), and `do script` without `activate` left Finder in front while the
+new tab opened (measured with Finder in front).
+
+## D-539 A muted Jarvis wakes when the address classifier judges the sentence speaks to him
+
+**Status:** accepted, 2026-11-30. Supersedes D-068 for the muted gate.
+
+**Decision:** how a muted Jarvis judges a sentence that holds his name.
+
+**Chosen option:** with `listen.wake_model: classifier` and models/address_classifier.npz present,
+`NameGate` hands the words in view, each name window replaced by `[NAME]` with its trailing
+punctuation, to `AddressClassifier`: a logistic head on nomic-embed-text vectors
+(`classification: ` prefix) trained by tools/train_address_classifier.py on 600 generated
+sentences over 20 names and 338 labelled log sentences. A probability of at least
+`listen.wake_threshold` (0.5) wakes him. Without the weights, or with `wake_model: comma`, the
+punctuation rule of D-068 judges. Interrupting Jarvis while he speaks is unchanged.
+
+**Why:** a comma from Parakeet appears where the owner is not speaking to Jarvis, and goes missing
+where he is. On the owner's logged sentences (grouped two-fold split) the comma rule reached
+precision 0.70 and recall 0.75, the classifier 0.89 and 0.89, at 15.6 ms per sentence
+(research/notes/name_classifier.md).
+

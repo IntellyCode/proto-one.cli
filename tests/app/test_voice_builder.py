@@ -2,6 +2,7 @@ import asyncio
 import io
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
@@ -54,7 +55,7 @@ async def build_voice(
         outputs.append(args)
         return SimpleNamespace(stop=lambda: STOPS.append("stop"))
 
-    def speech_input(*args):
+    def speech_input(*args, **kwargs):
         inputs.append(args)
         return SimpleNamespace()
 
@@ -103,3 +104,25 @@ async def test_a_failed_audio_helper_stops_the_speech_output(
     duplex._on_failed("restart cap")
     await asyncio.sleep(0)
     assert STOPS == ["stop"]
+
+
+async def test_load_vad_leaves_the_embedder_unloaded(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    parts = await opened(config, monkeypatch)
+    loads: list[str] = []
+    monkeypatch.setattr(parts.embedder, "load", lambda: loads.append("load"), raising=False)
+    weights = config.paths.models_dir / "address_classifier.npz"
+    weights.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(weights, coef=np.zeros(4), intercept=0.0)
+    listen = config.listen.model_copy(update={"wake_model": "classifier"})
+    config = config.model_copy(update={"listen": listen})
+    parts.agents = None
+    monkeypatch.setattr(voice_builder, "SpeechOutput", lambda *a: SimpleNamespace())
+    monkeypatch.setattr(voice_builder, "SpeechInput", lambda *a, **k: SimpleNamespace())
+    try:
+        VoiceBuilder(config, True, object, object).build(parts)
+        await parts.startup.run()
+    finally:
+        await parts.memory.close()
+    assert loads == []

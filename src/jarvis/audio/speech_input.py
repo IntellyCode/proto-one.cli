@@ -101,6 +101,7 @@ class SpeechInput:
         playing: Callable[[], bool],
         user_muted: Callable[[], bool],
         stream_factory: Callable[..., Any] = sounddevice.InputStream,
+        addressing: Callable[[str], bool] | None = None,
     ):
         self._config = config
         self._foreground = ForegroundGate(config)
@@ -147,12 +148,17 @@ class SpeechInput:
             self._hysteresis,
             names,
             self._foreground,
+            addressing,
         )
 
     async def load(self):
         """Loads Parakeet on the `stt` thread; the VAD model loads with the instance."""
         self._loop = asyncio.get_running_loop()
         await asyncio.to_thread(self._transcriber.start, self._on_partial)
+
+    def set_addressing(self, addressing: Callable[[str], bool] | None) -> None:
+        """Hands the muted name search its address classifier; the comma rule holds until then."""
+        self._search.set_addressing(addressing)
 
     def open(self):
         """Opens the microphone."""

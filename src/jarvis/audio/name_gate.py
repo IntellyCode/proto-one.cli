@@ -1,5 +1,8 @@
+from collections.abc import Callable
+
 from loguru import logger
 
+from jarvis.audio.address_classifier import PLACEHOLDER
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.name_hit import NameHit
@@ -23,9 +26,12 @@ class NameGate:
     them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
     two-word window spells it, ignoring case and punctuation, or when a correction replaced a
     window with it. A hit keeps a window whose every token confidence is at least
-    `name_confidence` whose punctuation also addresses the name. In `general` wake mode a comma
-    directly follows it, or a sentence mark directly follows it and a comma or a sentence mark
-    directly precedes it; in `strict` wake mode a comma directly follows it. Its
+    `name_confidence` that also addresses the assistant. With `addressing` given, the words in
+    view, each name window replaced by `PLACEHOLDER`, go to `addressing`, which judges whether
+    they speak to the assistant (the address classifier). Without it the punctuation judges: in
+    `general` wake mode a comma directly follows the name, or a sentence mark directly follows it
+    and a comma or a sentence mark directly precedes it; in `strict` wake mode a comma directly
+    follows it. Its
     sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
@@ -37,8 +43,14 @@ class NameGate:
     again for a new muted segment. `addresses` reads a typed line by the same rule.
     """
 
-    def __init__(self, config: ListenConfig, lexicon: LexiconMatcher):
+    def __init__(
+        self,
+        config: ListenConfig,
+        lexicon: LexiconMatcher,
+        addressing: Callable[[str], bool] | None = None,
+    ):
         self._lexicon = lexicon
+        self._addressing = addressing
         self._name = PhoneticKey.spelling(config.name)
         self._wake = config.wake
         self._confidence = config.name_confidence
@@ -47,6 +59,10 @@ class NameGate:
         self._back_s = config.wake_back_s
         self._searched = 0
         self._judged_ts: float | None = None
+
+    def set_addressing(self, addressing: Callable[[str], bool] | None) -> None:
+        """Switches the judge between the address classifier and the punctuation rule."""
+        self._addressing = addressing
 
     def reset(self):
         """Returns the searched position to the start of a muted segment."""
@@ -136,7 +152,7 @@ class NameGate:
             window = spans[start : start + size]
             if any(span[3] < self._confidence for span in window):
                 continue
-            if not _vocative(spans, start, size, self._wake):
+            if not self._addresses(spans, start, size, windows):
                 continue
             _log_decision(source, spans, start, size, woke=True)
             return self._hit(spans, start, window), window[-1][2]
@@ -144,6 +160,18 @@ class NameGate:
             return None, None
         _log_decision(source, spans, *windows[0], woke=False)
         return None, max(spans[start + size - 1][2] for start, size in windows)
+
+    def _addresses(
+        self, spans: list[Span], start: int, size: int, windows: list[NameWindow]
+    ) -> bool:
+        if self._addressing is None:
+            return _vocative(spans, start, size, self._wake)
+        words = [span[0] for span in spans]
+        for first, count in sorted(windows, reverse=True):
+            last = words[first + count - 1]
+            mark = last[len(last.rstrip(".,!?;:")) :]
+            words[first : first + count] = [PLACEHOLDER + mark]
+        return self._addressing(" ".join(words))
 
     def _windows(self, spans: list[Span], corrections: list[Correction]) -> list[NameWindow]:
         found: list[NameWindow] = []

@@ -1,7 +1,9 @@
 import asyncio
+import json
 
 from jarvis.contracts.events import SessionBridgeFault, SessionFinished
 from jarvis.contracts.records import ClaudeSession
+from jarvis.sessions.jarvis_turn import JarvisTurn
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_watcher import SessionWatcher
 
@@ -111,7 +113,8 @@ class FakeTranscript:
     baseline = ""
 
     def path(self, session):
-        """Returns the transcript path."""
+        """Returns the transcript path; the watch that follows an arm lands Jarvis's message."""
+        self.landed = True
         return f"/p/{session.session_id}.jsonl"
 
     def turn_ended(self, session):
@@ -130,6 +133,18 @@ class FakeTranscript:
     def final_report_id(self, session):
         """Returns the id of the final entry."""
         return self.baseline if self.baseline and not self.ended else self.turn_id
+
+    def jarvis_turn(self, session):
+        """Returns the turn that holds Jarvis's message, or None."""
+        if not self.by_jarvis:
+            return None
+        landed = getattr(self, "landed", False)
+        return JarvisTurn(
+            report=self.report,
+            report_id=self.final_report_id(session) if landed else self.baseline,
+            ended=self.ended,
+            owner_after=False,
+        )
 
 
 async def test_busy_to_idle_publishes_one_finished_event_with_the_report():
@@ -224,6 +239,7 @@ async def test_repeated_flips_publish_one_event_per_turn_and_an_empty_report_non
 
     async def flips(*statuses):
         for status in statuses:
+            transcript.landed = False
             watcher.arm(armed_session(registry.status))
             registry.status = status
             await watcher.poll()
@@ -448,3 +464,67 @@ async def test_a_watched_turn_that_ends_without_assistant_text_says_so():
     assert [(e.stage, e.report) for e in bus.events] == [
         ("both", "The session finished without a reply.")
     ]
+
+
+def _peer_line(sender, text):
+    origin = {"kind": "peer", "from": sender}
+    return {"type": "user", "origin": origin, "message": {"content": text}}
+
+
+def _text_line(text, uuid):
+    content = [{"type": "text", "text": text}]
+    return {"type": "assistant", "uuid": uuid, "message": {"content": content}}
+
+
+END = {"type": "system", "subtype": "turn_duration"}
+
+
+async def test_an_agent_turn_right_after_jarvis_turn_still_publishes_jarvis_reply(tmp_path):
+    from jarvis.sessions.session_transcript import SessionTranscript
+
+    transcript = SessionTranscript(tmp_path)
+    registry, bus = FakeRegistry(), FakeBus()
+    session = armed_session()
+    path = transcript.path(session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(lines):
+        path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+
+    earlier = [_peer_line("jarvis", "old"), _text_line("Old.", "a0"), END]
+    write(earlier)
+    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
+    watcher.arm(session)
+    await watcher.poll()
+    jarvis_turn = [_peer_line("jarvis", "five"), _text_line("Answers.", "a1"), END]
+    agent_turn = [_peer_line("agent-7", "report"), _text_line("Agent.", "a2"), END]
+    write(earlier + jarvis_turn + agent_turn)
+    registry.status = "idle"
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [("both", "Answers.")]
+
+
+async def test_a_watch_over_a_running_notification_turn_publishes_its_report_not_the_old_reply(
+    tmp_path,
+):
+    from jarvis.sessions.session_transcript import SessionTranscript
+
+    transcript = SessionTranscript(tmp_path)
+    registry, bus = FakeRegistry(), FakeBus()
+    session = armed_session()
+    path = transcript.path(session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(lines):
+        path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+
+    jarvis_turn = [_peer_line("jarvis", "five"), _text_line("Old reply.", "a1"), END]
+    write(jarvis_turn + [_peer_line("agent-7", "report")])
+    watcher = make_watcher(registry, transcript, bus=bus, arm=False)
+    assert watcher.watch(session) is False
+    write(jarvis_turn + [_peer_line("agent-7", "report"), _text_line("Agent report.", "a2"), END])
+    registry.status = "idle"
+    await watcher.poll()
+
+    assert [(e.stage, e.report) for e in bus.events] == [("both", "Agent report.")]

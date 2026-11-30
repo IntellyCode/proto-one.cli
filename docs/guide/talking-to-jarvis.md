@@ -34,8 +34,9 @@ While he is muted, say his name followed by a short pause, the way you call a pe
 "Jarvis, what is on my calendar today?" The name at the end works too: "What time is it,
 Jarvis?" A short sound, a soft "tink", tells you he is listening again.
 
-He listens for his name as a call. "I told Jarvis yesterday" in the middle of a sentence leaves
-him muted.
+He listens for his name as a call. A small model on your Mac reads the sentence around his name
+and judges whether it speaks to him, so "I told Jarvis yesterday" or "Honestly, Jarvis was slow"
+leaves him muted. The model judges any name you give him.
 
 ## Muting with the M key
 

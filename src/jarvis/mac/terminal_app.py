@@ -2,10 +2,12 @@ from jarvis.mac.osa_runner import OsaRunner
 
 OPEN = """on run argv
 	tell application "Terminal"
-		activate
 		set shellLine to "cd " & quoted form of (item 1 of argv)
 		if (item 2 of argv) is not "" then set shellLine to shellLine & " && " & (item 2 of argv)
-		do script shellLine
+		set newTab to do script shellLine
+		repeat with w in windows
+			if selected tab of w is newTab then return (id of w) as text
+		end repeat
 		return (id of front window) as text
 	end tell
 end run"""
@@ -41,9 +43,10 @@ end tell"""
 class TerminalApp:
     """Opens Terminal windows and runs text in them through AppleScript `do script`.
 
-    `open(folder, command)` opens a new window whose shell changes to `folder` and runs `command`
-    when it is not empty, brings Terminal to the front and returns the id of the window holding the
-    new tab.
+    `open(folder, command)` opens a new tab in the background, whose shell changes to `folder` and
+    runs `command` when it is not empty, and returns the id of the window holding the new tab;
+    Terminal keeps its place behind the app in front (on a Mac set to prefer tabs, the tab joins
+    the front Terminal window).
     `enter(window, text)` runs `text` as a line in the selected tab of the window with that id.
     `raise_last()` puts the window Jarvis last opened or entered a line in at the front of
     Terminal's windows and activates Terminal.

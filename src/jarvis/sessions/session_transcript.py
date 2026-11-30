@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from jarvis.contracts.records import ClaudeSession
+from jarvis.sessions.jarvis_turn import JarvisTurn
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_messenger import PEER_LABEL
 from jarvis.sessions.transcript_line import TranscriptLine
@@ -64,6 +65,29 @@ class SessionTranscript:
         lines = self._tail_lines(session)
         start = max((i for i, line in enumerate(lines) if line.starts_turn), default=None)
         return start is not None and any(line.peer == PEER_LABEL for line in lines[start:])
+
+    def jarvis_turn(self, session: ClaudeSession) -> JarvisTurn | None:
+        """The turn that holds the last message Jarvis sent, wherever it sits in the transcript.
+
+        Reads the file's tail in blocks that grow until such a turn is in view; turns that
+        peers, task notifications or the owner start after it leave it as the answer.
+
+        Returns:
+            The turn, or None when the transcript is absent or no turn holds Jarvis's message.
+
+        Raises:
+            SessionFormatError: A line departs from the schema.
+        """
+        path = self.path(session)
+        if not path.exists():
+            return None
+        size = path.stat().st_size
+        block = _FIRST_BLOCK
+        while True:
+            found = _jarvis_turn(self._parse(path, self._read_tail(path, size, block)))
+            if found is not None or block >= size:
+                return found
+            block *= 4
 
     def turn_ended(self, session: ClaudeSession) -> bool:
         """True when the last turn holds a `turn_duration` entry.
@@ -205,3 +229,33 @@ class SessionTranscript:
             return TranscriptLine.model_validate(data)
         except ValidationError as exc:
             raise SessionFormatError.from_validation(path, exc, f"line {number}") from exc
+
+
+def _jarvis_turn(lines: list[TranscriptLine]) -> JarvisTurn | None:
+    starts = [i for i, line in enumerate(lines) if line.starts_turn]
+    for n in range(len(starts) - 1, -1, -1):
+        end = starts[n + 1] if n + 1 < len(starts) else len(lines)
+        turn = lines[starts[n] : end]
+        if not any(line.peer == PEER_LABEL for line in turn):
+            continue
+        texts: list[TranscriptLine] = []
+        ended = False
+        for line in turn[1:]:
+            if line.type == "system" and line.subtype == "turn_duration":
+                ended = True
+                break
+            if line.type == "assistant" and not line.is_sidechain and line.message is not None:
+                if line.message.text():
+                    texts.append(line)
+        return JarvisTurn(
+            report="\n\n".join(line.message.text() for line in texts if line.message),
+            report_id=(texts[-1].uuid or "") if texts else "",
+            ended=ended,
+            owner_after=any(_typed_by_owner(lines[i]) for i in starts[n + 1 :]),
+        )
+    return None
+
+
+def _typed_by_owner(line: TranscriptLine) -> bool:
+    kind = (line.origin or {}).get("kind")
+    return line.peer is None and kind != "task-notification"

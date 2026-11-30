@@ -105,8 +105,9 @@ Safari stays in the background; the form stays unsent until you say so.
 - "Open a Terminal in the repo and run git status." "Start Claude in the thesis folder."
 - "Type yes in that window." "What does that Terminal window say?"
 
-Jarvis opens a Terminal window in the folder and runs the command in it, `claude` included; the
-window stays yours. Every command runs. He reads a window's text: the end of its scrollback,
+Jarvis opens a Terminal tab in the folder in the background and runs the command in it, `claude`
+included; your focus stays where it is, and the tab stays yours ("Bring up the Terminal" shows
+it). Every command runs. He reads a window's text: the end of its scrollback,
 up to `automation.terminal_read_chars` characters.
 
 Asks for: `automation.terminal: true` and Automation of Terminal.

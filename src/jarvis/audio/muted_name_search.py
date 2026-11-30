@@ -1,4 +1,5 @@
 import time
+from collections.abc import Callable
 from concurrent.futures import Future
 
 import numpy as np
@@ -70,6 +71,7 @@ class MutedNameSearch:
         speech_hysteresis: VadHysteresis,
         lexicon: LexiconMatcher,
         foreground: ForegroundGate,
+        addressing: Callable[[str], bool] | None = None,
     ):
         self._bus = bus
         self._foreground = foreground
@@ -77,7 +79,7 @@ class MutedNameSearch:
         self._transcriber = transcriber
         self._vad = vad
         self._speech_hysteresis = speech_hysteresis
-        self._gate = NameGate(listen, lexicon)
+        self._gate = NameGate(listen, lexicon, addressing)
         self._hysteresis = VadHysteresis(config.vad_start, config.vad_stop)
         self._utterance_id: str | None = None
         self._preroll_s = listen.preroll_s
@@ -91,6 +93,10 @@ class MutedNameSearch:
         self._streaming = False
         self._batch: tuple[str, Future[list[Token]]] | None = None
         self._silences = SilenceLog()
+
+    def set_addressing(self, addressing: Callable[[str], bool] | None) -> None:
+        """Hands the name gate its address classifier once the embedder is ready."""
+        self._gate.set_addressing(addressing)
 
     def feed(self, block: np.ndarray, ts: float, rms: float):
         """Retains one muted block and streams its segment to the transcriber."""

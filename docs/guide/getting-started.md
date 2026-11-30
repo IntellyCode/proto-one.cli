@@ -62,9 +62,9 @@ starts. A missing `core.md` stops the start with the same pointer. A fresh insta
 earlier database writes a small `data/memory/MEMORY.md` at its first start, from what Jarvis
 learns in the conversation.
 
-### Upgrading from `main`
+### Upgrading from the earlier Jarvis
 
-Switch the clone to `lean`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis fetch-models`
+Pull `main` in the clone, then run `uv sync`, `uv run jarvis init`, `uv run jarvis fetch-models`
 and `uv run jarvis`. Your `data/` folder stays in place: step 3 backs it up, step 5 builds
 `MEMORY.md` from the old memories, and your name and conversations stay in the database. Skills
 Jarvis learns go to `data/plugin/skills/`; the two skills the memory pass reads,

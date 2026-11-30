@@ -11,6 +11,7 @@ from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.app.status_proposal import status_proposal
+from jarvis.app.voice_builder import address_classifier
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Heard
 from jarvis.speech.speech_output import SYSTEMS
@@ -26,10 +27,11 @@ class AppLifecycle:
 
     `start` starts the turn controller, the listening gate and transcription in voice mode, the
     cues, the terminal, the reload watch and the shutdown watch, registers the third startup
-    round (Parakeet and the configured TTS engine in voice mode, the memory text embedder and the
-    mind, then the input and the microphone in voice mode), runs it, starts the loop watch and
-    the background components, and resumes a saved reload state, which ends with a status
-    proposal whose `[Context]` line tells System 1 the reload succeeded. The status turn carries
+    round (Parakeet and the configured TTS engine in voice mode, the memory text embedder, which
+    then gives the speech input its address classifier, and the mind, then the input and the
+    microphone in voice mode), runs it, starts the loop watch and the background components, and
+    resumes a saved reload state, which ends with a status proposal whose
+    `[Context]` line tells System 1 the reload succeeded. The status turn carries
     the turn that asked for the reload, within `RELOADED_EXPIRY_S`. Starting the mind registers
     its shutdown steps: the end of the conversation, the brain's sessions and the send gate.
     `wait` returns the exit code once the terminal, the reload watch,
@@ -87,7 +89,7 @@ class AppLifecycle:
         if parts.speech_in is not None:
             parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
             parts.startup.register(SYSTEMS[config.tts.engine], parts.tts.start, parts.tts.close)
-        parts.startup.register("embedder", partial(asyncio.to_thread, parts.embedder.load))
+        parts.startup.register("embedder", partial(asyncio.to_thread, self._load_embedder))
         parts.startup.register("mind", self._start_mind)
         parts.startup.register_open(
             "input", opened.set, partial(parts.controller.barge_in, "key")
@@ -239,6 +241,15 @@ class AppLifecycle:
                 self._failed = self._failed or not self._saved
         finally:
             parts.brain.responder.delete_transcripts()
+
+    def _load_embedder(self) -> None:
+        """Loads the embedder on its thread, then hands the speech input its address classifier."""
+        parts = self._parts
+        parts.embedder.load()
+        if parts.speech_in is not None:
+            addressing = address_classifier(self._config, parts)
+            if addressing is not None:
+                parts.speech_in.set_addressing(addressing)
 
     async def _start_mind(self):
         parts = self._parts

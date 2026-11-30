@@ -24,12 +24,16 @@ class ListenConfig(BaseModel):
     `wake` sets the rule that
     judges the name: `general` accepts a comma after the name, or a sentence mark after it with
     a comma or sentence mark before it (the start of the text counts as a sentence mark);
-    `strict` accepts a comma after the name.
+    `strict` accepts a comma after the name. `wake_model` `classifier` hands a muted name to the
+    address classifier (models/address_classifier.npz) at `wake_threshold`, and the punctuation
+    rule judges when the weights are absent; `comma` keeps the punctuation rule.
     """
 
     idle_s: int
     name: str
     wake: Literal["general", "strict"]
+    wake_model: Literal["classifier", "comma"]
+    wake_threshold: float
     name_confidence: float
     sentence_gap_ms: int
     wake_preroll_ms: int

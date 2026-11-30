@@ -80,6 +80,13 @@ class Embedder:
             self._memo.popitem(last=False)
         return [found[key] for key in keys]
 
+    def embed_texts(self, texts: list[str]) -> np.ndarray:
+        """Returns unit-length embeddings of `texts` as given, on the calling thread.
+
+        The caller writes any task prefix itself; the memo stays out of this path.
+        """
+        return self._embed(texts)
+
     def _embed(self, texts: list[str]) -> np.ndarray:
         self.load()
         vectors = np.array(list(self._model.embed(texts)), dtype=np.float32)

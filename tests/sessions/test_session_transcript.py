@@ -180,3 +180,71 @@ def test_first_messages_skips_a_half_written_last_line(tmp_path, session):
     with transcript.path(session).open("a") as file:
         file.write('{"type": "assistant", "mess')
     assert len(transcript.first_messages(session, 10, 0)) == 4
+
+
+def _peer(sender, text, uuid=None):
+    return {
+        "type": "user",
+        "uuid": uuid,
+        "isMeta": True,
+        "origin": {"kind": "peer", "from": sender},
+        "message": {"content": text},
+    }
+
+
+def _said(text, uuid):
+    content = [{"type": "text", "text": text}]
+    return {"type": "assistant", "uuid": uuid, "message": {"content": content}}
+
+
+def test_jarvis_turn_is_found_past_the_turns_peers_and_notifications_start(tmp_path, session):
+    transcript = SessionTranscript(tmp_path)
+    _write(
+        transcript,
+        session,
+        [
+            _peer("jarvis", "five points"),
+            _said("Answers for Jarvis.", "a1"),
+            {"type": "system", "subtype": "turn_duration"},
+            _peer("agent-7", "agent report"),
+            _said("Noted the agent.", "a2"),
+            {"type": "system", "subtype": "turn_duration"},
+            {
+                "type": "user",
+                "origin": {"kind": "task-notification"},
+                "message": {"content": "<task-notification>"},
+            },
+            _said("Waiting.", "a3"),
+            {"type": "system", "subtype": "turn_duration"},
+        ],
+    )
+
+    turn = transcript.jarvis_turn(session)
+
+    assert turn is not None
+    assert (turn.report, turn.report_id, turn.ended, turn.owner_after) == (
+        "Answers for Jarvis.",
+        "a1",
+        True,
+        False,
+    )
+
+
+def test_a_turn_the_owner_typed_after_jarvis_turn_marks_owner_after(tmp_path, session):
+    transcript = SessionTranscript(tmp_path)
+    _write(
+        transcript,
+        session,
+        [
+            _peer("jarvis", "hi"),
+            _said("Hello.", "a1"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "message": {"role": "user", "content": "typed"}},
+            _said("Typed answer.", "a2"),
+        ],
+    )
+
+    turn = transcript.jarvis_turn(session)
+
+    assert turn is not None and turn.owner_after
+    assert transcript.jarvis_turn(session.model_copy(update={"session_id": "none"})) is None

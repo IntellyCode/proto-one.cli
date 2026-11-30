@@ -56,9 +56,9 @@ explicit instruction, and a git repository around the folder keeps the history o
 default; to change it, see
 [Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files).
 
-### Upgrading from `main`
+### Upgrading from the earlier Jarvis
 
-In the clone, switch to `lean`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis
+In the clone, pull `main`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis
 fetch-models` and `uv run jarvis`. With a database from the earlier Jarvis in `data/`, `init`
 copies the database and the memory files to `data/backups/pre-lean-<date>-<time>/` first, keeps the
 name stored in the database, and writes `data/memory/MEMORY.md` from the old memories when that

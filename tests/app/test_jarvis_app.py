@@ -228,7 +228,7 @@ async def test_shutdown_stops_every_component_when_earlier_steps_raise(
         stopped.append("database")
 
     monkeypatch.setattr(
-        voice_builder, "SpeechInput", lambda *args: FakeDevice("speech_in", stopped)
+        voice_builder, "SpeechInput", lambda *args, **kwargs: FakeDevice("speech_in", stopped)
     )
     monkeypatch.setattr(
         voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
@@ -270,7 +270,9 @@ async def test_startup_failure_shuts_down_every_started_component(
         stopped.append("database")
 
     monkeypatch.setattr(
-        voice_builder, "SpeechInput", lambda *args: FailingMicrophone("speech_in", stopped)
+        voice_builder,
+        "SpeechInput",
+        lambda *args, **kwargs: FailingMicrophone("speech_in", stopped),
     )
     monkeypatch.setattr(
         voice_builder, "SpeechOutput", lambda *args: FakeDevice("speech_out", stopped)
@@ -299,7 +301,7 @@ async def run_voice_app(config: JarvisConfig, rig: SimpleNamespace, monkeypatch)
     stopped: list[str] = []
     rig.speech_inputs = []
 
-    def speech_input(*args):
+    def speech_input(*args, **kwargs):
         rig.speech_inputs.append(args)
         return FakeDevice("speech_in", stopped)
 

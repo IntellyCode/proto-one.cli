@@ -20,9 +20,13 @@ class SessionWatcher:
     `arm` follows a session from the moment Jarvis sends it a message or interrupt; the watch
     covers the registry file and the transcript file of armed sessions only. A turn ends when the
     session turns from busy to idle, or when its transcript's last record is a `turn_duration`
-    entry (a session with background work running stays busy past that record). When the turn
-    holds Jarvis's message, the watcher publishes the final report once per turn (the id of
-    the last published turn's final entry is held in memory). A session that is idle at that
+    entry (a session with background work running stays busy past that record). The watcher
+    reads the turn that holds the last message Jarvis sent (`SessionTranscript.jarvis_turn`),
+    wherever turns that peers, task notifications or the owner started after it put it, and
+    publishes that turn's report once per turn when the turn has ended (the id of the last
+    published report entry is held in memory, and the reply already on record when `arm` runs
+    counts as reported). An armed session that leaves the watch with no new report logs one
+    INFO line. A session that is idle at that
     moment gets one notice (stage `both`) and disarms. A session with background work still
     running gets a `reply` notice and stays armed; its later idle flip publishes a `done` notice
     that carries the final assistant text when it changed since the reply, then disarms. A turn
@@ -35,9 +39,12 @@ class SessionWatcher:
     closing notice, and one whose turn ends without assistant text publishes a `both` notice that
     says it finished without a reply. A session both armed and watched publishes its armed
     notices and the watch's idle notice, each once. `watch` follows a busy session until its
-    next idle flip whatever the turn holds and publishes one `both` notice with the turn's final
-    report; a session that is idle when `watch` is called publishes at once with its latest
-    report. The watched ids live in their own set, cleared on publish or when the session drops.
+    next idle flip, records the report on record at that moment as stale, and publishes one
+    `both` notice with the Jarvis turn's report when a newer one appeared, else with the
+    latest turn's final report; a session that is idle when `watch` is called publishes at once
+    with the reply to Jarvis's last message when no turn the owner typed followed it, and with
+    its latest report otherwise. The watched ids live in their own set, cleared on publish or
+    when the session drops.
 
     The watcher polls the registry when `events` reports a change in an armed file, and every
     `resync_s` seconds while a session is armed. A format mismatch publishes one
@@ -87,7 +94,8 @@ class SessionWatcher:
     def arm(self, session: ClaudeSession) -> None:
         """Follows `session` until its next turn ends; a turn that already ended is not reported."""
         if session.session_id not in self._pids:
-            self._stale[session.session_id] = self._transcript.final_report_id(session)
+            turn = self._transcript.jarvis_turn(session)
+            self._stale[session.session_id] = turn.report_id if turn else ""
         self._follow(session)
 
     def watch(self, session: ClaudeSession) -> bool:
@@ -97,9 +105,18 @@ class SessionWatcher:
             True when the session is idle and its latest report was published at once.
         """
         if session.status == "idle":
-            report = self._transcript.final_report(session)
+            turn = self._transcript.jarvis_turn(session)
+            if turn is not None and turn.report and not turn.owner_after:
+                report = turn.report
+            else:
+                report = self._transcript.final_report(session)
             self._publish(session, "both", report or NO_REPLY)
             return True
+        if session.session_id not in self._pids:
+            turn = self._transcript.jarvis_turn(session)
+            self._stale[session.session_id] = (
+                turn.report_id if turn else self._transcript.final_report_id(session)
+            )
         self._watched.add(session.session_id)
         self._follow(session)
         return False
@@ -191,6 +208,8 @@ class SessionWatcher:
                     self._replied[sid] = report
             self._status[sid] = session.status
             if (flipped or fresh) and sid not in self._replied:
+                if not fresh:
+                    logger.info("Session {} leaves the watch with no new report", session.name)
                 self._drop(sid)
         self._watch()
 
@@ -221,19 +240,20 @@ class SessionWatcher:
         )
 
     def _check(self, session: ClaudeSession) -> tuple[bool, str, str]:
-        flipped = (
-            session.status == "idle" and self._status.get(session.session_id, "idle") != "idle"
-        )
-        ended = self._transcript.turn_ended(session)
-        if not (flipped or ended):
+        sid = session.session_id
+        flipped = session.status == "idle" and self._status.get(sid, "idle") != "idle"
+        if not (flipped or self._transcript.turn_ended(session)):
             return (flipped, "", "")
-        watched = session.session_id in self._watched and flipped
-        if not (watched or self._transcript.holds_jarvis_message(session)):
+        turn = self._transcript.jarvis_turn(session)
+        if sid in self._watched and flipped:
+            if turn is None or turn.owner_after or turn.report_id == self._stale.get(sid, ""):
+                report = self._transcript.final_report(session)
+                return (flipped, report, self._transcript.final_report_id(session))
+        if turn is None or turn.report_id == self._stale.get(sid, ""):
             return (flipped, "", "")
-        turn_id = self._transcript.final_report_id(session)
-        if not flipped and turn_id == self._stale.get(session.session_id):
-            return (False, "", "")
-        return (flipped, self._transcript.final_report(session), turn_id)
+        if not (turn.ended or flipped):
+            return (flipped, "", "")
+        return (flipped, turn.report, turn.report_id)
 
     def _drop(self, session_id: str) -> None:
         self._pids.pop(session_id, None)

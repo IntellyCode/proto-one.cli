@@ -128,7 +128,7 @@ def recording_devices(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     stopped: list[str] = []
     rig.speech_inputs = []
 
-    def speech_input(*args):
+    def speech_input(*args, **kwargs):
         device = FakeDevice("speech_in", stopped)
         rig.speech_inputs.append(device)
         return device

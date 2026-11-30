@@ -49,3 +49,9 @@ async def test_text_reads_the_scrollback_of_the_window_by_id():
     runner = FakeRunner("$ ls\nfile")
     assert await TerminalApp(runner).text(412) == "$ ls\nfile"
     assert runner.calls == [(TEXT, ("412",))]
+
+
+def test_the_open_script_leaves_terminal_behind_and_reads_the_new_tabs_window():
+    assert "activate" not in OPEN
+    assert "set newTab to do script shellLine" in OPEN
+    assert "if selected tab of w is newTab" in OPEN

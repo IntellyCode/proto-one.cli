@@ -9,6 +9,8 @@ def test_every_field_is_required():
         ListenConfig(
             name="Ada",
             wake="general",
+            wake_model="comma",
+            wake_threshold=0.5,
             name_confidence=0.5,
             sentence_gap_ms=400,
             wake_preroll_ms=300,

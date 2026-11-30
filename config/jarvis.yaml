@@ -74,6 +74,12 @@ listen:
   name: Jarvis
   # general: a comma after the name, or a sentence mark after it with a comma or sentence mark before it; strict: a comma after the name
   wake: general
+  # classifier: a muted name wakes when the address classifier (models/address_classifier.npz,
+  # trained by tools/train_address_classifier.py) judges the sentence speaks to Jarvis at
+  # wake_threshold; the punctuation rule above judges while the weights are absent. comma: the
+  # punctuation rule always.
+  wake_model: classifier
+  wake_threshold: 0.5
   name_confidence: 0.5
   sentence_gap_ms: 400
   wake_preroll_ms: 300
