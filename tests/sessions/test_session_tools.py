@@ -52,24 +52,15 @@ class FakeMessenger:
 
 
 class FakeWatcher:
-    """Records armed and released sessions."""
+    """Records the watches."""
 
     def __init__(self):
-        """Starts with no armed sessions."""
-        self.armed = []
-        self.released = []
+        """Starts with no watches."""
+        self.watches = []
 
-    def arm(self, session):
-        """Records an armed session."""
-        self.armed.append(session.session_id)
-
-    def unarm(self, session_id):
-        """Records a released session."""
-        self.released.append(session_id)
-
-    def watch(self, session):
-        """Records a watched session; a session is busy."""
-        self.armed.append(session.session_id)
+    def watch(self, session, until):
+        """Records one watch; a session is busy."""
+        self.watches.append((session.session_id, until))
         return False
 
 
@@ -108,30 +99,38 @@ async def test_message_and_interrupt_send_through_the_messenger():
     assert messenger.calls == [("abc", "hi", False), ("abc", "stop", True)]
 
 
-async def test_a_message_goes_out_on_the_first_call_and_arms_the_watcher():
+async def test_a_message_sends_and_arms_nothing():
     messenger, watcher = FakeMessenger(), FakeWatcher()
     tools = _make(FakeRegistry(), messenger, watcher=watcher)
 
     reply = await _call(tools, "message_session", {"session_id": "s1", "text": "run the tests"})
+    await _call(tools, "interrupt_session", {"session_id": "s1", "text": "stop"})
 
     assert reply == "Sent."
-    assert messenger.calls == [("abc", "run the tests", False)]
-    assert watcher.armed == ["abc"]
+    assert messenger.calls == [("abc", "run the tests", False), ("abc", "stop", True)]
+    assert watcher.watches == []
 
 
-async def test_an_unreachable_session_disarms_and_answers_unreachable():
+async def test_an_unreachable_session_answers_unreachable():
     class Broken(FakeMessenger):
         async def send(self, session, text, interrupt):
             raise OSError("socket closed")
 
-    watcher = FakeWatcher()
-    tools = _make(FakeRegistry(), Broken(), watcher=watcher)
+    tools = _make(FakeRegistry(), Broken())
 
     reply = await _call(tools, "message_session", {"session_id": "s1", "text": "hi"})
 
     assert reply == "The session is unreachable, it has probably ended (socket closed)."
-    assert watcher.armed == ["abc"]
-    assert watcher.released == ["abc"]
+
+
+async def test_watch_session_hands_its_mode_to_the_watcher():
+    watcher = FakeWatcher()
+    tools = _make(FakeRegistry(), FakeMessenger(), watcher=watcher)
+
+    reply = await _call(tools, "watch_session", {"session_id": "s1", "until": "idle"})
+
+    assert watcher.watches == [("abc", "idle")]
+    assert reply == "Watching s1; its idle reaches you as a session notice."
 
 
 async def test_a_registry_fault_is_answered_as_a_line():

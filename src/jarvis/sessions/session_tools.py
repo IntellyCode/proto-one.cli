@@ -69,8 +69,7 @@ class SessionTools:
 
     `read_tools` list, read and watch sessions and list the recent stored ones; `send_tools`
     message and interrupt them, and `tools` holds both. A message or interrupt goes out when
-    called, and arms the session in the watcher before it is written; an unreachable session
-    disarms.
+    called; `watch_session` starts the session's one watch in the watcher.
     `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
@@ -124,12 +123,24 @@ class SessionTools:
             )(self._read),
             tool(
                 "watch_session",
-                "Tells you when one of the owner's Claude Code sessions finishes its current "
-                "work, so you can say so; use it when he wants to hear when a session is done.",
+                "Tells you when one of the owner's Claude Code sessions reports, once; a new "
+                "watch on a session replaces its earlier one.\n"
+                "\n"
+                "- `until: reply` fires on the session's next reply text, whether the session is "
+                "busy or idle.\n"
+                "- `until: idle` fires when the session finishes all its work and turns idle, with "
+                "its latest report; an idle session reports at once.",
                 {
                     "type": "object",
-                    "properties": {"session_id": _SEND_SCHEMA["properties"]["session_id"]},
-                    "required": ["session_id"],
+                    "properties": {
+                        "session_id": _SEND_SCHEMA["properties"]["session_id"],
+                        "until": {
+                            "type": "string",
+                            "enum": ["reply", "idle"],
+                            "description": "reply: the next reply text; idle: all work done.",
+                        },
+                    },
+                    "required": ["session_id", "until"],
                 },
                 READ_ONLY,
             )(self._watch),
@@ -197,7 +208,7 @@ class SessionTools:
     async def _watch(self, args: dict[str, Any]) -> dict[str, Any]:
         try:
             session = await self._registry.find(args["session_id"])
-            if self._watcher.watch(session):
+            if self._watcher.watch(session, args["until"]):
                 return text(
                     f"{session.name} is idle now; its latest reply reaches you as a session notice."
                 )
@@ -205,7 +216,9 @@ class SessionTools:
             return text(f"The session bridge needs an update: {exc}")
         except LookupError as exc:
             return text(str(exc))
-        return text(f"Watching {session.name}; its end reaches you as a session notice.")
+        return text(
+            f"Watching {session.name}; its {args['until']} reaches you as a session notice."
+        )
 
     async def _message(self, args: dict[str, Any]) -> dict[str, Any]:
         return text(await self._send(args, interrupt=False))
@@ -216,12 +229,7 @@ class SessionTools:
     async def _send(self, args: dict[str, Any], interrupt: bool) -> str:
         try:
             session = await self._registry.find(args["session_id"])
-            self._watcher.arm(session)
-            try:
-                return await self._messenger.send(session, args["text"], interrupt)
-            except BaseException:
-                self._watcher.unarm(session.session_id)
-                raise
+            return await self._messenger.send(session, args["text"], interrupt)
         except SessionFormatError as exc:
             return f"The session bridge needs an update: {exc}"
         except LookupError as exc:

@@ -19,11 +19,10 @@ While he speaks, any voice above the room's sound stops him, from the first mome
 he removes his own voice from what the microphone hears, and your music and calls keep their
 volume.
 
-Jarvis waits for you as long as you keep speaking. The first three sentences of what you say each
-reach him at their pause; the count of sentences belongs to the floor and starts again when his
-reply starts playing. Sentences after those wait for a boundary of his reply: while a tool runs they
-join it at once, and when his reply has started writing it is cut and the waiting sentences go in
-as one piece. Abbreviations such as "e.g." and "Dr." and numbers such as "3.5" end no sentence.
+Jarvis waits for you as long as you keep speaking. Each pause sends your words to him afresh, from the last point he has taken as final, until they
+reach three sentences; that submission stays. Sentences after it wait while his reply runs: a whole
+unit of three joins a tool that runs, his first text cuts the reply and the waiting sentences go in
+as one piece, and they also go when his reply ends or the waiting sentences reach six. Abbreviations such as "e.g." and "Dr." and numbers such as "3.5" end no sentence.
 
 Asks for: the Microphone permission, asked at the first start. Always on.
 
@@ -194,12 +193,12 @@ is connected.
 When you run Claude Code yourself, in the terminal or in an editor, Jarvis can reach those sessions.
 
 - "Which Claude sessions are open?"
-- "Tell the session in my website folder to run the tests." The message runs after the
-  session's current turn, and Jarvis tells you when the session replies. A session with
-  background agents or commands still running gets a second notice when all its work is done.
-  Every message goes out at once.
-- "Tell me when that session is done." Jarvis watches any session, whoever started its turn, and
-  says so once when the session turns idle, when it closes, or that it finished without a reply.
+- "Tell the session in my website folder to run the tests." The message goes out at once and
+  runs after the session's current turn; sending only sends.
+- "Tell me when that session replies" or "tell me when that session is done." `watch_session`
+  holds one watch per session: `reply` says so once on the session's next reply text, busy or
+  idle; `idle` says so once when the session turns idle, with its latest report, and at once
+  when it is idle already. A new watch replaces the earlier one, and a closed session ends it.
 - "What did that session last say?" Jarvis reads the session's latest message; a count and an
   offset page through earlier messages, and `from_start` counts from the session's first message.
 - "Stop that session and tell it to fix the header instead."
@@ -209,7 +208,7 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
   the session's folder and runs `claude --resume <id>` there.
 
 Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resync_s`,
-`sessions.debounce_s`, `sessions.start_wait_s`, `sessions.idle_grace_s` and
+`sessions.debounce_s`, `sessions.start_wait_s` and
 `sessions.read_max` tune it; see [Settings](settings.md).
 
 ## Skills

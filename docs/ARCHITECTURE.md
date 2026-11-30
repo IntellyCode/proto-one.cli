@@ -1333,19 +1333,16 @@ new word sends nothing, and words of the latest transcript no piece carried go o
 before the commit. The responder counts the complete sentences of the owner's speech
 (`audio/sentence_count.py` `count_sentences`: runs of `.`, `?` or `!` before whitespace; a dot that
 closes a known abbreviation counts zero; a pause inside a sentence counts its words with the
-sentence it completes). The count belongs to the floor (D-501): it starts at zero, returns to zero
-when the audio of a reply of Jarvis starts playing (`PlaybackChanged` with an utterance id, read
-on the responder's bus subscription beside `SpeechStarted`), and
-carries across utterances. While fewer than `turns.interrupt_sentences` (3) have been sent, each
-piece is sent at once: it interrupts a generation that still writes and opens a new query, or
-opens a query under the session lock. From then on pieces queue while a listening reply exists and
-resolve with it; the reply carries the utterance of the latest piece it holds. The queue leaves at
-the running reply's next boundary: a tool call in flight (now or when one starts) takes the queued
-pieces into the running query through `ResponderSession.append` (`SdkSession.append`), where they
-join its turn as one speech message; the start of the reply's text (`ResponderSession`'s `on_text`,
-the first text of each assistant step) cuts the reply and sends the queue as one piece the same way
-a send always goes. At `turns.queue_sentences` (5) queued sentences the queue is sent as one piece,
-and the commit sends what still waits before it releases. An appended piece joins the reply's
+sentence it completes). Every submission is a draft until the words since the anchor, the end of the last kept
+submission's turn, reach `turns.unit_sentences` (3) sentences; `Reply.tail` carries that count
+(D-540). A draft is cut if it runs, rewound to the anchor by the fork, and its query repeats the
+draft's text ahead of the new piece. A kept submission is never rewound. While a kept reply runs,
+pieces queue with pending futures, counted on their joined text, and a reply with no unit waiting
+writes no speech: a tool call in flight takes a whole unit into the running query through
+`ResponderSession.append` (`SdkSession.append`), where it joins its turn as one speech message; the
+start of the reply's text (`ResponderSession`'s `on_text`) cuts the reply and sends the queue as one
+piece. The queue also goes when the reply ends, at `turns.queue_sentences` (6) queued sentences, at
+the playback and at the commit, which sends what still waits before it releases. An appended piece joins the reply's
 exchange as speech lines and grows the reply's `sent` text. Each reply to pieces is a `listening` `Reply`: its sentences wait in its
 queue, its `ready` and `outcome` describe the latest piece, and every send supersedes the
 sentences waiting. The next message System 1 reads opens with a `[Listening]` line after

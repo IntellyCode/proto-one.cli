@@ -113,10 +113,9 @@ class ProposalQueue:
     def from_session(self, event: SessionFinished, now: float) -> SpeechProposal:
         """Returns the proposal for a finished session of the owner, expiring in 30 min.
 
-        The injection is one `[Session <name>]` line: `replied (background work still running):
-        <report>` for a reply, `finished all its work: <report>` for done, and `replied and
-        finished all its work: <report>` for both; the proposal's source ref is the session id
-        with the finish time.
+        The injection is one `[Session <name>]` line: `replied: <report>` for a reply,
+        `finished all its work: <report>` for done, and `replied and finished all its work:
+        <report>` for both; the proposal's source ref is the session id with the finish time.
         """
         line = SignalLine(tag="Session", label=event.name, text=event.text)
         return self._session_proposal(

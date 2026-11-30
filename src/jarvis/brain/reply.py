@@ -2,6 +2,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Literal
 
+from jarvis.audio.sentence_count import count_sentences, ends_in_stop
 from jarvis.brain.exchange import Exchange
 from jarvis.contracts import AnswerUnit, Heard
 from jarvis.signals.reply_reader import NOTHING
@@ -18,6 +19,19 @@ YIELDED = object()
 def words(heard: Heard) -> str:
     """Returns the words of every run of `heard`, in spoken order."""
     return " ".join(run.text for run in heard.runs)
+
+
+def join_heard(parts: list[Heard]) -> Heard:
+    """Returns the runs of `parts` as one `Heard`, in order.
+
+    A run that ends in one full stop and is followed by a run that starts with a lowercase letter
+    drops that full stop: the transcriber split one sentence at a pause.
+    """
+    runs = [run.model_copy() for part in parts for run in part.runs]
+    for before, after in zip(runs, runs[1:], strict=False):
+        if ends_in_stop(before.text) and after.text[:1].islower():
+            before.text = before.text.rstrip()[:-1]
+    return Heard(runs=runs)
 
 
 class Reply:
@@ -43,7 +57,8 @@ class Reply:
     progress. `started_ts` is the monotonic time the reply started. `abandoned` marks a reply
     dropped before its query reached the session, `finished` its run's end, `settled` that its
     units were released or superseded, `closed` that its exchange ended, `carried_riders` that
-    its opening query carried riders, and `listened` that it began as a listening reply.
+    its opening query carried riders, and `listened` that it began as a listening reply. `played`
+    marks that its audio started playing.
 
     `sent` is the text of the reply's latest query as the session received it, `anchor` the
     session's transcript point when that query started, `said_ids` the assistant turn ids whose
@@ -51,6 +66,8 @@ class Reply:
     `call_ids` name its tool calls.
     `prefix` is the text of a superseded reply's query that this reply's query repeats ahead of
     its own lines, on a session rewound past that reply.
+    `since` is the owner's speech since the anchor that the reply's query carries and `tail` its
+    complete sentences, counted on the joined text.
     """
 
     def __init__(
@@ -88,8 +105,15 @@ class Reply:
         self.acted = False
         self.call_ids: list[str] = []
         self.prefix = ""
+        self.since = Heard(runs=[])
+        self.played = False
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None
+
+    @property
+    def tail(self) -> int:
+        """Returns the complete sentences of `since`."""
+        return count_sentences(words(self.since))
 
     @property
     def deferred(self) -> bool:

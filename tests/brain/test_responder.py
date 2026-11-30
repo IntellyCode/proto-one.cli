@@ -1281,60 +1281,91 @@ def played(bus, utterance_id: str | None = "R-1"):
     bus.publish(PlaybackChanged(ts=time.time(), playing=True, utterance_id=utterance_id))
 
 
-async def test_the_count_carries_across_utterances_until_a_reply_plays(responder, gateway, bus):
+async def test_a_finished_kept_reply_takes_the_next_piece_at_once(responder, gateway):
     gateway.script("responder", reply("<|nothing|>"), reply("Next."))
     await responder.start()
     first = await listen(responder, THREE)
     await until(lambda: first.finished)
-    second = await responder.listen(heard_run("Four."), "U-2", 20.0)
-    assert second is first
-    assert len(responder._queued) == 1
-    assert len(gateway.sessions[0].prompts) == 1
-    played(bus)
-    await until(lambda: responder._sentences == 0 and not responder._queued)
-    third = await responder.listen(heard_run("Five."), "U-2", 21.0)
-    assert third is not first
+    second = responder.listen(heard_run("Four."), "U-2", 20.0)
     await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert not responder._queued
+    assert (await second) is not first
 
 
-async def test_a_piece_queued_when_a_reply_plays_is_sent_before_the_count_resets(
+async def test_a_draft_rewinds_to_its_anchor_until_the_tail_reaches_three_sentences_then_anchors(
     responder, gateway, bus
 ):
+    gateway.script("responder", reply("<|nothing|>"))
+    gateway.script("responder", reply("<|nothing|>"))
     gateway.script("responder", reply("<|nothing|>"), reply("Next."))
     await responder.start()
-    first = await listen(responder, THREE)
+    gateway.sessions[0].point = ("s-1", "u-0")
+    first = await listen(responder, "One.")
     await until(lambda: first.finished)
-    queued = await responder.listen(heard_run("Four."), "U-2", 20.0)
-    assert queued is first and len(responder._queued) == 1
+    assert first.tail == 1
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    second = await responder.listen(heard_run("Two.", 1.0, 2.0), "U-1", 11.0)
+    assert second.tail == 2
+    await until(lambda: second.finished)
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 3)
+    third = await responder.listen(heard_run("Three.", 2.0, 3.0), "U-1", 12.0)
+    assert third.tail == 3
+    await until(lambda: third.finished)
+    assert gateway.opens[2]["rewind"] == ("s-1", "u-0")
+    assert "One." in gateway.sessions[2].prompts[0] and "Two." in gateway.sessions[2].prompts[0]
+    onset(bus)
+    await asyncio.sleep(0.05)
+    assert len(gateway.sessions) == 3
+    fourth = responder.listen(heard_run("Four.", 3.0, 4.0), "U-1", 13.0)
+    await until(lambda: len(gateway.sessions[2].prompts) == 2)
+    assert len(gateway.sessions) == 3
+    assert (await fourth).tail == 1
+
+
+async def test_a_reply_that_played_takes_pieces_at_once(responder, gateway, bus):
+    gateway.script("responder", [TextDelta(text="Fine. "), Hold()], reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: started.speech_waiting)
+    stream = responder.mind(user_turn("T-1", THREE, "U-1"), speech_end_ts=10.0)
+    await anext(stream)
+    played(bus)
+    responder.listen(heard_run("Four."), "U-2", 20.0)
+    await until(lambda: responder._generation is not started)
+    assert not responder._queued
+    await responder.interrupt()
+    await stream.aclose()
+
+
+async def test_a_piece_queued_when_a_reply_plays_goes_in_at_the_playback(
+    responder, gateway, bus
+):
+    gateway.script("responder", [Hold()], reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    queued = responder.listen(heard_run("Four."), "U-2", 20.0)
+    assert len(responder._queued) == 1 and not queued.done()
     played(bus)
     await until(lambda: len(gateway.sessions[0].prompts) == 2)
     assert gateway.sessions[0].prompts[1].endswith(f"{ALEX}Four.")
-    assert responder._sentences == 0 and not responder._queued
+    assert not responder._queued
 
 
-async def test_a_cue_without_an_utterance_leaves_the_count(responder, gateway, bus):
-    gateway.script("responder", reply("<|nothing|>"))
-    await responder.start()
-    first = await listen(responder, THREE)
-    await until(lambda: first.finished)
-    played(bus, None)
-    bus.publish(PlaybackChanged(ts=time.time(), playing=False, utterance_id="R-1"))
-    await asyncio.sleep(0.05)
-    assert responder._sentences == 3
-
-
-async def test_abbreviations_hold_the_count_below_the_interrupt_rule(responder, gateway):
+async def test_abbreviations_hold_the_tail_below_the_unit(responder, gateway):
     gateway.script("responder", reply("<|nothing|>"), reply("<|nothing|>"))
     await responder.start()
     first = await listen(responder, "Dr. Ruiz, e.g. now, said so. Then left.")
     await until(lambda: first.finished)
-    assert responder._sentences == 2
+    assert first.tail == 2
     second = await responder.listen(heard_run("Again."), "U-1", 12.0)
     await until(lambda: second.finished)
     assert second is not first
 
 
-async def test_a_piece_queued_during_a_tool_call_joins_the_running_query(responder, gateway):
+async def test_a_running_kept_reply_takes_a_unit_at_its_tool_break(responder, gateway):
     gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()])
     await responder.start()
     started = await listen(responder, THREE)
@@ -1343,18 +1374,21 @@ async def test_a_piece_queued_during_a_tool_call_joins_the_running_query(respond
     lines: list[str] = []
     sink = logger.add(lambda message: lines.append(message.record["message"]))
     try:
-        queued = await responder.listen(heard_run("Four."), "U-1", 12.0)
+        one = responder.listen(heard_run("Four.", 1.0, 2.0), "U-1", 12.0)
+        await asyncio.sleep(0.05)
+        assert len(responder._queued) == 1 and not one.done()
+        assert gateway.sessions[0].appended == []
+        two = responder.listen(heard_run("Five. Six.", 2.0, 3.0), "U-1", 13.0)
         await until(lambda: gateway.sessions[0].appended)
         await until(lambda: any("Piece appended" in line for line in lines))
     finally:
         logger.remove(sink)
-    assert queued is started
-    assert gateway.sessions[0].appended == [f"{ALEX}Four."]
+    assert len(gateway.sessions[0].appended) == 1
+    assert "Four." in gateway.sessions[0].appended[0] and "Six." in gateway.sessions[0].appended[0]
+    assert (await one) is started and (await two) is started
     assert gateway.sessions[0].interrupts == 0
     assert len(gateway.sessions[0].prompts) == 1
-    assert started.sent.endswith(f"\n{ALEX}Four.")
-    assert f"{ALEX}Four." in started.exchange.context
-    assert responder._handover.lines[-1] == f"{ALEX}Four."
+    assert "Six." in started.sent
     assert not responder._queued
     await responder.interrupt()
 
@@ -1367,7 +1401,7 @@ async def test_a_piece_of_a_new_utterance_appended_moves_the_reply_to_that_utter
     started = await listen(responder, THREE)
     session = responder._handover.session
     await until(lambda: session is not None and session.tool_running)
-    await responder.listen(heard_run("Four."), "U-2", 20.0)
+    responder.listen(heard_run("Four. Five. Six."), "U-2", 20.0)
     await until(lambda: gateway.sessions[0].appended)
     await until(lambda: started.utterance_id == "U-2")
     await responder.interrupt()
@@ -1380,7 +1414,7 @@ async def test_pieces_queued_before_a_tool_call_join_the_running_query_when_it_s
     await responder.start()
     started = await listen(responder, THREE)
     await until(lambda: responder._running is started)
-    await responder.listen(heard_run("Four."), "U-1", 12.0)
+    responder.listen(heard_run("Four. Five. Six."), "U-1", 12.0)
     assert responder._queued
     responder._handover.session._tools_running = 1
     responder._tool_started("mcp__jarvis__note")
@@ -1399,7 +1433,7 @@ async def test_a_piece_queued_while_the_reply_writes_cuts_it_and_goes_as_a_new_p
     lines: list[str] = []
     sink = logger.add(lambda message: lines.append(message.record["message"]))
     try:
-        await responder.listen(heard_run("Four."), "U-1", 12.0)
+        responder.listen(heard_run("Four."), "U-1", 12.0)
         await until(lambda: len(gateway.sessions[0].prompts) == 2)
     finally:
         logger.remove(sink)
@@ -1409,27 +1443,99 @@ async def test_a_piece_queued_while_the_reply_writes_cuts_it_and_goes_as_a_new_p
     assert "Four." in gateway.sessions[0].prompts[1]
 
 
+async def test_a_kept_reply_with_words_waiting_is_cut_at_its_first_text_without_a_rewind(
+    responder, gateway, bus
+):
+    gateway.script("responder", [Hold()], reply("Next."))
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    onset(bus)
+    await asyncio.sleep(0.05)
+    responder.listen(heard_run("Four."), "U-1", 12.0)
+    assert len(responder._queued) == 1
+    responder._text_started()
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert gateway.sessions[0].interrupts == 1
+    assert len(gateway.sessions) == 1
+    assert not started.speech_waiting
+    prompt = gateway.sessions[0].prompts[1]
+    assert prompt.startswith(f"{LISTENING}\n{SAID}(nothing)")
+    assert "Four." in prompt
+
+
 async def test_the_text_of_a_reply_cuts_it_when_pieces_wait(responder, gateway):
     gateway.script("responder", [Hold()], reply("Next."))
     await responder.start()
     started = await listen(responder, THREE)
     await until(lambda: responder._running is started)
-    await responder.listen(heard_run("Four."), "U-1", 12.0)
+    responder.listen(heard_run("Four."), "U-1", 12.0)
     assert len(responder._queued) == 1
     responder._text_started()
     await until(lambda: len(gateway.sessions[0].prompts) == 2)
     assert "Four." in gateway.sessions[0].prompts[1]
 
 
-async def test_five_queued_sentences_go_as_one_piece(responder, gateway):
+async def test_six_queued_sentences_interrupt_the_kept_run_and_go_as_one_piece(
+    responder, gateway
+):
     gateway.script("responder", [Hold()], reply("Next."))
     await responder.start()
     started = await listen(responder, THREE)
     await until(lambda: responder._running is started)
-    await responder.listen(heard_run("A. B. C. D. E."), "U-1", 12.0)
+    responder.listen(heard_run("A. B. C. D. E."), "U-1", 12.0)
+    assert len(responder._queued) == 1
+    responder.listen(heard_run("F.", 1.0, 2.0), "U-1", 13.0)
     await until(lambda: len(gateway.sessions[0].prompts) == 2)
     assert not responder._queued
     assert gateway.sessions[0].appended == []
+
+
+async def test_pieces_queued_when_the_kept_run_ends_go_as_one_piece(responder, gateway):
+    gateway.script("responder", [Hold()], reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    one = responder.listen(heard_run("Four.", 1.0, 2.0), "U-1", 12.0)
+    two = responder.listen(heard_run("Five.", 2.0, 3.0), "U-1", 13.0)
+    assert len(responder._queued) == 2
+    await responder.interrupt()
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert not responder._queued
+    assert "Four." in gateway.sessions[0].prompts[1] and "Five." in gateway.sessions[0].prompts[1]
+    assert (await one) is (await two)
+
+
+async def test_queued_pieces_reach_the_voice_only_at_the_commit(responder, gateway):
+    gateway.script("responder", [Hold()], reply("Fine."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    responder.listen(heard_run("Four.", 1.0, 2.0), "U-1", 12.0)
+    assert len(responder._queued) == 1
+    assert len(gateway.sessions[0].prompts) == 1
+    units = await collect_mind(
+        responder.mind(user_turn("T-1", "One. Two. Three. Four.", "U-1"), speech_end_ts=12.0)
+    )
+    assert units == ["Fine."]
+    assert not responder._queued
+    assert "Four." in gateway.sessions[0].prompts[1]
+
+
+async def test_a_pause_stop_continued_in_lowercase_counts_no_sentence_in_the_queue(
+    responder, gateway
+):
+    gateway.script("responder", [Hold()])
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: responder._running is started)
+    responder.listen(heard_run("Five. Six."), "U-1", 12.0)
+    responder.listen(heard_run("and seven. Eight."), "U-1", 13.0)
+    assert responder._queued_count() == 3
+    responder.listen(heard_run("Nine.", 3.0, 4.0), "U-1", 14.0)
+    assert responder._queued_count() == 4
+    await responder.interrupt()
 
 
 async def test_a_released_reply_leaves_the_pieces_of_the_next_utterance_to_a_new_reply(
@@ -1522,3 +1628,38 @@ async def test_a_resumed_session_carries_the_seed_its_session_opened_with(
         "Alex asked about tea.",
         ["[Person: Alex]: seed line."],
     )
+
+
+async def test_a_played_short_reply_is_never_rewound_past(responder, gateway, bus):
+    gateway.script("responder", [TextDelta(text="One. "), TextDelta(text="Two. ")])
+    gateway.script("responder", reply("Next."))
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder)
+    await until(lambda: started.speech_waiting)
+    stream = responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.0)
+    assert (await anext(stream)).text == "One. "
+    played(bus)
+    await until(lambda: started.played)
+    await until(lambda: started.finished)
+    await responder.yield_floor("One")
+    await collect_mind(stream)
+    onset(bus)
+    await asyncio.sleep(0.1)
+    await responder.listen(heard_run("so", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert len(gateway.sessions) == 1
+    assert f"{SAID}One\n" in gateway.sessions[0].prompts[1]
+
+
+async def test_the_tail_counts_the_joined_text_since_the_anchor(responder, gateway, bus):
+    gateway.script("responder", reply("<|nothing|>"))
+    gateway.script("responder", reply("<|nothing|>"))
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    first = await listen(responder, "One.")
+    await until(lambda: first.finished)
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    second = await responder.listen(heard_run("and two.", 1.0, 2.0), "U-1", 11.0)
+    assert second.tail == 1

@@ -1,8 +1,7 @@
 import asyncio
 from dataclasses import dataclass
 
-from jarvis.audio.sentence_count import ends_in_stop
-from jarvis.brain.reply import Reply
+from jarvis.brain.reply import Reply, join_heard
 from jarvis.contracts import Heard
 
 
@@ -26,8 +25,4 @@ def batch_heard(batch: list[Piece]) -> Heard:
     A piece that ends in one full stop and is followed by a piece that starts with a lowercase
     letter drops that full stop: the transcriber split one sentence at a pause.
     """
-    runs = [run.model_copy() for piece in batch for run in piece.heard.runs]
-    for before, after in zip(runs, runs[1:], strict=False):
-        if ends_in_stop(before.text) and after.text[:1].islower():
-            before.text = before.text.rstrip()[:-1]
-    return Heard(runs=runs)
+    return join_heard([piece.heard for piece in batch])

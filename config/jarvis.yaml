@@ -127,11 +127,12 @@ turns:
   transcript_lead_s: 0.15
   # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
   silent_close_s: 8.0
-  # The first sentences you say each reach System 1 at their pause; the count runs until
-  # Jarvis's reply starts playing. Later pieces queue and join a running tool call, cut a
-  # reply that has started writing, or go together at queue_sentences or at the commit.
-  interrupt_sentences: 3
-  queue_sentences: 5
+  # Your words are a draft until they reach unit_sentences sentences since the anchor; each
+  # pause sends them and a draft is rewound and regrown. A kept submission queues what follows
+  # while its reply runs: a whole unit joins a tool call, the reply's text cuts it, and the queue
+  # goes when the reply ends, at queue_sentences, or at the commit.
+  unit_sentences: 3
+  queue_sentences: 6
   tick_ms: 100
   backchannel_ms: 800
   backchannel_settle_ms: 500
@@ -249,7 +250,6 @@ sessions:
   resync_s: 60.0  # seconds between safety reads of the session registry
   debounce_s: 0.2  # seconds of quiet after a registry change before the watcher reads
   start_wait_s: 3.0  # seconds a sent message watches the receiver's status
-  idle_grace_s: 2.0  # seconds a turn end waits for the idle flip before a reply notice
   read_max: 10  # most messages one read_session call returns
 
 agents:

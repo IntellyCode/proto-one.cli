@@ -17,7 +17,7 @@ from jarvis.brain.exchange import Exchange
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.piece import Piece, batch_heard
-from jarvis.brain.reply import YIELDED, Reply, words
+from jarvis.brain.reply import YIELDED, Reply, join_heard, words
 from jarvis.brain.responder_session import JARVIS_PREFIX, ResponderSession
 from jarvis.brain.said_line import SaidLine
 from jarvis.brain.session_fork import SessionFork
@@ -106,23 +106,22 @@ class Responder:
     without error, and return when it fails first, so each line enters the session once; a piece
     appended to a running generation carries speech only.
 
-    `listen()` takes the words heard since the previous pause as one piece and returns a future that
-    resolves with the `Reply` that carries it. The responder counts the complete sentences
-    (`count_sentences`) of the owner's speech while he holds the floor; a piece's unfinished
-    sentence counts with the piece that completes it. The count belongs to the floor: it starts at
-    zero and returns to zero when the audio of a reply of Jarvis starts playing (`PlaybackChanged`),
-    after the queued pieces are sent, and when the conversation ends, whichever utterance the pieces
-    belong to. While fewer than `turns.interrupt_sentences` sentences have been sent, each piece is
-    sent at once: it interrupts a generation that still writes and opens a new query, or opens a new
-    query when none runs. From then on pieces queue while a listening reply exists, and resolve with
-    that reply; the reply carries the utterance of the latest piece it holds. The queue leaves at
-    the running reply's next boundary. A tool call in flight, now or when one starts, takes the
-    queued pieces into the running query through `ResponderSession.append`, where they join its
-    turn. The start of the reply's text, now or when it starts, cuts the reply and sends the queue
-    as one new piece. The queue also goes at `turns.queue_sentences` queued sentences and at the
-    commit. Each reply to pieces is `listening`: its answer sentences wait in its queue, its `ready`
-    and `outcome` describe its latest piece, and the units waiting when a piece is sent are
-    superseded.
+    `listen()` takes the words heard since the previous pause as one piece and returns a future
+    that resolves with the `Reply` that carries it. Every submission is a draft until the
+    complete sentences (`count_sentences`) of the owner's speech since the anchor, the end of the
+    last kept submission's turn, reach `turns.unit_sentences`; `Reply.tail` carries that count. A
+    piece sent at a pause interrupts a draft that still writes and opens a new query, or opens a
+    new query when none runs; the new query's tail is the piece's sentences plus the draft's when
+    it runs on a fork rewound to the anchor. A submission at a unit is kept: it is never rewound,
+    and the pieces that follow queue while its reply runs, each future pending, the queue counted
+    on its joined text. A tool call in flight, now or when one starts, takes the queued pieces
+    into the running query through `ResponderSession.append` once they hold a unit; the start of
+    the reply's text, now or when it starts, cuts the reply and sends the queue as one new piece.
+    The queue also goes when the reply ends, at `turns.queue_sentences` queued sentences, when
+    Jarvis's reply plays and at the commit. A piece that meets a finished reply or a released one
+    is sent at once. Each reply to pieces is `listening`: its answer sentences wait in its queue,
+    its `ready` and `outcome` describe its latest piece, and the units waiting when a piece is
+    sent are superseded.
 
     A tool call of a `listening` reply runs the moment System 1 makes it, while the owner keeps
     speaking or after; the first one marks the reply ready with outcome `tool`. `mind()` releases
@@ -134,8 +133,9 @@ class Responder:
     piece interrupted a generation, or a released reply was cut.
 
     System 1's session persists its transcript, and a `SpeechStarted` read straight from the bus
-    rewinds an unheard reply. While a listening reply that has run no tool call and released no
-    unit writes or holds speech, the onset opens a `SessionFork` of the live session rewound to
+    rewinds an unheard reply. While a listening draft (tail under `turns.unit_sentences`) has run
+    no tool call and released no unit, running or finished, the onset opens a `SessionFork` of
+    the live session rewound to
     the transcript point before that reply's query. A piece that supersedes the reply while its
     fork is open switches the conversation to the fork: the old session closes, and the piece's
     query repeats the superseded query's text ahead of the piece's speech, with no `[Listening]`
@@ -218,15 +218,13 @@ class Responder:
         self._learn = learn
         self._speakers = speakers
         self._riders = riders
-        self._interrupt_sentences = turns.interrupt_sentences
+        self._unit = turns.unit_sentences
         self._queue_sentences = turns.queue_sentences
         self._plugins = plugins
         self._utterance: str | None = None
-        self._sentences = 0
         self._writing = False
         self._appending: set[asyncio.Task[None]] = set()
         self._queued: list[Piece] = []
-        self._queued_sentences = 0
         self._chrome = chrome
         self._write_roots = write_roots or []
         self._sent: deque[Injection] = deque(maxlen=SENT_KEPT)
@@ -467,38 +465,40 @@ class Responder:
         """Takes the piece `heard`, the words said since the previous piece, and returns its reply.
 
         `heard` covers the audio up to `audio_end_ts` of the utterance `utterance_id`. The
-        returned future resolves with the `Reply` that carries the piece once it is sent, and with
-        the running reply when the piece queues; pieces waiting for one send go together.
+        returned future resolves with the `Reply` that carries the piece once it is sent. A queued
+        piece stays pending until it is appended to a query or sent; pieces waiting for one send
+        go together.
         """
         piece = Piece(heard, utterance_id, audio_end_ts, _future())
         self._utterance = utterance_id
-        count = count_sentences(words(heard))
         generation = self._generation
         if (
-            self._sentences >= self._interrupt_sentences
-            and generation is not None
+            generation is not None
             and generation.state == "listening"
+            and not generation.released
+            and not generation.finished
+            and generation.tail >= self._unit
         ):
             self._queued.append(piece)
-            self._queued_sentences += count
-            if self._queued_sentences >= self._queue_sentences:
-                logger.info("{} queued sentences go to System 1", self._queued_sentences)
+            waiting = self._queued_count()
+            if waiting >= self._queue_sentences:
+                logger.info("{} queued sentences interrupt the running reply", waiting)
                 self._flush()
             else:
-                logger.info("Piece queued, {} sentences waiting", self._queued_sentences)
-                piece.future.set_result(generation)
+                logger.info("Piece queued for the running reply, {} sentences waiting", waiting)
                 self._boundary()
             return piece.future
-        self._sentences += count
         self._pieces.append(piece)
         self._start_sender()
         return piece.future
 
+    def _queued_count(self) -> int:
+        """Returns the complete sentences of the queued pieces, counted on their joined text."""
+        return count_sentences(words(batch_heard(self._queued)))
+
     def _take_queue(self) -> list[Piece]:
-        """Returns the queued pieces and counts their sentences as sent."""
+        """Returns the queued pieces and empties the queue."""
         batch, self._queued = self._queued, []
-        self._sentences += self._queued_sentences
-        self._queued_sentences = 0
         return batch
 
     def _flush(self) -> list[Piece]:
@@ -518,8 +518,8 @@ class Responder:
     def _boundary(self):
         """Delivers the queued pieces when the running listening reply is at a boundary.
 
-        A tool call in flight takes them into the running query; the reply's text cuts the reply
-        and sends them as a new piece.
+        A tool call in flight takes them into the running query once they hold a unit of
+        sentences; the reply's text cuts the reply and sends them as a new piece.
         """
         generation = self._generation
         if (
@@ -531,11 +531,10 @@ class Responder:
             return
         session = self._handover.session
         if session is not None and session.tool_running:
-            self._append(session, generation)
+            if self._queued_count() >= self._unit:
+                self._append(session, generation)
         elif self._writing:
-            logger.info(
-                "Reply cut at its text: {} queued sentences go in", self._queued_sentences
-            )
+            logger.info("Reply cut at its text: {} queued sentences go in", self._queued_count())
             self._flush()
 
     def _append(self, session: ResponderSession, generation: Reply):
@@ -558,6 +557,9 @@ class Responder:
             self._resend(batch)
             return
         logger.info("Piece appended to the running query")
+        for piece in batch:
+            if not piece.future.done():
+                piece.future.set_result(generation)
         generation.sent += f"\n{text}"
         generation.utterance_id = batch[-1].utterance_id
         generation.audio_end_ts = batch[-1].audio_end_ts
@@ -790,12 +792,14 @@ class Responder:
         if generation is not None and generation.state == "listening":
             self._supersede(generation, framed=fork is None)
         if fork is None or generation is None:
-            return self._start_generation(heard, batch)
+            return self._start_generation(heard, batch, since=heard)
         logger.info(
             "Piece goes to the session fork, switched in {:.2f} s",
             time.monotonic() - started_ts,
         )
-        return self._start_generation(heard, batch, generation.sent)
+        return self._start_generation(
+            heard, batch, generation.sent, join_heard([generation.since, heard])
+        )
 
     def _rewinds(self, generation: Reply) -> bool:
         """Returns whether a fork can take `generation` out of the conversation."""
@@ -806,7 +810,8 @@ class Responder:
             and generation.anchor is not None
             and not generation.acted
             and not generation.released
-            and (not generation.finished or generation.speech_waiting)
+            and not generation.played
+            and generation.tail < self._unit
             and session is not None
         )
 
@@ -839,7 +844,7 @@ class Responder:
     async def _watch_floor(self, subscription: Subscription):
         """Follows the floor and the agents.
 
-        A reply's audio resets the count, a speech onset opens a fork, and each agent change
+        The count resets when a reply plays, a speech onset opens a fork, and each agent change
         updates the running count `MindActivity` carries.
         """
         async for event in subscription:
@@ -849,6 +854,8 @@ class Responder:
                 continue
             if isinstance(event, PlaybackChanged):
                 if event.playing and event.utterance_id is not None:
+                    if self._generation is not None:
+                        self._generation.played = True
                     self._hand_over_floor()
                 continue
             generation = self._generation
@@ -861,16 +868,18 @@ class Responder:
             self._fork.open(generation, partial(session.fork, anchor))
 
     def _hand_over_floor(self):
-        """Sends the queued pieces, then resets the sentence count: Jarvis holds the floor."""
+        """Sends the queued pieces: Jarvis holds the floor."""
         if self._queued:
-            logger.info("Jarvis's reply plays: {} queued sentences go in", self._queued_sentences)
+            logger.info("Jarvis's reply plays: {} queued sentences go in", self._queued_count())
             self._flush()
-        if self._sentences:
-            logger.info("Sentence count resets: Jarvis's reply plays")
-        self._sentences = 0
 
-    def _start_generation(self, heard: Heard, batch: list[Piece], prefix: str = "") -> Reply:
-        """Starts a listening reply on the words `heard`, after `prefix`, and returns it."""
+    def _start_generation(
+        self, heard: Heard, batch: list[Piece], prefix: str = "", since: Heard | None = None
+    ) -> Reply:
+        """Starts a listening reply on the words `heard`, after `prefix`, and returns it.
+
+        `since` is the owner's speech since the anchor that the reply's query carries.
+        """
         last = batch[-1]
         conversation_id = self._origin[0] or self._conversation_id
         generation = Reply(
@@ -884,6 +893,7 @@ class Responder:
             generation.exchange.bind(conversation_id, last.utterance_id)
         generation.exchange.context, self._carry = self._carry, []
         generation.prefix = prefix
+        generation.since = since if since is not None else heard
         generation.task = asyncio.create_task(self._listen_run(generation, heard))
         self._generation = generation
         logger.info("Listening reply started, covers audio to {:.2f}", last.audio_end_ts)
@@ -968,6 +978,11 @@ class Responder:
             generation.mark_ready("ended")
             generation.finished = True
             self._settle(generation)
+            if self._queued and not self._closing and self._generation in (generation, None):
+                logger.info(
+                    "The running reply ended: {} queued sentences go in", self._queued_count()
+                )
+                self._flush()
 
     def _return_unreached(self, generation: Reply):
         """Puts back the riders of a query that ended before its first event."""

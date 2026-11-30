@@ -8,7 +8,7 @@ work of {name}'s parts:
 
 - `[Context]`: the time, the channel (spoken or typed), and what {name} perceives.
 - `[Said aloud]`: what {name} spoke, earliest first, with an interrupted line marked.
-- `[Listening]`: the message came while {name} was still listening.
+- `[Listening]`: {owner} kept talking before your reply played; what you had started to say stays unspoken, and the speech lines after it are what {owner} added.
 - `[Hearing]`: words heard with low confidence.
 - `[Status]`: news from {name}'s own work.
 - `[Agent <name>]`: news from one of {name}'s agents: its report or a question.

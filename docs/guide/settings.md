@@ -94,8 +94,8 @@ to `ask` when a session should check with you first.
 | `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
 | `listen.transcription_sound` | `true` | `true` plays the on sound when a recording starts and the off sound when the key ends it; `false` plays no sound there, and his listening sounds stay as set |
 | `listen.off_sound` | `derived` | the off sound: the mute key mutes him, or the transcription key ends transcription. `derived` is the on sound a minor third lower, made at every start; a full path plays that file instead |
-| `turns.interrupt_sentences` | `3` | the first sentences of what you say that each reach him at their pause; the count runs until his reply starts playing |
-| `turns.queue_sentences` | `5` | after those, the sentences that gather and reach him together, with the rest when you finish; they reach him sooner while a tool runs, and cut a reply that is already writing |
+| `turns.unit_sentences` | `3` | the sentences of what you say that make a submission final; until then each pause sends your words afresh from the last final point |
+| `turns.queue_sentences` | `6` | while a final submission's reply runs, the sentences that gather and reach him together; a whole unit joins a running tool call, the reply's first text cuts it, and the gathered sentences go when the reply ends, at this count or when you finish |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
@@ -165,7 +165,6 @@ responder:
 | `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |
 | `sessions.debounce_s` | `0.2` | seconds of quiet after the session list changes before he reads it |
 | `sessions.start_wait_s` | `3.0` | seconds a message you sent watches whether the session starts its turn |
-| `sessions.idle_grace_s` | `2.0` | seconds he waits for a session to go idle after its turn ends before he reports a reply with work still running |
 | `sessions.read_max` | `10` | the most messages he reads back from a session at once |
 | `agents.max_running` | `16` | the most agents that start or run at once, a guard against runaway parallelism, and the number of cores; each runs a Claude Code process of about 210 MB |
 | `agents.keep_s` | `600` | seconds a finished agent keeps its card and its core before it moves to Recent on the Tasks page |

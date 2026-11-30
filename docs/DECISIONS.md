@@ -8082,3 +8082,45 @@ where he is. On the owner's logged sentences (grouped two-fold split) the comma 
 precision 0.70 and recall 0.75, the classifier 0.89 and 0.89, at 15.6 ms per sentence
 (research/notes/name_classifier.md).
 
+## D-540 Drafts grow to a unit of three sentences, then anchor
+
+**Status:** accepted, 2026-11-30. Supersedes D-481; amends D-492 and D-501.
+
+**Decision:** every submission of the owner's words carries `Reply.tail`, the sentences since the
+anchor its query holds; the anchor is the end of the last kept submission's turn. A submission
+whose tail is under `turns.unit_sentences` (3) is a draft: the next piece cuts it if it runs,
+takes the fork rewound to the anchor and repeats the draft's text ahead of its own words; a
+finished `<|nothing|>` draft rewinds too, a draft that ran a tool call stays. A submission at three
+or more is kept and never rewound. While a kept run is going, pieces queue unseen with pending
+futures, counted on their joined text: a whole unit joins the run at a tool call
+(`ResponderSession.append`); the run's first text cuts it and the queue goes as one piece framed by
+`[Listening]`; the run's end, `turns.queue_sentences` (6) queued sentences, the playback and the
+commit send the queue. A piece after a finished kept run, or over a reply that played, goes at
+once. `paradigm.md` defines `[Listening]` as the owner having kept talking while what System 1
+started to say stayed unspoken. Speech still plays only from the commit.
+
+**Why:** pieces queued against a finished reply waited for the bound or the commit (log
+2026-11-30 16:30-16:31: up to 32 s after a `<|nothing|>` reply), and a queued piece resolved with an
+older reply's outcome; drafts give a ready reply at every pause, anchors keep three sentences of
+owner context out of the rewind, and the queue keeps System 1 silent while words wait.
+
+## D-541 One tool sends, one tool watches
+
+**Status:** accepted, 2026-11-30. Supersedes the arming of D-537 and of D-527.
+
+**Decision:** how Jarvis sends to a Claude Code session and how it learns of a reply.
+
+**Chosen option:** `message_session` and `interrupt_session` write the message and arm nothing.
+`watch_session(session_id, until)` starts the session's one watch; a new watch replaces the
+earlier one (mode and baseline), logs one INFO line, and a watch fires once and ends. `until` is
+`reply` or `idle`. `reply` publishes when the transcript's latest report id differs from the id on
+record at the watch's start and holds text, whether the session is busy (stage `reply`) or idle
+(stage `both`). `idle` publishes the latest turn's final report (stage `both`) at the session's busy
+to idle flip, and at once when the session is idle at the call. A closed session ends its watch
+with a `done` notice. `responder.md` states that sending and watching are separate and that the
+owner's preference picks the mode. `SessionTranscript` keeps `final_report` and `final_report_id`;
+`jarvis_turn`, `holds_jarvis_message`, `turn_ended`, `JarvisTurn`, `arm_open_turns` and
+`sessions.idle_grace_s` leave.
+
+**Reason:** one tool does one job; the owner decides per request whether a session's next reply or
+its completion is the news.

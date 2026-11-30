@@ -40,7 +40,6 @@ class Sessions:
             bus,
             DirectoryWatch(config.registry_dir, config.debounce_s),
             config.resync_s,
-            config.idle_grace_s,
         )
         tools = SessionTools(
             registry,
