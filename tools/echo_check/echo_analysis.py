@@ -6,12 +6,14 @@ import soundfile as sf
 from loguru import logger
 from parakeet_mlx import BaseParakeet, from_pretrained
 
+from jarvis.audio.address_classifier import WEIGHTS, AddressClassifier
 from jarvis.audio.name_gate import NameGate
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.memory.database import Database
+from jarvis.memory.embedder import Embedder
 from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.speech.windowed_pass import WindowedPass
@@ -42,9 +44,9 @@ class EchoAnalysis:
     microphone (ERLE), and its level above the room floor of run 1 beside the `foreground_margin_db`
     that a residual must stay under; the figures repeat for the second half of the span, where AEC3
     has converged. The talk table covers the SPEAK window of `SPEAK_WINDOW_S` seconds in the talking
-    runs: the Parakeet transcript and whether `NameGate` finds the name under the live wake mode,
-    with the lexicon of the database copy. A backend whose wheel fails to import is named in the
-    report with its error and its rows are left out.
+    runs: the Parakeet transcript and whether `NameGate` finds the name addressed by the address
+    classifier, with the lexicon of the database copy. A backend whose wheel fails to import is
+    named in the report with its error and its rows are left out.
     """
 
     def __init__(self, config: JarvisConfig):
@@ -99,7 +101,7 @@ class EchoAnalysis:
             "",
             f"## Talking over Jarvis, SPEAK window of {SPEAK_WINDOW_S:g} s",
             "",
-            f"Wake mode {session.wake}, name {session.name}.",
+            f"Name {session.name}, judged by the address classifier.",
             "",
             *talk,
             "",
@@ -201,7 +203,9 @@ class EchoAnalysis:
             matcher.load(await lexicon.terms(SHARED, ["known", "active"]), aliases)
         finally:
             await database.close()
-        return NameGate(config.listen, matcher)
+        embedder = Embedder(config.memory.embed_model, config.paths.models_dir)
+        classifier = AddressClassifier(embedder, WEIGHTS, config.listen.wake_threshold)
+        return NameGate(config.listen, matcher, classifier.addressed)
 
 
 def _cancel(

@@ -1,126 +1,125 @@
-"""Trains the address classifier that wakes a muted Jarvis.
+"""Trains the address classifier that wakes a muted Jarvis and judges typed lines.
 
-The classifier reads a heard sentence whose assistant name is replaced by `PLACEHOLDER` and
-returns the probability that the sentence speaks to the assistant. It is a logistic regression
-on nomic-embed-text vectors (`classification: ` prefix), trained on generated sentences with many
-names and on the labelled log sentences in data/name_classifier/labels.json. The script
-prints the comma rule's and the classifier's precision and recall on the log sentences under a
-grouped two-fold split, then trains on everything and writes models/address_classifier.npz.
+The classifier reads a sentence whose assistant name is replaced by `PLACEHOLDER` and returns
+the probability that the sentence speaks to the assistant. It is a logistic regression (C=16,
+balanced classes) on the nomic-embed-text vector (`classification: ` prefix) of the sentence's
+`window` joined with the six punctuation indicators of `features`, trained on the generated
+sentences of tools/address_sentences.py and the owner's labelled sentences in
+data/name_classifier/real.json (fields `text` with the name already replaced, `label`, `group`,
+`source` `log` or `db`).
+
+The script prints precision, recall and F1 of the addressed class for the punctuation rule,
+the embedding head alone and the shipped head, on the owner's sentences under grouped five-fold
+cross-validation repeated over three shuffles (a group of growing partials or identical
+sentences stays in one fold; generated sentences train every fold), for the muted gate's logged
+sentences (`log`) and for all labelled sentences. It then trains on everything and writes
+`WEIGHTS` (src/jarvis/audio/address_classifier.npz).
 
 Run: uv run python tools/train_address_classifier.py
 """
 
 import json
 import random
-import re
+import sys
 from pathlib import Path
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import precision_recall_fscore_support
 
-from jarvis.audio.address_classifier import ADDRESS_WEIGHTS, PLACEHOLDER, PREFIX
+from jarvis.audio.address_classifier import PREFIX, SENTENCE_MARKS, WEIGHTS, features, window
 from jarvis.memory.embedder import EMBED_MODEL, Embedder
 
+sys.path.insert(0, str(Path(__file__).parent))
+from address_sentences import generated  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-LABELS = ROOT / "data" / "name_classifier" / "labels.json"
-OUT = ROOT / "models" / ADDRESS_WEIGHTS
-SPOKEN = ("jarvis", "jervis", "jarve", "narvis", "jarvi", "jarries", "jarers", "jarbus", "jairus")
-
-NAMES = ["Jarvis", "Nova", "Alex", "Friday", "Max", "Luna", "Atlas", "Iris", "Kai", "Sam",
-         "Echo", "Orion", "Mia", "Leo", "Ada", "Juno", "Rex", "Zoe", "Milo", "Vera"]  # fmt: skip
-ASKS = ["what time is it", "can you check my calendar", "play some music", "are you there",
-        "what's the weather in Munich", "add milk to my reminders", "open the draft",
-        "can you hear me", "tell me a joke", "how is the research going", "stop for a second",
-        "read me the last email", "is the test done", "take a look at my screen",
-        "remind me at eight to call my sister", "good night", "what did you find",
-        "start an agent on the brake search", "say hi", "pause the music"]  # fmt: skip
-ADDRESS = ["{n}, {a}?", "Hey {n}, {a}.", "{n}.", "{n}?", "Okay {n}, {a}.", "{A}, {n}?",
-           "Good morning, {n}.", "Uh {n}, {a}?", "So {n}, {a}.", "{n}, quick one: {a}.",
-           "Hey {n}.", "Okay then, {n}, {a}.", "{A}. {n}?", "Um, {n}, {a}?",
-           "Right, {n}. {A}."]  # fmt: skip
-MENTION = ["I was working with {n} yesterday on the drivetrain.",
-           "{n} is doing everything now, research and email.",
-           "We should teach {n} to recognise my neighbour.", "Can you tell {n} to stop?",
-           "If I say hey {n}, will that solve the problem?", "So, {n} was slow again, right?",
-           "Honestly, {n} is the best tool I built.", "Anyway, {n}'s voice is fine now.",
-           "Yesterday, {n} sent the wrong email.", "The problem with {n} is the latency.",
-           "I just finished a feature for {n}.", "Let's have {n} do something useful.",
-           "Did you see what {n} did, Mom?", "Well, {n}, the project, needs more work.",
-           "My friend asked whether {n}, the assistant, can cook.",
-           "So the decision is made the moment {n} starts replying.",
-           "When {n} speaks, nothing should interrupt him.", "I'll ask {n} later, not now.",
-           "You know, {n} and I talked about this.", "That's {n}, yeah.",
-           "Pay attention to the {n}, can you hear me part.",
-           "We talk again tomorrow with {n}.", "It cannot be that {n}, of all things, broke.",
-           "Point {n} at the home folder and it works.", "I was dictating to {n} while cooking."]  # fmt: skip  # noqa: E501
+REAL = ROOT / "data" / "name_classifier" / "real.json"
+FOLDS = 5
+SHUFFLES = (3, 4, 5)
+C = 16.0
+THRESHOLD = 0.5
 
 
-def placeholder(text: str) -> str:
-    """Replaces every spoken form of the assistant's name with `PLACEHOLDER`."""
-    pattern = r"\b(" + "|".join(SPOKEN) + r")\w*"
-    return re.sub(pattern, PLACEHOLDER, text, flags=re.IGNORECASE)
+def punctuation_rule(text: str) -> int:
+    """1 when a comma follows the name, or a sentence mark follows it after a comma or a mark."""
+    found = features(text)
+    return int(found[0] or (found[1] and (found[2] or found[3])))
 
 
-def generated(rng: random.Random) -> list[tuple[str, int]]:
-    """Addressing and mentioning sentences over many names and asks."""
-    rows: list[tuple[str, int]] = []
-    for name in NAMES:
-        for template in ADDRESS:
-            ask = rng.choice(ASKS)
-            text = template.format(n=name, a=ask, A=ask[:1].upper() + ask[1:])
-            rows.append((text.replace(name, PLACEHOLDER), 1))
-        for template in rng.sample(MENTION, 15):
-            rows.append((template.format(n=name).replace(name, PLACEHOLDER), 0))
-    return rows
+def head() -> LogisticRegression:
+    """The logistic head."""
+    return LogisticRegression(max_iter=4000, C=C, class_weight="balanced")
 
 
-def scores(truth: list[int], guess: list[int]) -> tuple[float, float, float]:
-    """Precision, recall and F1 of the addressed class."""
-    p, r, f, _ = precision_recall_fscore_support(
-        truth, guess, average="binary", zero_division=0
-    )
-    return float(p), float(r), float(f)
+def scores(truth: np.ndarray, guess: np.ndarray) -> str:
+    """Precision, recall and F1 of the addressed class, formatted."""
+    p, r, f, _ = precision_recall_fscore_support(truth, guess, average="binary", zero_division=0)
+    return f"P={p:.2f} R={r:.2f} F1={f:.3f}"
+
+
+def held_out(
+    real_x: np.ndarray, real_y: np.ndarray, synth_x: np.ndarray, synth_y: np.ndarray,
+    groups: list[str], seed: int,
+) -> np.ndarray:  # fmt: skip
+    """Held-out probabilities of the owner's sentences under one grouped fold shuffle."""
+    unique = sorted(set(groups))
+    random.Random(seed).shuffle(unique)
+    fold = {group: index % FOLDS for index, group in enumerate(unique)}
+    folds = np.array([fold[group] for group in groups])
+    probability = np.zeros(len(real_y))
+    for held in range(FOLDS):
+        test = folds == held
+        model = head().fit(
+            np.vstack([synth_x, real_x[~test]]), np.concatenate([synth_y, real_y[~test]])
+        )
+        probability[test] = model.predict_proba(real_x[test])[:, 1]
+    return probability
+
+
+def report(name: str, truth: np.ndarray, guesses: list[np.ndarray], log: np.ndarray) -> None:
+    """Prints the scores of the first shuffle and the mean F1 over the shuffles."""
+    mean_log = np.mean([precision_recall_fscore_support(truth[log], g[log], average="binary",
+                                                        zero_division=0)[2] for g in guesses])
+    mean_all = np.mean([precision_recall_fscore_support(truth, g, average="binary",
+                                                        zero_division=0)[2] for g in guesses])
+    print(f"{name:28s} log {scores(truth[log], guesses[0][log])} (mean F1 {mean_log:.3f}) | "
+          f"all {scores(truth, guesses[0])} (mean F1 {mean_all:.3f})")  # fmt: skip
 
 
 def main() -> None:
-    rng = random.Random(7)
-    embedder = Embedder(EMBED_MODEL, ROOT / "models")
-    embedder.load()
-    real = json.loads(LABELS.read_text())
-    real_text = [placeholder(row["text"]) for row in real]
-    real_y = np.array([row["addressed"] for row in real])
+    real = json.loads(REAL.read_text())
+    synth = generated(random.Random(7))
+    real_text = [window(row["text"]) for row in real]
+    real_y = np.array([row["label"] for row in real])
     groups = [row["group"] for row in real]
-    synth = generated(rng)
-    synth_text = [text for text, _ in synth]
+    log = np.array([row["source"] == "log" for row in real])
+    synth_text = [window(text) for text, _ in synth]
     synth_y = np.array([label for _, label in synth])
-    vectors = embedder.embed_texts([PREFIX + t for t in real_text + synth_text])
-    real_x, synth_x = vectors[: len(real)], vectors[len(real) :]
+    embedder = Embedder(EMBED_MODEL, ROOT / "models")
+    vectors = embedder.embed_texts([PREFIX + text for text in real_text + synth_text])
+    marks = np.stack([features(text) for text in real_text + synth_text])
+    joined = np.hstack([vectors, marks])
+    real_e, synth_e = vectors[: len(real)], vectors[len(real) :]
+    real_x, synth_x = joined[: len(real)], joined[len(real) :]
+    print(f"{len(real)} labelled sentences ({int(log.sum())} log, {int(real_y.sum())} addressed, "
+          f"{len(set(groups))} groups), {len(synth)} generated ({int(synth_y.sum())} addressed); "
+          f"sentence marks {SENTENCE_MARKS!r}")  # fmt: skip
 
-    comma = [1 if row["comma_rule"] else 0 for row in real]
-    print("comma rule on log sentences: P={:.2f} R={:.2f} F1={:.2f}".format(*scores(list(real_y), comma)))  # noqa: E501
+    rule = np.array([punctuation_rule(text) for text in real_text])
+    report("punctuation rule", real_y, [rule], log)
+    embedding = [held_out(real_e, real_y, synth_e, synth_y, groups, seed) >= THRESHOLD
+                 for seed in SHUFFLES]  # fmt: skip
+    report("embedding head", real_y, embedding, log)
+    shipped = [held_out(real_x, real_y, synth_x, synth_y, groups, seed) >= THRESHOLD
+               for seed in SHUFFLES]  # fmt: skip
+    report("embedding + punctuation head", real_y, shipped, log)
 
-    unique = sorted(set(groups))
-    rng.shuffle(unique)
-    folds = [set(unique[::2]), set(unique[1::2])]
-    guess = np.zeros(len(real), dtype=int)
-    synth_only = np.zeros(len(real), dtype=int)
-    for held in folds:
-        test = np.array([g in held for g in groups])
-        model = LogisticRegression(max_iter=2000, C=4.0, class_weight="balanced")
-        model.fit(np.vstack([synth_x, real_x[~test]]), np.concatenate([synth_y, real_y[~test]]))
-        guess[test] = model.predict(real_x[test])
-        base = LogisticRegression(max_iter=2000, C=4.0, class_weight="balanced")
-        base.fit(synth_x, synth_y)
-        synth_only[test] = base.predict(real_x[test])
-    print("generated only, on log sentences: P={:.2f} R={:.2f} F1={:.2f}".format(*scores(list(real_y), list(synth_only))))  # noqa: E501
-    print("generated + other fold, on held-out log sentences: P={:.2f} R={:.2f} F1={:.2f}".format(*scores(list(real_y), list(guess))))  # noqa: E501
-
-    model = LogisticRegression(max_iter=2000, C=4.0, class_weight="balanced")
-    model.fit(np.vstack([synth_x, real_x]), np.concatenate([synth_y, real_y]))
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(OUT, coef=model.coef_[0].astype(np.float32), intercept=np.float32(model.intercept_[0]))
-    print(f"wrote {OUT} from {len(synth)} generated and {len(real)} log sentences")
+    model = head().fit(np.vstack([synth_x, real_x]), np.concatenate([synth_y, real_y]))
+    np.savez(
+        WEIGHTS, coef=model.coef_[0].astype(np.float32), intercept=np.float32(model.intercept_[0])
+    )
+    print(f"wrote {WEIGHTS}")
 
 
 if __name__ == "__main__":

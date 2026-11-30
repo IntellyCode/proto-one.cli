@@ -1441,7 +1441,7 @@ The mind was served by Sonnet and the voice by Haiku, in 52 voice and responder 
 
 **Basis:** Denis's resolution of F7 and F8 on 2026-11-10; tests over each rule form and its mentions; measurement E6 (30 addressing and 30 mentioning sentences, English and a second language) reports precision, recall and false wakes per hour.
 
-**Status:** decided by Denis; E6 pending. Superseded for the muted gate by D-539 (the address classifier).
+**Status:** decided by Denis; E6 pending. Superseded for the muted gate by D-539 (the address classifier) and entirely by D-542.
 
 ## D-069 End of turn without word lists
 
@@ -8065,7 +8065,7 @@ new tab opened (measured with Finder in front).
 
 ## D-539 A muted Jarvis wakes when the address classifier judges the sentence speaks to him
 
-**Status:** accepted, 2026-11-30. Supersedes D-068 for the muted gate.
+**Status:** accepted, 2026-11-30. Supersedes D-068 for the muted gate. Amended by D-542.
 
 **Decision:** how a muted Jarvis judges a sentence that holds his name.
 
@@ -8124,3 +8124,31 @@ owner's preference picks the mode. `SessionTranscript` keeps `final_report` and 
 
 **Reason:** one tool does one job; the owner decides per request whether a session's next reply or
 its completion is the news.
+
+## D-542 The address classifier ships in the repository and is the only judge of an addressing name
+
+**Status:** accepted, 2026-11-30. Amends D-539; supersedes D-068 for the muted wake and for typed
+lines.
+
+**Decision:** how Jarvis judges a sentence that holds his name, and which paths ask.
+
+**Chosen option:** `AddressClassifier` is a logistic head (C=16, balanced classes) over the
+nomic-embed-text vector (`classification: ` prefix) of the sentence's window, up to 12 words
+before the first `[NAME]` and 8 after the last, joined with six punctuation indicators around
+`[NAME]` (comma or sentence mark after it, sentence mark or text start before it, comma before it,
+text end after it, text start before it). Its weights, `src/jarvis/audio/address_classifier.npz`
+(774 coefficients and an intercept, no training text), ship in the repository and always load;
+tools/train_address_classifier.py writes them. A probability of at least `listen.wake_threshold`
+(0.5) counts as addressed. `NameGate` asks it for every muted name and for every typed line
+during a reply (`TurnController._submit_text`). The punctuation rule, `listen.wake`,
+`listen.wake_model` and the fallback without weights leave; the weights load from the source tree
+alone. The path that took the turn when a partial heard while Jarvis spoke held an
+addressing name ("Addressed by name in …") leaves: since 2026-11-20 it fired 6 times against 319
+voice barge-ins and 56 key barge-ins, and the any-sound barge-in and the interrupt key cover it.
+
+**Why:** on the owner's own speech (1200 labelled sentences: 338 logged muted-gate sentences and
+862 name sentences from the turn log; grouped five-fold cross-validation over three shuffles,
+generated sentences in every training fold) the punctuation rule reached F1 0.71 on the logged
+sentences and 0.92 on all, the embedding head alone 0.87 and 0.95, and the shipped head 0.92
+(precision 0.90, recall 0.93) and 0.97. One judgement costs 9 to 25 ms on an M1 Pro on the
+embedder Jarvis already loads (research/notes/name_classifier.md).

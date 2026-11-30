@@ -90,7 +90,6 @@ def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Pa
         speak_at={"2": SPEAK_AT_S, "4": speak_over},
         floor_percentile=audio.floor_percentile,
         foreground_margin_db=audio.foreground_margin_db,
-        wake=config.listen.wake,
         name=config.listen.name,
     )
     (out_dir / "session.json").write_text(session.model_dump_json(indent=2))

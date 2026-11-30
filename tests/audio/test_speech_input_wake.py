@@ -201,6 +201,7 @@ async def setup(monkeypatch, config):
         FakeMatcher(),
         lambda: False,
         lambda: gate.muted,
+        lambda text: True,
     )
     await speech.load()
     speech.open()

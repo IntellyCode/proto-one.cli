@@ -36,6 +36,11 @@ class PlainMatcher:
         return " ".join(word.text for word in words), []
 
 
+def addressed_by_comma(text: str) -> bool:
+    """Stands in for the address classifier: a sentence opening with the name and a comma."""
+    return text.startswith("[NAME],")
+
+
 def heard(text: str, display: str = "Alex", person_id: str | None = "owner") -> Heard:
     """Returns `text` as one run of `display`."""
     return Heard(

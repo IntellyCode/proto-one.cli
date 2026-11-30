@@ -77,8 +77,6 @@ EXPECTED = {
     "listen": {
         "idle_s": 300,
         "name": "Jarvis",
-        "wake": "general",
-        "wake_model": "classifier",
         "wake_threshold": 0.5,
         "name_confidence": 0.5,
         "sentence_gap_ms": 400,

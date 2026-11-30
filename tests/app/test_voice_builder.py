@@ -2,7 +2,6 @@ import asyncio
 import io
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
@@ -12,6 +11,7 @@ from jarvis.app import voice_builder
 from jarvis.app.mind_builder import MindBuilder
 from jarvis.app.tools_builder import ToolsBuilder
 from jarvis.app.voice_builder import VoiceBuilder
+from jarvis.audio.address_classifier import AddressClassifier
 from jarvis.audio.duplex_audio import DuplexAudio
 from jarvis.config import JarvisConfig
 from jarvis.speech.text_speech_output import TextSpeechOutput
@@ -112,11 +112,6 @@ async def test_load_vad_leaves_the_embedder_unloaded(
     parts = await opened(config, monkeypatch)
     loads: list[str] = []
     monkeypatch.setattr(parts.embedder, "load", lambda: loads.append("load"), raising=False)
-    weights = config.paths.models_dir / "address_classifier.npz"
-    weights.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(weights, coef=np.zeros(4), intercept=0.0)
-    listen = config.listen.model_copy(update={"wake_model": "classifier"})
-    config = config.model_copy(update={"listen": listen})
     parts.agents = None
     monkeypatch.setattr(voice_builder, "SpeechOutput", lambda *a: SimpleNamespace())
     monkeypatch.setattr(voice_builder, "SpeechInput", lambda *a, **k: SimpleNamespace())
@@ -126,3 +121,8 @@ async def test_load_vad_leaves_the_embedder_unloaded(
     finally:
         await parts.memory.close()
     assert loads == []
+
+
+def test_the_address_classifier_loads_the_shipped_weights(config: JarvisConfig):
+    judge = voice_builder.address_classifier(config, SimpleNamespace(embedder=object()))
+    assert isinstance(judge.__self__, AddressClassifier)

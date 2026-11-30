@@ -87,9 +87,7 @@ to `ask` when a session should check with you first.
 | --- | --- | --- |
 | `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
 | `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
-| `listen.wake_model` | `classifier` | how a muted Jarvis judges a sentence holding his name: `classifier` asks the address classifier (`models/address_classifier.npz`, trained by `tools/train_address_classifier.py`) whether the sentence speaks to him, and falls back to `listen.wake` while the weights are absent; `comma` uses `listen.wake` always |
-| `listen.wake_threshold` | `0.5` | the classifier's probability at which a sentence wakes him |
-| `listen.wake` | `general` | the rule that judges his name: `general` accepts a comma after the name, or a sentence mark after it with a comma or sentence mark before it; `strict` accepts a comma after the name |
+| `listen.wake_threshold` | `0.5` | the address classifier's probability (0 to 1) at which a sentence holding his name speaks to him: it wakes him from mute, and a typed line during his reply cuts in. Higher wakes him less often by mistake and misses more calls |
 | `listen.wake_sound` | `/System/Library/Sounds/Glass.aiff` | the on sound: his name or the mute key wakes him, or transcription starts. A full path to an existing file, written out from `/`; `null` switches both sounds off |
 | `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
 | `listen.transcription_sound` | `true` | `true` plays the on sound when a recording starts and the off sound when the key ends it; `false` plays no sound there, and his listening sounds stay as set |

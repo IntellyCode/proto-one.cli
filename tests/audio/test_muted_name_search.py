@@ -149,6 +149,7 @@ class Run:
             VadHysteresis(config.audio.vad_start, config.audio.vad_stop),
             lexicon=None,
             foreground=self.foreground,
+            addressing=lambda text: True,
         )
         self.search._gate = self.gate
         self.index = 0

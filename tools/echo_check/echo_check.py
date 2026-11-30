@@ -88,7 +88,6 @@ class EchoCheck:
             speak_at={"2": SPEAK_AT_S, "4": overlap_at},
             floor_percentile=audio.floor_percentile,
             foreground_margin_db=audio.foreground_margin_db,
-            wake=listen.wake,
             name=listen.name,
         )
         self._save_session(out_dir, session)

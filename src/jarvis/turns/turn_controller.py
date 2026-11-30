@@ -78,15 +78,14 @@ class TurnController:
     A speech start after a commit and before the answer's first audio yields the floor and
     continues the owner's turn. A later speech start while nothing plays in a speaking state, as
     while the mind thinks, takes the floor at its first partial transcript with a word, or at the
-    guard's settle when it heard words; a name that addresses Jarvis by the wake rule takes it
-    from the name's sentence, and a wordless sound is dropped. Speech that stops and settles
-    while the reply plays is flushed and held, with its speaker runs, and playback that begins
-    with words heard holds them the same way. Once the reply has ended, the guard's speech is the
-    start of an utterance. A typed line in a speaking state that addresses Jarvis by `gate`'s
-    rule cuts the reply and is answered; every other typed line is held. While the owner pauses,
-    every typed line waits for the spoken turn's reply and is then held. A key stop interrupts
-    System 1's generation in every state, cuts the reply in the speaking states and drops the
-    utterance in the paused states. The next
+    guard's settle when it heard words, and a wordless sound is dropped. Speech that stops and
+    settles while the reply plays is flushed and held, with its speaker runs, and playback that
+    begins with words heard holds them the same way. Once the reply has ended, the guard's speech
+    is the start of an utterance. A typed line in a speaking state that `gate` judges addressed
+    to Jarvis (the address classifier) cuts the reply and is answered; every other typed line is
+    held. While the owner pauses, every typed line waits for the spoken turn's reply and is then
+    held. A key stop interrupts System 1's generation in every state, cuts the reply in the
+    speaking states and drops the utterance in the paused states. The next
     reply takes everything held; an idle tick with
     speech held replies to it, and writes it with no reply while `muted` holds. A key stop
     writes the held speech with no reply. Each held speech, cut reply and held item publishes a
@@ -293,8 +292,6 @@ class TurnController:
             return
         speaking = self._machine.state in SPEAKING
         if self._guard.pending or (speaking and not self._speech_out.is_playing()):
-            if not self._guard.pending:
-                self._gate.reset()
             self._guard.started(onset_ts)
         elif not speaking:
             await self._utterance.speech_started(onset_ts, now)
@@ -390,13 +387,7 @@ class TurnController:
     async def _on_partial(self, event: PartialTranscript, now: float):
         if self._guard.pending:
             self._guard.hear(event.text)
-            hit = self._gate.match_new(event.tokens)
-            if hit is not None and self._machine.state in SPEAKING:
-                logger.info("Addressed by name in {}", self._machine.state)
-                offset_ts = self._guard.offset_ts
-                self._guard.clear()
-                await self._take_turn(hit.sentence_start_ts, offset_ts, now)
-            elif (
+            if (
                 self._machine.state in SPEAKING
                 and not self._speech_out.is_playing()
                 and event.text.strip()

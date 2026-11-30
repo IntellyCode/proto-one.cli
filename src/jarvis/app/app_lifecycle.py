@@ -11,7 +11,6 @@ from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.app.status_proposal import status_proposal
-from jarvis.app.voice_builder import address_classifier
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Heard
 from jarvis.speech.speech_output import SYSTEMS
@@ -28,7 +27,7 @@ class AppLifecycle:
     `start` starts the turn controller, the listening gate and transcription in voice mode, the
     cues, the terminal, the reload watch and the shutdown watch, registers the third startup
     round (Parakeet and the configured TTS engine in voice mode, the memory text embedder, which
-    then gives the speech input its address classifier, and the mind, then the input and the
+    the address classifier shares, and the mind, then the input and the
     microphone in voice mode), runs it, starts the loop watch and the background components, and
     resumes a saved reload state, which ends with a status proposal whose
     `[Context]` line tells System 1 the reload succeeded. The status turn carries
@@ -243,13 +242,8 @@ class AppLifecycle:
             parts.brain.responder.delete_transcripts()
 
     def _load_embedder(self) -> None:
-        """Loads the embedder on its thread, then hands the speech input its address classifier."""
-        parts = self._parts
-        parts.embedder.load()
-        if parts.speech_in is not None:
-            addressing = address_classifier(self._config, parts)
-            if addressing is not None:
-                parts.speech_in.set_addressing(addressing)
+        """Loads the embedder on its thread."""
+        self._parts.embedder.load()
 
     async def _start_mind(self):
         parts = self._parts

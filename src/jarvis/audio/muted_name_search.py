@@ -71,7 +71,7 @@ class MutedNameSearch:
         speech_hysteresis: VadHysteresis,
         lexicon: LexiconMatcher,
         foreground: ForegroundGate,
-        addressing: Callable[[str], bool] | None = None,
+        addressing: Callable[[str], bool],
     ):
         self._bus = bus
         self._foreground = foreground
@@ -93,10 +93,6 @@ class MutedNameSearch:
         self._streaming = False
         self._batch: tuple[str, Future[list[Token]]] | None = None
         self._silences = SilenceLog()
-
-    def set_addressing(self, addressing: Callable[[str], bool] | None) -> None:
-        """Hands the name gate its address classifier once the embedder is ready."""
-        self._gate.set_addressing(addressing)
 
     def feed(self, block: np.ndarray, ts: float, rms: float):
         """Retains one muted block and streams its segment to the transcriber."""

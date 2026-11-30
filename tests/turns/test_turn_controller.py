@@ -48,6 +48,7 @@ from tests.turns.fakes import (
     FakeTurnLog,
     PlainMatcher,
     VirtualClock,
+    addressed_by_comma,
     proposal,
     settle,
     spoken,
@@ -114,7 +115,7 @@ class Rig:
             self.pauses,
             self.proposals,
             self.clock,
-            NameGate(DEFAULTS.listen, PlainMatcher()),
+            NameGate(DEFAULTS.listen, PlainMatcher(), addressed_by_comma),
             self.time.now,
             self.time.sleep,
             muted=lambda: self.muted,
@@ -750,7 +751,7 @@ async def test_words_while_the_mind_thinks_take_the_floor(make):
     assert rig.responder.interrupts == 0
 
 
-async def test_jarvis_stop_while_the_mind_thinks_takes_the_floor_from_the_name(make):
+async def test_jarvis_stop_while_the_mind_thinks_takes_the_floor_from_its_onset(make):
     rig = await thinking_rig(make)
     onset = rig.time.now()
     rig.start_speech()

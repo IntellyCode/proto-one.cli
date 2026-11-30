@@ -21,18 +21,13 @@ class ListenConfig(BaseModel):
     plays when the mute key closes the gate and when transcription ends at the owner's key:
     `derived` makes it the on cue a minor third lower at every start, and an absolute path plays
     that file. `transcription_sound` false makes a recording's start and end play no cue.
-    `wake` sets the rule that
-    judges the name: `general` accepts a comma after the name, or a sentence mark after it with
-    a comma or sentence mark before it (the start of the text counts as a sentence mark);
-    `strict` accepts a comma after the name. `wake_model` `classifier` hands a muted name to the
-    address classifier (models/address_classifier.npz) at `wake_threshold`, and the punctuation
-    rule judges when the weights are absent; `comma` keeps the punctuation rule.
+    The address classifier judges whether the words around the name speak to the assistant, for
+    a muted name and for a typed line during a reply, and a probability of at least
+    `wake_threshold` counts as addressed.
     """
 
     idle_s: int
     name: str
-    wake: Literal["general", "strict"]
-    wake_model: Literal["classifier", "comma"]
     wake_threshold: float
     name_confidence: float
     sentence_gap_ms: int

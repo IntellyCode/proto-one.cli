@@ -26,12 +26,9 @@ class NameGate:
     them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
     two-word window spells it, ignoring case and punctuation, or when a correction replaced a
     window with it. A hit keeps a window whose every token confidence is at least
-    `name_confidence` that also addresses the assistant. With `addressing` given, the words in
-    view, each name window replaced by `PLACEHOLDER`, go to `addressing`, which judges whether
-    they speak to the assistant (the address classifier). Without it the punctuation judges: in
-    `general` wake mode a comma directly follows the name, or a sentence mark directly follows it
-    and a comma or a sentence mark directly precedes it; in `strict` wake mode a comma directly
-    follows it. Its
+    `name_confidence` and whose words address the assistant: the words in view, each name window
+    replaced by `PLACEHOLDER` with its trailing punctuation, go to `addressing` (the address
+    classifier), which judges whether they speak to the assistant. Its
     sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
     `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
@@ -40,29 +37,24 @@ class NameGate:
     searches a growing partial from the first token of the previous search's last word, with
     `wake_back_s` of earlier tokens as context, judges a name once a word or a punctuation mark
     follows it, and judges each name window once; `reset` starts
-    again for a new muted segment. `addresses` reads a typed line by the same rule.
+    again for a new muted segment. `addresses` reads a typed line by the same judgement.
     """
 
     def __init__(
         self,
         config: ListenConfig,
         lexicon: LexiconMatcher,
-        addressing: Callable[[str], bool] | None = None,
+        addressing: Callable[[str], bool],
     ):
         self._lexicon = lexicon
         self._addressing = addressing
         self._name = PhoneticKey.spelling(config.name)
-        self._wake = config.wake
         self._confidence = config.name_confidence
         self._gap_s = config.sentence_gap_ms / 1000.0
         self._preroll_s = config.wake_preroll_ms / 1000.0
         self._back_s = config.wake_back_s
         self._searched = 0
         self._judged_ts: float | None = None
-
-    def set_addressing(self, addressing: Callable[[str], bool] | None) -> None:
-        """Switches the judge between the address classifier and the punctuation rule."""
-        self._addressing = addressing
 
     def reset(self):
         """Returns the searched position to the start of a muted segment."""
@@ -106,7 +98,7 @@ class NameGate:
         return self._judge(tokens, source, None, settled_only=False)[0]
 
     def addresses(self, text: str) -> bool:
-        """Returns whether the typed line `text` addresses the name.
+        """Returns whether the typed line `text` holds the name and speaks to the assistant.
 
         Each word of `text` becomes one token of confidence 1.0 and `TYPED_WORD_S` seconds.
         """
@@ -148,30 +140,20 @@ class NameGate:
                 and spans[-1][0][-1:].isalnum()
             )
         ]
-        for start, size in windows:
+        confident = [
+            (start, size)
+            for start, size in windows
+            if all(span[3] >= self._confidence for span in spans[start : start + size])
+        ]
+        if confident and self._addressing(_placeholder(spans, windows)):
+            start, size = confident[0]
             window = spans[start : start + size]
-            if any(span[3] < self._confidence for span in window):
-                continue
-            if not self._addresses(spans, start, size, windows):
-                continue
             _log_decision(source, spans, start, size, woke=True)
             return self._hit(spans, start, window), window[-1][2]
         if not windows:
             return None, None
         _log_decision(source, spans, *windows[0], woke=False)
         return None, max(spans[start + size - 1][2] for start, size in windows)
-
-    def _addresses(
-        self, spans: list[Span], start: int, size: int, windows: list[NameWindow]
-    ) -> bool:
-        if self._addressing is None:
-            return _vocative(spans, start, size, self._wake)
-        words = [span[0] for span in spans]
-        for first, count in sorted(windows, reverse=True):
-            last = words[first + count - 1]
-            mark = last[len(last.rstrip(".,!?;:")) :]
-            words[first : first + count] = [PLACEHOLDER + mark]
-        return self._addressing(" ".join(words))
 
     def _windows(self, spans: list[Span], corrections: list[Correction]) -> list[NameWindow]:
         found: list[NameWindow] = []
@@ -216,6 +198,16 @@ def _marks(spans: list[Span], start: int, size: int) -> tuple[str, str]:
     return before, spans[start + size - 1][0][-1:]
 
 
+def _placeholder(spans: list[Span], windows: list[NameWindow]) -> str:
+    """Returns the words of `spans`, each name window replaced by `PLACEHOLDER` and its mark."""
+    words = [span[0] for span in spans]
+    for first, count in sorted(windows, reverse=True):
+        last = words[first + count - 1]
+        mark = last[len(last.rstrip(".,!?;:")) :]
+        words[first : first + count] = [PLACEHOLDER + mark]
+    return " ".join(words)
+
+
 def _log_decision(source: str, spans: list[Span], start: int, size: int, woke: bool):
     before, after = _marks(spans, start, size)
     logger.info(
@@ -227,15 +219,6 @@ def _log_decision(source: str, spans: list[Span], start: int, size: int, woke: b
     )
     log = logger.debug if source == "typed" else logger.info
     log("wake words ({}): {}", source, " ".join(span[0] for span in spans))
-
-
-def _vocative(spans: list[Span], start: int, size: int, wake: str) -> bool:
-    before, after = _marks(spans, start, size)
-    if after == ",":
-        return True
-    if wake == "strict":
-        return False
-    return after in SENTENCE_MARKS and (before == "," or before in SENTENCE_MARKS)
 
 
 def _exact(spans: list[Span], name: str) -> list[NameWindow]:

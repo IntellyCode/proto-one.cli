@@ -1,11 +1,9 @@
 from collections.abc import Callable
 from typing import Any
 
-from loguru import logger
-
 from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
-from jarvis.audio.address_classifier import ADDRESS_WEIGHTS, AddressClassifier
+from jarvis.audio.address_classifier import WEIGHTS, AddressClassifier
 from jarvis.audio.duplex_audio import DuplexAudio
 from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.name_gate import NameGate
@@ -149,6 +147,7 @@ class VoiceBuilder:
                     parts.lexicon.matcher,
                     parts.speech_out.is_playing,
                     lambda: parts.listening.muted,
+                    address_classifier(config, parts),
                     input_stream,
                 )
 
@@ -178,21 +177,14 @@ class VoiceBuilder:
             memory.pauses,
             memory.proposals,
             parts.clock,
-            NameGate(config.listen, parts.lexicon.matcher),
+            NameGate(config.listen, parts.lexicon.matcher, address_classifier(config, parts)),
             muted=lambda: parts.listening is not None and parts.listening.muted,
         )
 
 
-def address_classifier(config: JarvisConfig, parts: AppParts) -> Callable[[str], bool] | None:
-    """The address classifier's judgement, built on the loaded embedder; None for the comma rule."""
-    weights = config.paths.models_dir / ADDRESS_WEIGHTS
-    if config.listen.wake_model != "classifier":
-        return None
-    if not weights.exists():
-        logger.info("Wake by punctuation: {} is absent", weights)
-        return None
-    logger.info("Wake by the address classifier at {}", config.listen.wake_threshold)
-    return AddressClassifier(parts.embedder, weights, config.listen.wake_threshold).addressed
+def address_classifier(config: JarvisConfig, parts: AppParts) -> Callable[[str], bool]:
+    """The address classifier's judgement on the run's embedder, from the shipped weights."""
+    return AddressClassifier(parts.embedder, WEIGHTS, config.listen.wake_threshold).addressed
 
 
 def _clipboard() -> Clipboard:

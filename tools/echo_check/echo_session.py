@@ -18,8 +18,7 @@ class EchoSession(BaseModel):
     around the sentence in runs 3 and 4. `lag_s` is the hardware lag of run 3, the DAC time minus
     the ADC time in seconds. `speak_at` maps each talking run (2 and 4) to the second of its
     recording at which SPEAK showed. The remaining fields are the config values the analysis
-    applies: the `ForegroundGate` margins and floor percentile, and the wake name and wake
-    mode.
+    applies: the `ForegroundGate` margins and floor percentile, and the wake name.
     """
 
     started: str
@@ -31,5 +30,4 @@ class EchoSession(BaseModel):
     speak_at: dict[str, float]
     floor_percentile: float
     foreground_margin_db: float
-    wake: str
     name: str

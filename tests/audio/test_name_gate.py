@@ -43,9 +43,27 @@ def listen(config: JarvisConfig) -> ListenConfig:
     return config.listen
 
 
+class Judge:
+    """Stands in for the address classifier: records each text and answers `verdict`."""
+
+    def __init__(self, verdict: bool = True):
+        self.verdict = verdict
+        self.texts: list[str] = []
+
+    def __call__(self, text: str) -> bool:
+        """Records `text` and returns the verdict."""
+        self.texts.append(text)
+        return self.verdict
+
+
 @pytest.fixture
-def gate(listen: ListenConfig, lexicon: LexiconMatcher) -> NameGate:
-    return NameGate(listen, lexicon)
+def judge() -> Judge:
+    return Judge()
+
+
+@pytest.fixture
+def gate(listen: ListenConfig, lexicon: LexiconMatcher, judge: Judge) -> NameGate:
+    return NameGate(listen, lexicon, judge)
 
 
 def confidence(items: list[Token], value: float) -> list[Token]:
@@ -104,76 +122,46 @@ def test_the_name_split_over_two_words_matches(gate):
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "judged"),
     [
-        "Jarvis, what time is it",
-        "What time is it, Jarvis.",
-        "What time is it, Jarvis?",
-        "So, Jarvis, what time is it",
-        "I saw it. Jarvis, hello",
-        "Jarvis?",
-        "I asked. Jarvis? Please",
-        "Hey Jarvis, you there?",
+        ("Jarvis, what time is it", "[NAME], what time is it"),
+        ("What time is it, Jarvis?", "What time is it, [NAME]?"),
+        ("Hey Max, have you seen what Jarvis is doing?",
+         "Hey Max, have you seen what [NAME] is doing?"),
+        ("Jervis?", "[NAME]?"),
+        ("So, Jar vis, the project", "So, [NAME], the project"),
+        ("Jarvis. Jarvis, stop.", "[NAME]. [NAME], stop."),
     ],
-)
-def test_the_name_spoken_to_jarvis_wakes(gate, text):
+)  # fmt: skip
+def test_the_judge_reads_the_words_with_the_name_replaced(gate, judge, text, judged):
     assert gate.match(tokens(text, 100.0)) is not None
+    assert judge.texts == [judged]
+
+
+def test_a_name_the_judge_refuses_has_no_hit(listen, lexicon):
+    gate = NameGate(listen, lexicon, Judge(verdict=False))
+    assert gate.match(tokens("So, Jarvis was slow again, right?", 100.0)) is None
+
+
+def test_words_without_the_name_reach_no_judge(gate, judge):
+    assert gate.match(tokens("what time is it, Max?", 100.0)) is None
+    assert judge.texts == []
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "verdict", "addressed"),
     [
-        "Jarvis",
-        "Jarvis what time is it",
-        "I told Max about Jarvis",
-        "I told Max, Jarvis is great",
-        "Is that Jarvis?",
-        "Jarvis is great, Max",
-        "Look alive Jarvis",
-        "Hey Jarvis what time is it",
-        "Hello Jarvis",
+        ("Jarvis, stop.", True, True),
+        ("by the way, Jarvis is going to look at that now", False, False),
+        ("and the weather", True, False),
+        ("", True, False),
     ],
 )
-def test_the_name_mentioned_stays_asleep(gate, text):
-    assert gate.match(tokens(text, 100.0)) is None
+def test_a_typed_line_addresses_the_name_by_the_judge(listen, lexicon, text, verdict, addressed):
+    assert NameGate(listen, lexicon, Judge(verdict)).addresses(text) is addressed
 
 
-@pytest.mark.parametrize(
-    ("text", "wakes"),
-    [
-        ("Jarvis, stop.", True),
-        ("Okay, Jarvis, look at this", True),
-        ("Thanks, Jarvis.", True),
-        ("So, Jarvis?", True),
-        ("Jarvis.", True),
-        ("by the way, Jarvis is going to look at that now", False),
-        ("I told Jarvis.", False),
-        ("you know how cool Jarvis is", False),
-    ],
-)
-def test_the_name_wakes_with_a_comma_after_it_or_a_sentence_mark_after_a_break(
-    gate, text, wakes
-):
-    assert (gate.match(tokens(text, 100.0)) is not None) is wakes
-
-
-@pytest.mark.parametrize(
-    ("text", "addressed"),
-    [
-        ("Jarvis, stop.", True),
-        ("Jarvis.", True),
-        ("Jarvis, actually make it Tuesday", True),
-        ("by the way, Jarvis is going to look at that now", False),
-        ("you know how cool Jarvis is", False),
-        ("and the weather", False),
-        ("", False),
-    ],
-)
-def test_a_typed_line_addresses_the_name_by_the_wake_rule(gate, text, addressed):
-    assert gate.addresses(text) is addressed
-
-
-def test_a_comma_spaced_before_the_name_wakes(gate):
+def test_a_comma_spaced_before_the_name_joins_the_word_before_it(gate, judge):
     spans = tokens("what time is it", 100.0)
     spans += [
         Token(text=" ,", start_ts=100.0, end_ts=100.1, confidence=0.9),
@@ -181,6 +169,7 @@ def test_a_comma_spaced_before_the_name_wakes(gate):
         Token(text="?", start_ts=100.4, end_ts=100.5, confidence=0.9),
     ]
     assert gate.match(spans) is not None
+    assert judge.texts == ["what time is it , [NAME]?"]
 
 
 def test_the_name_mid_sentence_starts_at_the_sentence(gate, listen):
@@ -215,42 +204,19 @@ def test_a_silence_gap_stops_the_trim(gate):
     assert hit.sentence_start_ts == pytest.approx(jarvis.start_ts + 0.5)
 
 
-def test_a_comma_in_the_next_partial_still_wakes(gate):
+def test_a_name_ending_the_partial_waits_for_the_next_word(gate, judge):
     full = tokens("Jarvis, what is the time", 100.0)
     assert gate.match_new(full[:1]) is None
+    assert judge.texts == []
     hit = gate.match_new(full[:2])
     assert hit is not None
     assert hit.token == "Jarvis,"
 
 
-def test_a_name_mid_sentence_stays_asleep_as_words_follow(gate):
+def test_a_refused_name_is_judged_once_as_words_follow(listen, lexicon):
+    judge = Judge(verdict=False)
+    gate = NameGate(listen, lexicon, judge)
     spoken = tokens("I told Jarvis about it", 100.0)
     hits = [gate.match_new(spoken[:end]) for end in range(1, len(spoken) + 1)]
     assert hits == [None] * len(spoken)
-
-
-def test_strict_wake_needs_a_comma_after_the_name(listen, lexicon):
-    general = NameGate(listen, lexicon)
-    strict = NameGate(listen.model_copy(update={"wake": "strict"}), lexicon)
-    comma = tokens("Jarvis, open mail", 100.0)
-    sentence = tokens("Open mail. Jarvis.", 100.0)
-    assert general.match(comma) is not None
-    assert strict.match(comma) is not None
-    assert general.match(sentence) is not None
-    assert strict.match(sentence) is None
-    assert general.addresses("Open mail. Jarvis.")
-    assert not strict.addresses("Open mail. Jarvis.")
-
-
-def test_the_address_classifier_judges_in_place_of_the_comma(listen, lexicon):
-    heard: list[str] = []
-
-    def addressing(text: str) -> bool:
-        heard.append(text)
-        return "time" in text
-
-    gate = NameGate(listen, lexicon, addressing)
-
-    assert gate.match(tokens("Jarvis what time is it?", 100.0)) is not None
-    assert gate.match(tokens("Honestly, Jarvis, the project is slow.", 100.0)) is None
-    assert heard == ["[NAME] what time is it?", "Honestly, [NAME], the project is slow."]
+    assert judge.texts == ["I told [NAME] about"]

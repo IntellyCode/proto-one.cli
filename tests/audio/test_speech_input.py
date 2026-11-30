@@ -239,6 +239,7 @@ async def setup(monkeypatch, config, matcher, playback, gate):
         matcher,
         playback.playing,
         lambda: gate.muted,
+        lambda text: True,
     )
     await speech.load()
     speech.open()
@@ -432,6 +433,7 @@ async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, c
         matcher,
         lambda: playing.on,
         lambda: False,
+        lambda text: True,
     )
     await speech.load()
     speech.open()
@@ -466,6 +468,7 @@ async def _barging_speech(monkeypatch, config, matcher):
     speech = SpeechInput(
         audio, config.listen, Path("models"), bus, matcher, matcher, lambda: playing.on,
         lambda: False,
+        lambda text: True,
     )
     await speech.load()
     speech.open()
@@ -539,6 +542,7 @@ async def test_a_voice_at_the_opening_of_a_playback_span_publishes_a_voice_barge
     speech = SpeechInput(
         audio, config.listen, Path("models"), bus, matcher, matcher, lambda: playing.on,
         lambda: False,
+        lambda text: True,
     )
     await speech.load()
     speech.open()
@@ -560,7 +564,15 @@ async def gated(monkeypatch, config, matcher):
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     speech = SpeechInput(
-        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: False, lambda: False
+        audio,
+        config.listen,
+        Path("models"),
+        bus,
+        matcher,
+        matcher,
+        lambda: False,
+        lambda: False,
+        lambda text: True,
     )
     await speech.load()
     speech.open()
@@ -595,6 +607,7 @@ async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config,
         matcher,
         lambda: False,
         lambda: False,
+        lambda text: True,
         denied,
     )
     await speech.load()

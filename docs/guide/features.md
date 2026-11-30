@@ -24,6 +24,13 @@ reach three sentences; that submission stays. Sentences after it wait while his 
 unit of three joins a tool that runs, his first text cuts the reply and the waiting sentences go in
 as one piece, and they also go when his reply ends or the waiting sentences reach six. Abbreviations such as "e.g." and "Dr." and numbers such as "3.5" end no sentence.
 
+While he is muted, his name wakes him when the sentence around it speaks to him ("Jarvis, what
+time is it?", "Thanks, Jarvis.") and leaves him muted when it mentions him ("I told Jarvis
+yesterday", "Hey Max, have you seen what Jarvis is doing?"). A small model on your Mac judges the
+sentence, the same for any name you give him, in about 20 ms; a typed line during his reply cuts
+in when the same model judges that it speaks to him, and waits otherwise.
+`listen.wake_threshold` sets how sure the model must be.
+
 Asks for: the Microphone permission, asked at the first start. Always on.
 
 ## Your files

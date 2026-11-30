@@ -56,8 +56,9 @@ that needs no answer, he stays quiet and listens on.
 ## Typing
 
 Type in the input line at the bottom and press Enter. A typed line reaches him at once when he
-is quiet. While you speak, or while he speaks, your typed line waits until he finishes; start it
-with his name, "Jarvis, ...", while he speaks to cut in.
+is quiet. While you speak, or while he speaks, your typed line waits until he finishes; a line
+that calls him by name while he speaks, "Jarvis, ...", cuts in, judged by the same model that
+wakes him.
 
 To run Jarvis with typing only, with written answers and no microphone, start him with
 `uv run jarvis --text`.
