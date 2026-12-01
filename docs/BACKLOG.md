@@ -192,3 +192,9 @@ B18. **Pass replies that fail their schema.** The nightly faithfulness check (`S
 B19. **Structured passes answer through a result tool.** Each structured pass ends by calling a tool whose argument schema is its result, so the SDK validates the shape inside the model's own loop; this replaces parsing the final text and the corrective retry. Taken up when parse failures recur.
 
 D-463 settles H15, B20 and B22; H9, H11, H12, H13, B12 and B21 left with macOS voice processing and the shutdown sleep.
+
+H18. **Hearing timing, end to end (Denis, 2026-12-01).** Measure and shorten every wait between
+    the owner's voice and Jarvis's response: the VAD onset (two frames, 64 ms), the 0.4 s
+    `start_silence_s` before System 1 starts, the 0.15 s `transcript_lead_s`, and the muted wake,
+    whose chime plays once the name classifier has the utterance's transcript, so a sentence
+    spoken while muted hears the unmute chime at its end. The wake chime comes at the name.
