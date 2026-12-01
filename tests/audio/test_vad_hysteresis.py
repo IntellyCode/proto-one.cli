@@ -1,3 +1,5 @@
+from loguru import logger
+
 from jarvis.audio.vad_hysteresis import VadHysteresis
 
 
@@ -25,3 +27,17 @@ def test_raised_start_threshold_and_reset():
     hysteresis.reset()
     assert not hysteresis.speaking
     assert run(hysteresis, [0.3, 0.3]) == []
+
+
+def test_onset_decisions_log_their_peak():
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    try:
+        hysteresis = VadHysteresis(0.7, 0.5)
+        run(hysteresis, [0.1, 0.6, 0.65, 0.2, 0.3, 0.6, 0.8, 0.95, 0.9, 0.3, 0.3, 0.2])
+    finally:
+        logger.remove(sink)
+    assert lines == [
+        "VAD onset abandoned: peak=0.65 start_threshold=0.70",
+        "VAD onset opened: peak=0.95 start_threshold=0.70",
+    ]

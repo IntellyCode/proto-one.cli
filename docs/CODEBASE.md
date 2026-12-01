@@ -82,7 +82,8 @@ The path of one spoken question, with the file that does each step.
    reads it at each microphone frame's `inputBufferAdcTime`, into the same frame records.
    `audio/speech_input.py` drops blocks while Jarvis plays with `audio.echo_cancel` off
    (half-duplex, D-009), sends them to the name search with `audio.echo_cancel` on, scores each
-   block with Silero (`vad_model.py`, `vad_hysteresis.py`), opens an utterance with pre-roll
+   block with Silero (`vad_model.py`, `vad_hysteresis.py`, which logs `VAD onset opened` and `VAD onset abandoned` with the
+   candidate's peak probability), opens an utterance with pre-roll
    (`utterance_buffer.py`) and streams 0.5 s chunks to Parakeet on the `stt` thread
    (`streaming_transcriber.py`). It publishes `VadFrame`, `SpeechStarted`, `SpeechStopped`, raw
    `PartialTranscript`s and, at each VAD stop edge, `SpeechSegment` (the segment's 16 kHz samples
