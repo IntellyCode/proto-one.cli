@@ -63,6 +63,7 @@ class FakeHelper:
                 ("play", np.float32),
                 ("frames", FRAME_RECORD),
                 ("anomalies", ANOMALY_RECORD),
+                ("cue", np.uint8),
             )
         ]
         self.rings.extend(rings)
@@ -358,6 +359,27 @@ def test_a_dac_jump_and_a_late_callback_are_logged_at_the_end_of_the_span():
     line = next(message for message in messages if message.startswith("audio timing"))
     assert "1 DAC steps (max 40.0 ms" in line
     assert "1 late callbacks (max 100.0 ms" in line
+
+
+def test_the_pump_flags_the_blocks_whose_player_reports_a_cue():
+    helpers: list[FakeHelper] = []
+    duplex = audio(helpers)
+
+    def player(outdata, frames, time_info, status):
+        outdata.fill(0.1)
+        time_info.cue = True
+
+    handle = speaker(duplex, player)
+    handle.start()
+    for _ in range(12):
+        out = np.zeros((BLOCK, 1), np.float32)
+        info = SimpleNamespace(inputBufferAdcTime=1.0, currentTime=1.01)
+        quiet = SimpleNamespace(input_overflow=False, output_underflow=False)
+        helpers[0].callback(np.zeros((BLOCK, 1), np.float32), out, BLOCK, info, quiet)
+    cue_ring = duplex._rings[3]
+    flags = cue_ring.read(cue_ring.available())
+    assert len(flags) >= BLOCK
+    assert flags[-BLOCK:].all()
 
 
 def test_a_clean_callback_sequence_logs_no_timing():

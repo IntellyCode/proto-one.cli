@@ -67,12 +67,13 @@ def spec():
         SampleRing.create(24_000, np.float32),
         SampleRing.create(64, FRAME_RECORD),
         SampleRing.create(64, ANOMALY_RECORD),
+        SampleRing.create(24_000, np.uint8),
     ]
     yield {
         **{
             key: {"name": ring.name, "capacity": capacity}
             for key, ring, capacity in zip(
-                ("play", "frames", "anomalies"), rings, (24_000, 64, 64), strict=True
+                ("play", "frames", "anomalies", "cue"), rings, (24_000, 64, 64, 24_000), strict=True
             )
         },
         "input_device": None,

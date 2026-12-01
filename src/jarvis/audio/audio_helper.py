@@ -21,36 +21,37 @@ MIC_BLOCK = 512
 def main() -> None:
     """Runs the audio helper: Jarvis's speaker and microphone until Jarvis closes it.
 
-    The spec names the three rings (`play`, `frames`, `anomalies`, each with its capacity), the
-    devices, the blocksize, the duplex stream's `latency`, `echo_cancel`, `noise_suppression` and
-    the wake descriptor. The helper attaches the rings and opens one
-    duplex `sounddevice.Stream` at 24 kHz on a `DuplexChild` behind a `StreamGuard`, reporting
-    ready with mode `duplex`. Each child runs on its own `EchoReset`, which holds the live
-    `EchoCanceller` and a spare built ahead of time, and renews the canceller at the first
-    reply after an audio slip. When PortAudio refuses the duplex stream, it opens an output stream
-    at 24 kHz and an input stream at 16 kHz on a `TwoStreamChild`, each behind its own guard, and
-    reports ready with mode `separate` and the duplex error as `reason`; when PortAudio refuses
-    those too, it reports `failed` with both errors and exits 1. Then it freezes and disables the
-    garbage collector and runs until stdin closes, when it closes the guards and the streams. Any
-    other exception reports `error` with the traceback and exits 1.
+    The spec names the four rings (`play`, `frames`, `anomalies`, `cue`, each with its capacity),
+    the devices, the blocksize, the duplex stream's `latency`, `echo_cancel`, `noise_suppression`
+    and the wake descriptor. The helper attaches the rings and opens one duplex `sounddevice.Stream`
+    at 24 kHz on a `DuplexChild` behind a `StreamGuard`, reporting ready with mode `duplex`. Each
+    child runs on its own `EchoReset`, which holds the live `EchoCanceller` and a spare built ahead
+    of time, and renews the canceller at the first reply after an audio slip. When PortAudio refuses
+    the duplex stream, it opens an output stream at 24 kHz and an input stream at 16 kHz on a
+    `TwoStreamChild`, each behind its own guard, and reports ready with mode `separate` and the
+    duplex error as `reason`; when PortAudio refuses those too, it reports `failed` with both errors
+    and exits 1. Then it freezes and disables the garbage collector and runs until stdin closes,
+    when it closes the guards and the streams. Any other exception reports `error` with the
+    traceback and exits 1.
     """
     channel = HelperChannel()
     try:
         spec = channel.read_spec()
-        play, frames, anomalies = (
+        play, frames, anomalies, cue = (
             SampleRing.attach(spec[key]["name"], spec[key]["capacity"], dtype)
             for key, dtype in (
                 ("play", np.float32),
                 ("frames", FRAME_RECORD),
                 ("anomalies", ANOMALY_RECORD),
+                ("cue", np.uint8),
             )
         )
         try:
-            guards, streams = _open_duplex(spec, play, frames, anomalies, channel)
+            guards, streams = _open_duplex(spec, play, frames, anomalies, cue, channel)
             channel.ready(mode="duplex")
         except (sd.PortAudioError, ValueError) as duplex_error:
             try:
-                guards, streams = _open_separate(spec, play, frames, anomalies, channel)
+                guards, streams = _open_separate(spec, play, frames, anomalies, cue, channel)
             except (sd.PortAudioError, ValueError) as separate_error:
                 channel.failed(
                     f"duplex stream: {duplex_error}; separate streams: {separate_error}"
@@ -81,10 +82,11 @@ def _open_duplex(
     play: SampleRing,
     frames: SampleRing,
     anomalies: SampleRing,
+    cue: SampleRing,
     channel: HelperChannel,
 ) -> tuple[list[StreamGuard], list[Any]]:
     echo = _echo(spec, PLAY_RATE, lambda: child.swapped())
-    child = DuplexChild(play, frames, anomalies, echo, channel.wake)
+    child = DuplexChild(play, frames, anomalies, cue, echo, channel.wake)
     guard = StreamGuard(child.callback, channel.error)
     options: dict[str, Any] = {}
     if spec["latency"] is not None:
@@ -113,10 +115,11 @@ def _open_separate(
     play: SampleRing,
     frames: SampleRing,
     anomalies: SampleRing,
+    cue: SampleRing,
     channel: HelperChannel,
 ) -> tuple[list[StreamGuard], list[Any]]:
     echo = _echo(spec, RATE, lambda: child.swapped())
-    child = TwoStreamChild(play, frames, anomalies, echo, channel.wake)
+    child = TwoStreamChild(play, frames, anomalies, cue, echo, channel.wake)
     speaker = StreamGuard(child.play_callback, channel.error)
     microphone = StreamGuard(child.hear_callback, channel.error)
     output = sd.OutputStream(

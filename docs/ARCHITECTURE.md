@@ -183,7 +183,7 @@ Hot keys. `GlobalKeys` runs `Helper("hot-key", "jarvis.hotkeys.hotkey_host", spe
 `RunApplicationEventLoop` until stdin ends.
 
 Audio. `DuplexAudio` runs `Helper("audio", "jarvis.audio.audio_helper", spec)` with a wake pipe and
-three `SampleRing`s that belong to the main process: the spec names the rings, the devices, the
+four `SampleRing`s that belong to the main process: the spec names the rings, the devices, the
 blocksize, the latency, `echo_cancel` and `noise_suppression`. The helper opens one duplex stream
 (`DuplexChild`) and reports `ready(mode="duplex")`; when the devices refuse it, an output and an
 input stream (`TwoStreamChild`) and `ready(mode="separate", reason=...)`. Both modes write the same
@@ -223,7 +223,7 @@ duplex stream (`DuplexChild`; shared-memory `SampleRing`s carry the played sampl
 frame records and the timing anomalies, and the player's callback runs in the main process up to
 `LEAD_S`, 0.1 s, before the speaker plays its samples): each helper callback plays the ring's
 block, resamples it and the microphone block to 16 kHz, and passes each 10 ms frame with the
-block played in the same callback through one livekit module (`EchoCanceller`: AEC3 set by
+block played in the same callback (a zero reference for a block that holds a cue; a fourth ring carries the cue flags, D-543) through one livekit module (`EchoCanceller`: AEC3 set by
 `audio.echo_cancel`, the high-pass filter, noise suppression set by `audio.noise_suppression`
 (off), delay estimated by AEC3) held by an `EchoReset`: the live canceller plus a spare built ahead of
 time by a daemon thread. An input overflow or underflow, a DAC step or a late callback marks the

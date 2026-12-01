@@ -30,20 +30,22 @@ INPUT_OVERFLOW, INPUT_UNDERFLOW = 1, 2
 class DuplexChild:
     """The per-callback work of the duplex stream, run in the audio helper.
 
-    `callback` has the signature of a `sounddevice.Stream` callback at 24 kHz, one channel each way.
-    It fills `outdata` from `play`, with zeros where the ring is short, resamples the microphone
-    block and the played block to 16 kHz with two identical `soxr` streams, runs the canceller that
-    `echo` returns for the played block on whole 10 ms frames and writes one `FRAME_RECORD` per
-    frame to `frames`: the microphone, the reference, the cleaned samples, the wall-clock time of
-    the frame's first sample (the callback's `inputBufferAdcTime` moved onto the wall clock by
-    `wall() - currentTime`, with the resampler's held-back samples added to the sample index), the
-    running dropout count and the input flags. Input overflow, input underflow and output underflow
-    count as dropouts. `anomalies` receives `ANOMALY_RECORD`s: `LATE` when the interval since the
-    previous callback exceeds two block durations (by `clock`), `DAC` when `outputBufferDacTime`
-    advances by more than half a block away from the block's duration, `GAP` with the milliseconds
-    of zeros played for a short ring, `UNDERFLOW` for an output underflow and `OVERRUN` for a frame
-    dropped because `frames` is full; `CLOCKS` carries the milliseconds between the clocks of two
-    separate streams and comes from `TwoStreamChild`. An input flag, a `LATE` and a `DAC` each call
+    `cue` is a ring of one byte per played sample, non-zero in a block that holds a cue; the
+    canceller receives a zero reference for such a block and the frame records carry it. `callback`
+    has the signature of a `sounddevice.Stream` callback at 24 kHz, one channel each way. It fills
+    `outdata` from `play`, with zeros where the ring is short, resamples the microphone block and
+    the played block to 16 kHz with two identical `soxr` streams, runs the canceller that `echo`
+    returns for the played block on whole 10 ms frames and writes one `FRAME_RECORD` per frame to
+    `frames`: the microphone, the reference, the cleaned samples, the wall-clock time of the frame's
+    first sample (the callback's `inputBufferAdcTime` moved onto the wall clock by `wall() -
+    currentTime`, with the resampler's held-back samples added to the sample index), the running
+    dropout count and the input flags. Input overflow, input underflow and output underflow count as
+    dropouts. `anomalies` receives `ANOMALY_RECORD`s: `LATE` when the interval since the previous
+    callback exceeds two block durations (by `clock`), `DAC` when `outputBufferDacTime` advances by
+    more than half a block away from the block's duration, `GAP` with the milliseconds of zeros
+    played for a short ring, `UNDERFLOW` for an output underflow and `OVERRUN` for a frame dropped
+    because `frames` is full; `CLOCKS` carries the milliseconds between the clocks of two separate
+    streams and comes from `TwoStreamChild`. An input flag, a `LATE` and a `DAC` each call
     `echo.mark()` and write an `IN_LATENCY` anomaly with `(currentTime - inputBufferAdcTime)` and an
     `OUT_LATENCY` anomaly with `(outputBufferDacTime - currentTime)`, in milliseconds (NaN when a
     time is missing); the first callback writes the pair too. `swapped` writes a `SWAP` anomaly; it
@@ -56,6 +58,7 @@ class DuplexChild:
         play: SampleRing,
         frames: SampleRing,
         anomalies: SampleRing,
+        cue: SampleRing,
         echo: EchoReset,
         tick: Callable[[], None],
         wall: Callable[[], float] = time.time,
@@ -64,6 +67,7 @@ class DuplexChild:
         self._play = play
         self._frames = frames
         self._anomalies = anomalies
+        self._cue = cue
         self._echo = echo
         self._tick = tick
         self._wall = wall
@@ -111,6 +115,8 @@ class DuplexChild:
         first = self._resampled + round(self._near.delay())
         near16 = self._near.resample_chunk(indata[:, 0].astype(np.float32))
         far16 = self._far.resample_chunk(outdata[:, 0].copy())
+        if self._cued(frames):
+            far16 = np.zeros_like(far16)
         self._markers.append((first, _adc_wall(time_info, frames, self._wall())))
         self._resampled += len(near16)
         self._pending_near = np.concatenate((self._pending_near, near16))
@@ -124,6 +130,11 @@ class DuplexChild:
             self._pending_near = self._pending_near[whole:]
             self._pending_far = self._pending_far[whole:]
         self._tick()
+
+    def _cued(self, frames: int) -> bool:
+        flags = np.zeros(frames, np.uint8)
+        self._cue.read_into(flags)
+        return bool(flags.any())
 
     def _write_frame(self, start: int, clean: np.ndarray, flags: int) -> None:
         span = slice(start, start + FRAME)

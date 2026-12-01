@@ -8152,3 +8152,20 @@ generated sentences in every training fold) the punctuation rule reached F1 0.71
 sentences and 0.92 on all, the embedding head alone 0.87 and 0.95, and the shipped head 0.92
 (precision 0.90, recall 0.93) and 0.97. One judgement costs 9 to 25 ms on an M1 Pro on the
 embedder Jarvis already loads (research/notes/name_classifier.md).
+
+## D-543 The cue never trains the echo canceller
+
+**Status:** accepted, 2026-12-01.
+
+**Decision:** the reference the canceller receives for a block that holds a cue sample.
+
+**Chosen option:** `AudioPlayer` reports through the callback's `time_info.cue` that a block holds
+cue samples; `DuplexAudio._pump` writes one flag byte per played sample to a fourth shared ring,
+`cue`; `DuplexChild` and `TwoStreamChild` read it and hand the canceller a zero reference for a
+flagged block while the speaker plays the cue. The cue's echo stays in the cleaned audio, and its
+VAD peak is 0.29 against `vad_start` 0.7.
+
+**Why:** the cue is a pure tone; an AEC3 that adapts to it opens the next reply with a poorly
+fitted filter. Replay of the day's echo dumps: the first span after a cue removed 4.2 dB live and
+removes 41 dB with the cue kept out of the reference; the median over all 99 dumps is unchanged or
+better. Undoing the change is a git revert.

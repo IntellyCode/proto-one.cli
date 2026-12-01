@@ -35,11 +35,13 @@ class Rings:
         self.play = SampleRing.create(play_capacity, np.float32)
         self.frames = SampleRing.create(64, FRAME_RECORD)
         self.anomalies = SampleRing.create(64, ANOMALY_RECORD)
+        self.cue = SampleRing.create(play_capacity, np.uint8)
         self.echo = EchoReset(lambda: EchoCanceller(False, True), ECHO_RATE, self._swapped)
         self.child = TwoStreamChild(
             self.play,
             self.frames,
             self.anomalies,
+            self.cue,
             self.echo,
             lambda: None,
             wall=lambda: wall,
@@ -63,7 +65,7 @@ class Rings:
 
     def close(self):
         """Removes the rings."""
-        for ring in (self.play, self.frames, self.anomalies):
+        for ring in (self.play, self.frames, self.anomalies, self.cue):
             ring.unlink()
             ring.close()
 

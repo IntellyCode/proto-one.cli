@@ -30,12 +30,14 @@ class Rings:
         self.play = SampleRing.create(24_000, np.float32)
         self.frames = SampleRing.create(512, FRAME_RECORD)
         self.anomalies = SampleRing.create(64, ANOMALY_RECORD)
+        self.cue = SampleRing.create(24_000, np.uint8)
         self.ticks = 0
         self.echo = EchoReset(lambda: EchoCanceller(False, True), PLAY_RATE, self._swapped)
         self.child = DuplexChild(
             self.play,
             self.frames,
             self.anomalies,
+            self.cue,
             self.echo,
             self._tick,
             wall=lambda: 100.0 + self.now,
@@ -60,7 +62,7 @@ class Rings:
 
     def close(self):
         """Removes the rings."""
-        for ring in (self.play, self.frames, self.anomalies):
+        for ring in (self.play, self.frames, self.anomalies, self.cue):
             ring.unlink()
             ring.close()
 
@@ -82,6 +84,18 @@ def test_a_played_block_reaches_the_output_and_the_frame_reference(rings: Rings)
     assert len(records) > 0
     assert records["far"].any()
     assert rings.ticks == 20
+
+
+def test_a_cue_block_reaches_the_canceller_with_a_zero_far_signal(rings: Rings):
+    played = np.full(4 * BLOCK, 0.3, np.float32)
+    rings.play.write(played)
+    rings.cue.write(np.ones(4 * BLOCK, np.uint8))
+    silence = np.zeros((BLOCK, 1), np.float32)
+    out = [rings.call(silence)[:, 0] for _ in range(4)]
+    assert np.array_equal(np.concatenate(out), played)
+    records = rings.frames.read(512)
+    assert len(records) > 0
+    assert not records["far"].any()
 
 
 def test_a_short_play_ring_plays_zeros_and_records_a_gap(rings: Rings):

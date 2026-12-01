@@ -57,6 +57,7 @@ class TwoStreamChild:
         play: SampleRing,
         frames: SampleRing,
         anomalies: SampleRing,
+        cue: SampleRing,
         echo: EchoReset,
         tick: Callable[[], None],
         wall: Callable[[], float] = time.time,
@@ -65,6 +66,7 @@ class TwoStreamChild:
         self._play = play
         self._frames = frames
         self._anomalies = anomalies
+        self._cue = cue
         self._echo = echo
         self._tick = tick
         self._wall = wall
@@ -97,7 +99,10 @@ class TwoStreamChild:
         if getattr(status, "output_underflow", False):
             self._play_dropouts += 1
             self._anomaly(UNDERFLOW, 0.0)
-        self._reference.write(outdata[:, 0].copy(), _dac_time(time_info))
+        flags = np.zeros(frames, np.uint8)
+        self._cue.read_into(flags)
+        played = np.zeros(frames, np.float32) if flags.any() else outdata[:, 0].copy()
+        self._reference.write(played, _dac_time(time_info))
         self._tick()
 
     def hear_callback(self, indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
