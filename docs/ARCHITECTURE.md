@@ -1457,7 +1457,7 @@ Workers receive "## Where I live" too.
 Reads: personality, memory, gists, task records, the lexicon's active terms, human state when a
 camera runs. Writes: `turns.injected_ids` (through the controller), `note` markers and lexicon
 corrections (through the tools), SDK runs (through the gateway), session and task prompt files
-under `data/run/`. Latency `[measured]` (WP25 text smoke and fake-voice runs, research/PROGRESS.md):
+under `data/run/`. Latency `[measured]` (WP25 text smoke and fake-voice runs):
 first sound 3.38 to 14.84 s after commit in the text harness; the responder's first complete
 sentence sets it in that harness.
 

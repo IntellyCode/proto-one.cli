@@ -4,11 +4,11 @@ This file is the map for a Claude session that continues Jarvis from the reposit
 names where things live, how a turn moves through the code, the contracts between components and
 the conventions the code follows. `CLAUDE.md` holds the rules of the project and how it is
 developed; `docs/ARCHITECTURE.md` holds every contract in detail; `docs/DECISIONS.md` holds the
-choices by id (D-001 to D-479); `research/PROGRESS.md` ends with where work stands. The lean
+choices by id (D-001 to D-479); `.claude/memory/` states where work stands. The lean
 Jarvis is the cut of D-477; the full design lives at the tag `full-jarvis-2026-11-26`.
 
 Read in this order: `CLAUDE.md`, `.claude/memory/MEMORY.md` and its files, the last section of
-`research/PROGRESS.md`, this file, then the ARCHITECTURE section of the package you touch.
+`.claude/memory/MEMORY.md`, this file, then the ARCHITECTURE section of the package you touch.
 
 ## 1. Package map
 
@@ -496,7 +496,7 @@ From `src/jarvis/sdk/claude_gateway.py`:
 The lean Jarvis (D-477 to D-479, `plans/lean.md` package P1) is one System 1 session that listens,
 speaks, acts through the Mac tools behind `ToolSearch` and hands long work to Claude Code subagents;
 the full design lives at the tag `full-jarvis-2026-11-26`. The last section of
-`research/PROGRESS.md` states the current step, and `docs/BACKLOG.md` lists every idea waiting for
+`.claude/memory/` states the current step, and `docs/BACKLOG.md` lists every idea waiting for
 a later round.
 
 ## Developer tools
