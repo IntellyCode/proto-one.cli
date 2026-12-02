@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from pathlib import Path
 
 from jarvis.app.claude_md_section import ClaudeMdSection
@@ -18,13 +18,10 @@ class Initializer:
     <path> so your Claude Code sessions know Jarvis can message them?" and returns whether to add
     it, and a `consent` of None skips the section and names the flag `--claude-md-section`.
     `run` performs the remaining steps in order and returns one line per step: it creates the
-    missing folders of `DataFolder`; backs up the database and memory files of an earlier Jarvis
-    into `data/backups/pre-lean-<stamp>/` once; reports the owner's name stored in that database;
-    writes `MEMORY.md` from the old database through `seed`, a coroutine function that returns
-    whether the file was written, when the file is absent; lists the models missing for the
-    configuration, the bundled plugin at `plugin` when a skill or the manifest is missing, and the
-    macOS permissions `permissions` reports as not granted; and names the next command. The last two
-    lines say whether anything changed. `step` names the step in progress.
+    missing folders of `DataFolder`; lists the models missing for the configuration, the bundled
+    plugin at `plugin` when a skill or the manifest is missing, and the macOS permissions
+    `permissions` reports as not granted; and names the next command. The last two lines say
+    whether anything changed. `step` names the step in progress.
     """
 
     def __init__(
@@ -33,13 +30,11 @@ class Initializer:
         claude_md: Path,
         plugin: Path,
         permissions: MacPermissions,
-        seed: Callable[[], Awaitable[bool]],
     ) -> None:
         self._config = config
         self._claude_md = claude_md
         self._plugin = plugin
         self._permissions = permissions
-        self._seed = seed
         self._data = DataFolder(config)
         self._fetcher = ModelFetcher(config)
         self._changed = False
@@ -65,9 +60,7 @@ class Initializer:
 
     async def run(self) -> list[str]:
         """Runs every step after the CLAUDE.md step and returns what each did."""
-        lines = [self._folders(), *self._backup(), self._owner()]
-        self.step = "the memory file MEMORY.md"
-        lines.append(await self._memory())
+        lines = [self._folders()]
         self.step = "the checks"
         missing = [name for name in self._fetcher.required() if not self._fetcher.present(name)]
         lines += [self._models(missing), self._skills(), self._macos()]
@@ -86,37 +79,6 @@ class Initializer:
             return "Folders present: data, backups, memory and the owner's plugin"
         self._changed = True
         return "Created " + ", ".join(str(folder) for folder in created)
-
-    def _backup(self) -> list[str]:
-        self.step = "the backup of the earlier database"
-        if self._data.backup_pending():
-            self._changed = True
-            return [f"Backed up the database and memory files to {self._data.backup()}"]
-        if self._data.backups():
-            return [f"Backup present at {self._data.backups()[0]}"]
-        return ["No earlier database; nothing to back up"]
-
-    def _owner(self) -> str:
-        self.step = "the owner's name"
-        if not self._data.has_database():
-            return "No stored name; tell Jarvis your name and he keeps it"
-        name = self._data.owner_name()
-        if name is None:
-            return "The database holds no owner's name; Jarvis asks for it at the first start"
-        return f"The database keeps the owner's name, {name}"
-
-    async def _memory(self) -> str:
-        memory = self._config.paths.data_dir / "memory" / "MEMORY.md"
-        if not self._data.seed_pending():
-            return (
-                f"{memory} present; left as it is"
-                if memory.is_file()
-                else "No earlier database; no memory to seed"
-            )
-        if await self._seed():
-            self._changed = True
-            return f"Wrote {memory} from the old memories in the database"
-        return "The memory seed failed; run `uv run jarvis memory-seed` once Claude is logged in"
 
     def _models(self, missing: list[str]) -> str:
         if not missing:

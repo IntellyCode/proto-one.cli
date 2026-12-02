@@ -59,11 +59,9 @@ default; to change it, see
 ### Upgrading from the earlier Jarvis
 
 In the clone, pull `main`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis
-fetch-models` and `uv run jarvis`. With a database from the earlier Jarvis in `data/`, `init`
-copies the database and the memory files to `data/backups/pre-lean-<date>-<time>/` first, keeps the
-name stored in the database, and writes `data/memory/MEMORY.md` from the old memories when that
-file is missing. An existing `MEMORY.md` stays as it is. Jarvis starts without `init` too and
-prints one line naming `jarvis init` while a step is pending.
+fetch-models` and `uv run jarvis`. `init` creates the data folders, offers the CLAUDE.md
+section and reports the permissions, the models and the plugin. Jarvis starts without `init` too
+and prints one line naming `jarvis init` while a step is pending.
 
 Every command runs from the `jarvis` folder. Say hello: every voice he hears is the owner's,
 yours. Press Ctrl-D, or say "Jarvis, shut down", to close him.

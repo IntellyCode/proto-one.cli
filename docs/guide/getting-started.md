@@ -40,15 +40,7 @@ elsewhere; a different program already at that path stays untouched and the comm
 2. It creates the folders Jarvis keeps: `data/`, `data/backups/`, `data/memory/` and your skills
    plugin `data/plugin/` with `skills/` and a manifest named `owner`
    (`skills.owner_plugin_dir`, which `--data-dir` moves along with the data folder).
-3. With a database from an earlier Jarvis in `data/`, it copies the database and the memory files
-   to `data/backups/pre-lean-<YYYYMMDD-HHMMSS>/`, once, and reports the owner's name stored in the
-   database; Jarvis keeps that name.
-4. It checks the character preset that `personality.preset` names in `config/jarvis.yaml`
-   (`jarvis` by default), `config/presets/jarvis.md`. Edits to his character go into that preset
-   file; Jarvis reads it at each session.
-5. With a database from an earlier Jarvis and no `data/memory/MEMORY.md`, it writes that file from
-   the old memories through one Claude call. An existing `MEMORY.md` stays as it is.
-6. It lists the missing models, checks the bundled skills in `plugin/` and lists the macOS
+3. It lists the missing models, checks the bundled skills in `plugin/` and lists the macOS
    permissions the terminal still lacks for the features switched on in `config/local.yaml`
    (see [section 4](#4-the-macos-permission-prompts)).
 
@@ -57,16 +49,19 @@ fetch-models`, then `uv run jarvis`." while models are missing, or "Next: run `u
 once they are present. A second run changes nothing.
 
 `uv run jarvis init --data-dir PATH` runs every step against the data folder `PATH`, the same
-option `jarvis` takes. Jarvis starts without `init` aswell; while a folder, backup or memory step is pending he prints one line naming `jarvis init` and
-starts. A missing preset file stops the start with a pointer to `personality.preset`. A fresh install without an
-earlier database writes a small `data/memory/MEMORY.md` at its first start, from what Jarvis
-learns in the conversation.
+option `jarvis` takes. Jarvis also starts without `init`: while a folder step is pending he prints
+one line naming `jarvis init` and starts.
+
+Jarvis's character and his default preferences come from the preset that `personality.preset`
+names in `config/jarvis.yaml` (`jarvis` by default): `config/presets/jarvis.md` and
+`config/presets/jarvis.preferences.md`, read at each session. A missing preset file stops the
+start with a pointer to `personality.preset`. A fresh install writes a small
+`data/memory/MEMORY.md` at its first start, from what Jarvis learns in the conversation.
 
 ### Upgrading from the earlier Jarvis
 
 Pull `main` in the clone, then run `uv sync`, `uv run jarvis init`, `uv run jarvis fetch-models`
-and `uv run jarvis`. Your `data/` folder stays in place: step 3 backs it up, step 5 builds
-`MEMORY.md` from the old memories, and your name and conversations stay in the database. Skills
+and `uv run jarvis`. Your `data/` folder stays in place, and your name and conversations stay in the database. Skills
 Jarvis learns go to `data/plugin/skills/`; the two skills the memory pass reads,
 `landau-thinking` and `skill-template`, come with Jarvis in the built-in `plugin/`. To keep
 using your own skills folder, set `skills.owner_plugin_dir` to its plugin root (a folder holding

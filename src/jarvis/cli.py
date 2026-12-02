@@ -18,16 +18,8 @@ from jarvis.app.log_setup import LogSetup
 from jarvis.app.mac_permissions import MacPermissions
 from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
-from jarvis.brain.memory_seed import MemorySeed
-from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PathsConfig
-from jarvis.memory import MemoryStore
-from jarvis.memory.embedder import Embedder
-from jarvis.memory.memory_folder import MemoryFolder
-from jarvis.personality.owner_name import OwnerName
-from jarvis.personality.prompt_library import PromptLibrary
-from jarvis.sdk import ClaudeGateway
 from jarvis.skills.skills import BUNDLED_PLUGIN
 
 PROJECT = Path(__file__).parents[2]
@@ -43,8 +35,6 @@ def main(argv: list[str] | None = None) -> int:
     each model's state and folder and downloads nothing,
     `jarvis install-command [--path FILE]` writes the launcher of `CommandInstaller` (default
     `~/.local/bin/jarvis`) and exits 1 when another program holds that path,
-    `jarvis memory-seed` writes `data/memory/MEMORY.md` from the old memories in the database
-    when the file is absent, and exits 1 when it exists or the seed fails, and
     `jarvis init [--claude-md PATH] [--claude-md-section] [--data-dir PATH]` offers
     to add the Jarvis section to `PATH` (default `~/.claude/CLAUDE.md`): it asks `[y/N]` on a
     terminal, adds it without asking under `--claude-md-section`, and a run without a terminal
@@ -83,7 +73,6 @@ def main(argv: list[str] | None = None) -> int:
             path,
             BUNDLED_PLUGIN,
             MacPermissions(config),
-            lambda: _seed_for_init(config),
         )
         try:
             print(initializer.claude_md(_consent(args.claude_md_section)))
@@ -119,8 +108,6 @@ def main(argv: list[str] | None = None) -> int:
         fetcher = ModelFetcher(config)
         fetcher.fetch(args.names or fetcher.required())
         return 0
-    if args.command == "memory-seed":
-        return asyncio.run(_memory_seed(config))
     if pending := DataFolder(config).pending():
         print(f"jarvis: init steps pending ({', '.join(pending)}); run `uv run jarvis init`")
     app = JarvisApp(config, mode)
@@ -148,60 +135,6 @@ def _ask(question: str) -> bool:
         return False
 
 
-async def _seed_for_init(config: JarvisConfig) -> bool:
-    _log_to(config)
-    return await _write_seed(config)
-
-
-async def _memory_seed(config: JarvisConfig) -> int:
-    if not await _write_seed(config):
-        print("jarvis: the memory file exists or the seed failed; see the log", file=sys.stderr)
-        return 1
-    print(f"jarvis: wrote {config.paths.data_dir / 'memory' / 'MEMORY.md'}")
-    return 0
-
-
-async def _write_seed(config: JarvisConfig) -> bool:
-    paths = config.paths
-    bus = EventBus(asyncio.get_running_loop())
-    memory = MemoryStore(config, bus, Embedder(config.memory.embed_model, paths.models_dir))
-    await memory.open()
-    try:
-        owner = OwnerName(memory.persons)
-        await owner.load()
-        prompts = PromptLibrary(
-            paths.config_dir / "prompts", paths.data_dir / "run", owner, config.listen.name
-        )
-        gateway = ClaudeGateway(
-            config.claude,
-            config.budget,
-            memory.runs,
-            bus,
-            config.usage,
-            memory.kv,
-            owner,
-            prompts.file("usage_probe"),
-            paths.data_dir / "run" / "probe",
-        )
-        folder = MemoryFolder(
-            paths.data_dir / "memory", config.owner_skills_dir, config.memory_file.max_chars
-        )
-        seed = MemorySeed(
-            gateway,
-            prompts,
-            memory.turns,
-            memory.kv,
-            folder,
-            config.memory_file,
-            owner,
-            config.listen.name,
-            paths.data_dir / "jarvis.db",
-        )
-        return await seed.run()
-    finally:
-        await memory.close()
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="jarvis", description="A local voice assistant for your Mac."
@@ -223,7 +156,6 @@ def _parser() -> argparse.ArgumentParser:
     fetch.add_argument(
         "names", nargs="*", choices=MODEL_NAMES, help="models to fetch; the default set if none"
     )
-    commands.add_parser("memory-seed", help="write the first memory file from the old memories")
     install = commands.add_parser(
         "install-command", help="write a `jarvis` launcher that starts this install from any folder"
     )

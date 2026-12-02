@@ -8252,8 +8252,16 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 **Status:** accepted, 2026-12-02.
 
-**Decision:** a character preset is a name in `config/jarvis.yaml` under `personality.preset`, `jarvis` by default. The two files of the preset load directly from `config/presets/`: `<preset>.md` holds the character, its front matter the aliases of the assistant's name and its body the essay below the title line; `<preset>.preferences.md` holds the default standing preferences. `jarvis init` writes no file from the preset; its steps are the folders, the backup, the owner's name, `MEMORY.md`, the models, the bundled plugin and the macOS permissions. Code reads the preset from `config/presets/` only, and Preflight checks that the preset file exists.
+**Decision:** a character preset is a name in `config/jarvis.yaml` under `personality.preset`, `jarvis` by default. The two files of the preset load directly from `config/presets/`: `<preset>.md` holds the character, its front matter the aliases of the assistant's name and its body the essay below the title line; `<preset>.preferences.md` holds the default standing preferences. `jarvis init` writes no file from the preset; its steps are the folders, the models, the bundled plugin and the macOS permissions. Code reads the preset from `config/presets/` only, and Preflight checks that the preset file exists.
 
 **Chosen option:** `preset_path(config_dir, preset)` and `default_preferences_path(config_dir, preset)` in `personality/preset.py` return the two files. `CoreCharacter` reads the preset file on each call through `Preset`, which parses the front matter and returns the essay. `MergedMemory` receives the preferences path from the caller.
 
 **Why:** the essay has one source, so an edit to the preset reaches the next session without a copy step, and the name in config selects the character and its preferences together.
+
+## D-549 `jarvis init` holds the folders, the section and the checks
+
+**Status:** accepted, 2026-12-02.
+
+**Decision:** `jarvis init` creates the data folders, offers the CLAUDE.md section, and reports the models, the bundled plugin and the macOS permissions. `DataFolder` holds the folder list, the manifest and `pending`. The `memory-seed` command is gone; the Brain's first start writes a missing `MEMORY.md` through `MemorySeed`.
+
+**Why:** the one-time backup into `data/backups/pre-lean-<stamp>/` and the memory seed from the old database belonged to the move from the full Jarvis; that move is complete.

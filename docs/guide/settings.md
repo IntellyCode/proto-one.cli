@@ -201,7 +201,6 @@ beside it.
 | `uv run jarvis --data-dir /Users/your-name/jarvis-data` | keeps his database and logs in that folder |
 | `uv run jarvis fetch-models` | downloads the models again, keeping what is there |
 | `uv run jarvis fetch-models --list` | prints each model's state, folder and source; downloads nothing |
-| `uv run jarvis memory-seed` | writes `data/memory/MEMORY.md` from the old memories in the database; exits 1 when the file exists |
 | `uv run jarvis init --data-dir PATH` | runs the first-install steps against the data folder `PATH` |
 
 Ctrl-D or Ctrl-C closes Jarvis.

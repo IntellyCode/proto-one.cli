@@ -306,8 +306,7 @@ recorded when you say "from now on", "always" or "I prefer", or when it recurs),
 standing, or merge with their neighbours), Mistakes (corrections outside every skill, each with
 its context), and Proposed rules (skill rules waiting for your confirmation). A request for the moment ends with its
 conversation, and Jarvis acts first unless a standing preference says otherwise. The first start
-without the file writes it from his old memories; `uv run jarvis memory-seed` does the same on
-demand.
+without the file writes it from his old memories.
 
 The manner of speech lives in the Standing preferences section as well.
 `config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads
