@@ -79,6 +79,11 @@ L2. **Memory that holds for years (study first).** A memory system robust to the
     every memory kind, research/notes/memory_v2.md, a tension ledger of contradictions and changes
     of mind, how a preference about how Jarvis speaks reaches the voice at once, and skill files
     beside memory for learned procedures.
+L8. **Progress keeper (Denis, 2026-12-02).** An agent of the self-improvement loop that does no
+    work, research or reading of its own: it holds the history of decisions, with when and why
+    each was made, keeps docs/DECISIONS.md loaded up to a standing depth, and places the relevant
+    history beside every finding the other agents produce. Code puts that history in front of each
+    step of the loop, so a finding is always read against the decision behind it.
 L3. **Curiosity agenda.** The heartbeat keeps open questions from its findings and conversations,
     pursues the most promising one each tick, writes a note, and opens new questions; a daily
     journal holds its reflections.
