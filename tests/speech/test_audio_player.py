@@ -169,8 +169,8 @@ def test_logs_clause_start_and_end_with_the_utterance_id():
         pull(stream, BLOCK)
     finally:
         logger.remove(sink)
-    assert "Clause u-0 of utterance u started" in messages
-    assert "Clause u-0 of utterance u ended" in messages
+    assert "Clause started: clause=u-0 utt=u" in messages
+    assert "Clause ended: clause=u-0 utt=u" in messages
 
 
 def test_a_clause_waits_for_its_lead():

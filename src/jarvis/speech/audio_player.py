@@ -179,6 +179,15 @@ class AudioPlayer:
                     index -= 1
                 self._sealed.add(clause_id)
                 queue.append((clause_id, None))
+            logger.debug(
+                "Samples enqueued: clause={} utt={} lane={} samples={} final={} depth={}",
+                clause_id,
+                utterance_id,
+                lane,
+                len(samples),
+                final,
+                len(self._lanes[lane]),
+            )
 
     def stop(self) -> dict[str, ClauseState]:
         """Empties both lanes and returns the state of each tracked clause at that instant.
@@ -240,7 +249,7 @@ class AudioPlayer:
     def _deliver(self, notices: list[Notice]):
         for kind, clause_id, utterance_id, ts, seconds in notices:
             if kind == "start":
-                logger.info("Clause {} of utterance {} started", clause_id, utterance_id)
+                logger.debug("Clause started: clause={} utt={}", clause_id, utterance_id)
                 self._bus.publish(
                     ClauseStarted(
                         ts=ts,
@@ -251,10 +260,10 @@ class AudioPlayer:
                     )
                 )
             elif kind == "end":
-                logger.info("Clause {} of utterance {} ended", clause_id, utterance_id)
+                logger.debug("Clause ended: clause={} utt={}", clause_id, utterance_id)
             else:
                 playing = kind == "playing"
-                logger.info("Playback {} for utterance {}", kind, utterance_id)
+                logger.debug("Playback changed: state={} utt={}", kind, utterance_id)
                 self._bus.publish(
                     PlaybackChanged(ts=ts, playing=playing, utterance_id=utterance_id)
                 )

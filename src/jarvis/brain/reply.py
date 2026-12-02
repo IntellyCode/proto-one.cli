@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from jarvis.audio.sentence_count import count_sentences, ends_in_stop
 from jarvis.brain.exchange import Exchange
 from jarvis.contracts import AnswerUnit, Heard
+from jarvis.ids import new_id
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.answer_queue import drop_answer_units
 
@@ -50,7 +51,8 @@ class Reply:
     latest piece the reply carries, `audio_end_ts` the time of the last audio sample the pieces
     cover, and `conversation_id` the conversation the reply was started in.
 
-    `exchange` holds the lines of the reply. `queue` holds the events, then the end marker.
+    `gen` is the generation's id, a `G-` identifier. `exchange` holds the lines of the reply.
+    `queue` holds the events, then the end marker.
     `released` holds the texts of the units a release yielded. `riders` are the items the
     reply's first query takes, `streaming` marks a query sent to the session, `reached`
     marks its first stream event, `task` is the reply's run, and `consuming` marks a release in
@@ -78,6 +80,7 @@ class Reply:
         utterance_id: str | None = None,
         audio_end_ts: float = 0.0,
     ):
+        self.gen = new_id("G")
         self.exchange = exchange
         self.conversation_id = conversation_id
         self.state: ReplyState = state

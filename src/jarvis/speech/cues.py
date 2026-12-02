@@ -71,7 +71,7 @@ class Cues:
         self._sound(self.on, "on")
 
     def _sound(self, samples: np.ndarray, name: str):
-        logger.info("Cue {} plays", name)
+        logger.debug("Cue plays: cue={}", name)
         try:
             self._play(samples)
         except Exception as error:

@@ -181,7 +181,11 @@ class MutedNameSearch:
         ]
         if self._silences.start is not None and self._silences.start < new_start:
             self._silences.start = new_start
-        logger.info("Muted segment rolls over after {:.0f} s", self._window_s)
+        logger.debug(
+            "Muted segment rolls over: window_s={:.0f} utterance={}",
+            self._window_s,
+            self._utterance_id,
+        )
 
     def _hear_batch(self):
         if self._batch is None or not self._batch[1].done():

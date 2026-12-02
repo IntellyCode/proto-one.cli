@@ -2,6 +2,7 @@ from jarvis.config import JarvisConfig
 from jarvis.memory import MemoryStore
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.owner_name import OwnerName
+from jarvis.personality.preset import preset_path
 from jarvis.personality.time_sense import TimeSense
 
 
@@ -14,6 +15,8 @@ class Personality:
 
     def __init__(self, config: JarvisConfig, memory: MemoryStore, owner: OwnerName) -> None:
         self.core = CoreCharacter(
-            config.paths.config_dir / "personality" / "core.md", owner, config.listen.name
+            preset_path(config.paths.config_dir, config.personality.preset),
+            owner,
+            config.listen.name,
         )
         self.time = TimeSense(memory.turns, memory.conversations, config.time.timezone, owner)

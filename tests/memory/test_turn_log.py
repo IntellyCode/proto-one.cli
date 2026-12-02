@@ -117,6 +117,17 @@ async def test_after_returns_the_latest_kept_turns_of_every_speaker_in_start_ord
     assert [t.turn_id for t in await log.after(1_000.0, 2)] == ["T-4", "T-5"]
 
 
+async def test_earliest_after_returns_the_first_kept_turns_in_start_order(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "early", speaker="user"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "voice", speaker="user"))
+    await log.append(turn("T-3", "C-1", 1_002.0, "secret", speaker="user", off_record=True))
+    await log.append(turn("T-4", "C-1", 1_003.0, "reply", speaker="assistant"))
+    await log.append(turn("T-5", "C-1", 1_004.0, "typed", speaker="user", channel="text"))
+    assert [t.turn_id for t in await log.earliest_after(1_000.0, 10)] == ["T-2", "T-4", "T-5"]
+    assert [t.turn_id for t in await log.earliest_after(1_000.0, 2)] == ["T-2", "T-4"]
+    assert [t.turn_id for t in await log.earliest_after(1_003.0, 2)] == ["T-5"]
+
+
 async def test_last_user_turn(log: TurnLog):
     assert await log.last_user_turn() is None
     await log.append(turn("T-1", "C-1", 1_000.0, "question", speaker="user"))

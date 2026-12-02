@@ -12,7 +12,7 @@ class VadHysteresis:
     `start_threshold`; `stop` fires after two consecutive frames below `stop_threshold`.
     `edge_ts` holds the time of the first frame of the run that fired the latest edge. While
     silent, frames at or above `stop_threshold` form a candidate; the highest probability of the
-    candidate is logged at INFO when the start edge opens it and when it ends without opening.
+    candidate is logged at DEBUG when the start edge opens it and when it ends without opening.
     """
 
     def __init__(self, start_threshold: float, stop_threshold: float):
@@ -41,19 +41,26 @@ class VadHysteresis:
         self.speaking = not self.speaking
         self.edge_ts = self._run_ts
         if self.speaking:
-            logger.info(
+            self._opened_ts = self._run_ts
+            logger.debug(
                 "VAD onset opened: peak={:.2f} start_threshold={:.2f}",
                 self._peak,
                 self.start_threshold,
             )
             self._peak = 0.0
+        else:
+            logger.debug(
+                "VAD stop edge: speech_s={:.2f} vad_stop={:.2f}",
+                self._run_ts - self._opened_ts,
+                self.stop_threshold,
+            )
         return "start" if self.speaking else "stop"
 
     def _track_candidate(self, prob: float):
         if prob >= self.stop_threshold:
             self._peak = max(self._peak, prob)
         elif self._peak > 0.0:
-            logger.info(
+            logger.debug(
                 "VAD onset abandoned: peak={:.2f} start_threshold={:.2f}",
                 self._peak,
                 self.start_threshold,
@@ -65,4 +72,5 @@ class VadHysteresis:
         self.speaking = False
         self._run = 0
         self._run_ts = 0.0
+        self._opened_ts = 0.0
         self._peak = 0.0

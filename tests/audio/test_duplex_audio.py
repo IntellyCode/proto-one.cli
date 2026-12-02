@@ -1,7 +1,6 @@
 import re
 import time
 from collections.abc import Callable
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -21,7 +20,6 @@ from jarvis.helpers.sample_ring import SampleRing
 BLOCK = 480
 MIC_BLOCK = 512
 DELAY = 960
-LOG = Path("unused-audio.log")
 
 
 class FakeHelper:
@@ -106,7 +104,6 @@ def audio(helpers: list[FakeHelper], blocksize: int = BLOCK, **options: Any) -> 
         blocksize,
         True,
         False,
-        LOG,
         failures.append,
         helper_factory=factory,
         stream_latency=latency,
@@ -198,7 +195,7 @@ def test_separate_streams_log_the_warning_and_the_clocks_and_remove_the_echo():
     lines: list[tuple[str, str]] = []
     sink = logger.add(
         lambda message: lines.append((message.record["level"].name, message.record["message"])),
-        level="INFO",
+        level="DEBUG",
     )
     output = speaker(duplex, player)
     mic = microphone(duplex, lambda block, frames, info, status: heard.append(block[:, 0].copy()))
@@ -264,7 +261,7 @@ def test_a_restart_resumes_playback_in_order_with_rising_stamps():
 
     stamps: list[float] = []
     lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(message.record["message"]), level="INFO")
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
     output = speaker(duplex, player)
     mic = microphone(duplex, lambda block, frames, time_info, status: stamps.append(time_info.ts))
     output.start()
@@ -295,7 +292,7 @@ def test_a_restart_resumes_playback_in_order_with_rising_stamps():
     assert (steps >= 1).all()
     assert steps.sum() - (len(steps)) <= BLOCK
     assert np.all(np.diff(stamps) > 0)
-    dropouts = [int(n) for n in re.findall(r"dropouts (-?\d+)", " ".join(lines))]
+    dropouts = [int(n) for n in re.findall(r"dropouts=(-?\d+)", " ".join(lines))]
     assert dropouts and min(dropouts) >= 0
     assert duplex._dropouts == 5
 
@@ -409,14 +406,14 @@ def test_the_play_lead_is_two_blocks_when_a_block_exceeds_the_default_lead():
 def test_a_swap_logs_its_line_at_the_first_reply_after_a_slip():
     steps = clean_steps(5) + [(0.14 + 0.02 * i, 1.14 + 0.02 * i) for i in range(5)]
     steps += clean_steps(100, start=10)
-    messages, _ = timing_run(steps, level="INFO", speaking=lambda n: n < 3 or n >= 95)
+    messages, _ = timing_run(steps, level="DEBUG", speaking=lambda n: n < 3 or n >= 95)
     swaps = [m for m in messages if m.startswith("Echo canceller renewed")]
     assert swaps == ["Echo canceller renewed at the start of a reply after an audio slip"]
 
 
 def test_latency_records_within_a_second_log_one_line():
     steps = clean_steps(5) + [(0.14 + 0.02 * i, 1.14 + 0.02 * i) for i in range(5)]
-    messages, _ = timing_run(steps, level="INFO")
+    messages, _ = timing_run(steps, level="DEBUG")
     lines = [m for m in messages if m.startswith("Audio latency")]
     assert len(lines) == 1
     assert lines[0].startswith("Audio latency: input ")

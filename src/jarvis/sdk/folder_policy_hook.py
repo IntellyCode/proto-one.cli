@@ -87,6 +87,7 @@ class FolderPolicyHook:
         for target in targets:
             if not self._inside(target, roots):
                 return self._deny_call(tool_name, target, reason)
+        logger.debug("Allowed: tool={} targets={!r}", tool_name, targets)
         return {}
 
     @staticmethod
@@ -131,7 +132,7 @@ class FolderPolicyHook:
 
     @staticmethod
     def _deny_call(tool_name: str, target: str, reason: str) -> dict:
-        logger.info("Denied {} on {}: {}", tool_name, target, reason)
+        logger.debug("Denied: tool={} target={!r} reason={!r}", tool_name, target, reason)
         return {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

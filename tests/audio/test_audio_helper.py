@@ -88,13 +88,12 @@ def spec():
         ring.close()
 
 
-def run(act: str, spec: dict, log: Path, readies: list[dict]) -> HelperProcess:
+def run(act: str, spec: dict, readies: list[dict]) -> HelperProcess:
     """Starts the audio helper with PortAudio's streams replaced as `act` says."""
     process = HelperProcess(
         "audio",
         [sys.executable, "-c", REFUSING, act],
         spec,
-        log,
         True,
         readies.append,
         lambda payload: None,
@@ -107,18 +106,18 @@ def run(act: str, spec: dict, log: Path, readies: list[dict]) -> HelperProcess:
 
 def test_a_refused_duplex_stream_opens_separate_streams(spec: dict, tmp_path: Path):
     readies: list[dict] = []
-    process = run("open", spec, tmp_path / "audio.log", readies)
+    process = run("open", spec, readies)
     process.close()
     assert readies == [{"mode": "separate", "reason": "Invalid sample rate"}]
 
 
 def test_refused_separate_streams_report_failed_with_both_errors(spec: dict, tmp_path: Path):
     with pytest.raises(HelperError, match="duplex stream: .*; separate streams: "):
-        run("refuse", spec, tmp_path / "audio.log", [])
+        run("refuse", spec, [])
 
 
 def test_an_absent_device_reports_failed_with_both_errors(spec: dict, tmp_path: Path):
     with pytest.raises(
         HelperError, match="duplex stream: No input device matching 'AirPods'; separate streams: "
     ):
-        run("absent", spec, tmp_path / "audio.log", [])
+        run("absent", spec, [])

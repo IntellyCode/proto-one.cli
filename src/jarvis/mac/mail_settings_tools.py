@@ -155,9 +155,7 @@ class MailSettingsTools:
         if op in ("rule_add", "rule_edit"):
             return await self._save_rule(op, name, props, args.get("conditions"))
         if op == "rule_delete":
-            return await self._logged(
-                f"Delete the Mail rule «{name}».", lambda: self._settings.delete("rule", name)
-            )
+            return await self._logged(lambda: self._settings.delete("rule", name))
         if op == "apply_rule":
             return await self._apply_rule(name, args)
         if op == "signatures":
@@ -169,17 +167,11 @@ class MailSettingsTools:
                 await self._settings.save("signature", name, props, new=op == "signature_add")
             )
         if op == "signature_delete":
-            return await self._logged(
-                f"Delete the Mail signature «{name}».",
-                lambda: self._settings.delete("signature", name),
-            )
+            return await self._logged(lambda: self._settings.delete("signature", name))
         if op == "account":
             return await self._account(name, props)
         if op == "ldap_delete":
-            return await self._logged(
-                f"Delete the Mail LDAP server «{name}».",
-                lambda: self._settings.delete("ldap", name),
-            )
+            return await self._logged(lambda: self._settings.delete("ldap", name))
         if op == "ldap_add" or (op == "ldap" and props):
             return text(await self._settings.save("ldap", name, props, new=op == "ldap_add"))
         if op == "ldap":
@@ -209,8 +201,7 @@ class MailSettingsTools:
 
         if not _outward(rule):
             return text(await run())
-        verb = "Add" if new else "Change"
-        return await self._logged(f"{verb} the Mail rule {_rule_line(rule)}", run)
+        return await self._logged(run)
 
     async def _apply_rule(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         rule = _find(await self._settings.items("rule"), name)
@@ -223,10 +214,7 @@ class MailSettingsTools:
 
         if not _outward(rule):
             return text(await run())
-        listed = ", ".join(map(str, ids))
-        return await self._logged(
-            f"Run the Mail rule {_rule_line(rule)} on messages {listed}.", run
-        )
+        return await self._logged(run)
 
     async def _account(self, name: str, props: dict[str, Any]) -> dict[str, Any]:
         if not props:
@@ -237,11 +225,10 @@ class MailSettingsTools:
 
         if not any(key in GATED_ACCOUNT for key in props):
             return text(await run())
-        changes = "; ".join(f"{key} to {value}" for key, value in props.items())
-        return await self._logged(f"Change the Mail account {name}: {changes}.", run)
+        return await self._logged(run)
 
-    async def _logged(self, change: str, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
-        return text(await logged("settings change", change, run))
+    async def _logged(self, run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
+        return text(await logged("settings change", "", run))
 
 
 def _find(rules: list[dict[str, Any]], name: str) -> dict[str, Any]:

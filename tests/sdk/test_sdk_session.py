@@ -318,10 +318,14 @@ async def test_an_error_result_says_so():
     records = []
     sink = logger.add(records.append, level="DEBUG")
     bus = EventBus(asyncio.get_running_loop())
-    sdk = SdkSession(client, "responder", "C-1", FakeRunSink(), bus, log_chars=200)
+    sdk = SdkSession(client, "responder", "C-1", FakeRunSink(), bus)
     messages = [message async for message in sdk.ask("hi")]
     logger.remove(sink)
-    assert any("Read returned an error: missing" in record for record in records)
+    assert any(
+        "Tool result: role=responder tool=Read outcome=error took_s=" in record
+        for record in records
+    )
+    assert not any("missing" in record for record in records)
     assert messages[1] == ToolOutcome(tool_use_id="t1", text="missing", is_error=True)
 
 

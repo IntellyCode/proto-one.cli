@@ -16,8 +16,8 @@ class OsaRunner:
     with `open -g`, hidden with `-j`. `run(*command, timeout_s=...)` runs any other fixed
     command and returns stdout stripped. `timeout_s` names the limit for that call and
     defaults to the instance's `timeout_s`. A child that outlives its limit is killed and
-    `TimeoutError` raised; a cancelled call kills its child and passes the cancellation on; a
-    non-zero exit raises `OsaError` with its stderr.
+    `TimeoutError` raised with the command and its limit in seconds. A cancelled call kills its
+    child and passes the cancellation on. A non-zero exit raises `OsaError` with its stderr.
     `--` follows the script, so every argument reaches the script as argv, a leading dash
     included.
     """
@@ -66,11 +66,21 @@ class OsaRunner:
         )
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout)
-        except (TimeoutError, asyncio.CancelledError):
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise TimeoutError(f"{command[0]} ran past {timeout:g} s") from None
+        except asyncio.CancelledError:
             process.kill()
             await process.wait()
             raise
-        logger.debug("{} took {:.2f} s", command[0], time.monotonic() - started)
+        logger.debug(
+            "OsaRunner run: command={} took_s={:.2f} exit={} timeout_s={:g}",
+            command[0],
+            time.monotonic() - started,
+            process.returncode,
+            timeout,
+        )
         if process.returncode != 0:
             raise OsaError(stderr.decode().strip(), process.returncode)
         return stdout.decode().strip()

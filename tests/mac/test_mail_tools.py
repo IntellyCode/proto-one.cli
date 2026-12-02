@@ -830,8 +830,8 @@ async def test_a_reply_or_forward_body_is_pasted_into_mail_after_each_window_ope
     assert reply["content"][0]["text"].endswith("Pasted 13 characters into Mail.")
     assert forward["content"][0]["text"].endswith("Pasted 9 characters into Mail.")
     assert [line.strip() for line in lines if "Friday" in line or "Zur" in line] == []
-    assert any("Mail window opened: draft:9 of message 7" in line for line in lines)
-    assert any("draft:10 paste: Pasted 9 characters" in line for line in lines)
+    assert any("Mail window opened: id=draft:9 message=7" in line for line in lines)
+    assert any("Mail window paste: id=draft:10 chars=9" in line for line in lines)
 
 
 async def test_mail_send_of_an_open_draft_stages_its_own_read_back():
@@ -867,9 +867,8 @@ async def test_mail_redirect_stages_a_redirect_and_logs_it_without_a_body():
     finally:
         logger.remove(sink)
     assert [line.strip() for line in lines] == [
-        "Mail redirect submitted: account unknown, message 7, to bo@example.com, "
-        "subject «Quarterly plan»",
-        "Mail redirect outcome: Redirected message 7 to bo@example.com.",
+        "Mail redirect submitted: id=message:7",
+        "Mail redirect outcome: ok, id=message:7",
     ]
     assert sender.redirect_calls == [(7, "", "inbox", ["bo@example.com"])]
 

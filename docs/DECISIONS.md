@@ -1953,7 +1953,7 @@ Round 2's parallel runs read 22.66 s with two plan C context-assembler failures,
 
 **Reason:** The log records what happened; the words belong to a deliberate debugging level, and new files belong to the owner's account.
 
-**Status:** decided by the orchestrator
+**Status:** decided by the orchestrator; its level setting is superseded by D-547
 
 ## D-104 Downloads and dependencies are pinned
 
@@ -8169,3 +8169,91 @@ VAD peak is 0.29 against `vad_start` 0.7.
 fitted filter. Replay of the day's echo dumps: the first span after a cue removed 4.2 dB live and
 removes 41 dB with the cue kept out of the reference; the median over all 99 dumps is unchanged or
 better. Undoing the change is a git revert.
+
+## D-544 The always-loaded tools carry the SDK's alwaysLoad flag
+
+**Status:** accepted, 2026-12-02.
+
+**Decision:** `responder.always_loaded` names the `jarvis` tools whose schemas load with every
+System 1 session; the rest of the tools load through `ToolSearch`.
+
+**Chosen option:** `JarvisTools.server()` sets `_meta["anthropic/alwaysLoad"] = True` on the `Tool`
+objects the SDK built for the listed names. It reads them from the server's `tools/list` handler
+(`instance._request_handlers["tools/list"]`), since the SDK exposes no public route to `_meta` for
+an in-process tool. A listed name served by no tool in the run is logged at DEBUG and skipped, so
+a switch that removes a tool (`mute` without a listening port, the Safari tools with Safari off)
+leaves the shipped list valid. The shipped list is `mute`, `chime` and the 14 `safari_*` tools.
+
+**Why:** these tools load with every session, so System 1 calls them without a `ToolSearch` round
+trip. The reach pins SDK 0.2.179 in
+`tests/brain/test_jarvis_tools.py`; an SDK upgrade fails that test.
+
+## D-545 The default standing preferences are a preset file merged into memory
+
+**Status:** accepted, 2026-12-02.
+
+**Decision:** the manner lines of System 1's brief move out of `responder.md` into the Standing
+preferences of memory. The defaults live in `config/presets/jarvis.preferences.md`, one line per
+scope in the memory format (`- <scope>: <preference>`), each with its principle, reason and example.
+Each prompt reads the preset through `default_preferences_path`; the owner's line of the same scope
+follows its default and decides wherever they differ.
+
+**Chosen option:** `MergedMemory(folder, defaults_path).text()` returns MEMORY.md with its
+`## Standing preferences` section opening with one sentence that states the owner's lines refine
+the defaults. Each default line comes next, followed directly by the owner's lines of its scope;
+the owner's lines whose scope no default holds follow the defaults. A scope is the text before the
+first `: `, compared case-folded. The session prompt (`CoreLayers.memory()`) and the agents' prompt
+(`AgentPrompt`) read the merged text whole. `responder.md` keeps the mechanism of the pipeline, the
+lines, tools and acting; its closing section names the Standing preferences section as the part
+that decides how Jarvis speaks.
+
+**Why:** the owner's line sits beside the default it refines, so System 1 and the agents read the
+default and the owner's words together, and the owner's line decides where they differ. The lines
+keep their substance: the manner sentences are the same text, and `{owner}` in them reads as "he",
+because the memory text reaches the prompt unrendered.
+
+## D-546 The memory pass reads the earliest turns and the exchange summaries, and keeps wishes in a problem file
+
+**Chosen option:** `MemoryPass` reads `TurnLog.earliest_after(last_ts, max_turns)` with
+`max_turns` 2000, the earliest kept turns after `memory_pass.last_ts`, so a capped run leaves the
+rest for the next run. Each turn line is followed by the summaries of `ExchangeLog.between` stamped
+before the next turn, as `(<name>'s tools: <summary>)`. The message carries three fixed texts that
+the pass reads and builds on: `# The character` (the preset's essay through `CoreCharacter`, as
+System 1 receives it), `# The responder brief` (`responder.md` with its includes resolved and its
+`{tool_summary}` line dropped) and `# Default preferences` (the shipped preset, read through
+`default_preferences_path`). A lesson that a fixed text already states is written as a reference
+to that text by its words or its scope; a lesson that contradicts one is written as the owner's
+current preference and ends with `[Overrides: <scope or quoted words>]`. Each run logs the count
+of `[Overrides:` lines in the memory file after its write at DEBUG as `overrides=`. Standing
+preferences and mistakes take the lesson shape: scope, principle, reason, example, weight. A
+`=== problems.md` reply block appends its entries to `problems.md`, the file of capability wishes
+and shipped defects.
+
+**Why:** the earliest turns keep every capped run's span contiguous, and the default preferences
+join the message, so the pass sees the owner's lines beside the defaults and aligns scopes to them.
+`TurnLog.after` keeps the latest turns for `MemorySeed`, which seeds a memory file from the most
+recent conversation.
+
+## D-547 Logging: a health log and a debug record
+
+**Chosen option:** Jarvis writes two files in `data/logs/`, each created with mode `0o600` in a folder with mode `0o700`. `jarvis.log` is the health log at INFO. `debug.log` is the debug record at DEBUG and exists when `logging.debug` is on; `config/jarvis.yaml` ships it `false`, and the owner's `config/local.yaml` sets it `true`. `LogSetup` adds both sinks with `enqueue=True` and `diagnose=False`, and it replaces the level setting of D-103.
+
+INFO is health: a line is INFO when it answers whether Jarvis runs correctly, and it fires a few times per run or per heartbeat. The INFO calls under `src/` are fixed by `tests/test_log_levels.py`. WARNING and ERROR mark faults the owner may notice. A recurring routine condition logs at DEBUG. The `Health:` line carries the uptime, turn and reply counts, agents, resident memory, loop lag, the audio mode, the mind, the voice and the usage state, every `logging.heartbeat_min` (15) minutes.
+
+The debug record carries identifiers, counts, names, states, the thresholds with the values compared against them, timings, and each tool's name, outcome and duration. The bus writes each event as `Event: type=<class>` followed by its scalar fields and its string fields named `*_id`, `id`, `name`, `state`, `kind`, `mode`, `reason`, `role`, `label`, `phase` or `outcome`. Message bodies reach no log file: model text, tool arguments and results, memory text and conversation text are kept in the turn log, `TurnLog`. The text a log line holds is the transcript that speech recognition returns, in the audio and speech-to-text lines. Each string value is written repr-quoted.
+
+Each file rotates at `logging.file_mb` (50 MB) or when the local date changes. A rotated file takes the name `<sink>.<creation time>.log`. The raw logs `native.log` and `stalls.log` over `file_mb` get a date stamp at start. `LogRetention` runs at start and at each rotation over `data/logs/`: it deletes each file whose last write is older than `logging.keep_days` (14), then the oldest files while the folder exceeds `logging.max_total_mb` (2048). The live files `jarvis.log`, `debug.log` and `native.log` stay under the sweep. Helper stderr lines of the audio and hotkey helpers are DEBUG lines in `debug.log`, tagged `helper=` and `pid=`; `audio.log` and `hotkeys.log` age out through retention.
+
+The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per day, and 150 to 300 MB per fortnight, within the budget. The estimate is unmeasured; the first live run measures the bytes per turn.
+
+**Why:** The health log stays short enough to read in a minute. The debug record joins to the turn log and to the sessions and agents by the `run=`, `conv=`, `turn=`, `utt=`, `gen=`, `session=` and `agent=` ids and by time.
+
+## D-548 A preset is a name; its files load directly
+
+**Status:** accepted, 2026-12-02.
+
+**Decision:** a character preset is a name in `config/jarvis.yaml` under `personality.preset`, `jarvis` by default. The two files of the preset load directly from `config/presets/`: `<preset>.md` holds the character, its front matter the aliases of the assistant's name and its body the essay below the title line; `<preset>.preferences.md` holds the default standing preferences. `jarvis init` writes no file from the preset; its steps are the folders, the backup, the owner's name, `MEMORY.md`, the models, the bundled plugin and the macOS permissions. Code reads the preset from `config/presets/` only, and Preflight checks that the preset file exists.
+
+**Chosen option:** `preset_path(config_dir, preset)` and `default_preferences_path(config_dir, preset)` in `personality/preset.py` return the two files. `CoreCharacter` reads the preset file on each call through `Preset`, which parses the front matter and returns the essay. `MergedMemory` receives the preferences path from the caller.
+
+**Why:** the essay has one source, so an edit to the preset reaches the next session without a copy step, and the name in config selects the character and its preferences together.

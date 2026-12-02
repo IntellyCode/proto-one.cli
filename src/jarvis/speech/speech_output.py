@@ -169,8 +169,8 @@ class SpeechOutput:
             cut = utterance_cut(utterance_id, texts, played, feed is None or feed.done())
             if cut is not None:
                 self._cuts[utterance_id] = cut
-                logger.info(
-                    "Playback cut in clause {} at {:.0%}",
+                logger.debug(
+                    "Playback cut: clause={} at={:.2f}",
                     _clause_id(utterance_id, cut.clause_index),
                     cut.fraction_played,
                 )
@@ -262,9 +262,22 @@ class SpeechOutput:
     def _synthesize(self, lane: Lane, clause_id: str, text: str, stop: threading.Event) -> None:
         if stop.is_set():
             return
+        started = time.perf_counter()
+        audio = 0
         for samples in self._engine.synthesize(text, stop):
+            audio += len(samples)
             self._enqueue(lane, clause_id, np.clip(samples * self._gain, -1.0, 1.0), False, stop)
         self._enqueue(lane, clause_id, EMPTY, True, stop)
+        synth_s = time.perf_counter() - started
+        audio_s = audio / SAMPLE_RATE
+        logger.debug(
+            "Clause synthesised: clause={} chars={} audio_s={:.2f} synth_s={:.2f} rtf={:.2f}",
+            clause_id,
+            len(text),
+            audio_s,
+            synth_s,
+            synth_s / audio_s if audio else 0.0,
+        )
 
     def _enqueue(
         self, lane: Lane, clause_id: str, samples: np.ndarray, final: bool, stop: threading.Event

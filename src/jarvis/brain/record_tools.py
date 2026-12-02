@@ -62,10 +62,10 @@ class RecordTools:
             return text("Already off the record." if args["on"] else "Already on the record.")
         if not args["on"]:
             self._turns.end_off_record()
-            logger.info("Off the record: False")
+            logger.debug("Off the record: on=False")
             return text("Back on the record.")
         self._turns.begin_off_record(conversation_id)
-        logger.info("Off the record: True")
+        logger.debug("Off the record: on=True")
         asking = None if turn_id is None else await self._turns.get(turn_id)
         if asking is not None:
             await self._turns.set_off_record(asking.turn_id)

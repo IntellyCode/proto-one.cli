@@ -2,6 +2,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 
+from loguru import logger
 from rapidfuzz.distance import Levenshtein
 
 from jarvis.config.lexicon_config import LexiconConfig
@@ -34,6 +35,9 @@ class LexiconMatcher:
     `common_threshold` when every word of the window is ordinary. Matches apply cheapest first,
     longer windows first at equal cost, without overlap; each replaced window keeps its trailing
     punctuation.
+
+    Each window that reaches scoring logs one DEBUG line with its best term, its scores, its
+    threshold, its margin and its verdict.
     """
 
     def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords) -> None:
@@ -169,7 +173,7 @@ class LexiconMatcher:
         sound = PhoneticKey.sound(key)
         scored = sorted(
             (
-                (cost, term)
+                (cost, term, spelling, term_sound)
                 for term, spelling, term_sound in self._targets(sound, len(key))
                 if (cost := self._cost(key, sound, spelling, term_sound)) is not None
             ),
@@ -177,11 +181,24 @@ class LexiconMatcher:
         )
         if not scored:
             return None
-        best, term = scored[0]
+        best, term, spelling, term_sound = scored[0]
         common = all(self._ordinary.contains(text) for text in span)
-        if best > (config.common_threshold if common else config.threshold):
-            return None
-        if len(scored) > 1 and scored[1][0] - best < config.margin:
+        threshold = config.common_threshold if common else config.threshold
+        margin = scored[1][0] - best if len(scored) > 1 else None
+        chosen = best <= threshold and (margin is None or margin >= config.margin)
+        logger.debug(
+            "Correction candidate: span={!r} best={!r} score={:.3f} spell={:.3f} sound={:.3f} "
+            "threshold={:.2f} margin={} chosen={}",
+            " ".join(span),
+            term.term,
+            best,
+            Levenshtein.normalized_distance(key, spelling),
+            Levenshtein.normalized_distance(sound, term_sound),
+            threshold,
+            None if margin is None else round(margin, 3),
+            chosen,
+        )
+        if not chosen:
             return None
         return best, start, size, term, None
 

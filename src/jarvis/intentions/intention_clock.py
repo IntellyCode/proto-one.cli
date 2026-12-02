@@ -67,9 +67,20 @@ class IntentionClock:
         if intention.intention_id in delivered:
             await self._store.close(intention.intention_id, "done", now)
             self._live.pop(intention.intention_id, None)
-            logger.info("Intention {} delivered", intention.intention_id)
+            logger.debug(
+                "Intention delivered: intention={} due_ts={} outcome=done",
+                intention.intention_id,
+                intention.due_ts,
+            )
             return
-        if self._live.get(intention.intention_id, 0.0) > now:
+        live_until = self._live.get(intention.intention_id, 0.0)
+        if live_until > now:
+            logger.debug(
+                "Intention deferred: intention={} due_ts={} live_until_ts={}",
+                intention.intention_id,
+                intention.due_ts,
+                live_until,
+            )
             return
         text = f"a reminder you held is due: {intention.text}"
         due_at = self._time_text(intention.due_ts)
@@ -92,4 +103,9 @@ class IntentionClock:
         )
         await self._propose(proposal)
         self._live[intention.intention_id] = proposal.expires_ts
-        logger.info("Intention {} proposed: {}", intention.intention_id, intention.text)
+        logger.debug(
+            "Intention proposed: intention={} due_ts={} live_until_ts={}",
+            intention.intention_id,
+            intention.due_ts,
+            proposal.expires_ts,
+        )

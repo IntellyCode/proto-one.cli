@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     data_dir = config.paths.data_dir
     report = TimelineReport(
         recorder.rows,
-        LogReader().read(data_dir / "logs" / "jarvis.log"),
+        LogReader().read_run(data_dir / "logs"),
         TurnReader().turns(data_dir / "jarvis.db"),
         started["t0"],
     ).render()

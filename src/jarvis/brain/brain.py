@@ -7,6 +7,7 @@ from claude_agent_sdk import SdkMcpTool
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
+from jarvis.brain.exchange_summarizer import ExchangeSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.memory_pass import MemoryPass
@@ -19,6 +20,7 @@ from jarvis.memory import MemoryStore
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
+from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -80,12 +82,21 @@ class Brain:
         )
         self.tools = JarvisTools(
             lambda name, args, result: self.responder.record_action(name, args, result),
+            tool_timeout_s=config.claude.tool_timeout_s,
             listening=listening,
             extra=extra,
             judged=judged,
+            always_loaded=frozenset(config.responder.always_loaded),
         )
         self.voice = Voice(ReplyReader())
         self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
+        self.exchanges = ExchangeSummarizer(
+            bus,
+            gateway,
+            prompts,
+            memory.exchanges,
+            config.responder.exchange_budget_usd,
+        )
         folder = MemoryFolder(
             config.paths.data_dir / "memory",
             config.owner_skills_dir,
@@ -105,14 +116,16 @@ class Brain:
         self.memory_pass = MemoryPass(
             gateway,
             prompts,
-            self.personality.core,
             memory.turns,
+            memory.exchanges,
             memory.kv,
             folder,
             config.memory_file,
             owner,
             config.listen.name,
+            self.personality.core,
             BUNDLED_PLUGIN,
+            default_preferences_path(config.paths.config_dir, config.personality.preset),
         )
         self.responder = Responder(
             gateway,
@@ -139,9 +152,10 @@ class Brain:
         self._seed = config.memory_file.enabled
         self._restored = False
         self._listening: asyncio.Task[None] | None = None
+        self._summaries: asyncio.Task[None] | None = None
 
     async def start(self) -> SystemPhase:
-        """Starts hearing notes, seeds an absent memory file and opens System 1.
+        """Starts hearing notes and exchange summaries, seeds a missing memory file, opens System 1.
 
         A start that restored no reload state also runs the memory pass's catch-up in the
         background.
@@ -150,6 +164,7 @@ class Brain:
             The responder's phase, as `Responder.start`.
         """
         self._listening = asyncio.create_task(self.hearing.run())
+        self._summaries = asyncio.create_task(self.exchanges.run())
         if self._seed:
             await self.memory_seed.run()
         if not self._restored:
@@ -166,10 +181,15 @@ class Brain:
         self._restored = True
 
     async def close(self, reloading: bool):
-        """Stops the hearing notes, closes the responder and, unless `reloading`, runs the pass."""
-        if self._listening is not None:
-            self._listening.cancel()
-            await asyncio.gather(self._listening, return_exceptions=True)
+        """Stops hearing and the summary intake, closes the responder and runs the pass.
+
+        The running summaries finish first, up to their guard. The pass runs unless `reloading`.
+        """
+        tasks = [task for task in (self._listening, self._summaries) if task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await self.responder.close()
+        await self.exchanges.drain()
         if not reloading:
             await self.memory_pass.close()

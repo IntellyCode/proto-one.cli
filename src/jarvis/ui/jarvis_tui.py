@@ -43,6 +43,7 @@ from jarvis.contracts import (
     ToolRowsDropped,
     TranscriptionChanged,
     TurnProvisional,
+    TurnReceived,
     TurnRecord,
     TurnRecorded,
     TurnStateChanged,
@@ -87,6 +88,7 @@ EVENTS = (
     TurnStateChanged,
     TurnRecorded,
     TurnProvisional,
+    TurnReceived,
     TurnWithdrawn,
     QueueNoted,
     ListeningChanged,
@@ -656,6 +658,8 @@ class JarvisTui(App[None]):
                 case TurnProvisional(utterance_id=utterance_id, text=text):
                     label = self._printer.live_label(utterance_id)
                     self.transcript.add_provisional(utterance_id, label, text)
+                case TurnReceived(utterance_id=utterance_id):
+                    self.transcript.mark_received(utterance_id)
                 case ToolCalled():
                     self._tool_called(event)
                 case ToolAnswered():

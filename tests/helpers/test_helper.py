@@ -31,7 +31,6 @@ class Rig:
             "stand-in",
             MODULE,
             {"plan": plan, "counter": str(self.counter), **spec},
-            tmp_path / "helper.log",
             self.on_ready,
             self.on_failed,
             self.events.append,

@@ -141,7 +141,11 @@ class TextSpeechOutput:
         self._last = utterance_id
 
     def _publish(self, playing: bool, utterance_id: str):
-        logger.info("Playback {} for utterance {}", "playing" if playing else "idle", utterance_id)
+        logger.debug(
+            "Typed reply state changed: state={} utt={}",
+            "playing" if playing else "idle",
+            utterance_id,
+        )
         self._bus.publish(
             PlaybackChanged(
                 ts=time.time(), playing=playing, utterance_id=utterance_id, typed=True

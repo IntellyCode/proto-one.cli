@@ -15,7 +15,7 @@ UP = dict([system("mind", "ready"), system("voice", "ready")])
 
 def test_a_user_pause_reads_holding():
     line = StatusLine().render(view("user_thinking"), False, UP)
-    assert line == "● listening"
+    assert line == "○ idle"
 
 
 def test_the_word_follows_playback_and_the_reply():
@@ -31,15 +31,15 @@ def test_the_word_follows_playback_and_the_reply():
     assert phase("idle", False, {}) == "LISTENING"
     assert phase("idle", True, UP, typing=True) == "TYPING"
     assert set(LOOK) == {
-        "LOADING", "LISTENING", "HEARING", "HOLDING", "THINKING", "SPEAKING", "TYPING", "MUTED",
-        "CLOSING",
+        "LOADING", "LISTENING", "HEARING", "HOLDING", "IDLE", "THINKING", "SPEAKING", "TYPING",
+        "MUTED", "CLOSING",
     }
 
 
 def test_a_pause_with_a_provisional_turn_reads_thinking():
     assert phase("user_paused", False, UP, provisional=True) == "THINKING"
     assert phase("user_paused", False, UP) == "HOLDING"
-    assert phase("user_thinking", False, UP, provisional=True) == "HOLDING"
+    assert phase("user_thinking", False, UP, provisional=True) == "IDLE"
 
 
 def test_the_slots_name_the_audio_the_mind_and_the_hands():
@@ -54,7 +54,7 @@ def test_the_slots_name_the_audio_the_mind_and_the_hands():
     assert words("user_speaking", transcribing=True, muted=True) == ("transcribing", "", "")
     assert words(transcribing=True, working=True) == ("transcribing", "", "working")
     assert words("user_speaking") == ("listening", "", "")
-    assert words("user_thinking") == ("listening", "", "")
+    assert words("user_thinking") == ("idle", "", "")
     assert words(hearing=True, generating=True) == ("listening", "thinking", "")
     assert words(muted=True) == ("quiet", "", "")
     assert words(generating=True) == ("quiet", "thinking", "")

@@ -33,8 +33,9 @@ class EchoSpan:
         near = _dbfs(self._near, self._samples)
         cleaned = _dbfs(self._cleaned, self._samples)
         return (
-            f"Echo over playback {self._samples / RATE:.1f} s: microphone {near:.1f} dBFS, "
-            f"cleaned {cleaned:.1f} dBFS, removed {near - cleaned:.1f} dB, dropouts {dropouts}"
+            f"Echo over playback: seconds={self._samples / RATE:.1f} "
+            f"microphone_dbfs={near:.1f} cleaned_dbfs={cleaned:.1f} "
+            f"removed_db={near - cleaned:.1f} dropouts={dropouts}"
         )
 
 

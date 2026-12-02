@@ -53,4 +53,4 @@ class EchoDump:
             soundfile.write(folder / f"{name}.wav", samples, RATE, subtype="FLOAT")
         for old in sorted(path for path in self._root.iterdir() if path.is_dir())[: -self._keep]:
             shutil.rmtree(old)
-        logger.info("Echo dump written to {}", folder)
+        logger.debug("Echo dump written to {}", folder)

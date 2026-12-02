@@ -40,6 +40,9 @@ from jarvis.skills.skills import Skills
 STOPPED = "The task was stopped"
 
 
+ANSWER_SHARE = 0.9
+
+
 class Agents:
     """Jarvis's agents: the component that starts, holds, persists and reaches them.
 
@@ -49,8 +52,10 @@ class Agents:
     while `max_running` agents start or run. Every status change publishes `AgentChanged` and
     writes the store. A finished query publishes `AgentFinished` and an `escalate` call
     `AgentAsked`. A blocking question holds a future that `answer()` resolves; `stop()` and
-    `delete()` resolve it with "The task was stopped". An answer to a question nobody waits
-    on reaches the agent as a message. `message()` sends to a live agent and wakes an idle, stopped,
+    `delete()` resolve it with "The task was stopped". A blocking question waits nine tenths of
+    `tool_timeout_s`, inside the CLI's own tool limit, then its reply says Denis has yet to
+    answer. An answer to a question nobody waits on reaches the agent as a message. `message()`
+    sends to a live agent and wakes an idle, stopped,
     failed or recent agent with the message, on the lowest free core; while every core runs an
     agent the message is kept, `record.waiting` is set, and the agent wakes when a core frees.
     `entries()` returns an
@@ -83,12 +88,14 @@ class Agents:
         conversation: Callable[[], str | None],
         assistant: str,
         write_roots: list[Path],
+        tool_timeout_s: float,
         clock: Callable[[], float] = time.time,
     ):
         self._config = config
         self._bus = bus
         self._conversation = conversation
         self._clock = clock
+        self._tool_timeout_s = tool_timeout_s
         self._store = AgentStore(paths.data_dir / "agents" / "agents.json")
         run_dir = paths.data_dir / "run" / "agents"
         self._folders = AgentFolders(run_dir, paths.wiki_dir)
@@ -261,7 +268,7 @@ class Agents:
         self._take_core(record)
         agent = self._agent(record, loaded=True)
         self._agents[record.agent_id] = agent
-        logger.info("Agent {} starts on {}", name, task[:120])
+        logger.debug("Agent starts: agent={} model={} effort={}", name, record.model, record.effort)
         await agent.start()
         return record
 
@@ -329,6 +336,12 @@ class Agents:
         )
         agent.record.questions.append(asked)
         self._changed(agent.record)
+        logger.debug(
+            "Agent asked: agent={} question_id={} blocking={}",
+            agent.record.name,
+            asked.question_id,
+            blocking,
+        )
         key = (agent_id, asked.question_id)
         future = asyncio.get_running_loop().create_future() if blocking else None
         if future is not None:
@@ -344,7 +357,9 @@ class Agents:
         if future is None:
             return f"Noted; continue on your default: {default}"
         try:
-            return await future
+            return await asyncio.wait_for(future, self._tool_timeout_s * ANSWER_SHARE)
+        except TimeoutError:
+            return "Denis has yet to answer; his answer reaches you as a message."
         finally:
             self._waiting.pop(key, None)
 
@@ -369,7 +384,12 @@ class Agents:
         except ValueError:
             self._held[record.agent_id] = [(text, sender)]
             record.waiting = True
-            logger.info("Agent {} waits for a core", record.name)
+            logger.debug(
+                "Agent waits for a core: agent={} running={} max_running={}",
+                record.name,
+                self._running(),
+                self._config.max_running,
+            )
             self._changed(record)
             return
         await agent.resume(text, sender)

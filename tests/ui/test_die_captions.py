@@ -21,10 +21,15 @@ def moved(new: str) -> TurnStateChanged:
 
 
 def test_the_ear_says_listening_while_the_owner_speaks_or_pauses():
-    for new in ("user_speaking", "user_paused", "user_thinking"):
+    for new in ("user_speaking", "user_paused"):
         state = state_after(moved(new), partial("U-1", "so what did Knight write"))
         assert caption_text(state, 10.0)["ear"][:2] == ("listening", WARM)
         assert "so what" not in caption_text(state, 10.0)["ear"][2]
+
+
+def test_the_ear_reads_idle_while_a_reply_of_nothing_holds_the_utterance_open():
+    state = state_after(moved("user_thinking"), partial("U-1", "so what did Knight write"))
+    assert caption_text(state, 10.0)["ear"][0] == "idle"
 
 
 def test_the_mind_and_the_voice_think_then_the_voice_speaks():

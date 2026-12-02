@@ -89,7 +89,11 @@ class Interjection:
                     raw_text=reply.text or None,
                     channel="text" if self._typed.on else None,
                 )
-                logger.info("Delivered {} as turn {}", injection.source_ref, record.turn_id)
+                logger.debug(
+                    "Interjection delivered: source={} turn={}",
+                    injection.source_ref,
+                    record.turn_id,
+                )
         except Exception:
             logger.exception("Delivering {} failed", injection.source_ref)
         finally:

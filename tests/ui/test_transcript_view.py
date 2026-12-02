@@ -5,6 +5,7 @@ from textual.containers import Vertical
 from textual.widgets import Static
 
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
+from jarvis.ui.turn_block import STAMP_WIDTH
 from tests.ui.test_jarvis_tui import relayout
 
 LONG = "word " * 40
@@ -175,6 +176,19 @@ async def test_a_provisional_turn_gives_way_in_place_to_the_recorded_turn():
     assert view.printed == ["Jarvis: before", "You: what is risk", "held note"]
 
 
+async def test_a_provisional_turn_turns_full_colour_on_receipt_and_dim_on_a_newer_one():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_provisional("U-1", "You", "what is ris")
+        assert view._entries[view._provisional_index("U-1")][4] is False
+        view.mark_received("U-1")
+        assert view._entries[view._provisional_index("U-1")][4] is True
+        view.add_provisional("U-1", "You", "what is risk")
+        assert view._entries[view._provisional_index("U-1")][4] is False
+        await pilot.pause()
+
+
 async def test_a_tool_block_draws_on_one_line_and_opens_to_its_result():
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:
@@ -217,6 +231,19 @@ async def test_a_labelled_tool_row_draws_label_tool_and_time_on_one_row():
     assert rows[0].lstrip().startswith("Core 1") and "Bash" in rows[0]
     assert rows[0].endswith("09:41")
     assert "09:41" not in rows[1] and "Read" in rows[1]
+
+
+async def test_an_unlabelled_tool_row_keeps_the_time_column_clear():
+    for width in (60, 120):
+        app = Host()
+        async with app.run_test(size=(width, 20)) as pilot:
+            view = app.query_one(TranscriptView)
+            view.add_tool("note", "{}", "word " * 60)
+            view.toggle_tool()
+            await pilot.pause()
+            rows = ["".join(segment.text for segment in strip) for strip in view.lines]
+        assert len(rows) > 2 and "▾" in rows[0] and "note" in rows[0]
+        assert all(row[-STAMP_WIDTH:].strip() == "" for row in rows), (width, rows)
 
 
 async def test_a_long_tool_call_is_cut_to_one_line():

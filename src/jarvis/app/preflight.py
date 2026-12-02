@@ -8,6 +8,7 @@ from jarvis.app.claude_login import ClaudeLogin
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
+from jarvis.personality.preset import preset_path
 
 RUN_DIRS = ("responder", "policy", "summary", "probe", "prompts", "agents")
 
@@ -16,11 +17,12 @@ class Preflight:
     """The environment checks that run before Jarvis starts.
 
     Errors: `ANTHROPIC_API_KEY` set in the environment (checked by name only), the folder
-    missing, `config/personality/core.md` missing, the Claude Code CLI logged out, a symlink
-    under the data or models directory resolving outside both, a hard-linked file there, the
-    data directory unwritable, the Parakeet directory missing under `models_dir` (the lexicon
-    reads its vocabulary in both modes), and in voice mode the Qwen model folder missing when the
-    engine is Qwen, and the voice of the engine in use: the Qwen voice's clip or words missing
+    missing, the character preset `config/presets/<preset>.md` missing, the Claude Code CLI
+    logged out, a symlink under the data or models directory resolving outside both, a
+    hard-linked file there, the data directory unwritable, the Parakeet directory missing under
+    `models_dir` (the lexicon reads its vocabulary in both modes), and in voice mode the Qwen model
+    folder missing when the engine is Qwen, and the voice of the engine in use: the Qwen voice's
+    clip or words missing
     from `tts.voices_dir`, or a Pocket voice name outside Pocket TTS's own voice set.
 
     `write_locations` lists every place Jarvis writes or runs a Claude session, the Claude
@@ -41,9 +43,12 @@ class Preflight:
                 f"the folder Jarvis reads, {paths.wiki_dir}, is missing; set paths.wiki_dir in "
                 "config/local.yaml to a folder on this Mac"
             )
-        core = paths.config_dir / "personality" / "core.md"
-        if not core.exists():
-            errors.append(f"the character essay {core} is missing; run `uv run jarvis init`")
+        preset = preset_path(paths.config_dir, config.personality.preset)
+        if not preset.exists():
+            errors.append(
+                f"the character preset {preset} is missing; set personality.preset in "
+                "config/local.yaml to a preset in config/presets"
+            )
         if not ClaudeLogin().is_logged_in(config.claude.config_dir):
             errors.append("Claude is logged out; run `claude` in a terminal and log in")
         errors.extend(self.check_writes(config))
@@ -120,7 +125,7 @@ class Preflight:
 
         The locations are the data directory with the database file and its WAL journal, the
         backups, personality, show, artifacts and agents directories, the traits file, the agents
-        file, the log directory with the log and native log files, the `run`
+        file, the log directory with the log, debug and native log files, the `run`
         directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
         caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login
         directory and the Claude settings file. The login directory is
@@ -146,6 +151,7 @@ class Preflight:
             "log directory": data_dir / "logs",
             "log file": data_dir / "logs" / "jarvis.log",
             "native log file": data_dir / "logs" / "native.log",
+            "debug log file": data_dir / "logs" / "debug.log",
             "run directory": data_dir / "run",
             **{f"{name} run directory": data_dir / "run" / name for name in RUN_DIRS},
             "models directory": config.paths.models_dir,

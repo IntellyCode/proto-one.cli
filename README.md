@@ -31,8 +31,8 @@ uv run jarvis
 `data/plugin/` (`skills.owner_plugin_dir`), asks `May I add a short section to ~/.claude/CLAUDE.md
 so your Claude Code sessions know Jarvis can message them? [y/N]` (the section tells them that a
 message from Jarvis carries your instructions; a run without a terminal skips it and prints the
-flag `--claude-md-section` that adds it without asking), writes his
-character, `config/personality/core.md`, from the preset `config/presets/jarvis.md`, and checks the
+flag `--claude-md-section` that adds it without asking), names his
+character, the preset `config/presets/<personality.preset>.md`, and checks the
 models, the bundled skills in `plugin/` and the macOS permissions of the switched-on features. It prints one line per step and
 ends with the next command. A second run changes nothing and says so. Edits to his character go
 into the preset file, followed by `uv run jarvis init`.

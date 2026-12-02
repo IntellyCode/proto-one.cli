@@ -94,7 +94,7 @@ class TextTyper:
             return
         self._clipboard.put(text)
         self._command_v()
-        logger.info("Pasted {} characters into the front app", len(text))
+        logger.debug("Text pasted: chars={}", len(text))
 
     async def copy(self, text: str):
         """Puts `text` on the clipboard in its turn at the gate."""
@@ -139,8 +139,10 @@ class TextTyper:
             )
         chunks = typing_chunks(text) if typed_browser(bundle) else None
         if chunks is not None:
+            logger.debug("Text typed: chars={} chunks={}", len(text), len(chunks))
             await self._type(chunks, pid)
             return True, self._answer(name, f"Typed {len(text)} characters into {name}.")
+        logger.debug("Text pasted: chars={}", len(text))
         self._command_v()
         return True, self._answer(name, f"Pasted {len(text)} characters into {name}.")
 
@@ -169,7 +171,7 @@ class TextTyper:
             quartz.CGEventPostToPid(pid, event)
 
     def _answer(self, name: str, line: str) -> str:
-        logger.info("Typing into {}: {}", name, line)
+        logger.debug("Text answer: app={} chars={}", name, len(line))
         return line
 
 

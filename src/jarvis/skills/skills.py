@@ -54,6 +54,8 @@ class Skills:
                 name, description = meta.get("name"), meta.get("description")
                 if isinstance(name, str) and isinstance(description, str):
                     skills.append((f"{plugin}:{name}", " ".join(description.split())))
+                else:
+                    logger.debug("Skill skipped: file={} reason=no name or description", skill_file)
         return skills
 
 

@@ -31,6 +31,9 @@ BASE_ENV = {
     "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
     "CLAUDE_CODE_ENTRYPOINT",
+    "BASH_DEFAULT_TIMEOUT_MS",
+    "BASH_MAX_TIMEOUT_MS",
+    "MCP_TOOL_TIMEOUT",
 }
 
 
@@ -249,6 +252,15 @@ def test_config_dir_sets_claude_config_dir():
     claude = CONFIG.claude.model_copy(update={"config_dir": Path("data/claude")})
     options = ClientFactory(claude).options("summary", "low", system_prompt=PROMPT, cwd=RUN)
     assert options.env["CLAUDE_CONFIG_DIR"] == "data/claude"
+
+
+def test_tool_timeout_reaches_the_cli_tool_env_of_every_role():
+    claude = CONFIG.claude.model_copy(update={"tool_timeout_s": 42.0})
+    for role in ("responder", "summary"):
+        options = ClientFactory(claude).options(role, "low", system_prompt=PROMPT, cwd=RUN)
+        assert options.env["BASH_DEFAULT_TIMEOUT_MS"] == "42000", role
+        assert options.env["BASH_MAX_TIMEOUT_MS"] == "42000", role
+        assert options.env["MCP_TOOL_TIMEOUT"] == "42000", role
 
 
 def test_request_timeout_and_retries_reach_the_responder_env():

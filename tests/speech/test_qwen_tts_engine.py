@@ -91,27 +91,6 @@ def test_load_logs_the_memory_the_peak_and_the_warm_up_factor(
     assert "1.50 GB of MLX memory" in loaded[0]
     assert "peak 3.00 GB" in loaded[0]
     assert "warm-up real-time factor" in loaded[0]
-    first = [line for line in messages if line.startswith("Qwen3-TTS first clause:")]
-    assert len(first) == 1
-
-
-def test_the_first_clause_after_load_logs_once(base_config, tmp_path, monkeypatch):
-    model = FakeModel()
-    monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
-    config = qwen_config(base_config, tmp_path)
-    engine = QwenTtsEngine(config)
-    messages: list[str] = []
-    sink = logger.add(lambda message: messages.append(message.record["message"]))
-    try:
-        engine.load()
-        after_load = [line for line in messages if line.startswith("Qwen3-TTS first clause")]
-        list(engine.synthesize("Another line.", threading.Event()))
-    finally:
-        logger.remove(sink)
-
-    assert after_load == []
-    first = [line for line in messages if line.startswith("Qwen3-TTS first clause")]
-    assert len(first) == 1
 
 
 def test_load_reads_the_named_voice_from_the_folder(base_config, tmp_path, monkeypatch):

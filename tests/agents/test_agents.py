@@ -100,7 +100,7 @@ def test_agents_run_sixteen_at_once_by_default():
     assert AgentsConfig().max_running == 16
 
 
-async def test_the_system_prompt_holds_facts_preferences_and_the_brief(rig: Rig):
+async def test_the_system_prompt_holds_the_whole_memory_and_the_brief(rig: Rig):
     rig.gateway.script(query("ok"))
     record = await rig.agents.start("Research tea")
     await until(lambda: record.status == "idle")
@@ -110,7 +110,7 @@ async def test_the_system_prompt_holds_facts_preferences_and_the_brief(rig: Rig)
     assert "{include" not in prompt
     assert "## Facts\n- Likes tea." in prompt
     assert "## Standing preferences\n- Short answers." in prompt
-    assert "Yesterday" not in prompt and "## Mistakes" not in prompt
+    assert "Yesterday" in prompt and "## Mistakes" in prompt
     assert prompt.rstrip().endswith("## Your brief\n\nResearch tea")
 
 
@@ -329,6 +329,20 @@ async def test_a_blocking_escalate_waits_for_the_answer(rig: Rig):
     assert await waiting == "Answer: yes"
     assert question.answer == "yes"
     assert rig.gateway.sessions[0].prompts == ["Begin the task in your brief."]
+
+
+async def test_a_blocking_escalate_past_the_tool_timeout_replies_and_the_answer_is_a_message(
+    rig: Rig,
+):
+    rig.tool_timeout_s = 0.05
+    rig.make()
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    reply = await rig.agents.ask(record.agent_id, "Delete it?", True, "keep")
+    assert reply == "Denis has yet to answer; his answer reaches you as a message."
+    await rig.agents.answer(record.agent_id, record.questions[0].question_id, "yes")
+    prompts = rig.gateway.sessions[0].prompts
+    assert prompts[1] == "[Jarvis] Answer to your question 'Delete it?': yes"
 
 
 async def test_stop_resolves_a_waiting_question(rig: Rig):

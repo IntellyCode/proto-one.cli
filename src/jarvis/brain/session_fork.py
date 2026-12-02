@@ -15,12 +15,13 @@ class SessionFork:
     already opening for `reply` in place; a fork of another reply is discarded first. `take(reply)`
     returns the fork's session when it is open and belongs to `reply`, and hands the session over
     to the caller; a fork of another reply, one still opening and one that failed are discarded,
-    and `take` returns None.
+    and `take` returns None. `ready(reply)` waits while the fork of `reply` opens, then behaves as
+    `take`. `opening` is True while a fork is held, still opening or open and not yet taken.
     `discard(reason)` closes the fork in the background and deletes its transcript.
     `retire(session)` closes a session in the background and deletes its transcript, or leaves
     the transcript with `keep_transcript`; `close()` waits for every background close. Each fork
-    logs at INFO when it opens, with its time to ready, when it is used, and when it is
-    discarded, with its age.
+    logs at DEBUG when it opens, when it is ready, when it is used, and when it is discarded,
+    with the generation id of its reply and its time since it started opening.
     """
 
     def __init__(self):
@@ -36,7 +37,24 @@ class SessionFork:
         self.discard("a newer reply waits")
         self._reply = reply
         self._started_ts = time.monotonic()
-        self._opening = asyncio.create_task(self._connect(connect, self._started_ts))
+        self._opening = asyncio.create_task(self._connect(connect, reply.gen, self._started_ts))
+        logger.debug(
+            "Session fork opens: gen={} anchor={}",
+            reply.gen,
+            None if reply.anchor is None else reply.anchor[1],
+        )
+
+    @property
+    def opening(self) -> bool:
+        """Returns whether a fork is held: still opening, or open and not yet taken."""
+        return self._opening is not None
+
+    async def ready(self, reply: Reply) -> ResponderSession | None:
+        """Waits while the fork of `reply` opens, then returns it as `take` does."""
+        opening = self._opening
+        if opening is not None and self._reply is reply:
+            await asyncio.wait([opening])
+        return self.take(reply)
 
     def take(self, reply: Reply) -> ResponderSession | None:
         """Returns the open fork of `reply` and gives it up; returns None when none is ready."""
@@ -50,20 +68,25 @@ class SessionFork:
             self.discard("it was not ready")
             return None
         self._reply, self._opening = None, None
-        logger.info(
-            "Session fork used {:.2f} s after it started opening",
+        session = opening.result()
+        logger.debug(
+            "Session fork used: gen={} session={} took_s={:.2f}",
+            reply.gen,
+            session.session_id,
             time.monotonic() - self._started_ts,
         )
-        return opening.result()
+        return session
 
     def discard(self, reason: str):
         """Closes the fork, if one exists, in the background."""
         opening = self._opening
         if opening is None:
             return
+        reply = self._reply
         self._reply, self._opening = None, None
-        logger.info(
-            "Session fork discarded ({}) {:.2f} s after it started opening",
+        logger.debug(
+            "Session fork discarded: gen={} reason={!r} age_s={:.2f}",
+            None if reply is None else reply.gen,
             reason,
             time.monotonic() - self._started_ts,
         )
@@ -79,14 +102,19 @@ class SessionFork:
         await asyncio.gather(*list(self._closing), return_exceptions=True)
 
     async def _connect(
-        self, connect: Callable[[], Awaitable[ResponderSession]], started_ts: float
+        self, connect: Callable[[], Awaitable[ResponderSession]], gen: str, started_ts: float
     ) -> ResponderSession:
         try:
             session = await connect()
         except Exception as error:
             logger.warning("Session fork failed to open: {}", error)
             raise
-        logger.info("Session fork ready in {:.2f} s", time.monotonic() - started_ts)
+        logger.debug(
+            "Session fork ready: gen={} session={} took_s={:.2f}",
+            gen,
+            session.session_id,
+            time.monotonic() - started_ts,
+        )
         return session
 
     def _spawn(self, work: Awaitable[None]):

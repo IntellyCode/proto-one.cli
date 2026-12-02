@@ -32,8 +32,8 @@ def _signals(seconds=6, other=0.01, attenuation=0.1):
 def test_the_health_line_reports_the_removed_echo_and_the_lag():
     near, far, cleaned = _signals(attenuation=0.1)
     line = EchoHealth().line(_blocks(near, far, cleaned))
-    removed = float(line.split("removed ")[1].split(" dB")[0])
-    lag = float(line.split("lag ")[1].split(" ms")[0])
+    removed = float(line.split("removed_db=")[1].split(" ")[0])
+    lag = float(line.split("lag_ms=")[1].split(" ")[0])
     assert abs(removed - 20.0) < 2.0
     assert abs(lag - LAG / 16) < 1.0
 
@@ -53,14 +53,14 @@ def test_the_background_thread_logs_the_line():
     from loguru import logger
 
     lines = []
-    sink = logger.add(lines.append, level="INFO")
+    sink = logger.add(lines.append, level="DEBUG")
     near, far, cleaned = _signals(seconds=3)
     EchoHealth().report(_blocks(near, far, cleaned))
     deadline = time.time() + 5
     while not lines and time.time() < deadline:
         time.sleep(0.01)
     logger.remove(sink)
-    assert "Echo health 3.0 s" in str(lines[0])
+    assert "Echo health: seconds=3.0" in str(lines[0])
 
 
 def test_ten_seconds_cost_well_under_100_ms():

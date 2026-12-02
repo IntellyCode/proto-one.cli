@@ -75,7 +75,7 @@ class LoopWatch:
                     self._dumped = True
             elif self._dumped:
                 self._dumped = False
-                logger.info("Event loop resumed after {:.1f} s", self._stalled_s)
+                logger.warning("Event loop resumed after {:.1f} s", self._stalled_s)
 
     def _dump(self, stalled_s: float):
         self._dump_path.parent.mkdir(parents=True, exist_ok=True)

@@ -26,7 +26,7 @@ RESULT = RunResult(
 
 @pytest.fixture
 def tools() -> JarvisTools:
-    return JarvisTools(lambda name, args, result: None)
+    return JarvisTools(lambda name, args, result: None, tool_timeout_s=60.0)
 
 
 async def opened(
@@ -39,6 +39,7 @@ async def opened(
     on_action=lambda name, args, result: None,
     on_call=lambda call: None,
     on_outcome=lambda outcome: None,
+    on_received=lambda: None,
 ):
     session = ResponderSession(
         gateway,
@@ -55,6 +56,7 @@ async def opened(
         on_action=on_action,
         on_call=on_call,
         on_outcome=on_outcome,
+        on_received=on_received,
         plugins=[],
     )
     await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))
@@ -131,7 +133,7 @@ async def test_the_first_text_logs_the_first_token_time_once(session):
     context = TurnContext(text="", injected_ids=[])
     [event async for event in session.stream("Anything running?", context)]
     logger.remove(sink)
-    assert len([line for line in lines if line.startswith("Responder first token in")]) == 1
+    assert len([line for line in lines if line.startswith("Responder first token:")]) == 1
 
 
 async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
@@ -184,6 +186,28 @@ async def test_on_text_fires_at_the_first_text_of_each_assistant_step(
         heard.append(unit.text)
         units.append(unit)
     assert heard == ["text", "I'll look. ", "Checking ", "text", "All quiet."]
+
+
+async def test_on_received_fires_once_at_the_first_model_event_of_a_query(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
+        [ThinkingStarted(), ThinkingDelta(text="Thinking."), TextDelta(text="Fine. "), RESULT],
+    )
+    heard: list[str] = []
+    session = await opened(
+        gateway,
+        tools,
+        config,
+        tmp_path,
+        on_text=lambda: heard.append("text"),
+        on_received=lambda: heard.append("received"),
+    )
+    async for unit in session.stream("Go.", TurnContext(text="", injected_ids=[])):
+        heard.append(unit.text)
+    assert heard[:2] == ["received", "text"]
+    assert heard.count("received") == 1
 
 
 async def test_append_sends_text_into_the_running_query_with_no_extra_context(

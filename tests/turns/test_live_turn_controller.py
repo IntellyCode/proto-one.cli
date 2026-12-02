@@ -24,7 +24,6 @@ from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
-    FakePauseLog,
     FakeProposalStore,
     FakeResponder,
     FakeSpeechInput,
@@ -119,7 +118,6 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         FakeResponder(wall, "The answer follows."),
         Riders(),
         turns,
-        FakePauseLog(),
         FakeProposalStore(),
         clock,
         NameGate(config.listen, PlainMatcher(), addressed_by_comma),

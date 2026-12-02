@@ -18,6 +18,7 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.text_delta import TextDelta
+from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
@@ -47,9 +48,10 @@ class ResponderSession:
     the main thread as it is issued, and `on_outcome` its outcome, also after `interrupt()`; a
     call still open when the stream ends reaches `on_outcome` as an `Interrupted` error.
     `on_text` hears the first text of each assistant step, at the start of a query and after each
-    tool outcome, before the sentence that text forms leaves `stream()`. The session opens with
-    replay, and `tool_running` reads whether a tool call of the
-    current query sits between its start and its outcome. `interrupt()` interrupts the running
+    tool outcome, before the sentence that text forms leaves `stream()`. `on_received` fires once
+    per query, at its first thinking, text or tool event, before any sentence of that query leaves
+    `stream()`. The session opens with replay, and `tool_running` reads whether a tool call of
+    the current query sits between its start and its outcome. `interrupt()` interrupts the running
     query and drains it to its result; the cut query's stream yields no further sentence and
     ends early. `append(text)` sends `text` into the running query, where it joins the turn at
     the next tool result or runs as the turn after it. `result` holds the `RunResult` of the
@@ -80,6 +82,7 @@ class ResponderSession:
         on_action: Callable[[str, dict[str, Any], str], None],
         on_call: Callable[[ToolCall], None],
         on_outcome: Callable[[ToolOutcome], None],
+        on_received: Callable[[], None],
         plugins: list[Path],
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
@@ -101,6 +104,7 @@ class ResponderSession:
         self._on_action = on_action
         self._on_call = on_call
         self._on_outcome = on_outcome
+        self._on_received = on_received
         self._open: dict[str, ToolCall] = {}
         self._calls: dict[str, ToolCall] = {}
         self._plugins = plugins
@@ -125,10 +129,12 @@ class ResponderSession:
         self._rewind = rewind
         judged = self._tools.judged
         logger.info(
-            "Responder session judges {} jarvis tools by the classifier: {}",
+            "Responder session open: session={} effort={} judged={}",
+            self.session_id,
+            self._config.effort,
             len(judged),
-            ", ".join(judged) or "none",
         )
+        logger.debug("Responder session judged tools: {}", ", ".join(judged) or "none")
         self._session = await self._gateway.open(
             "responder",
             self._config.effort,
@@ -174,6 +180,7 @@ class ResponderSession:
             self._on_action,
             self._on_call,
             self._on_outcome,
+            self._on_received,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,
@@ -208,12 +215,16 @@ class ResponderSession:
         started_ts = asked_ts = time.monotonic()
         first = True
         stepping = True
+        received = False
         try:
             async for message in self._session.ask(text):
                 if isinstance(message, ToolOutcome):
                     self._answered(message)
                 if self._cut:
                     continue
+                if not received and isinstance(message, ThinkingStarted | TextDelta | ToolStarted):
+                    received = True
+                    self._on_received()
                 match message:
                     case TextDelta():
                         if stepping and message.text:
@@ -221,8 +232,10 @@ class ResponderSession:
                             self._on_text()
                         if first:
                             first = False
-                            logger.info(
-                                "Responder first token in {:.2f} s", time.monotonic() - asked_ts
+                            logger.debug(
+                                "Responder first token: session={} took_s={:.2f}",
+                                self.session_id,
+                                time.monotonic() - asked_ts,
                             )
                         for unit in answer.feed(message.text):
                             yield AnswerUnit(text=unit)
@@ -241,17 +254,27 @@ class ResponderSession:
                         call = self._calls.pop(message.tool_use_id, None)
                         if call is not None:
                             self._on_action(call.name, call.input, message.text)
-                        logger.info("Tool answered in {:.2f} s", time.monotonic() - started_ts)
+                        logger.debug(
+                            "Tool answered: session={} tool_use={} failed={} took_s={:.2f}",
+                            self.session_id,
+                            message.tool_use_id,
+                            message.is_error,
+                            time.monotonic() - started_ts,
+                        )
                         self._tools_running = max(0, self._tools_running - 1)
                         stepping = True
                         self._on_tool_done()
                     case RunResult():
                         self.result = message
-                        logger.info(
-                            "Responder usage: input {} cache_read {} cache_creation {}",
+                        logger.debug(
+                            "Responder usage: session={} input={} cache_read={} "
+                            "cache_creation={} context={} cost_usd={}",
+                            self.session_id,
                             message.input_tokens,
                             message.cache_read_tokens,
                             message.cache_creation_tokens,
+                            message.context_tokens,
+                            message.cost_usd,
                         )
         finally:
             for call in list(self._open.values()):

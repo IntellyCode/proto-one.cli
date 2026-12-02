@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from jarvis.personality.preset import Preset
+from jarvis.personality.preset import Preset, default_preferences_path, preset_path
 
 JARVIS = Path(__file__).parents[2] / "config" / "presets" / "jarvis.md"
 
@@ -18,3 +18,8 @@ def test_the_essay_is_the_body_below_the_title(tmp_path):
     path.write_text("---\naliases: [Ava]\n---\n# Mine\n\nI am {name}.\n\nI listen.\n")
     preset = Preset(path)
     assert (preset.aliases, preset.essay) == (["Ava"], "I am {name}.\n\nI listen.\n")
+
+
+def test_the_paths_of_a_preset_sit_side_by_side(tmp_path):
+    assert preset_path(tmp_path, "ada") == tmp_path / "presets" / "ada.md"
+    assert default_preferences_path(tmp_path, "ada") == tmp_path / "presets" / "ada.preferences.md"

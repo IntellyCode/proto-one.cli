@@ -1,6 +1,9 @@
+import time
+from dataclasses import replace
 from typing import Any
 
 from claude_agent_sdk import SdkMcpTool
+from loguru import logger
 
 
 class MacTools:
@@ -24,7 +27,10 @@ class MacTools:
                 definition.name: definition
                 for definition in getattr(tools_set, "quick_tools", list)()
             }
-            tools += [quick.get(definition.name, definition) for definition in tools_set.tools()]
+            tools += [
+                _timed(quick.get(definition.name, definition))
+                for definition in tools_set.tools()
+            ]
         return tools
 
     def judged(self) -> frozenset[str]:
@@ -34,3 +40,29 @@ class MacTools:
     def summary(self) -> list[str]:
         """Returns the summary line of each set, in set order, as a `- ` bullet."""
         return [f"- {tools_set.SUMMARY}" for tools_set in self._sets if tools_set.SUMMARY]
+
+
+def _timed(definition: SdkMcpTool[Any]) -> SdkMcpTool[Any]:
+    """Returns `definition` with a handler that logs its name, outcome and duration at DEBUG."""
+    handler = definition.handler
+
+    async def run(args: dict[str, Any]) -> dict[str, Any]:
+        started = time.monotonic()
+        try:
+            result = await handler(args)
+        except Exception as error:
+            logger.debug(
+                "Tool call: name={} outcome=raised error={} took_s={:.2f}",
+                definition.name,
+                type(error).__name__,
+                time.monotonic() - started,
+            )
+            raise
+        logger.debug(
+            "Tool call: name={} outcome=returned took_s={:.2f}",
+            definition.name,
+            time.monotonic() - started,
+        )
+        return result
+
+    return replace(definition, handler=run)

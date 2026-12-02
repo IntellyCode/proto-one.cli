@@ -11,7 +11,7 @@ from textual.widget import Widget
 
 from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_part import CAPTIONS
-from jarvis.ui.die_plate import HOLDING, LISTENING, THINKING, DiePlate
+from jarvis.ui.die_plate import LISTENING, THINKING, DiePlate
 from jarvis.ui.die_stage import LIT
 from jarvis.ui.palette import BG, BRASS, INK_DIM, INK_FAINT, STEEL, WARM
 
@@ -178,7 +178,7 @@ def _ear(state: BrainState) -> Caption:
         return "muted", INK_DIM, "microphone muted"
     if state.connection_trouble:
         return "trouble", WARM, "connection lost"
-    if state.turn_state == LISTENING or state.turn_state in HOLDING:
+    if state.turn_state in (LISTENING, "user_paused"):
         return "listening", WARM, "end-of-turn ready"
     if state.heard:
         return "idle", INK_DIM, "microphone live"

@@ -72,7 +72,12 @@ class ProposalQueue:
     async def propose(self, proposal: SpeechProposal, now: float) -> ProposalOutcome:
         """Evaluates, stores and resolves `proposal`, keeping it when deferred."""
         outcome = self._gate.evaluate(proposal, self._context(now))
-        logger.info("Proposal {} from {}: {}", proposal.proposal_id, proposal.source, outcome)
+        logger.debug(
+            "Proposal evaluated: prop={} source={} outcome={}",
+            proposal.proposal_id,
+            proposal.source,
+            outcome,
+        )
         await self._proposals.record(proposal, outcome)
         self._resolve(proposal, outcome, now)
         if outcome == "deferred":
@@ -81,7 +86,7 @@ class ProposalQueue:
 
     def hold_back(self, proposal: SpeechProposal):
         """Returns `proposal`, whose interjection was held before it reached System 1, to wait."""
-        logger.info("Proposal {} waits again", proposal.proposal_id)
+        logger.debug("Proposal waits again: prop={}", proposal.proposal_id)
         self._wait(proposal)
 
     def retry(self, now: float) -> SpeechProposal | None:
@@ -212,7 +217,7 @@ class ProposalQueue:
         """Resolves `proposal`, carried by a query that reached System 1, as delivered."""
         if proposal in self._pending:
             self._pending.remove(proposal)
-        logger.info("Proposal {} rode with the turn", proposal.proposal_id)
+        logger.debug("Proposal rode with the turn: prop={}", proposal.proposal_id)
         self.delivered(proposal, self._now())
 
     def _context(self, now: float) -> GateContext:

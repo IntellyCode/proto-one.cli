@@ -8,6 +8,7 @@ class StubSession:
     """`ResponderSession` stand-in that records its discard."""
 
     def __init__(self):
+        self.session_id = "S-stub"
         self.closed = False
         self.kept = False
 
@@ -86,5 +87,46 @@ async def test_retire_with_keep_transcript_closes_and_leaves_the_transcript():
 async def test_retire_closes_a_session_in_the_background():
     fork, session = SessionFork(), StubSession()
     fork.retire(session)  # type: ignore[arg-type]
+    await fork.close()
+    assert session.closed
+
+
+async def test_ready_waits_for_the_fork_still_opening_and_returns_it():
+    fork, first, session = SessionFork(), reply(), StubSession()
+    release = asyncio.Event()
+
+    async def slow() -> StubSession:
+        await release.wait()
+        return session
+
+    fork.open(first, slow)
+    assert fork.opening
+    waiting = asyncio.ensure_future(fork.ready(first))
+    await asyncio.sleep(0)
+    assert not waiting.done()
+    release.set()
+    assert await waiting is session
+    assert not fork.opening
+    await fork.close()
+    assert not session.closed
+
+
+async def test_ready_returns_none_when_the_fork_still_opening_fails():
+    fork, first = SessionFork(), reply()
+
+    async def failing() -> StubSession:
+        await asyncio.sleep(0)
+        raise ConnectionError("unreachable")
+
+    fork.open(first, failing)
+    assert await fork.ready(first) is None
+    assert not fork.opening
+    await fork.close()
+
+
+async def test_ready_of_another_reply_discards_the_fork():
+    fork, first, session = SessionFork(), reply(), StubSession()
+    fork.open(first, lambda: opened(session))
+    assert await fork.ready(reply()) is None
     await fork.close()
     assert session.closed

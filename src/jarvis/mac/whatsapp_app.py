@@ -237,7 +237,7 @@ class WhatsAppApp:
         if not self._attr(item, "AXEnabled"):
             raise RuntimeError(f"WhatsApp offers no {kind} call in {name}.")
         self._press(item)
-        logger.info("WhatsApp {} call started with {}", kind, name)
+        logger.info("WhatsApp {} call started", kind)
         return f"Started a WhatsApp {kind} call with {name}."
 
     def _activate(self):

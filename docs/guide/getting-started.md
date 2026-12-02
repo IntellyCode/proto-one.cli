@@ -43,9 +43,9 @@ elsewhere; a different program already at that path stays untouched and the comm
 3. With a database from an earlier Jarvis in `data/`, it copies the database and the memory files
    to `data/backups/pre-lean-<YYYYMMDD-HHMMSS>/`, once, and reports the owner's name stored in the
    database; Jarvis keeps that name.
-4. It writes Jarvis's character, `config/personality/core.md`, from the preset
-   `config/presets/jarvis.md` (`--preset FILE` names another). Edits to his character go into
-   the preset file, followed by `uv run jarvis init`.
+4. It checks the character preset that `personality.preset` names in `config/jarvis.yaml`
+   (`jarvis` by default), `config/presets/jarvis.md`. Edits to his character go into that preset
+   file; Jarvis reads it at each session.
 5. With a database from an earlier Jarvis and no `data/memory/MEMORY.md`, it writes that file from
    the old memories through one Claude call. An existing `MEMORY.md` stays as it is.
 6. It lists the missing models, checks the bundled skills in `plugin/` and lists the macOS
@@ -58,7 +58,7 @@ once they are present. A second run changes nothing.
 
 `uv run jarvis init --data-dir PATH` runs every step against the data folder `PATH`, the same
 option `jarvis` takes. Jarvis starts without `init` aswell; while a folder, backup or memory step is pending he prints one line naming `jarvis init` and
-starts. A missing `core.md` stops the start with the same pointer. A fresh install without an
+starts. A missing preset file stops the start with a pointer to `personality.preset`. A fresh install without an
 earlier database writes a small `data/memory/MEMORY.md` at its first start, from what Jarvis
 learns in the conversation.
 
@@ -219,4 +219,4 @@ Jarvis checks everything at start and prints one line per problem, beginning `ja
 
 Jarvis removes his own voice from what the microphone hears, on any microphone and speaker,
 and leaves the volume of your music and calls as it is. If Jarvis hears nothing, check the Microphone permission of Terminal. If Claude refuses to
-answer, type `claude` in Terminal and `/login`. The log is in `data/logs/jarvis.log`.
+answer, type `claude` in Terminal and `/login`. The health log is `data/logs/jarvis.log`; with `logging.debug` on, `data/logs/debug.log` holds the detail.

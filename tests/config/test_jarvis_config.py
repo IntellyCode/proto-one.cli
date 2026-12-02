@@ -42,10 +42,12 @@ EXPECTED = {
         "permissions": "safe",
         "request_timeout_s": 5,
         "request_retries": 1,
+        "tool_timeout_s": 60,
         "roles": {
             "responder": "sonnet",
             "summary": "sonnet",
             "memory": "sonnet",
+            "exchange": "haiku",
             "probe": "haiku",
         },
     },
@@ -74,6 +76,7 @@ EXPECTED = {
         "barge_in_ms": 300,
         "unsure_confidence": 0.5,
     },
+    "personality": {"preset": "jarvis"},
     "listen": {
         "idle_s": 300,
         "name": "Jarvis",
@@ -134,12 +137,31 @@ EXPECTED = {
         "warm_at_start": True,
         "read_files": True,
         "tool_search": True,
+        "always_loaded": [
+            "mute",
+            "chime",
+            "safari_tabs",
+            "safari_read",
+            "safari_find",
+            "safari_links",
+            "safari_bookmarks",
+            "safari_open",
+            "safari_navigate",
+            "safari_scroll",
+            "safari_click",
+            "safari_fill",
+            "safari_submit",
+            "safari_upload",
+            "safari_close_tab",
+            "safari_js",
+        ],
         "mcp_servers": {},
         "carry_verbatim": 128000,
         "handover_at": 500000,
         "force_at": 800000,
         "context_window": 1000000,
         "summary_budget_usd": 20.0,
+        "exchange_budget_usd": 0.10,
     },
     "automation": {
         "chrome": False,
@@ -174,7 +196,7 @@ EXPECTED = {
         "enabled": True,
         "shutdown_timeout_s": 300,
         "max_chars": 160000,
-        "max_turns": 400,
+        "max_turns": 2000,
         "budget_usd": 1.0,
     },
     "lexicon": {
@@ -237,7 +259,13 @@ EXPECTED = {
         },
     },
     "time": {"timezone": None},
-    "logging": {"level": "INFO", "tool_result_chars": 2000},
+    "logging": {
+        "debug": False,
+        "keep_days": 14,
+        "max_total_mb": 2048,
+        "file_mb": 50,
+        "heartbeat_min": 15,
+    },
 }
 
 
@@ -274,6 +302,7 @@ def test_override_changes_one_nested_value(tmp_path):
         "responder": "sonnet",
         "summary": "haiku",
         "memory": "sonnet",
+        "exchange": "haiku",
         "probe": "haiku",
     }
     claude = {**EXPECTED["claude"], "roles": config.claude.roles}

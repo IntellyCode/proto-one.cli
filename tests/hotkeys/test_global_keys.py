@@ -34,7 +34,7 @@ def stand_in(tmp_path: Path, plan: list[str], **extra):
 
 
 def keys(tmp_path: Path, bus: EventBus, factory, on_failed=lambda text: None) -> GlobalKeys:
-    return GlobalKeys(bus, KEYS, tmp_path / "hotkeys.log", on_failed, factory)
+    return GlobalKeys(bus, KEYS, on_failed, factory)
 
 
 @pytest.fixture

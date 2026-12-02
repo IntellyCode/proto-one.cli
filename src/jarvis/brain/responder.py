@@ -47,6 +47,7 @@ from jarvis.contracts import (
     ToolAnswered,
     ToolCalled,
     ToolRowsDropped,
+    TurnReceived,
     TurnRecord,
 )
 from jarvis.ids import new_id
@@ -243,6 +244,7 @@ class Responder:
         self._pieces: list[Piece] = []
         self._sender: asyncio.Task[None] | None = None
         self._due = False
+        self._unheard: str | None = None
         self._fact: str | None = None
         self._carry: list[str] = []
         self._conversation_id: str | None = None
@@ -296,6 +298,11 @@ class Responder:
         """Returns whether System 1 writes a reply the person has heard or will hear."""
         running = self._running
         return running is not None and running.generating and running.state == "live"
+
+    @property
+    def tool_running(self) -> bool:
+        """Returns whether a tool call of the running query is in flight."""
+        return self._tool_running()
 
     @property
     def connection_trouble(self) -> bool:
@@ -472,25 +479,50 @@ class Responder:
         piece = Piece(heard, utterance_id, audio_end_ts, _future())
         self._utterance = utterance_id
         generation = self._generation
-        if (
-            generation is not None
-            and generation.state == "listening"
-            and not generation.released
-            and not generation.finished
-            and generation.tail >= self._unit
-        ):
+        if self._joins(generation):
             self._queued.append(piece)
             waiting = self._queued_count()
-            if waiting >= self._queue_sentences:
-                logger.info("{} queued sentences interrupt the running reply", waiting)
+            if waiting >= self._queue_sentences and not self._tool_running():
+                logger.debug(
+                    "Piece flushes the queue at its limit: gen={} utt={} queued_sentences={} "
+                    "limit={}",
+                    generation.gen,
+                    utterance_id,
+                    waiting,
+                    self._queue_sentences,
+                )
                 self._flush()
             else:
-                logger.info("Piece queued for the running reply, {} sentences waiting", waiting)
+                logger.debug(
+                    "Piece queued for the running reply: gen={} utt={} queued_sentences={}",
+                    generation.gen,
+                    utterance_id,
+                    waiting,
+                )
                 self._boundary()
             return piece.future
         self._pieces.append(piece)
         self._start_sender()
         return piece.future
+
+    def _joins(self, generation: Reply | None) -> bool:
+        """Returns whether a piece queues for `generation` and joins its reply.
+
+        The generation is listening and unreleased, and either its kept text holds a unit of
+        sentences or a tool call of its query is running.
+        """
+        return (
+            generation is not None
+            and generation.state == "listening"
+            and not generation.released
+            and not generation.finished
+            and (generation.tail >= self._unit or self._tool_running())
+        )
+
+    def _tool_running(self) -> bool:
+        """Returns whether a tool call of the running query is in flight."""
+        session = self._handover.session
+        return session is not None and session.tool_running
 
     def _queued_count(self) -> int:
         """Returns the complete sentences of the queued pieces, counted on their joined text."""
@@ -518,8 +550,8 @@ class Responder:
     def _boundary(self):
         """Delivers the queued pieces when the running listening reply is at a boundary.
 
-        A tool call in flight takes them into the running query once they hold a unit of
-        sentences; the reply's text cuts the reply and sends them as a new piece.
+        A tool call in flight takes them into the running query at once; the reply's text cuts
+        the reply and sends them as a new piece.
         """
         generation = self._generation
         if (
@@ -531,10 +563,13 @@ class Responder:
             return
         session = self._handover.session
         if session is not None and session.tool_running:
-            if self._queued_count() >= self._unit:
-                self._append(session, generation)
+            self._append(session, generation)
         elif self._writing:
-            logger.info("Reply cut at its text: {} queued sentences go in", self._queued_count())
+            logger.debug(
+                "Queue cuts the reply at its text: gen={} queued_sentences={}",
+                generation.gen,
+                self._queued_count(),
+            )
             self._flush()
 
     def _append(self, session: ResponderSession, generation: Reply):
@@ -556,7 +591,13 @@ class Responder:
             logger.warning("Appending to the running query failed: {}", error)
             self._resend(batch)
             return
-        logger.info("Piece appended to the running query")
+        logger.debug(
+            "Piece joins the running query at a tool break: gen={} utt={} sentences={}",
+            generation.gen,
+            batch[-1].utterance_id,
+            count_sentences(words(heard)),
+        )
+        self._bus.publish(TurnReceived(ts=time.time(), utterance_id=batch[-1].utterance_id))
         for piece in batch:
             if not piece.future.done():
                 piece.future.set_result(generation)
@@ -583,7 +624,7 @@ class Responder:
             return
         if generation.state == "listening":
             return
-        logger.info("Reply yielded the floor")
+        logger.debug("Reply yields the floor: gen={}", generation.gen)
         self._due = True
         self._played(generation, played)
         if generation.closed:
@@ -608,15 +649,36 @@ class Responder:
         carries them is the one released. Every other turn runs its own query.
         """
         generation = self._generation
+        if (
+            speech_end_ts is None
+            and turn.channel == "text"
+            and self._speakers is not None
+            and self._joins(generation)
+            and self._tool_running()
+        ):
+            utterance_id = turn.utterance_id or new_id("U")
+            turn = turn.model_copy(update={"utterance_id": utterance_id})
+            heard = self._speakers.owner_heard(turn.text, turn.t_start, typed=True)
+            generation = await self.listen(heard, utterance_id, turn.t_start)
+            speech_end_ts = turn.t_start
         if speech_end_ts is not None and self._queued and self._utterance == turn.utterance_id:
-            logger.info("Commit sends {} queued pieces first", len(self._queued))
+            logger.debug(
+                "Commit sends queued pieces first: utt={} queued_pieces={}",
+                turn.utterance_id,
+                len(self._queued),
+            )
             generation = await self._flush()[-1].future
         if not self._releases(generation, turn, speech_end_ts):
             async for unit in self._exchange(turn):
                 yield unit
             return
         assert generation is not None
-        logger.info("Listening reply released")
+        logger.debug(
+            "Listening reply released: gen={} utt={} turn={}",
+            generation.gen,
+            turn.utterance_id,
+            turn.turn_id,
+        )
         self._fork.discard("the reply plays")
         generation.state = "live"
         generation.settled = False
@@ -748,7 +810,7 @@ class Responder:
             ]
         )
         self._catch_up.append(line)
-        logger.info("Reply to {} held unheard", source_ref)
+        logger.debug("Reply held unheard: source_ref={}", source_ref)
         return Injection(kind=kind, lines=[line], source_ref=source_ref)
 
     async def _send(self):
@@ -774,7 +836,7 @@ class Responder:
         started_ts = time.monotonic()
         heard = batch_heard(batch)
         generation = self._generation
-        fork = self._fork_for(generation)
+        rewinds = self._can_rewind(generation)
         cut = (
             generation is not None
             and generation.state == "listening"
@@ -782,21 +844,33 @@ class Responder:
             and not generation.task.done()
         )
         if cut:
-            logger.info("Piece interrupts the generation that still writes")
             assert generation is not None
+            logger.debug(
+                "Piece cuts the generation that still writes: gen={} utt={}",
+                generation.gen,
+                batch[-1].utterance_id,
+            )
             await self._cut(generation)
+        fork = None
+        if rewinds:
+            assert generation is not None
+            fork = await self._fork.ready(generation)
         if fork is not None and generation is not None:
             fork = fork if await self._switch(fork, generation) else None
         if cut and fork is None:
             self._due = True
+        route = "session_fork" if fork is not None and generation is not None else "new_query"
+        logger.debug(
+            "Piece routed: gen={} sentences={} route={} took_s={:.2f}",
+            None if generation is None else generation.gen,
+            count_sentences(words(heard)),
+            route,
+            time.monotonic() - started_ts,
+        )
         if generation is not None and generation.state == "listening":
             self._supersede(generation, framed=fork is None)
         if fork is None or generation is None:
             return self._start_generation(heard, batch, since=heard)
-        logger.info(
-            "Piece goes to the session fork, switched in {:.2f} s",
-            time.monotonic() - started_ts,
-        )
         return self._start_generation(
             heard, batch, generation.sent, join_heard([generation.since, heard])
         )
@@ -815,14 +889,17 @@ class Responder:
             and session is not None
         )
 
-    def _fork_for(self, generation: Reply | None) -> ResponderSession | None:
-        """Returns the open fork of the listening reply a piece supersedes, or None."""
+    def _can_rewind(self, generation: Reply | None) -> bool:
+        """Returns whether a piece may rewind the listening reply `generation`.
+
+        A listening reply past its rewind discards its fork.
+        """
         if generation is None or generation.state != "listening":
-            return None
-        if not self._rewinds(generation):
-            self._fork.discard("the reply is past rewinding")
-            return None
-        return self._fork.take(generation)
+            return False
+        if self._rewinds(generation):
+            return True
+        self._fork.discard("the reply is past rewinding")
+        return False
 
     async def _switch(self, fork: ResponderSession, generation: Reply) -> bool:
         """Makes `fork` the live session and retires the old one; returns whether it did."""
@@ -864,13 +941,22 @@ class Responder:
                 continue
             anchor = generation.anchor
             assert anchor is not None
-            logger.info("Speech onset opens a session fork rewound to {}", anchor[1])
+            logger.debug(
+                "Speech onset rewinds the listening reply: gen={} session={} anchor={}",
+                generation.gen,
+                anchor[0],
+                anchor[1],
+            )
             self._fork.open(generation, partial(session.fork, anchor))
 
     def _hand_over_floor(self):
         """Sends the queued pieces: Jarvis holds the floor."""
         if self._queued:
-            logger.info("Jarvis's reply plays: {} queued sentences go in", self._queued_count())
+            logger.debug(
+                "Reply plays, queue goes in: gen={} queued_sentences={}",
+                None if self._generation is None else self._generation.gen,
+                self._queued_count(),
+            )
             self._flush()
 
     def _start_generation(
@@ -896,7 +982,16 @@ class Responder:
         generation.since = since if since is not None else heard
         generation.task = asyncio.create_task(self._listen_run(generation, heard))
         self._generation = generation
-        logger.info("Listening reply started, covers audio to {:.2f}", last.audio_end_ts)
+        logger.debug(
+            "Listening reply started: gen={} utt={} audio_end_ts={:.2f} sentences={} "
+            "unit_sentences={} draft={}",
+            generation.gen,
+            last.utterance_id,
+            last.audio_end_ts,
+            generation.tail,
+            self._unit,
+            generation.tail < self._unit,
+        )
         return generation
 
     async def _listen_run(self, generation: Reply, heard: Heard):
@@ -951,8 +1046,9 @@ class Responder:
                 async for item in stream:
                     if first and isinstance(item, AnswerUnit):
                         first = False
-                        logger.info(
-                            "Listening reply first text after {:.2f} s",
+                        logger.debug(
+                            "Listening reply first sentence: gen={} took_s={:.2f}",
+                            generation.gen,
                             time.monotonic() - generation.started_ts,
                         )
                     if not generation.reached:
@@ -979,8 +1075,10 @@ class Responder:
             generation.finished = True
             self._settle(generation)
             if self._queued and not self._closing and self._generation in (generation, None):
-                logger.info(
-                    "The running reply ended: {} queued sentences go in", self._queued_count()
+                logger.debug(
+                    "Queue goes in at the reply's end: gen={} queued_sentences={}",
+                    generation.gen,
+                    self._queued_count(),
                 )
                 self._flush()
 
@@ -994,6 +1092,7 @@ class Responder:
     async def _cut(self, generation: Reply):
         """Interrupts the generation's query and waits for its run."""
         generation.cut = True
+        logger.debug("Reply cut: gen={} streaming={}", generation.gen, generation.streaming)
         task = generation.task
         if task is not None and not task.done():
             if generation.streaming:
@@ -1012,10 +1111,15 @@ class Responder:
         With `framed`, dropped speech makes the next message open with the `[Listening]` line.
         """
         unheard = generation.waiting_text()
-        if unheard:
-            logger.info("Listening reply superseded unheard: {}", unheard[:200])
+        logger.debug(
+            "Listening reply superseded: gen={} framed={} characters={}",
+            generation.gen,
+            framed,
+            len(unheard),
+        )
         if generation.supersede() and framed:
             self._due = True
+            self._unheard = unheard.strip() or None
         generation.settled = True
         self._settle(generation)
         if self._generation is generation:
@@ -1075,9 +1179,12 @@ class Responder:
     def _framed(self, text: str) -> str:
         """Returns `text` with the `[Listening]` line due and the catch-up lines before it."""
         if self._due:
-            text = f"{LISTENING}\n{self._fact or HEARD_NOTHING}\n{text}"
+            unheard = f'The words "{self._unheard}" stayed unspoken.' if self._unheard else None
+            lines = [LISTENING, unheard, self._fact or HEARD_NOTHING]
+            text = "\n".join([line for line in lines if line is not None] + [text])
             self._fact = None
             self._due = False
+            self._unheard = None
         if self._catch_up:
             text = "Before this message, the conversation went on:\n{}\n\n{}".format(
                 "\n".join(self._catch_up), text
@@ -1194,7 +1301,15 @@ class Responder:
     ) -> AsyncIterator[AnswerUnit]:
         text = self._framed(text)
         reply.sent, reply.anchor = text, session.point
-        if session.owns_point:
+        logger.debug(
+            "Query sent: gen={} ref={} session={} anchor={} chars={}",
+            reply.gen,
+            ref,
+            session.session_id,
+            None if reply.anchor is None else reply.anchor[1],
+            len(text),
+        )
+        if session.owns_point and not self._fork.opening:
             self._clear_kept()
         chunks: list[str] = []
         reply.cut = False
@@ -1290,6 +1405,13 @@ class Responder:
         self._writing = True
         self._boundary()
 
+    def _received(self):
+        """Publishes `TurnReceived` for the utterance of the running reply."""
+        generation = self._running
+        if generation is None or generation.utterance_id is None:
+            return
+        self._bus.publish(TurnReceived(ts=time.time(), utterance_id=generation.utterance_id))
+
     async def _summarise(
         self, summary: str | None, aged: list[str], job_id: str
     ) -> str | None:
@@ -1310,7 +1432,9 @@ class Responder:
             return
         result = session.result
         if result is not None:
-            logger.info("Responder warm-up cost ${:.4f}", result.cost_usd)
+            logger.debug(
+            "Responder warm-up: session={} cost_usd={:.4f}", session.session_id, result.cost_usd
+        )
 
     async def _prime(self, session: ResponderSession):
         async for _ in session.stream(PRIME, EMPTY):
@@ -1387,6 +1511,7 @@ class Responder:
             self.record_action,
             self._tool_called,
             self._tool_answered,
+            self._received,
             self._plugins,
             chrome=self._chrome,
             write_roots=self._write_roots,

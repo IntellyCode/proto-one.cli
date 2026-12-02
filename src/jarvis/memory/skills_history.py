@@ -16,7 +16,7 @@ class SkillsHistory:
     under the repository's default identity. Each skill the pass writes becomes its own commit
     under the author and committer `Jarvis <jarvis@localhost>`, with the pass's one-line summary
     as its message. A skills folder outside a git repository, or one that the repository ignores,
-    logs one INFO line and keeps no history. A failing git command logs a warning.
+    logs one DEBUG line and keeps no history. A failing git command logs a warning.
 
     Args:
         skills_dir: The skills folder, inside a git repository when it keeps history.
@@ -26,7 +26,7 @@ class SkillsHistory:
         self._dir = skills_dir
         self.enabled = self._tracked()
         if not self.enabled:
-            logger.info(
+            logger.debug(
                 "Skills history is off: {} is outside a git repository or ignored by it",
                 skills_dir,
             )

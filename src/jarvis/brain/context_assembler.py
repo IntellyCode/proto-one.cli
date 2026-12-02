@@ -14,9 +14,11 @@ from jarvis.contracts import (
     TurnRecord,
 )
 from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.memory.merged_memory import MergedMemory
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
+from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.skills.skills import BUNDLED_PLUGIN, Skills
@@ -57,10 +59,13 @@ class ContextAssembler:
         self._run_dir = config.paths.data_dir / "run"
         self._layers = CoreLayers(
             personality,
-            MemoryFolder(
-                config.paths.data_dir / "memory",
-                config.owner_skills_dir,
-                config.memory_file.max_chars,
+            MergedMemory(
+                MemoryFolder(
+                    config.paths.data_dir / "memory",
+                    config.owner_skills_dir,
+                    config.memory_file.max_chars,
+                ),
+                default_preferences_path(config.paths.config_dir, config.personality.preset),
             ),
             Skills(BUNDLED_PLUGIN, config.owner_plugin_dir),
         )
@@ -176,7 +181,7 @@ class ContextAssembler:
     ) -> SessionPrompt:
         """Writes the system prompt of the responder session `job_id` and returns it.
 
-        The file holds, in order: the whole essay of `core.md`, `responder.md`, "## My body"
+        The file holds, in order: the whole character essay, `responder.md`, "## My body"
         and "## Where I live" from the running config, "## My memory" with `MEMORY.md` whole
         while it holds text, "## Your skills" with one line per skill of the owner, and, for a
         session that continues a conversation, "## This
@@ -217,7 +222,7 @@ class ContextAssembler:
         )
 
     def constitution(self) -> str:
-        """Returns the whole essay of `core.md`."""
+        """Returns the whole character essay."""
         return self._layers.enclave()
 
 

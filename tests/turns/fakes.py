@@ -13,7 +13,6 @@ from jarvis.contracts import (
     HeardRun,
     Injection,
     Lane,
-    PauseRecord,
     PlaybackCut,
     ProposalResolved,
     SpeechProposal,
@@ -381,6 +380,7 @@ class FakeResponder:
         self.anticipated: list[Heard] = []
         self.anticipated_audio: list[float] = []
         self.yields = 0
+        self.tool_running = False
         self.played: list[str] = []
         self.started: list[FakeReply] = []
         self.start_outcome: str | None = "words"
@@ -511,21 +511,6 @@ class FakeTurnLog:
             for r in self.records
             if r.t_start > ts and r.speaker == "user" and r.channel == "voice"
         ]
-
-
-class FakePauseLog:
-    """In-memory pause log."""
-
-    def __init__(self, records: list[PauseRecord] | None = None):
-        self.records: list[PauseRecord] = records or []
-
-    async def append(self, record: PauseRecord):
-        """Stores `record`."""
-        self.records.append(record)
-
-    async def all(self, mode: str | None = None) -> list[PauseRecord]:
-        """Returns every record."""
-        return self.records
 
 
 class FakeProposalStore:

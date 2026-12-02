@@ -14,6 +14,7 @@ from jarvis.app.command_installer import CommandInstaller
 from jarvis.app.data_folder import DataFolder
 from jarvis.app.initializer import Initializer
 from jarvis.app.jarvis_app import RELOAD_CODE
+from jarvis.app.log_setup import LogSetup
 from jarvis.app.mac_permissions import MacPermissions
 from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
@@ -44,21 +45,20 @@ def main(argv: list[str] | None = None) -> int:
     `~/.local/bin/jarvis`) and exits 1 when another program holds that path,
     `jarvis memory-seed` writes `data/memory/MEMORY.md` from the old memories in the database
     when the file is absent, and exits 1 when it exists or the seed fails, and
-    `jarvis init [--claude-md PATH] [--claude-md-section] [--preset FILE] [--data-dir PATH]` offers
+    `jarvis init [--claude-md PATH] [--claude-md-section] [--data-dir PATH]` offers
     to add the Jarvis section to `PATH` (default `~/.claude/CLAUDE.md`): it asks `[y/N]` on a
     terminal, adds it without asking under `--claude-md-section`, and a run without a terminal
     skips it and names the flag; a file that holds the section is reported without a question.
-    Then it runs the `Initializer` steps with the
-    preset `FILE`
-    (default `config/presets/jarvis.md`), the first-install and upgrade path that a second run
+    Then it runs the `Initializer` steps, the first-install and upgrade path that a second run
     leaves unchanged; a CLAUDE.md it cannot read or write gets one line
     naming the path and the reason and exit code 1. `init` skips the preflight and the log
     setup. Each refuses with exit code 1
     when its preflight reports errors: the full preflight for a run, the write locations for the
     subcommands. After a reload the process replaces itself with the same command line. The log
-    goes to `<data_dir>/logs/jarvis.log` at `logging.level`, rotated at 10 MB and kept for 7 files;
-    a traceback carries no variable values. The override file is `--config` when given, else
-    `config/local.yaml` in the project folder when it exists. `fetch-models` without names
+    goes to `<data_dir>/logs/jarvis.log` at INFO, and `logging.debug` adds `debug.log` with every
+    DEBUG line; `LogSetup` rotates, sweeps and sizes both; a traceback carries no variable values.
+    The override file is `--config` when given, else `config/local.yaml` in the project folder when
+    it exists. `fetch-models` without names
     downloads the models the configuration needs; the optional models download by name. A start
     whose `DataFolder` steps are pending prints one line naming `jarvis init` and starts.
     """
@@ -78,11 +78,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "init":
         path = args.claude_md.expanduser()
-        preset = args.preset or config.paths.config_dir / "presets" / "jarvis.md"
         initializer = Initializer(
             config,
             path,
-            preset,
             BUNDLED_PLUGIN,
             MacPermissions(config),
             lambda: _seed_for_init(config),
@@ -184,7 +182,6 @@ async def _write_seed(config: JarvisConfig) -> bool:
             owner,
             prompts.file("usage_probe"),
             paths.data_dir / "run" / "probe",
-            tool_log_chars=config.logging.tool_result_chars,
         )
         folder = MemoryFolder(
             paths.data_dir / "memory", config.owner_skills_dir, config.memory_file.max_chars
@@ -254,28 +251,8 @@ def _parser() -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         help="directory of the database and logs; config/jarvis.yaml's when left out",
     )
-    init.add_argument(
-        "--preset",
-        type=Path,
-        help="the character preset written to core.md; config/presets/jarvis.md when left out",
-    )
     return parser
 
 
 def _log_to(config: JarvisConfig) -> None:
-    logger.remove()
-    logs = config.paths.data_dir / "logs"
-    logs.mkdir(mode=0o700, parents=True, exist_ok=True)
-    logger.add(
-        logs / "jarvis.log",
-        level=config.logging.level,
-        rotation="10 MB",
-        retention=7,
-        diagnose=False,
-        enqueue=True,
-        opener=_private,
-    )
-
-
-def _private(path: str, flags: int) -> int:
-    return os.open(path, flags, 0o600)
+    LogSetup(config).install()

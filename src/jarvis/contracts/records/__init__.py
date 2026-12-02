@@ -5,6 +5,7 @@ from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.claude_session import ClaudeSession
 from jarvis.contracts.records.conversation_record import ConversationRecord
 from jarvis.contracts.records.correction import Correction
+from jarvis.contracts.records.exchange_summary import ExchangeSummary
 from jarvis.contracts.records.handover_state import HandoverState
 from jarvis.contracts.records.heard import Heard
 from jarvis.contracts.records.heard_run import HeardRun
@@ -40,6 +41,7 @@ __all__ = [
     "ClaudeSession",
     "ConversationRecord",
     "Correction",
+    "ExchangeSummary",
     "HandoverState",
     "Heard",
     "HeardRun",

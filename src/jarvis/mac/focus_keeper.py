@@ -47,5 +47,5 @@ class FocusKeeper:
         except (OsaError, TimeoutError, ValueError) as error:
             logger.warning("Front kept by {}: {}", app_bundle, error)
             return False
-        logger.info("Front back to {} after {}", before[1], app_bundle)
+        logger.debug("Front restored: to={} after={}", before[1], app_bundle)
         return True

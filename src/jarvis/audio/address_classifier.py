@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+from loguru import logger
 
 from jarvis.memory.embedder import Embedder
 
@@ -79,5 +80,16 @@ class AddressClassifier:
         return float(1.0 / (1.0 + np.exp(-(vector @ self._coef + self._intercept))))
 
     def addressed(self, text: str) -> bool:
-        """Whether `text` speaks to the assistant at the configured threshold."""
-        return self.probability(text) >= self._threshold
+        """Whether `text` speaks to the assistant at the configured threshold.
+
+        The verdict logs one DEBUG line with the probability, the threshold and the verdict.
+        """
+        probability = self.probability(text)
+        addressed = probability >= self._threshold
+        logger.debug(
+            "Address classifier: p={:.3f} threshold={:.2f} addressed={}",
+            probability,
+            self._threshold,
+            addressed,
+        )
+        return addressed

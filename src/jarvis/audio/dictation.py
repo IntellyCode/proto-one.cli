@@ -112,7 +112,9 @@ class Dictation:
             final = await asyncio.wrap_future(piece)
             parts.append(self._correct(final.words))
         text = " ".join(part for part in parts if part.strip())
-        logger.info("Dictation of {} parts and {} characters", len(parts), len(text))
+        logger.debug(
+            "Dictation finished: dictation={} parts={} chars={}", self._id, len(parts), len(text)
+        )
         return text
 
     def _audio(self) -> np.ndarray:

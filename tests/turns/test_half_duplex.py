@@ -55,7 +55,7 @@ def test_with_echo_cancel_the_guard_marks_echo_listening():
 def test_each_guard_change_logs_its_timing():
     guard, speech_in, speech_out = duplex(True)
     lines: list[str] = []
-    sink = logger.add(lines.append, format="{message}", level="INFO")
+    sink = logger.add(lines.append, format="{message}", level="DEBUG")
     try:
         speech_out.playing = True
         guard.update(1.0)

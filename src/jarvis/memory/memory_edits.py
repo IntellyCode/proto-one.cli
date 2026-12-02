@@ -19,8 +19,9 @@ class MemoryEdits:
     - `--- section ## <Heading>`: the whole new section, heading line first, replacing the section.
 
     `replace` and `delete` need their text to occur exactly once, and `append` and `section` need
-    their heading to occur exactly once. An operation that fails its condition is skipped with one
-    INFO line naming it, and the others apply in order.
+    their heading to occur exactly once. Each operation logs one DEBUG line with its file, kind,
+    section and character count, and an operation that fails its condition logs its skip the same
+    way; the others apply in order.
     """
 
     @staticmethod
@@ -42,11 +43,23 @@ class MemoryEdits:
         for mark, end in zip(marks, ends, strict=True):
             body = block[mark.end() : end].strip("\n")
             result = _apply(text, mark[1], mark[2], body)
+            section = mark[2] or "-"
             if result is None:
-                logger.info(
-                    "Memory edit skipped in {}: {} {!r}", path, mark[1], (mark[2] or body)[:60]
+                logger.debug(
+                    "Memory edit skipped: path={} kind={} section={!r} chars={}",
+                    path,
+                    mark[1],
+                    section,
+                    len(body),
                 )
             else:
+                logger.debug(
+                    "Memory edit applied: path={} kind={} section={!r} chars={}",
+                    path,
+                    mark[1],
+                    section,
+                    len(body),
+                )
                 text = result
         return text
 

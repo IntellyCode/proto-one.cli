@@ -78,6 +78,7 @@ class Agent:
         self._cut = False
         self._closing = False
         self._last_text = ""
+        self._turn_ts = 0.0
         self._calls: dict[str, str] = {}
 
     async def start(self) -> None:
@@ -174,6 +175,8 @@ class Agent:
             self._add(AgentEntry(ts=self._clock(), kind="message", text=raw, sender=sender))
         if self._turn:
             self._owed.append(prompt)
+        else:
+            self._turn_ts = self._clock()
         self._turn = True
         self._set("running")
         try:
@@ -234,8 +237,16 @@ class Agent:
     async def _ended(self, result: RunResult) -> None:
         cut, self._cut = self._cut, False
         text, self._last_text = self._last_text, ""
+        report = result.result or text
+        outcome = "cut" if cut else "error" if result.is_error else "report" if report else "empty"
+        logger.debug(
+            "Agent finished: agent={} outcome={} duration_s={:.2f} cost_usd={}",
+            self.record.name,
+            outcome,
+            self._clock() - self._turn_ts,
+            result.cost_usd,
+        )
         if not cut:
-            report = result.result or text
             if result.is_error:
                 self._add(
                     AgentEntry(
@@ -290,5 +301,10 @@ class Agent:
         self._bus.publish(AgentOutput(ts=entry.ts, agent_id=self.record.agent_id, entry=entry))
 
     def _set(self, status: AgentStatus) -> None:
+        before = self.record.status
         self.record.status = status
         self._changed(self.record)
+        if before != status:
+            logger.debug(
+                "Agent state changed: agent={} from={} to={}", self.record.name, before, status
+            )

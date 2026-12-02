@@ -215,7 +215,7 @@ class StreamingTranscriber:
         if len(chunks) == 1:
             return chunks[0]
         if len(chunks) > 4:
-            logger.debug("Partial merged {} chunks", len(chunks))
+            logger.debug("Partial merged: chunks={}", len(chunks))
         return np.concatenate(chunks)
 
     def _partial(self, generation: int, start_ts: float, chunk: np.ndarray):

@@ -497,7 +497,7 @@ class CalendarTools:
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
         event = await self._book.item(args["event_id"], args.get("occurrence"))
         span: Literal["this", "future"] = args.get("span", "this")
-        logger.info("Calendar delete: {}", _delete_readback(event, span, self._local))
+        logger.info("Calendar delete: id={}", event.event_id)
         label = await self._book.delete(args["event_id"], args.get("occurrence"), span)
         return text(f"Deleted {label}.")
 
@@ -516,7 +516,7 @@ class CalendarTools:
     async def _remove(self, args: dict[str, Any]) -> dict[str, Any]:
         rows = await self._book.calendars()
         name, account = _one_calendar(rows, args["name"], args.get("account"))
-        logger.info("Calendar remove: {} (account {})", name, account)
+        logger.info("Calendar remove")
         return text(await self._book.remove(name, account))
 
     def _line(self, event: CalendarEvent) -> str:
@@ -591,16 +591,6 @@ def _when(event: CalendarEvent, local: Callable[[float], datetime]) -> str:
     if event.all_day:
         return f"{moment.date().isoformat()} all day"
     return moment.strftime("%Y-%m-%dT%H:%M")
-
-
-def _delete_readback(
-    event: CalendarEvent, span: str, local: Callable[[float], datetime]
-) -> str:
-    later = " and every later one" if span == "future" else ""
-    return (
-        f"Delete «{event.title}» from the calendar {event.calendar}, "
-        f"{_when(event, local)}{later}."
-    )
 
 
 def _calendar_line(row: CalendarInfo) -> str:

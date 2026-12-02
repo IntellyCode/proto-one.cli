@@ -24,6 +24,7 @@ list, such as `access.deny_read`, replaces the default list whole.
 | `paths.wiki_dir` | `~/Documents` | the root folder Jarvis reads, as a full path or beginning with `~` |
 | `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
 | `claude.permissions` | `safe` | `safe` reads only; `auto` lets System 1 and the agents change files anywhere in the root outside the deny list |
+| `claude.tool_timeout_s` | `60` | seconds one tool call of System 1 or an agent may run; a longer call is stopped, answers that it stopped, and the reply goes on |
 | `responder.mcp_servers` | `{}` | external MCP servers Jarvis holds beside his own tools, by name; Fusion 360's add-in is `fusion360: {type: http, url: "http://127.0.0.1:27182/mcp"}`, and its tools are his while Fusion runs |
 
 ## Mac apps
@@ -130,7 +131,9 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `responder.tool_search` | `true` | his tools load on demand through `ToolSearch`, each when he first reaches for it |
+| `responder.always_loaded` | `mute`, `chime` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
 | `claude.roles.memory` | `sonnet` | the model of the memory pass |
+| `claude.roles.exchange` | `haiku` | the model that summarises the tool calls of each exchange |
 
 ## Memory
 
@@ -173,13 +176,19 @@ responder:
 | `agents.read_max` | `30` | the most entries he reads from an agent at once |
 | `agents.read_chars` | `2000` | the characters of one agent entry he reads |
 | `skills.owner_plugin_dir` | `null` | the plugin folder that holds your skills in its `skills` folder, every session loads it and the memory pass writes the skills it learns into it; `null` selects `data/plugin` (created by `jarvis init`), a full path points at your own plugin root; a git repository around it keeps the history of the pass's writes; see [Skills](features.md#skills) |
-| `logging.level` | `INFO` | `DEBUG` also writes the words heard and spoken into the log |
-| `logging.tool_result_chars` | `2000` | the characters of each tool result that the `DEBUG` log keeps |
+| `logging.debug` | `false` | `true` adds `debug.log` beside `jarvis.log`, with every DEBUG line of the run |
+| `logging.keep_days` | `14` | a log file whose last write is older is deleted, at rotation and at start |
+| `logging.max_total_mb` | `2048` | `data/logs/` is trimmed oldest first to this size |
+| `logging.file_mb` | `50` | each log file rotates at this size and when the local date changes; `max_total_mb` holds at least four files of this size |
+| `logging.heartbeat_min` | `15` | minutes between the `Health:` lines of `jarvis.log` |
 
-`config/personality/core.md` describes Jarvis's character in one essay of plain words, written
-by `uv run jarvis init` from a preset in `config/presets/`. Edits to his character go into the
-preset file, followed by `uv run jarvis init`, which rewrites `core.md` from the preset; running
-`init` again with an unchanged preset rewrites the same files. The whole essay is his constitution.
+`jarvis.log` holds the health of each run at INFO: its start, the readiness of each system, a `Health:` line every `logging.heartbeat_min` minutes, and its stop. `debug.log` holds the decisions with the values they compared, state changes, model calls with their sizes and timings, and each tool's name, outcome and duration. The only text in `debug.log` is the transcript that speech recognition returns for what you said. Replies, tool arguments and results, and memory text stay out of both files; your conversation is kept in the turn log. Both files are readable only by you.
+
+`personality.preset` names the character preset, `jarvis` by default. The preset is
+`config/presets/<preset>.md`: front matter holding the aliases of his name, then one essay of
+plain words, which is his constitution. Jarvis reads that file at each session, so an edit reaches
+the next one. The default standing preferences are `config/presets/<preset>.preferences.md`, read
+beside it.
 `config/lexicon.yaml` lists names he spells right in what he hears.
 
 ## Starting options

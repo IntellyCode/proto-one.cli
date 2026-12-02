@@ -4,6 +4,7 @@ from jarvis.contracts import ProposalResolved
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
 from jarvis.memory.embedder import Embedder
+from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.pause_log import PauseLog
@@ -35,6 +36,7 @@ class MemoryStore:
         self.proposals = ProposalStore(self.database)
         self.conversations = ConversationStore(self.database)
         self.lexicon = LexiconStore(self.database)
+        self.exchanges = ExchangeLog(self.database)
 
     async def open(self) -> None:
         """Creates the data directory, opens and migrates the database and seeds the owner.

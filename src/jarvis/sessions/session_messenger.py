@@ -3,6 +3,8 @@ import json
 import time
 from collections.abc import Callable
 
+from loguru import logger
+
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_registry import SessionRegistry
 
@@ -60,6 +62,12 @@ class SessionMessenger:
         finally:
             writer.close()
             await writer.wait_closed()
+        logger.debug(
+            "Message sent: session={} chars={} interrupt={}",
+            session.session_id,
+            len(text),
+            interrupt,
+        )
         try:
             if interrupt:
                 return await self._interrupted(session)

@@ -327,3 +327,8 @@ CREATE TABLE IF NOT EXISTS waiting_findings (
   surfaced_ts REAL, surfaced_conversation_id TEXT
 );
 CREATE INDEX IF NOT EXISTS waiting_findings_open ON waiting_findings(surfaced_ts, expires_ts);
+
+CREATE TABLE IF NOT EXISTS exchange_summaries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL, conversation_id TEXT, ts REAL,
+  summary TEXT
+);

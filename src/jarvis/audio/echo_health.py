@@ -20,7 +20,7 @@ class EchoHealth:
     """Estimates, per playback span, how much of Jarvis's own echo the canceller removed.
 
     `report` queues a span's list of (microphone, reference, cleaned) blocks and returns at once;
-    a daemon thread logs one INFO line per span, `line`. `line` finds the reference-to-microphone
+    a daemon thread logs one DEBUG line per span, `line`. `line` finds the reference-to-microphone
     lag by cross-correlation, fits a `TAPS`-tap (64 ms) FIR by least squares from the lag-aligned
     reference to the microphone and to the cleaned signal, and reports the energy of the
     microphone's reference-explained part over that of the cleaned signal's, in decibels, with
@@ -42,9 +42,9 @@ class EchoHealth:
         """Returns the span's echo health line."""
         joined = zip(*blocks, strict=True)
         near, far, cleaned = (np.concatenate(part).astype(np.float64) for part in joined)
-        length = f"Echo health {len(near) / RATE:.1f} s: "
+        length = f"Echo health: seconds={len(near) / RATE:.1f}"
         if _db(np.mean(far**2)) < MIN_REFERENCE_DBFS:
-            return length + "unknown (reference too quiet)"
+            return f"{length} state=unknown reason=reference-too-quiet"
         lag = _lag(near, far)
         delay = max(lag - PRE_TAPS, 0)
         aligned = np.concatenate([np.zeros(delay), far])[: len(near)]
@@ -52,19 +52,21 @@ class EchoHealth:
         echo_cleaned = _explained(aligned, cleaned)
         over_other = _db(np.sum(echo_near**2)) - _db(np.sum((near - echo_near) ** 2))
         if over_other < MIN_ECHO_OVER_OTHER_DB:
-            return length + f"unknown (echo {over_other:.1f} dB over other sound)"
+            return (
+                f"{length} state=unknown reason=echo-under-other-sound "
+                f"over_other_db={over_other:.1f}"
+            )
         removed = _db(np.sum(echo_near**2)) - _db(np.sum(echo_cleaned**2))
         return (
-            length
-            + f"removed {removed:.1f} dB of Jarvis's echo, lag {lag * 1000 / RATE:.1f} ms, "
-            + f"echo {over_other:.1f} dB over other sound"
+            f"{length} removed_db={removed:.1f} lag_ms={lag * 1000 / RATE:.1f} "
+            f"over_other_db={over_other:.1f}"
         )
 
     def _drain(self) -> None:
         while True:
             blocks = self._queue.get()
             try:
-                logger.info(self.line(blocks))
+                logger.debug(self.line(blocks))
             except (ValueError, np.linalg.LinAlgError):
                 logger.exception("Echo health failed")
 

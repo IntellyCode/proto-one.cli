@@ -16,6 +16,7 @@ from jarvis.config.logging_config import LoggingConfig
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.config.paths_config import PathsConfig
+from jarvis.config.personality_config import PersonalityConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sessions_config import SessionsConfig
 from jarvis.config.skills_config import SkillsConfig
@@ -42,6 +43,7 @@ class JarvisConfig(BaseModel):
     memory_file: MemoryFileConfig
     lexicon: LexiconConfig
     skills: SkillsConfig
+    personality: PersonalityConfig = Field(default_factory=PersonalityConfig)
     sessions: SessionsConfig = Field(default_factory=SessionsConfig)
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
     budget: BudgetConfig

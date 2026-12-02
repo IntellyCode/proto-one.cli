@@ -95,7 +95,7 @@ class UtteranceTracker:
         state = self._machine.state
         if state in PAUSED:
             self._withdrawn()
-            logger.info("Pause resume: the speaker went on")
+            logger.debug("Pause resumed: at={:.2f} start_ts={:.2f}", now, self._start_ts)
             await self._pause.close(now, "resume", None, None, "user_resumed")
         elif state == "idle":
             self.begin(onset_ts)
@@ -119,6 +119,7 @@ class UtteranceTracker:
             self._transcript = self._read_transcript()
 
     def _read_transcript(self) -> asyncio.Task[FinalTranscript]:
+        logger.debug("Transcript started: vad_stop={} at={:.2f}", self._vad_stop_ts, self._now())
         task = asyncio.ensure_future(self._speech_in.transcript())
         task.add_done_callback(lambda done: done.cancelled() or done.exception())
         return task
@@ -141,6 +142,13 @@ class UtteranceTracker:
         except Exception:
             logger.exception("Transcript task failed; reading the transcript again")
             final = await self._speech_in.transcript()
+        logger.debug(
+            "Transcript read: utt={} words={} at={:.2f} text={!r}",
+            final.utterance_id,
+            len(final.words),
+            self._now(),
+            final.text,
+        )
         if not final.text.strip():
             return
         self._final = final
@@ -159,6 +167,12 @@ class UtteranceTracker:
             return False
         self._piece = self._responder.listen(
             self._runs.piece(final, time_at(final, end)), final.utterance_id, final.t_end
+        )
+        logger.debug(
+            "System 1 started: utt={} piece_words={} at={:.2f}",
+            final.utterance_id,
+            len(now) - end,
+            self._now(),
         )
         self._sent = now
         shown = final_since(final, time_at(final, 0))
@@ -180,9 +194,7 @@ class UtteranceTracker:
 
     def _withdrawn(self):
         if self._final is not None:
-            self._bus.publish(
-                TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id)
-            )
+            self._bus.publish(TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id))
 
     async def advance(self, now: float):
         """Commits the paused turn once its reply has speech waiting or reached a tool call.
@@ -190,11 +202,17 @@ class UtteranceTracker:
         A reply of `<|nothing|>` keeps the utterance open in `user_thinking`; the silence reaching
         `silent_close_s` commits it or, with no piece sent, drops it.
         """
-        silent = now - (self._vad_stop_ts or now) >= self._silent_close_s
+        silence_s = now - (self._vad_stop_ts or now)
+        silent = silence_s >= self._silent_close_s
         piece = self._piece
         if piece is None:
             if silent:
-                logger.info("Utterance with no words dropped after {:.1f} s", self._silent_close_s)
+                logger.debug(
+                    "Silent close: start_ts={:.2f} silence_s={:.2f} silent_close_s={}",
+                    self._start_ts,
+                    silence_s,
+                    self._silent_close_s,
+                )
                 self._speech_in.abandon()
                 self._machine.enter("idle", now)
             return
@@ -213,10 +231,23 @@ class UtteranceTracker:
                 return
             if reply.outcome == "nothing":
                 if self._machine.state == "user_paused":
-                    logger.info("Reply of {}: the utterance stays open", reply.outcome)
+                    logger.debug(
+                        "Pause held open: utt={} outcome={} silence_s={:.2f} start_silence_s={}",
+                        self._final.utterance_id,
+                        reply.outcome,
+                        silence_s,
+                        self._start_silence_s,
+                    )
                     self._machine.enter("user_thinking", now)
                 return
-        logger.info("Pause commit: reply ready ({})", reply.outcome)
+        logger.debug(
+            "Pause commit: utt={} outcome={} waiting={} silence_s={:.2f} silent_close_s={}",
+            self._final.utterance_id,
+            reply.outcome,
+            waiting,
+            silence_s,
+            self._silent_close_s,
+        )
         final = self._final
         since = time_at(final, 0)
         self._final, self._piece = None, None

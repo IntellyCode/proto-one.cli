@@ -4,24 +4,23 @@ from loguru import logger
 
 from jarvis.contracts import EndOfTurnMode, PauseRecord, Token
 from jarvis.ids import new_id
-from jarvis.memory.pause_log import PauseLog
 from jarvis.turns.conversation_clock import ConversationClock
 
 RULE_VERSION = "start-1"
 
 
 class PauseRecorder:
-    """The record of each pause, from its onset to the pause log.
+    """The record of each pause, from its onset to its DEBUG line.
 
-    A pause collects one entry per tick and one copy of the utterance's tokens. A resumed pause is
-    written to the pause log when it closes. A committed pause waits for the answer's first audio
-    or for `answered`, called when the answer begins without audio or the reply ends: the user
-    resuming before either writes the pause as `committed_then_resumed` with the resume time as
-    its end, and either writes it as `committed`. Each record carries `RULE_VERSION`.
+    A pause collects one entry per tick and one copy of the utterance's tokens. Each pause is
+    logged as one DEBUG line when it closes. A committed pause is logged when the answer's first
+    audio plays or `answered` is called, called when the answer begins without audio or the reply
+    ends: the user resuming before either logs the pause as `committed_then_resumed` with the
+    resume time as its end, and either logs it as `committed`. Each record carries
+    `RULE_VERSION`.
     """
 
-    def __init__(self, pauses: PauseLog, clock: ConversationClock):
-        self._pauses = pauses
+    def __init__(self, clock: ConversationClock):
         self._clock = clock
         self._pause_id: str | None = None
         self._started_ts = 0.0
@@ -47,6 +46,7 @@ class PauseRecorder:
         self._ticks = []
         self._tokens = []
         self._answered = False
+        logger.debug("Pause opened: pause={} started_ts={:.2f}", self._pause_id, started_ts)
 
     def tick(self, entry: dict[str, Any], tokens: list[Token] | None = None):
         """Appends one tick's inputs and verdict and extends the utterance's token copy."""
@@ -81,14 +81,14 @@ class PauseRecorder:
         if verdict == "commit":
             self._committed = record
         else:
-            await self._pauses.append(record)
+            self._write(record)
 
     def answered(self):
         """Records that the answer to the committed turn began without audio or ended."""
         self._answered = True
 
     async def watch(self, now: float, playing: bool):
-        """Writes the committed pause once the answer has begun or plays.
+        """Logs the committed pause once the answer has begun or plays.
 
         Logs the time from the VAD stop that opened the committed pause, the end of the owner's
         last words, to the first tick that finds the answer playing.
@@ -97,37 +97,58 @@ class PauseRecorder:
         if record is None or not (self._answered or playing):
             return
         if playing:
-            logger.info(
-                "Reply audio {:.2f} s after the owner stopped speaking", now - record.started_ts
+            logger.debug(
+                "Reply audio began: pause={} after_s={:.2f}",
+                record.pause_id,
+                now - record.started_ts,
             )
         self._committed = None
-        await self._pauses.append(record)
+        self._write(record)
 
     async def resume(self, now: float, playing: bool) -> bool:
-        """Writes the committed pause as resumed at `now` while its answer has not begun.
+        """Logs the committed pause as resumed at `now` while its answer has not begun.
 
         The answer has begun once its audio is `playing` or `answered` was called. Returns whether
-        the pause was written as resumed.
+        the pause was logged as resumed.
         """
         record = self._committed
         if record is None or self._answered or playing:
             return False
         self._committed = None
         update = {"outcome": "committed_then_resumed", "ended_ts": now}
-        await self._pauses.append(record.model_copy(update=update))
+        self._write(record.model_copy(update=update))
         return True
 
     async def taken_back(self, now: float, playing: bool):
-        """Writes the committed pause when the user takes the turn back at `now`.
+        """Logs the committed pause when the user takes the turn back at `now`.
 
         Before the answer has begun it is a resume; after, the commit stands and the pause is
-        written as committed, the end of the user's turn.
+        logged as committed, the end of the user's turn.
         """
         if await self.resume(now, playing):
             return
         record = self._committed
         if record is None:
             return
-        logger.info("Commit stands: a new turn {:.2f} s after it", now - record.ended_ts)
+        logger.debug(
+            "Commit stands: pause={} new_turn_after_s={:.2f}",
+            record.pause_id,
+            now - record.ended_ts,
+        )
         self._committed = None
-        await self._pauses.append(record)
+        self._write(record)
+
+    def _write(self, record: PauseRecord):
+        """Logs the closed pause `record` as one DEBUG line."""
+        logger.debug(
+            "Pause closed: pause={} turn={} verdict={} gap_s={:.2f} ticks={} mode={} rule={} "
+            "outcome={}",
+            record.pause_id,
+            record.turn_id,
+            record.verdict,
+            record.ended_ts - record.started_ts,
+            len(record.ticks),
+            record.end_of_turn_mode,
+            record.rule_version,
+            record.outcome,
+        )

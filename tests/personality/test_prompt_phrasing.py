@@ -57,3 +57,15 @@ def test_responder_holds_no_agent_tool_of_the_cli_and_names_the_agent_tools():
     text = (PROMPTS / "responder.md").read_text()
     assert "`Agent`" not in text and "run_in_background" not in text
     assert "`agent_start`" in text and "`agent_answer`" in text
+
+
+def test_the_moved_manner_sentences_leave_responder_for_the_preferences_file():
+    responder = (PROMPTS / "responder.md").read_text()
+    preferences = (PROMPTS.parent / "presets" / "jarvis.preferences.md").read_text()
+    moved = (
+        "I didn't quite catch that",
+        "Eleven degrees and rain until four.",
+        "Shared state, most likely",
+    )
+    assert [text for text in moved if text in responder] == []
+    assert all(text in preferences for text in moved)

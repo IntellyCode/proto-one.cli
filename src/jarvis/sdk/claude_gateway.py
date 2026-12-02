@@ -15,7 +15,7 @@ from jarvis.contracts.literals import Effort, Role
 from jarvis.memory.kv_store import KvStore
 from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk.budget_ledger import BudgetLedger
-from jarvis.sdk.client_factory import MIND_ROLE, ClientFactory
+from jarvis.sdk.client_factory import ClientFactory
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.run_sink import RunSink
 from jarvis.sdk.sdk_session import SdkSession
@@ -23,7 +23,6 @@ from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
 
 PROBE_PROMPT = "Reply with the single word: ready."
-LOGGED_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 
 
 class ClaudeGateway:
@@ -51,14 +50,12 @@ class ClaudeGateway:
         probe_cwd: Path | None = None,
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-        tool_log_chars: int | None = None,
     ):
         self._factory = ClientFactory(claude)
         self._ledger = BudgetLedger(sink, budget)
         self._sink = sink
         self._bus = bus
         self._usage = usage
-        self._tool_log_chars = tool_log_chars
         self._gate = (
             None if usage is None or store is None else UsageGate(usage, store, owner, now, sleep)
         )
@@ -108,6 +105,7 @@ class ClaudeGateway:
             raise UsagePausedError(self._gate.refusal())
         client = ClaudeSDKClient(self._factory.options(role, effort, **option_kwargs))
         await client.connect()
+        logger.debug("Session opened: role={} job={} bypass={}", role, job_id, bypass)
         return SdkSession(
             client,
             role,
@@ -115,7 +113,6 @@ class ClaudeGateway:
             self._sink,
             self._bus,
             gate=self._gate,
-            log_chars=self._tool_log_chars if role in LOGGED_ROLES else None,
         )
 
     async def ask_once(
@@ -201,9 +198,11 @@ class ClaudeGateway:
             _, result = await asyncio.wait_for(
                 session.text(PROBE_PROMPT), self._usage.probe_timeout_s
             )
-            return not result.is_error
+            answered = not result.is_error
+            logger.debug("Usage probe answered: answered={}", answered)
+            return answered
         except UsagePausedError:
-            logger.info("Usage probe met the limit")
+            logger.debug("Usage probe met the limit")
             return False
         except Exception:
             logger.exception("Usage probe failed")

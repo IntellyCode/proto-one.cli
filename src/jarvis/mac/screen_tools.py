@@ -214,12 +214,7 @@ class ScreenTools:
         window = await self._windows.front()
         scope = args.get("scope", "window")
         jpeg, width, height = await self._shot.take(window, scope)
-        logger.info(
-            "Screen look ({}) in {:.2f} s: {}",
-            scope,
-            time.monotonic() - started_ts,
-            args.get("reason", ""),
-        )
+        logger.debug("Screen look: scope={} took_s={:.2f}", scope, time.monotonic() - started_ts)
         return {
             "content": [
                 {"type": "text", "text": self._caption(window, scope, width, height)},

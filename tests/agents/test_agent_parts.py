@@ -76,6 +76,18 @@ def test_the_prompt_lists_the_owners_skills(tmp_path):
     assert text.index("## Your skills") < text.index("## Your brief")
 
 
+def test_the_agent_prompt_holds_the_whole_memory_file(tmp_path):
+    prompt = AgentPrompt(
+        PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
+        Skills(tmp_path / "absent", None),
+        lambda: MEMORY,
+        tmp_path / "agents",
+        [],
+    )
+    text = prompt.file(record()).read_text()
+    assert "## Recent\n- Yesterday." in text and "## Mistakes" in text
+
+
 def test_a_memory_without_sections_adds_none(tmp_path):
     prompt = AgentPrompt(
         PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),

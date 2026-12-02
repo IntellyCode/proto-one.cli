@@ -19,4 +19,4 @@ class Clipboard:
         self._board.clearContents()
         if not self._board.setString_forType_(text, PLAIN_TEXT):
             raise RuntimeError("The clipboard refused the text.")
-        logger.info("Clipboard holds {} characters", len(text))
+        logger.debug("Clipboard put: chars={}", len(text))

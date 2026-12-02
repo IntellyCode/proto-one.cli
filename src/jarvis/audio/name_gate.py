@@ -31,9 +31,9 @@ class NameGate:
     classifier), which judges whether they speak to the assistant. Its
     sentence starts at the first word after a sentence mark or
     `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
-    `wake_preroll_ms` earlier. Each match that finds the name logs one INFO line with the
+    `wake_preroll_ms` earlier. Each match that finds the name logs one DEBUG line with the
     punctuation before and after it, the deciding pass and the decision, and one line with the
-    words, at INFO for the streaming and batch passes and at DEBUG for a typed line. `match_new`
+    words. `match_new`
     searches a growing partial from the first token of the previous search's last word, with
     `wake_back_s` of earlier tokens as context, judges a name once a word or a punctuation mark
     follows it, and judges each name window once; `reset` starts
@@ -148,11 +148,11 @@ class NameGate:
         if confident and self._addressing(_placeholder(spans, windows)):
             start, size = confident[0]
             window = spans[start : start + size]
-            _log_decision(source, spans, start, size, woke=True)
+            _log_decision(source, spans, start, size, woke=True, threshold=self._confidence)
             return self._hit(spans, start, window), window[-1][2]
         if not windows:
             return None, None
-        _log_decision(source, spans, *windows[0], woke=False)
+        _log_decision(source, spans, *windows[0], woke=False, threshold=self._confidence)
         return None, max(spans[start + size - 1][2] for start, size in windows)
 
     def _windows(self, spans: list[Span], corrections: list[Correction]) -> list[NameWindow]:
@@ -208,17 +208,22 @@ def _placeholder(spans: list[Span], windows: list[NameWindow]) -> str:
     return " ".join(words)
 
 
-def _log_decision(source: str, spans: list[Span], start: int, size: int, woke: bool):
+def _log_decision(
+    source: str, spans: list[Span], start: int, size: int, woke: bool, threshold: float
+):
     before, after = _marks(spans, start, size)
-    logger.info(
-        "wake decision ({}): name found, before={!r} after={!r} woke={}",
+    confidence = min(span[3] for span in spans[start : start + size])
+    logger.debug(
+        "Wake decision: source={} before={!r} after={!r} confidence={:.2f} "
+        "name_confidence={:.2f} woke={}",
         source,
         before,
         after,
+        confidence,
+        threshold,
         woke,
     )
-    log = logger.debug if source == "typed" else logger.info
-    log("wake words ({}): {}", source, " ".join(span[0] for span in spans))
+    logger.debug("Wake words: source={} text={}", source, " ".join(span[0] for span in spans))
 
 
 def _exact(spans: list[Span], name: str) -> list[NameWindow]:

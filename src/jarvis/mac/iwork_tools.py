@@ -640,7 +640,7 @@ class IWorkTools:
             await self._documents.open(path)
             await self._documents.export(path, to, args["format"], options)
             return text(f"Exported {path} as {args['format']} to {to}.")
-        logger.info("iWork export of {} as {} to {} with a password", path, args["format"], to)
+        logger.debug("iWork export with a password: path={} format={}", path, args["format"])
         await self._documents.open(path)
         await self._documents.export(path, to, args["format"], options)
         return text(f"Exported {path} as {args['format']} to {to} with a password.")
@@ -715,7 +715,7 @@ class IWorkTools:
         remove = args.get("remove_password", False)
         password, hint = args["password"], args.get("hint", "")
         action = "removed from" if remove else "set on"
-        logger.info("iWork password {} the {} document {}", action, app.name, path)
+        logger.debug("iWork password {} the {} document {}", action, app.name, path)
         return text(await self._documents.password(path, password, hint, remove))
 
     async def end(self, task_id: str):
@@ -723,7 +723,7 @@ class IWorkTools:
         path = self._shows.pop(task_id, None)
         if path is not None:
             await self._keynote.edit(path, "play", {"action": "stop"})
-            logger.info("Slideshow of {} stopped with task {}", path, task_id)
+            logger.debug("Slideshow of {} stopped with task {}", path, task_id)
 
     def _play(self, path: str, action: str) -> str:
         if action not in PLAY_ACTIONS:

@@ -138,9 +138,7 @@ class TurnRecorder:
             records.append(record)
         return records
 
-    async def text_user(
-        self, text: str, now: float, utterance_id: str | None = None
-    ) -> TurnRecord:
+    async def text_user(self, text: str, now: float, utterance_id: str | None = None) -> TurnRecord:
         """Writes and returns the owner's user turn of `text` typed at `now`, of `utterance_id`."""
         record = TurnRecord(
             turn_id=new_id("T"),
@@ -257,12 +255,15 @@ class TurnRecorder:
     async def _append(self, record: TurnRecord, utterance_open: bool = False):
         await self._turns.append(record)
         self._recent.append(record)
-        logger.info(
-            "Turn recorded: {} {} person_id={} addressee_id={}",
+        logger.debug(
+            "Turn recorded: turn={} conv={} speaker={} person_id={} addressee_id={} "
+            "latency_to_first_audio_ms={}",
             record.turn_id,
+            record.conversation_id,
             record.speaker,
             record.person_id,
             record.addressee_id,
+            record.latency_to_first_audio_ms,
         )
         self._bus.publish(
             TurnRecorded(ts=self._now(), record=record, utterance_open=utterance_open)

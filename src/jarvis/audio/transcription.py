@@ -106,7 +106,7 @@ class Transcription:
             text = await pending
             if text.strip():
                 await self._typer.paste(text)
-            logger.info("Transcription pasted {} characters", len(text))
+            logger.debug("Transcription pasted: chars={}", len(text))
         except Exception as error:
             logger.warning("Transcription finish failed: {}", error)
             self._show_final(run, "hidden")
@@ -122,5 +122,5 @@ class Transcription:
             self._badge.state(state)
 
     def _publish(self, source: TranscriptionSource):
-        logger.info("Transcription {} by {}", "on" if self._on else "off", source)
+        logger.debug("Transcription changed: on={} source={}", self._on, source)
         self._bus.publish(TranscriptionChanged(ts=time.time(), on=self._on, source=source))

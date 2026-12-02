@@ -39,7 +39,7 @@ result and run on the owner's next yes, and every other tool runs at once (3.29)
 Every prompt follows one paradigm (`config/prompts/paradigm.md`, section 3.21): lines of the shape
 `[tag]: text`, the owner's speech named by his label, and signal tags for what the parts of Jarvis
 tell each other. Model output reaches the speaker whole, and every cap on model input or output is
-a runaway guard. Jarvis's character is the constitution in `config/personality/core.md` (D-044);
+a runaway guard. Jarvis's character is the constitution in the preset `config/presets/<preset>.md` (D-044, D-548);
 its knowledge of its own body comes from config. A lexicon of shared terms corrects the
 speech-to-text output and the wake word.
 
@@ -538,7 +538,7 @@ the YAML defaults):
 | `UsageConfig` | `pause_line_until="You've hit the Claude usage limit, {owner}. I'll start again after {when}."`, `pause_line_unknown="Claude usage is spent, {owner}. I'll keep checking and start again when it returns."`, `probe_min_interval_s=600`, `probe_max_interval_s=3600`, `probe_grace_s=60.0`, `probe_timeout_s=120.0`, `probe_budget_usd=0.01` |
 | `UiConfig` | `show_partials=True`, `status_line=True`, `mode="plate"` (`plate` or `lines`), `fps=15` (1 to 15), `color_system="auto"` (`auto`, `truecolor` or `256`) |
 | `TimeConfig` | `timezone: str \| None = None` (system local zone when unset) |
-| `LoggingConfig` | `level: Literal["INFO", "DEBUG"]`; `INFO` holds events, decisions and errors, `DEBUG` adds the words heard and spoken (D-103); `tool_result_chars=2000` is how many characters of each tool result of System 1 and System 2 the debug log keeps (D-282) |
+| `LoggingConfig` | `debug: bool` (`false` shipped), `keep_days`, `max_total_mb`, `file_mb`, `heartbeat_min`; `data/logs/jarvis.log` holds INFO and above, with ids, counts, states and timings, and `debug: true` adds `data/logs/debug.log`, which holds every DEBUG line: numbers, decisions, ids and timings, with the STT text the one body it carries |
 
 Every `*_budget_usd` key and every `budget.daily_usd` entry is a runaway guard, sized at ten
 times or more the measured cost of a normal session and twenty times or more a normal day
@@ -1472,7 +1472,7 @@ class PromptLibrary:                   # prompt_library.py
     def text(self, name: str) -> str: ...          # the prompt with its includes and {owner} replaced
     def file(self, name: str) -> Path: ...         # writes that text to data/run/prompts/<name>.md
 
-class CoreCharacter:                   # core_character.py; config/personality/core.md, written by the owner
+class CoreCharacter:                   # core_character.py; the essay of config/presets/<preset>.md, edited by the owner
     def text(self) -> str: ...
     def sections(self, titles: list[str]) -> str: ...   # named "## " sections with headings, file order
     def section(self, title: str) -> str: ...
@@ -1500,7 +1500,7 @@ the label of person `owner` at the call, by plain string replacement, which leav
 braces of the prompts intact. OWNER NAME (placeholder, written when the owner-name package
 lands): the source of that label and the code strings that name the owner. Prompts read as text
 and prompts passed to the CLI as system prompt files both go through it; each call reads the
-files again, so a prompt edit or a learned name reaches the next session. `core.md` is generic (D-044): its
+files again, so a prompt edit or a learned name reaches the next session. the preset's essay is generic (D-044): its
 "What I am" section describes a research companion whose mind is a Claude model, living on this
 computer, reading the web and the folder it was given; the deployment reaches the prompt only
 through the config-generated "## Where I live".
@@ -1678,11 +1678,8 @@ browser call: True passes the call, and False denies it with "Chrome is still op
 browser again in a moment." and logs at WARNING. `ChromeOpener.ready()` opens a closed Chrome in
 the background on the first call (3.29), and restores the front app in a `finally`.
 
-Tool results in the debug log. `ClaudeGateway` takes `tool_log_chars` and passes it to the
-`responder` and `reflect` sessions as `log_chars` through `LOGGED_ROLES`; every other role runs
-with `log_chars` unset. A session with `log_chars` set writes each tool result to the debug log
-with its tool's name, its first `log_chars` characters and its error mark; the `ToolOutcome`
-carries the whole text (D-282).
+Tool calls in the debug log. Each tool call of System 1 and of the agents writes one DEBUG line
+with the tool's name, its outcome and `took_s`.
 
 Connection trouble. The CLI answers a request to an unreachable API with an ordinary
 `ResultMessage` whose `is_error` is true and whose subtype is `success`. `SdkSession` counts such
@@ -2205,8 +2202,8 @@ subcommand runs `check_writes` only. `jarvis fetch-models [NAME ...]` downloads 
 `embedder`, `pocket-tts`, `speaker` (the CAM++ model) and `qwen` (the
 Qwen3-TTS snapshot at the path `tts.qwen_model` names) by default; `vision` stays a valid name for
 code that passes it (D-283). Errors print as `jarvis: <error>` on stderr with exit code 1. The log goes to
-`<data_dir>/logs/jarvis.log` at `logging.level` (`INFO` in the shipped config), rotated at 10 MB, 7
-files kept, with `diagnose=False` and `enqueue=True`; the directory is `0o700` and each log file
+`<data_dir>/logs/jarvis.log` at INFO, rotated at `logging.file_mb` or at midnight and aged out by
+`logging.keep_days`, with `diagnose=False` and `enqueue=True`; the directory is `0o700` and each log file
 `0o600`. The camera starts only with
 `JarvisApp(..., vision=True)`, which the CLI never passes, so neither a flag nor `vision.enabled:
 true` in an override file starts it (D-017). The parser describes Jarvis as "A local voice
@@ -2711,8 +2708,8 @@ owner's skills goes through a worker the owner asks for.
 |---|---|---|
 | `config/jarvis.yaml` | tracked default configuration | the owner |
 | `config/local.yaml` | per-machine overrides, gitignored; the CLI loads it by itself, and `--config` names another override file | the owner |
-| `config/personality/core.md` | the constitution and the seed of the character layer | the owner |
-| `config/personality/probes.yaml` | behavioural probe set | repository |
+| `config/presets/<preset>.md` | the character preset `personality.preset` names: the constitution in its essay, the aliases of the name in its front matter | the owner |
+| `config/presets/<preset>.preferences.md` | the default standing preferences of that preset | repository |
 | `config/lexicon.yaml` | seed terms and aliases | the owner |
 | `config/prompts/{responder,reflect,handover_summary,worker,escalation,sleep_ingest,sleep_ops,lessons_capture,heartbeat_wiki,sentence_check,gist_write,gist_revise,sleep_daily,lexicon_curate,personality_appraise,personality_duel,personality_character,personality_verify,personality_portrait,probe_judge}.md` | role prompts with `{owner}` and `{name}` placeholders | repository |
 | `config/voices/<name>.wav`, `<name>.txt`, `<name>.md` | one voice: the reference clip, its exact words and the description that made it | repository |
@@ -2720,7 +2717,7 @@ owner's skills goes through a worker the owner asks for.
 | `data/jarvis.db` (+ `-wal`, `-shm`) | all state, schema below | `MemoryStore` |
 | `data/backups/jarvis-v1-<UTC>.db` | snapshot taken before the schema migration | `Migrator` |
 | `data/run/` | generated system-prompt files per session, task and pass, rendered prompts under `run/prompts/`; empty `cwd` for the responder, reflect and Sonnet passes | `ContextAssembler`, `ReflectionPrompt`, `PromptLibrary`, `ClientFactory` |
-| `data/logs/jarvis.log` | loguru log at `logging.level` (`INFO` by default), rotated at 10 MB, 7 files | all |
+| `data/logs/jarvis.log` | loguru health log at INFO, rotated at `logging.file_mb` or at midnight; `data/logs/debug.log` at DEBUG when `logging.debug` is true | all |
 | `data/logs/native.log` | fd 2 output of native libraries while the interface runs, and interface crash traces | `TerminalUI` |
 | `data/logs/panel.log` | the panel helper's stderr lines: a blocked navigation, a failed rule compile and the helper's own errors | `PanelClient` |
 | `data/panel/rules/` | the content-rule store of the panel helper (`ContentRuleList-jarvis-panel-local`) | `PanelHost` |

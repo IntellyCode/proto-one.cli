@@ -39,7 +39,7 @@ class HalfDuplex:
             return
         self._guarded = guarded
         since = None if self._played_ts is None else now - self._played_ts
-        logger.info(
+        logger.debug(
             "Half-duplex guard {} now={:.3f} is_playing={} since_played={}",
             "on" if guarded else "off",
             now,

@@ -29,6 +29,11 @@ class ResponderPort(Protocol):
         """
         ...
 
+    @property
+    def tool_running(self) -> bool:
+        """Returns whether a tool call of the running query is in flight."""
+        ...
+
     async def yield_floor(self, played: str = "") -> None:
         """Returns a released reply to listening; interrupts any other running reply.
 

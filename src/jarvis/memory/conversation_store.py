@@ -2,6 +2,8 @@ import sqlite3
 import time
 from typing import Literal, get_args
 
+from loguru import logger
+
 from jarvis.contracts import ConversationRecord
 from jarvis.memory.database import Database
 
@@ -27,6 +29,7 @@ class ConversationStore:
                 (conversation_id, started_ts),
             )
         )
+        logger.debug("Conversation opened: conv={}", conversation_id)
 
     async def close(self, conversation_id: str, ended_ts: float, n_turns: int) -> None:
         """Records the end time and turn count of a conversation."""
@@ -36,6 +39,7 @@ class ConversationStore:
                 (ended_ts, n_turns, conversation_id),
             )
         )
+        logger.debug("Conversation closed: conv={} turns={}", conversation_id, n_turns)
 
     async def close_orphans(self, now_ts: float, keep: str | None = None) -> list[str]:
         """Closes every conversation left open, except `keep`, and returns their ids, oldest first.

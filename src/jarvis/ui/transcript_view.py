@@ -35,8 +35,9 @@ class TranscriptView(FollowingLog):
     line that wraps continues under the words. A voice turn with a time span extends the latest
     entry when that entry is a turn of the same speaker label that ended less than `JOIN_GAP_S`
     seconds before the new turn starts; the entry then shows the words joined with a space.
-    A provisional turn, the words System 1 has started a reply on, draws dim under its label and
-    gives way in place to the recorded turn of the same utterance or leaves on a withdrawal.
+    A provisional turn, the words of an utterance System 1 has started a reply on, draws dim under
+    its label, in full colour once System 1 has received them, and gives way in place to the
+    recorded turn of the same utterance or leaves on a withdrawal.
     A tool call is a block under the turns: one line holding a glyph, the tool's name and its
     arguments cut to the pane width, and `toggle_tool` opens it to show the result below. The
     selected block, the latest at first, draws its glyph in brass; Tab and Shift+Tab move the
@@ -207,14 +208,15 @@ class TranscriptView(FollowingLog):
         self.printed.append(f"{glyph} {name}({args})")
         self._write_measured(
             self._tool_row(head, label=label, stamp=stamp), head, LABEL_WIDTH + GAP,
-            STAMP_WIDTH + 1 if stamp else 0,
+            STAMP_WIDTH + 1,
         )
         if expanded:
             shown = result or "(no result)"
             self.printed.append(shown)
             body = Text(shown, style=INK_DIM)
             self._write_measured(
-                self._tool_row(body, TOOL_INDENT), body, LABEL_WIDTH + GAP + TOOL_INDENT
+                self._tool_row(body, TOOL_INDENT), body, LABEL_WIDTH + GAP + TOOL_INDENT,
+                STAMP_WIDTH + 1,
             )
 
     def _write_measured(
@@ -250,11 +252,9 @@ class TranscriptView(FollowingLog):
         grid.add_column(ratio=1, overflow="fold", no_wrap=text.no_wrap)
         name = Text(label, style=f"bold {self._color(label)}", no_wrap=True, end="")
         name.truncate(LABEL_WIDTH, overflow="ellipsis", pad=True)
-        if stamp:
-            grid.add_column(width=STAMP_WIDTH - 1, justify="right")
+        grid.add_column(width=STAMP_WIDTH - 1, justify="right")
         grid.add_row(
-            name, *([""] if indent else []), text,
-            *([Text(stamp, style=INK_DIM, no_wrap=True)] if stamp else []),
+            name, *([""] if indent else []), text, Text(stamp, style=INK_DIM, no_wrap=True),
         )
         return grid
 
@@ -289,7 +289,7 @@ class TranscriptView(FollowingLog):
                     self._show_tool(entry)
                 elif entry[0] == "provisional":
                     self._entries.append(entry)
-                    self._show_turn(entry[2], Text(clean(entry[3]), style=INK_DIM))
+                    self._show_turn(entry[2], _provisional_text(entry))
                 else:
                     _, label, words, turn_ids, t_end, stamp = entry
                     label = relabeled(label, turn_ids)
@@ -301,15 +301,24 @@ class TranscriptView(FollowingLog):
     def add_provisional(self, utterance_id: str, label: str, words: str) -> None:
         """Shows `words` dim under `label` as the provisional turn of `utterance_id`.
 
-        A later call for the same utterance replaces its words in place.
+        A later call for the same utterance replaces its words in place and draws them dim again.
         """
-        entry = ("provisional", utterance_id, label, words)
+        entry = ("provisional", utterance_id, label, words, False)
         index = self._provisional_index(utterance_id)
         if index is None:
             self._entries.append(entry)
-            self._show_turn(label, Text(clean(words), style=INK_DIM))
+            self._show_turn(label, _provisional_text(entry))
             return
         self._entries[index] = entry
+        self._replay(lambda shown, _: shown)
+
+    def mark_received(self, utterance_id: str) -> None:
+        """Draws the provisional turn of `utterance_id` in full colour, as System 1 received it."""
+        index = self._provisional_index(utterance_id)
+        if index is None:
+            return
+        _, _, label, words, _ = self._entries[index]
+        self._entries[index] = ("provisional", utterance_id, label, words, True)
         self._replay(lambda shown, _: shown)
 
     def remove_provisional(self, utterance_id: str | None = None) -> None:
@@ -424,6 +433,11 @@ class TranscriptView(FollowingLog):
         if label not in self._colors:
             self._colors[label] = PEOPLE[(len(self._colors) - 1) % len(PEOPLE)]
         return self._colors[label]
+
+
+def _provisional_text(entry: tuple[Any, ...]) -> Text:
+    """Returns the words of a provisional entry, in full colour once System 1 has received them."""
+    return Text(clean(entry[3]), style=INK if entry[4] else INK_DIM)
 
 
 def _text(words: str | Text | MarkdownWords) -> Text | MarkdownWords:

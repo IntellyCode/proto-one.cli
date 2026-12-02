@@ -115,9 +115,7 @@ class UsageGate:
                 "attempts": self._pause.attempts + 1,
             }
         )
-        logger.info(
-            "Usage probe {} failed; the next one waits {} s", pause.attempts, interval
-        )
+        logger.debug("Usage probe failed: attempts={} next_wait_s={}", pause.attempts, interval)
         await self._save(pause)
 
     def seconds_until_probe(self) -> float | None:
@@ -151,14 +149,18 @@ class UsageGate:
             except Exception:
                 logger.exception("Usage probe failed")
                 recovered = False
+            logger.debug("Usage probe ran: recovered={}", recovered)
             if recovered:
                 await self.observe_success()
             else:
                 await self.observe_failure()
 
     async def _save(self, pause: UsagePause | None):
+        before = self.state
         await self._store.set(PAUSE_KEY, "" if pause is None else pause.model_dump_json())
         self._pause = pause
+        if self.state != before:
+            logger.debug("Usage state changed: from={} to={}", before, self.state)
 
 
 def _parsed(raw: str | None) -> UsagePause | None:

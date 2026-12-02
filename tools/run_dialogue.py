@@ -25,7 +25,7 @@ from tools.transcript_recorder import TranscriptRecorder
 from tools.turn_reader import TurnReader
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMAND = ("uv", "run", "jarvis", "--text", "--no-heartbeat")
+COMMAND = ("uv", "run", "jarvis", "--text")
 STARTED = "Jarvis started in text mode"
 REPLY_POLL_S = 0.1
 BACKGROUND_OFF = {"character": {"enabled": False}, "narrator": {"enabled": False}}
@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         dialogue=dialogue,
         sends=sends,
         lines=recorder.lines,
-        events=LogReader().read(log),
+        events=LogReader().read_run(data_dir / "logs"),
         stored=reader.turns(database),
         data_dir=data_dir,
         started_ts=started_ts,

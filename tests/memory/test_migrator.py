@@ -670,7 +670,7 @@ async def test_a_version_16_database_gains_the_skills_column_with_every_task_kep
     connection.close()
     before = counts(path)
     await open_and_close(path, backups)
-    assert user_version(path) == migrator.SCHEMA_VERSION == 17
+    assert user_version(path) == migrator.SCHEMA_VERSION == 18
     assert {table: counts(path)[table] for table in before} == before
     connection = connect(path)
     row = connection.execute("SELECT task_id, skills FROM worker_tasks").fetchone()
@@ -678,6 +678,39 @@ async def test_a_version_16_database_gains_the_skills_column_with_every_task_kep
     assert tuple(row) == ("K-1", "[]")
     [snapshot] = backups.iterdir()
     assert re.fullmatch(r"jarvis-v16-\d{8}T\d{6}Z\.db", snapshot.name)
+    await open_and_close(fresh, tmp_path / "fresh-backups")
+    assert schema(path) == schema(fresh)
+
+
+async def test_a_version_17_database_gains_the_exchange_summaries_table_with_every_row_kept(
+    tmp_path: Path,
+):
+    path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
+    connection = connect(path)
+    connection.executescript(SCHEMA)
+    with connection:
+        connection.execute("DROP TABLE exchange_summaries")
+        connection.execute(
+            "INSERT INTO worker_tasks (task_id, kind, question, effort, status, created_ts) "
+            "VALUES ('K-1', 'answer', 'Where is Berlin?', 'low', 'done', 1000.0)"
+        )
+    connection.execute("PRAGMA user_version = 17")
+    connection.close()
+    before = counts(path)
+    await open_and_close(path, backups)
+    assert user_version(path) == migrator.SCHEMA_VERSION == 18
+    assert {table: counts(path)[table] for table in before} == before
+    assert counts(path)["exchange_summaries"] == 0
+    connection = connect(path)
+    with connection:
+        connection.execute(
+            "INSERT INTO exchange_summaries (ref, conversation_id, ts, summary) VALUES "
+            "('T-1', 'C-1', 1.0, 'first'), ('T-1', 'C-1', 2.0, 'second')"
+        )
+    connection.close()
+    assert counts(path)["exchange_summaries"] == 2
+    [snapshot] = backups.iterdir()
+    assert re.fullmatch(r"jarvis-v17-\d{8}T\d{6}Z\.db", snapshot.name)
     await open_and_close(fresh, tmp_path / "fresh-backups")
     assert schema(path) == schema(fresh)
 

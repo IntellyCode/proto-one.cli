@@ -87,10 +87,10 @@ convention = "google"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+timeout = 30
 markers = [
     "models: needs downloaded model weights",
     "sdk: makes a live Claude call",
     "perf: timing budget sensitive to machine load",
 ]
 addopts = "-m 'not models and not sdk and not perf' -n 2"
-timeout = 60

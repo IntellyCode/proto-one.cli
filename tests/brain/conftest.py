@@ -11,7 +11,7 @@ from jarvis.config.time_config import TimeConfig
 from jarvis.memory import MemoryStore
 from jarvis.personality import Personality
 from jarvis.personality.core_character import CoreCharacter
-from jarvis.personality.preset import Preset
+from jarvis.personality.preset import preset_path
 from jarvis.personality.prompt_library import PromptLibrary
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
@@ -25,10 +25,8 @@ REPO_CONFIG = Path(__file__).parents[2] / "config"
 def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     config_dir = tmp_path / "config"
     (config_dir / "prompts").mkdir(parents=True)
-    (config_dir / "personality").mkdir()
-    (config_dir / "personality" / "core.md").write_text(
-        Preset(REPO_CONFIG / "presets" / "jarvis.md").essay
-    )
+    (config_dir / "presets").mkdir()
+    shutil.copy(REPO_CONFIG / "presets" / "jarvis.md", config_dir / "presets")
     for name in (
         "responder.md",
         "paradigm.md",
@@ -78,7 +76,7 @@ def prompts(config: JarvisConfig) -> PromptLibrary:
 
 @pytest.fixture
 def character(config: JarvisConfig) -> CoreCharacter:
-    return CoreCharacter(config.paths.config_dir / "personality" / "core.md", owner(), "Jarvis")
+    return CoreCharacter(preset_path(config.paths.config_dir, "jarvis"), owner(), "Jarvis")
 
 
 @pytest.fixture

@@ -73,8 +73,8 @@ class EventStore:
                     f"EventKit {name} ran past {self._timeout_s:g} s and may be saved; read the "
                     "list once before adding it again."
                 ) from error
-            raise
-        logger.info("EventKit {} took {:.2f} s", name, time.monotonic() - started)
+            raise TimeoutError(f"EventKit {name} ran past {self._timeout_s:g} s") from error
+        logger.debug("EventKit call: name={} took_s={:.2f}", name, time.monotonic() - started)
         return result
 
     def fetch_reminders(self, predicate: Any) -> list[Any]:

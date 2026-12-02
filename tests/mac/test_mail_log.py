@@ -13,10 +13,10 @@ async def test_a_failed_action_logs_its_submission_and_its_failure_then_raises()
 
     try:
         with pytest.raises(ValueError, match="Mail refused"):
-            await logged("send", "to ann@example.com, subject «Plan»", run)
+            await logged("send", "", run)
     finally:
         logger.remove(sink)
     assert [line.strip() for line in lines] == [
-        "Mail send submitted: to ann@example.com, subject «Plan»",
-        "Mail send outcome: failed, ValueError: Mail refused",
+        "Mail send submitted",
+        "Mail send outcome: failed, ValueError",
     ]

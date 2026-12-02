@@ -1,9 +1,12 @@
+import datetime
 import shutil
+from pathlib import Path
 
 import pytest
 from loguru import logger
 
 from jarvis.brain.memory_pass import LAST_TS, MemoryPass
+from jarvis.contracts import ExchangeSummary
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
@@ -23,6 +26,12 @@ SKILL = (
     "*Status:* entry."
 )
 REPLY = f"=== MEMORY.md\n{memory_file()}=== skills/supplier-emails/SKILL.md\n{SKILL}\n"
+
+
+def stamp(ts: float, day: bool = False) -> str:
+    """Returns the time stamp of a turn line at `ts`, with the date when `day` is set."""
+    moment = datetime.datetime.fromtimestamp(ts)
+    return f"[{moment.strftime('%Y-%m-%d %H:%M' if day else '%H:%M')}]"
 
 
 OWNERS = "---\nname: writing-style\ndescription: Alex's voice.\n---\n\n# Writing style\n"
@@ -52,6 +61,13 @@ def folder(config, tmp_path) -> MemoryFolder:
 
 
 @pytest.fixture
+def defaults(tmp_path) -> Path:
+    path = tmp_path / "jarvis.preferences.md"
+    path.write_text("## Standing preferences\n- when called by name: answer first.\n")
+    return path
+
+
+@pytest.fixture
 def plugin(tmp_path):
     root = tmp_path / "plugin"
     for slug, text in (("skill-template", TEMPLATE), ("landau-thinking", THINKING)):
@@ -62,7 +78,7 @@ def plugin(tmp_path):
 
 @pytest.fixture
 async def learner(
-    config, memory, gateway, prompts, character, folder, settings, plugin
+    config, memory, gateway, prompts, folder, settings, character, plugin, defaults
 ) -> MemoryPass:
     shutil.copy(REPO_CONFIG / "prompts" / "memory_pass.md", config.paths.config_dir / "prompts")
     await memory.conversations.open("C-1", 1_000.0)
@@ -78,19 +94,21 @@ async def learner(
     return MemoryPass(
         gateway,
         prompts,
-        character,
         memory.turns,
+        memory.exchanges,
         memory.kv,
         folder,
         settings,
         owner(),
         "Jarvis",
+        character,
         plugin,
+        defaults,
     )
 
 
 async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correction(
-    learner, gateway, memory, folder, config, settings
+    learner, gateway, memory, folder, config, settings, defaults
 ):
     gateway.script("memory", [TextDelta(text=REPLY), RESULT])
     await learner.run()
@@ -110,10 +128,13 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert options["cwd"] == config.paths.data_dir / "run" / "memory"
     [message] = gateway.sessions[0].prompts
     assert "# The memory file\nempty" in message
-    brief = message.split("# The brief\n")[1].split("\n# The memory file")[0]
-    assert brief.startswith("I am Jarvis") and "## Thinking and speaking" in brief
-    assert "{tool_summary}" not in brief and "{include" not in brief and "{owner}" not in brief
-    assert "## My body" not in brief
+    assert "# Default preferences\n## Standing preferences\n- when called by name" in message
+    assert "# The character\nI am Jarvis." in message
+    assert "# The responder brief\n" in message
+    assert "{tool_summary}" not in message
+    assert "The character, the responder brief and the default preferences below are fixed" in (
+        message
+    )
     assert "# The skill template" not in message
     system = (config.paths.data_dir / "run" / "memory" / "system_prompt.md").read_text()
     assert system.index("# Memory pass") < system.index(THINKING) < system.index(TEMPLATE)
@@ -123,8 +144,9 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert "# The owner's skills\nwriting-style\n" in message
     assert "# The owner's skills named in the conversation\nnone" in message
     assert message.endswith(
-        "Alex: Draft the Mouser email.\nJarvis: Right, Dear Sir or Madam, ...\n"
-        "Alex: No, open with Ben's first name."
+        f"{stamp(1_000.0, day=True)} Alex: Draft the Mouser email.\n"
+        f"{stamp(1_002.0)} Jarvis: Right, Dear Sir or Madam, ...\n"
+        f"{stamp(1_004.0)} Alex: No, open with Ben's first name."
     )
     await learner.run()
     assert len(gateway.opens) == 1
@@ -141,7 +163,9 @@ async def test_the_next_run_reads_the_files_and_the_new_turns_alone(learner, gat
     assert (
         "# Your skills\n=== skills/supplier-emails/SKILL.md\n---\nname: supplier-emails" in message
     )
-    assert message.endswith("# The conversation since the last pass\nAlex: Thanks.")
+    assert message.endswith(
+        f"# The conversation C-1 since the last pass\n{stamp(1_006.0, day=True)} Alex: Thanks."
+    )
     assert await memory.kv.get(LAST_TS) == "1006.0"
 
 
@@ -165,20 +189,22 @@ async def test_a_reply_without_the_three_sections_writes_nothing(learner, gatewa
 
 
 async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_wait(
-    config, memory, gateway, prompts, character, settings, learner, plugin
+    config, memory, gateway, prompts, settings, learner, character, plugin, defaults
 ):
     guarded = MemoryFolder(config.paths.data_dir / "memory", config.owner_skills_dir, 500)
     guard = MemoryPass(
         gateway,
         prompts,
-        character,
         memory.turns,
+        memory.exchanges,
         memory.kv,
         guarded,
         settings,
         owner(),
         "Jarvis",
+        character,
         plugin,
+        defaults,
     )
     messages = []
     sink = logger.add(lambda message: messages.append(message.record), level="WARNING")
@@ -221,11 +247,22 @@ async def test_start_runs_in_the_background_and_close_waits_then_runs_again(
 
 
 async def test_a_switched_off_pass_runs_never(
-    memory, gateway, prompts, character, folder, settings, plugin
+    memory, gateway, prompts, folder, settings, character, plugin, defaults
 ):
     off = settings.model_copy(update={"enabled": False})
     learner = MemoryPass(
-        gateway, prompts, character, memory.turns, memory.kv, folder, off, owner(), "Jarvis", plugin
+        gateway,
+        prompts,
+        memory.turns,
+        memory.exchanges,
+        memory.kv,
+        folder,
+        off,
+        owner(),
+        "Jarvis",
+        character,
+        plugin,
+        defaults,
     )
     learner.start()
     await learner.close()
@@ -290,20 +327,22 @@ async def test_the_pass_edits_a_skill_it_owns(learner, gateway, folder, memory):
 
 
 async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
-    memory, gateway, prompts, character, folder, settings, learner, plugin
+    memory, gateway, prompts, folder, settings, learner, character, plugin, defaults
 ):
     short = settings.model_copy(update={"shutdown_timeout_s": 0.1})
     cut = MemoryPass(
         gateway,
         prompts,
-        character,
         memory.turns,
+        memory.exchanges,
         memory.kv,
         folder,
         short,
         owner(),
         "Jarvis",
+        character,
         plugin,
+        defaults,
     )
     gateway.script("memory", [Hold()])
     await cut.close()
@@ -340,7 +379,7 @@ async def test_the_run_reads_kept_turns_alone(learner, gateway, memory):
     await learner.run()
     message = gateway.sessions[0].prompts[0]
     assert "secret" not in message and "Between us" not in message
-    assert message.endswith("Alex: No, open with Ben's first name.")
+    assert message.endswith(f"{stamp(1_004.0)} Alex: No, open with Ben's first name.")
 
 
 async def test_edits_change_the_memory_file_and_an_owned_skill_in_place(
@@ -379,13 +418,15 @@ async def test_a_delete_removes_its_text_and_a_skipped_edit_logs_its_name(
     )
     gateway.script("memory", [TextDelta(text=edits), RESULT])
     messages = []
-    sink = logger.add(lambda message: messages.append(message.record["message"]), level="INFO")
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level="DEBUG")
     await learner.run()
     logger.remove(sink)
     assert folder.memory() == memory_file(facts="")
     assert any(
-        "skipped" in line and "replace" in line and "absent text" in line for line in messages
+        "Memory edit skipped: path=MEMORY.md kind=replace section='-' chars=19" in line
+        for line in messages
     )
+    assert not any("absent text" in line for line in messages)
 
 
 async def test_edits_that_all_skip_write_nothing_and_move_the_mark(
@@ -405,3 +446,56 @@ async def test_the_owners_skill_edits_need_his_instruction(learner, gateway, fol
     gateway.script("memory", [TextDelta(text=edit), RESULT])
     await learner.run()
     assert folder.skill("writing-style") == OWNERS
+
+
+async def test_each_turn_is_followed_by_the_exchange_summaries_stamped_before_the_next(
+    learner, gateway, memory
+):
+    await memory.exchanges.append(
+        ExchangeSummary(ref="E-1", conversation_id="C-1", ts=1_002.5, summary="searched the mail")
+    )
+    gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
+    await learner.run()
+    day = datetime.datetime.fromtimestamp(1_000.0).strftime("%Y-%m-%d %H:%M")
+    clock = datetime.datetime.fromtimestamp(1_002.0).strftime("%H:%M")
+    later = datetime.datetime.fromtimestamp(1_004.0).strftime("%H:%M")
+    prompt = gateway.sessions[0].prompts[0]
+    assert "# The conversation C-1 since the last pass\n" in prompt
+    assert prompt.endswith(
+        f"[{day}] Alex: Draft the Mouser email.\n"
+        f"[{clock}] Jarvis: Right, Dear Sir or Madam, ...\n"
+        "(Jarvis's tools: searched the mail)\n"
+        f"[{later}] Alex: No, open with Ben's first name."
+    )
+
+
+async def test_each_exchange_summary_is_read_once(learner, gateway, memory):
+    await memory.exchanges.append(
+        ExchangeSummary(ref="E-1", conversation_id="C-1", ts=1_002.5, summary="searched the mail")
+    )
+    gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
+    await learner.run()
+    await memory.exchanges.append(
+        ExchangeSummary(ref="E-2", conversation_id="C-1", ts=1_009.5, summary="sent the draft")
+    )
+    await memory.turns.append(turn("T-9", "C-1", 1_009.0, "Thanks.", speaker="user"))
+    gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
+    await learner.run()
+    second = gateway.sessions[1].prompts[0]
+    assert "(Jarvis's tools: sent the draft)" in second
+    assert "searched the mail" not in second
+
+
+async def test_a_problem_block_appends_to_the_problem_file_on_each_run(
+    learner, gateway, folder, memory
+):
+    first = '=== problems.md\n## 2026-12-02 19:49 | wish | Read handwriting\nsaid: "Read this."\n'
+    gateway.script("memory", [TextDelta(text=first), RESULT])
+    await learner.run()
+    await memory.turns.append(turn("T-9", "C-1", 1_009.0, "Thanks.", speaker="user"))
+    second = "=== problems.md\n## 2026-12-03 08:00 | defect | Two\n"
+    gateway.script("memory", [TextDelta(text=second), RESULT])
+    await learner.run()
+    text = (folder.root / "problems.md").read_text()
+    assert text == first.split("\n", 1)[1] + "## 2026-12-03 08:00 | defect | Two\n"
+    assert folder.owned() == [] and folder.memory() == ""

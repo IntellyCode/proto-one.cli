@@ -107,7 +107,14 @@ class CommitSequence:
         words of `final` said since `since_ts`.
         """
         turn_id = new_id("T")
-        logger.info("Committed turn {} ({})", turn_id, mode)
+        logger.debug(
+            "Commit: turn={} utt={} mode={} at={:.2f} speech_end={}",
+            turn_id,
+            final.utterance_id,
+            mode,
+            now,
+            speech_end_ts,
+        )
         self._machine.enter("answer_speaking", now)
         self._runner.start(
             self.voice(
@@ -180,6 +187,15 @@ class CommitSequence:
             self._pause.answered()
             self._runner.finish(me)
 
+    async def tool_text(self, text: str, now: float):
+        """Records `text`, typed at `now` while a tool of the running reply runs.
+
+        The text is handed to the running reply as a piece, which joins the reply at the tool's end.
+        """
+        user_turn = await self._recorder.text_user(text, now, new_id("U"))
+        heard = self._runs.owner_heard(text, now, typed=True)
+        self._responder.listen(heard, user_turn.utterance_id, now)
+
     async def text(self, text: str, now: float):
         """Replies to `text`, typed at `now`."""
         self._typed.on = True
@@ -187,9 +203,7 @@ class CommitSequence:
         reply = self._reply(me)
         try:
             _, heards = await self._write_held(self._held.take(), now)
-            user_turn = await self._recorder.text_user(
-                text, now, new_id("U") if heards else None
-            )
+            user_turn = await self._recorder.text_user(text, now, new_id("U") if heards else None)
             if heards:
                 typed = self._runs.owner_heard(text, now, typed=True)
                 self._runs.join(user_turn.utterance_id, [*heards, typed])
@@ -209,7 +223,9 @@ class CommitSequence:
             turn = turns[-1]
             self._runs.join(turn.utterance_id, heards)
             self._typed.on = turn.channel == "text"
-            logger.info("Replying to {} held turns in one query", len(turns))
+            logger.debug(
+                "Held turns answered in one query: count={} turn={}", len(turns), turn.turn_id
+            )
             await self._turn_reply(me, reply, turn, now)
         except Exception:
             logger.exception("Queued reply failed")
@@ -260,7 +276,7 @@ class CommitSequence:
         """Writes every held item as its user turn at `now`, with no reply."""
         turns, _ = await self._write_held(self._held.take(), now)
         if turns:
-            logger.info("Wrote {} held turns with no reply", len(turns))
+            logger.debug("Held turns written without reply: count={}", len(turns))
 
     def _reply(self, me: asyncio.Task[None] | None) -> SpokenReply:
         reply = SpokenReply(self._speech_out, self._responder.voice)
@@ -292,7 +308,7 @@ class CommitSequence:
         try:
             fresh = final_since(final, since_ts)
             if not fresh.text.strip():
-                logger.info("Nothing heard; no turn committed")
+                logger.debug("Nothing heard: turn={} utt={}", turn_id, final.utterance_id)
                 return None
             finals.append(final)
             logger.debug("Final transcript of {} at {:.2f} s", turn_id, self._now() - commit_ts)
@@ -332,7 +348,7 @@ class CommitSequence:
             reply.failed = True
         if self._runner.is_current(me):
             if reply.paused is not None and not reply.said:
-                logger.info("Voice reply to {} paused by usage", turn_id)
+                logger.debug("Voice reply paused by usage: turn={}", turn_id)
                 await self._speech_out.say(_one(reply.paused), new_id("U"))
             elif reply.connection:
                 fallback = await self._speech_out.say(

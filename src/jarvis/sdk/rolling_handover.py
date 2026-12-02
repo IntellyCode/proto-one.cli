@@ -112,13 +112,23 @@ class RollingHandover[SESSION, EXTRA]:
         """Starts a handover when a finished reply reports `tokens` of context."""
         if tokens is None or self.job_id is None:
             return
+        logger.debug(
+            "Handover check: label={} job={} tokens={} handover_at={} force_at={}",
+            self._label,
+            self.job_id,
+            tokens,
+            self._handover_at,
+            self._force_at,
+        )
         if tokens >= self._force_at and (self._forcing is None or self._forcing.done()):
             logger.warning(
                 "{} {} at {} tokens forces a handover", self._label, self.job_id, tokens
             )
             self._forcing = self._spawn(forced=True)
         elif tokens >= self._handover_at and self._tried != self.job_id:
-            logger.info("{} {} at {} tokens starts a handover", self._label, self.job_id, tokens)
+            logger.debug(
+                "Handover starts: label={} job={} tokens={}", self._label, self.job_id, tokens
+            )
             self._tried = self.job_id
             self._spawn(forced=False)
 
@@ -155,6 +165,12 @@ class RollingHandover[SESSION, EXTRA]:
 
     async def _attempts(self, *, forced: bool):
         for attempt in range(self._retries + 1):
+            logger.debug(
+                "Handover attempt: label={} attempt={} of={}",
+                self._label,
+                attempt + 1,
+                self._retries + 1,
+            )
             if await self._attempt(forced=forced):
                 return
             if attempt < self._retries:
@@ -179,11 +195,25 @@ class RollingHandover[SESSION, EXTRA]:
                 )
             elif aged:
                 summary = await self._summarise(summary, aged, source)
+            logger.debug(
+                "Handover opening: label={} source={} aged={} carried={} forced={}",
+                self._label,
+                source,
+                len(aged),
+                len(carried),
+                forced,
+            )
             session, job_id, extra = await self._open_session(summary, carried)
             if self._prime is not None:
                 await self._prime(session)
             async with self._lock:
                 if self.job_id != source or self.session is None:
+                    logger.debug(
+                        "Handover discarded: label={} source={} live={}",
+                        self._label,
+                        source,
+                        self.job_id,
+                    )
                     await self._close(session)
                     return True
                 caught_up = self.lines[snapshot:]

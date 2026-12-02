@@ -1,5 +1,6 @@
 import asyncio
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -70,7 +71,10 @@ class Embedder:
         found = {key: self._memo[key] for key in keys if key in self._memo}
         missing = [key for key in dict.fromkeys(keys) if key not in found]
         if missing:
+            started = time.perf_counter()
             vectors = await asyncio.to_thread(self._embed, missing)
+            took_s = time.perf_counter() - started
+            logger.debug("Embedder computed {} vectors: took_s={:.3f}", len(missing), took_s)
             vectors.setflags(write=False)
             found.update(zip(missing, vectors, strict=True))
         for key in dict.fromkeys(keys):

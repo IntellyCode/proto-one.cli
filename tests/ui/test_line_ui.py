@@ -136,7 +136,7 @@ async def test_listening_cue_follows_paused_and_thinking():
         bus.publish(partial("U-1", "so the"))
         await until(lambda: message(ui) == "  ... so the …holding\n> ")
         views.append(view("user_thinking"))
-        assert message(ui).endswith(" …holding\n> ")
+        assert message(ui) == "  ... so the\n> "
         views.append(view("user_speaking"))
         assert message(ui) == "  ... so the\n> "
 

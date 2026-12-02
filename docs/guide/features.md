@@ -290,7 +290,7 @@ it has opened.
 
 ## Memory
 
-Jarvis's prompts (`config/personality/core.md`, `config/prompts/responder.md`, `agent.md`) were
+Jarvis's prompts (the character preset `config/presets/<preset>.md`, `config/prompts/responder.md`, `agent.md`) were
 reworked on 2026-11-28; the turns logged after that date are the baseline for judging how well
 he gets you.
 
@@ -309,16 +309,22 @@ conversation, and Jarvis acts first unless a standing preference says otherwise.
 without the file writes it from his old memories; `uv run jarvis memory-seed` does the same on
 demand.
 
+The manner of speech lives in the Standing preferences section as well.
+`config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads
+MEMORY.md with its Standing preferences merged with that file: a line of yours with the same scope as
+a default replaces it, and each other default appears after your lines.
+
 The same pass forms a skill, in your skill template in your plugin folder's `skills/` folder
 (see [Skills](#skills)), when a kind of task recurs across conversations (`config/prompts/memory_pass.md`
 holds the rule). Corrections of that kind enter the skill as mistake entries; a pattern across
 entries becomes a rule marked *(proposed)* and listed in the memory file until you confirm or
 drop it.
-The pass reads each preference and mistake against Jarvis's brief, the system prompt he speaks
-from (`config/personality/core.md` and `config/prompts/responder.md`, sent in the pass's message
-under `# The brief`). The file keeps what is particular to you; a line the brief already states
-stays out, and a rule that holds for any owner joins Proposed rules as `brief: <rule>` for you to
-confirm.
+The pass reads each preference and mistake against three fixed texts sent in its message: the
+character preset `config/presets/<preset>.md` under `# The character`, the responder prompt
+`config/prompts/responder.md` under `# The responder brief`, and the default preferences
+`config/presets/<preset>.preferences.md` under `# Default preferences`. A lesson those texts
+already state is written as a reference to them, and your line for a default's scope refines that
+default. A lesson that contradicts a fixed text is marked `[Overrides: ...]` in the file.
 When `skills.owner_plugin_dir` sits inside a git repository you already have, each pass first commits your uncommitted edits as
 `Owner edits`, then commits every skill it writes as its own commit by `Jarvis <jarvis@localhost>`
 with a one-line summary; the history shows who changed what. Jarvis creates no repository.

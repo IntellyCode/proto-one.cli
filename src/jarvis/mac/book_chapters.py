@@ -77,7 +77,7 @@ class BookChapters:
             try:
                 pick = await self._pick(record, marked.get(record.asset_id, []), exclude)
             except (ValueError, OSError) as error:
-                logger.info("Book {} offers no chapter: {}", record.asset_id, error)
+                logger.debug("Book {} offers no chapter: {}", record.asset_id, error)
                 continue
             if pick is not None:
                 picks.append(pick)

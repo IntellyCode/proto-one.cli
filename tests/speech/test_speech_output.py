@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from loguru import logger
 
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
@@ -216,6 +217,26 @@ async def test_say_plays_each_clause_on_its_lane(speech):
     assert engine.texts == ["Right, one moment.", "The answer is four."]
     assert result.text_spoken == "Right, one moment. The answer is four."
     assert not result.was_stopped
+
+
+async def test_each_clause_logs_its_synthesis_timing_without_its_text(speech):
+    output, _, stream = await speech(False)
+    pumping = asyncio.create_task(pump(stream))
+    messages: list[str] = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]))
+    try:
+        await asyncio.wait_for(
+            output.say(clauses(SpokenClause(text="The answer is four.", lane="answer")), "U-1"),
+            2.0,
+        )
+        await until(lambda: any(m.startswith("Clause synthesised:") for m in messages))
+    finally:
+        pumping.cancel()
+        logger.remove(sink)
+    synthesised = [m for m in messages if m.startswith("Clause synthesised:")]
+    assert len(synthesised) == 1
+    assert "clause=U-1-0 chars=19" in synthesised[0]
+    assert "The answer" not in synthesised[0]
 
 
 async def test_engine_receives_voice_and_frames_after_eos(speech):

@@ -83,9 +83,9 @@ class SdkSession:
     `ConnectionTroubleError`; `interrupt()` returns when it ends. Every `ResultMessage` it reads
     becomes one `SdkRunRecord` in the sink and one `SdkRunRecorded` on
     the bus. A `ResultMessage` reports the session's running total; the cost of each run, in the
-    record and in its `RunResult`, is the rise of that total since the previous run. With
-    `log_chars` set, each tool result goes to the debug log with its tool's name, its first
-    `log_chars` characters.
+    record and in its `RunResult`, is the rise of that total since the previous run. Each
+    tool result goes to the debug log with its tool's name, its outcome and the seconds from its
+    call.
 
     `append(prompt)` puts a prompt on the live client during an `ask()` of a session opened with
     replay. The CLI takes it up inside the running turn after a tool result, or as a turn of its
@@ -121,7 +121,6 @@ class SdkSession:
         bus: EventBus,
         *,
         gate: UsageGate | None = None,
-        log_chars: int | None = None,
     ):
         self._client = client
         self._role = role
@@ -129,8 +128,7 @@ class SdkSession:
         self._sink = sink
         self._bus = bus
         self._gate = gate
-        self._log_chars = log_chars
-        self._tool_names: dict[str, str] = {}
+        self._tool_calls: dict[str, tuple[str, float]] = {}
         self._messages = client.receive_messages()
         self._pending: asyncio.Future[Message | None] | None = None
         self._ended = False
@@ -165,6 +163,9 @@ class SdkSession:
             self._cut = False
             self._owed = []
             failed = False
+            logger.debug(
+                "Query sent: role={} job={} prompt_chars={}", self._role, self._job_id, len(prompt)
+            )
             await self._client.query(prompt)
             while (message := await self._receive(query)) is not None:
                 if isinstance(message, ResultMessage):
@@ -175,6 +176,12 @@ class SdkSession:
                     break
         except CONNECTION_ERRORS as error:
             self._in_flight = False
+            logger.debug(
+                "Query connection trouble: role={} job={} error={}",
+                self._role,
+                self._job_id,
+                type(error).__name__,
+            )
             raise ConnectionTroubleError(str(error)) from error
         if self._ended:
             raise ConnectionTroubleError("The Claude message stream ended")
@@ -256,6 +263,10 @@ class SdkSession:
 
     async def close(self) -> None:
         """Disconnects the client and ends its CLI process."""
+        session_id = None if self.point is None else self.point[0]
+        logger.debug(
+            "Session closed: role={} job={} session={}", self._role, self._job_id, session_id
+        )
         await self._client.disconnect()
 
     async def _receive(self, query: int) -> Message | None:
@@ -338,8 +349,13 @@ class SdkSession:
             case AssistantMessage(content=blocks):
                 for block in blocks:
                     if isinstance(block, ToolUseBlock):
-                        if self._log_chars is not None:
-                            self._tool_names[block.id] = block.name
+                        self._tool_calls[block.id] = (block.name, time.monotonic())
+                        logger.debug(
+                            "Tool use: role={} tool={} tool_use={}",
+                            self._role,
+                            block.name,
+                            block.id,
+                        )
                         yield ToolCall(
                             name=block.name,
                             input=block.input,
@@ -365,13 +381,14 @@ class SdkSession:
                 for block in blocks:
                     if isinstance(block, ToolResultBlock):
                         text = _result_text(block.content)
-                        if self._log_chars is not None:
+                        call = self._tool_calls.pop(block.tool_use_id, None)
+                        if call is not None:
                             logger.debug(
-                                "{} tool {} returned{}: {}",
+                                "Tool result: role={} tool={} outcome={} took_s={:.2f}",
                                 self._role,
-                                self._tool_names.pop(block.tool_use_id, block.tool_use_id),
-                                " an error" if block.is_error else "",
-                                text[: self._log_chars],
+                                call[0],
+                                "error" if block.is_error else "ok",
+                                time.monotonic() - call[1],
                             )
                         yield ToolOutcome(
                             tool_use_id=block.tool_use_id,
@@ -437,6 +454,27 @@ class SdkSession:
             cost_usd=self._run_usd,
             stop_reason=message.stop_reason,
             is_error=message.is_error,
+        )
+        input_tokens, cache_read, cache_creation = _last_call(message.usage) or (None, None, None)
+        logger.debug(
+            "Query result: role={} session={} job={} turns={} duration_s={:.2f} cost_usd={} "
+            "is_error={}",
+            self._role,
+            message.session_id,
+            self._job_id,
+            message.num_turns,
+            record.finished_ts - record.started_ts,
+            record.cost_usd,
+            message.is_error,
+        )
+        logger.debug(
+            "Query usage: role={} session={} input_tokens={} cache_read_tokens={} "
+            "cache_creation_tokens={}",
+            self._role,
+            message.session_id,
+            input_tokens,
+            cache_read,
+            cache_creation,
         )
         await self._sink.record(record)
         self._bus.publish(SdkRunRecorded(ts=record.finished_ts, record=record))

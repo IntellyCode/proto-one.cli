@@ -685,20 +685,20 @@ class MailTools:
 
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
         header = await self._header(args)
-        where = f"{header.account}/{header.mailbox}" if header.account else header.mailbox
-        readback = (
-            f"Move «{header.subject}» from {header.sender}, "
-            f"{self._moment(header.received_ts)}, in {where}, to the Trash."
+        return text(
+            await logged(
+                "delete",
+                f"message:{header.message_id}",
+                lambda: self._sender.trash(header.message_id, header.account, header.mailbox),
+            )
         )
-
-        logger.info("Mail delete: {}", readback)
-        return text(await self._sender.trash(header.message_id, header.account, header.mailbox))
 
     async def _mailbox_delete(self, args: dict[str, Any]) -> dict[str, Any]:
         account = args["account"]
         name = args["name"]
-        logger.info("Mail mailbox delete: {} in {}", name, account)
-        return text(await self._sender.delete_mailbox(account, name))
+        return text(
+            await logged("mailbox delete", "", lambda: self._sender.delete_mailbox(account, name))
+        )
 
     async def _send(self, args: dict[str, Any]) -> dict[str, Any]:
         if "draft_id" in args:
@@ -719,15 +719,10 @@ class MailTools:
             f"signature {args.get('signature') or 'the default'}."
         )
 
-        facts = (
-            f"from {sender or 'the default account'}, to {_names(to)}, cc {_names(cc)}, "
-            f"bcc {_names(bcc)}, subject «{args['subject']}»"
-        )
-
         async def run() -> str:
             return await logged(
                 "send",
-                facts,
+                "",
                 lambda: self._sender.send(
                     to,
                     cc,
@@ -755,15 +750,9 @@ class MailTools:
             f"subject «{draft['subject']}»; {body}; {draft['attachments']} attached files."
         )
 
-        facts = (
-            f"draft:{draft_id}, from {draft['sender'] or 'the default account'}, "
-            f"to {_names(draft['to'])}, cc {_names(draft['cc'])}, bcc {_names(draft['bcc'])}, "
-            f"subject «{draft['subject']}»"
-        )
-
         async def run() -> str:
             return await logged(
-                "draft send", facts, lambda: self._sender.send_draft(draft_id)
+                "draft send", f"draft:{draft_id}", lambda: self._sender.send_draft(draft_id)
             )
 
         return await self._approval.send("mail_send", args, readback, run)
@@ -816,14 +805,14 @@ class MailTools:
         return text(line)
 
     async def _pasted(self, draft_id: int, line: str, args: dict[str, Any]) -> str:
-        logger.info("Mail window opened: draft:{} of message {}", draft_id, _message(args))
+        logger.debug("Mail window opened: id=draft:{} message={}", draft_id, _message(args))
         body = args.get("body")
         try:
             if not body:
                 return line
             await self._editor.focus_body()
             result = await self._typer.put(body, MAIL_BUNDLE)
-            logger.info("Mail window draft:{} paste: {}", draft_id, result)
+            logger.debug("Mail window paste: id=draft:{} chars={}", draft_id, len(body))
             return f"{line} {result}"
         finally:
             await self._editor.save_window(draft_id)
@@ -847,8 +836,9 @@ class MailTools:
         )
         if draft is None:
             return text(f"No draft draft:{draft_id} is open in Mail; mail_drafts lists them.")
-        logger.info("Mail discard: {}", _draft_line(draft))
-        return text(await self._editor.discard(draft_id))
+        return text(
+            await logged("discard", f"draft:{draft_id}", lambda: self._editor.discard(draft_id))
+        )
 
     async def _redirect(self, args: dict[str, Any]) -> dict[str, Any]:
         header = await self._header(args)
@@ -857,15 +847,10 @@ class MailTools:
             f"Redirect from {sender} to {_names(args['to'])} «{header.subject}» from "
             f"{header.sender}; the message keeps its original sender."
         )
-        facts = (
-            f"account {header.received_by or header.account or 'unknown'}, "
-            f"message {header.message_id}, to {_names(args['to'])}, subject «{header.subject}»"
-        )
-
         async def run() -> str:
             return await logged(
                 "redirect",
-                facts,
+                f"message:{header.message_id}",
                 lambda: self._sender.redirect(
                     header.message_id, header.account, header.mailbox, args["to"]
                 ),
@@ -891,9 +876,6 @@ class MailTools:
             f"id:{header.message_id} {where} {moment:%a %d %b %H:%M} "
             f"from {header.sender}: {header.subject}"
         )
-
-    def _moment(self, received_ts: float) -> str:
-        return f"{self._local(received_ts):%a %d %b %H:%M}"
 
 
 async def _real(path: str, check: Callable[[str], Awaitable[str | None]], rule: str) -> str:

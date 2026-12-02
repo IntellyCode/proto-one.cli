@@ -1,9 +1,11 @@
 import queue
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from jarvis.helpers import helper_process
 from jarvis.helpers.helper_error import HelperError
@@ -25,12 +27,10 @@ class Run:
 
     def __init__(self, tmp_path: Path, act: str, wake: bool = False, **spec):
         self.seen: queue.Queue = queue.Queue()
-        self.log = tmp_path / "logs" / "helper.log"
         self.process = HelperProcess(
             "stand-in",
             COMMAND,
             {"plan": [act], "counter": str(tmp_path / "counter"), **spec},
-            self.log,
             wake,
             lambda payload: self.seen.put(("ready", payload)),
             lambda payload: self.seen.put(("event", payload)),
@@ -103,16 +103,38 @@ def test_close_ends_the_child_and_the_reader_thread(tmp_path):
     run.process.close()
     assert gone(pid)
     assert not thread.is_alive()
-    assert "closed" in run.log.read_text()
     assert run.seen.empty()
     run.process.close()
 
 
-def test_stderr_and_prints_land_in_the_log_and_the_protocol_stays_clean(tmp_path):
+def test_stderr_and_prints_land_in_the_debug_log_and_the_protocol_stays_clean(tmp_path):
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
     run = Run(tmp_path, "print")
     run.process.start()
     try:
         assert run.next()[0] == "ready"
     finally:
         run.process.close()
-    assert "library noise" in run.log.read_text()
+        deadline = time.monotonic() + 5
+        while not any("library noise" in line for line in lines) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        logger.remove(sink)
+    assert any("library noise" in line for line in lines)
+
+
+def test_each_stderr_line_of_the_child_is_logged_at_debug(tmp_path):
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
+    run = Run(tmp_path, "events", events=[{"n": 1}])
+    run.process.start()
+    pid = run.process.pid
+    run.process.close()
+    try:
+        deadline = time.monotonic() + 5
+        while not any("Helper stderr" in line for line in lines) and time.monotonic() < deadline:
+            time.sleep(0.01)
+    finally:
+        logger.remove(sink)
+    stderr = [line for line in lines if line.startswith("Helper stderr:")]
+    assert stderr == [f"Helper stderr: helper=stand-in pid={pid} line='closed'"]

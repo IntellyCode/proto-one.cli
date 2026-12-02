@@ -6,7 +6,6 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from loguru import logger
@@ -21,8 +20,9 @@ CHUNK = 65536
 class HelperProcess:
     """One run of a helper child: spec in, ready line, then events and wakes.
 
-    `start` runs `command` with its stderr appended to `log_path`, writes `spec` as one JSON
-    line to the child's stdin and waits up to `READY_S` seconds for the first stdout line. A
+    `start` runs `command`, writes `spec` as one JSON line to the child's stdin and waits up to
+    `READY_S` seconds for the first stdout line. The child's stderr is read by a daemon thread
+    that logs each line at DEBUG as `Helper stderr: helper= pid= line=`. A
     `ready` line calls `on_ready(payload)` and starts the `helper-<name>` daemon thread; a
     `failed` line, an exit before the first line or a timeout raises `HelperError`, after the
     child has ended. With `wake` set, the spec carries `wake`, the descriptor of a pipe the child
@@ -39,7 +39,6 @@ class HelperProcess:
         name: str,
         command: list[str],
         spec: dict[str, Any],
-        log_path: Path,
         wake: bool,
         on_ready: Callable[[dict[str, Any]], None],
         on_event: Callable[[dict[str, Any]], None],
@@ -49,7 +48,6 @@ class HelperProcess:
         self._name = name
         self._command = command
         self._spec = spec
-        self._log_path = log_path
         self._wake = wake
         self._on_ready = on_ready
         self._on_event = on_event
@@ -76,17 +74,15 @@ class HelperProcess:
             self._wake_read, wake_write = os.pipe()
             spec["wake"] = wake_write
             pass_fds = (wake_write,)
-        self._log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with self._log_path.open("ab") as log_file:
-                self._process = subprocess.Popen(
-                    self._command,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=log_file,
-                    bufsize=0,
-                    pass_fds=pass_fds,
-                )
+            self._process = subprocess.Popen(
+                self._command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+                pass_fds=pass_fds,
+            )
         except BaseException:
             self._release(None)
             raise
@@ -94,6 +90,9 @@ class HelperProcess:
             if wake_write >= 0:
                 os.close(wake_write)
         process = self._process
+        threading.Thread(
+            target=self._drain, args=(process,), name=f"helper-stderr-{self._name}", daemon=True
+        ).start()
         with contextlib.suppress(BrokenPipeError):
             process.stdin.write((json.dumps(spec) + "\n").encode())
         line = self._first_line(process)
@@ -186,6 +185,16 @@ class HelperProcess:
         code = process.wait()
         if not self._closing:
             self._call(self._on_exit, code)
+
+    def _drain(self, process: subprocess.Popen[bytes]) -> None:
+        with process.stderr as pipe:
+            for line in iter(pipe.readline, b""):
+                logger.debug(
+                    "Helper stderr: helper={} pid={} line={!r}",
+                    self._name,
+                    process.pid,
+                    line.decode(errors="replace").rstrip("\n"),
+                )
 
     def _dispatch(self) -> None:
         *lines, self._buffer = self._buffer.split(b"\n")

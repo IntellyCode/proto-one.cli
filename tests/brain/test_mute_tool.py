@@ -27,12 +27,12 @@ def text_of(result: dict) -> str:
 
 async def test_the_mute_tool_arms_the_acknowledging_reply():
     listening = FakeListening()
-    tools = JarvisTools(lambda name, args, result: None, listening=listening)
+    tools = JarvisTools(lambda name, args, result: None, listening=listening, tool_timeout_s=60.0)
     result = await by_name(tools, "mute").handler({})
     assert text_of(result) == "Listening stops when this reply ends; the reply ends here."
     assert listening.requests == ["said_for_else"]
 
 
 def test_without_a_listening_port_the_tool_is_absent():
-    tools = JarvisTools(lambda name, args, result: None)
+    tools = JarvisTools(lambda name, args, result: None, tool_timeout_s=60.0)
     assert "mute" not in tools.names

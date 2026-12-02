@@ -2,7 +2,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 from jarvis.contracts import AgentRecord
-from jarvis.memory.memory_folder import FACTS, RECENT
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.skills.skills import Skills
 
@@ -10,8 +9,8 @@ from jarvis.skills.skills import Skills
 class AgentPrompt:
     """The system prompt of an agent, written to `<run_dir>/<short id>.md`.
 
-    The text is `agent.md` rendered with the owner label, the Facts and Standing preferences
-    sections of the memory file `memory()` returns, the owner's skills listing, the agent's write
+    The text is `agent.md` rendered with the owner label, the whole memory text `memory()`
+    returns, the owner's skills listing, the agent's write
     folders under `## Where you write` (one line stating that there are none when `write_roots` is
     empty), and the agent's brief under `## Your brief`.
     """
@@ -33,11 +32,9 @@ class AgentPrompt:
     def file(self, record: AgentRecord) -> Path:
         """Writes the prompt of `record` and returns the absolute path of the file."""
         parts = [self._prompts.text("agent").strip()]
-        memory = self._memory()
-        start = memory.find(FACTS)
-        if start >= 0:
-            end = memory.find(f"\n{RECENT}", start)
-            parts.append(memory[start : None if end < 0 else end].strip())
+        memory = self._memory().strip()
+        if memory:
+            parts.append(memory)
         if (skills := self._skills.listing()) is not None:
             parts.append(skills)
         parts.append(self._writing())

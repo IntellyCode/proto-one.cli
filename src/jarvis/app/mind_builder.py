@@ -18,6 +18,8 @@ from jarvis.intentions import Intentions
 from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.text_typer import TextTyper
 from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.memory.merged_memory import MergedMemory
+from jarvis.personality.preset import default_preferences_path
 from jarvis.sessions import Sessions
 from jarvis.sessions.session_tools import SessionTools
 from jarvis.turns.riders import Riders
@@ -117,16 +119,20 @@ class MindBuilder:
             parts.owner,
             parts.prompts,
             parts.skills,
-            MemoryFolder(
-                config.paths.data_dir / "memory",
-                config.owner_skills_dir,
-                config.memory_file.max_chars,
-            ).memory,
+            MergedMemory(
+                MemoryFolder(
+                    config.paths.data_dir / "memory",
+                    config.owner_skills_dir,
+                    config.memory_file.max_chars,
+                ),
+                default_preferences_path(config.paths.config_dir, config.personality.preset),
+            ).text,
             parts.policy,
             parts.mac.tools.tools,
             lambda: parts.brain.responder.origin[0],
             config.listen.name,
             list(writes),
+            config.claude.tool_timeout_s,
         )
         parts.agents.load()
         parts.brain = Brain(

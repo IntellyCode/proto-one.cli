@@ -16,14 +16,18 @@ class ClaudeConfig(BaseModel):
     (System 1's session opens in auto permission mode with the write tools over
     Jarvis's root). `request_timeout_s` is the time the CLI waits for the API before it
     gives up and `request_retries` the number of retries it makes; both apply to the responder
-    session. A role's model is `haiku`, `sonnet`, `opus` or a full Claude model id such as
-    `claude-sonnet-5`. The `responder` role runs System 1, the `summary` role the rolling summary of
-    a handover, the `memory` role the memory pass and the `probe` role the usage
-    probe. Agent sessions run on `AgentsConfig.model`.
+    session. `tool_timeout_s` is the time one tool call of System 1 or an agent may run before the
+    call is stopped; the CLI's own tools take the same bound. A role's model is `haiku`, `sonnet`,
+    `opus` or a full Claude model id such as `claude-sonnet-5`. The `responder` role runs
+    System 1, the `summary` role the rolling summary of a handover, the `memory` role the memory
+    pass, the `exchange` role the summary of each exchange's tool calls and the `probe` role the
+    usage probe. Agent sessions run on
+    `AgentsConfig.model`.
     """
 
     config_dir: AbsolutePath | None
     permissions: PermissionMode = "safe"
     request_timeout_s: float = Field(gt=0)
     request_retries: int = Field(ge=0)
+    tool_timeout_s: float = Field(gt=0)
     roles: dict[Role, RoleModel]

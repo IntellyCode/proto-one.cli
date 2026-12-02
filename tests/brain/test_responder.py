@@ -1,5 +1,6 @@
 import asyncio
 import time
+from pathlib import Path
 
 import pytest
 from claude_agent_sdk import CLIConnectionError, ProcessError, tool
@@ -8,7 +9,8 @@ from loguru import logger
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.responder import LISTENING, PRIME, SCHEMA_TOOL, Responder
+from jarvis.brain.reply import Reply
+from jarvis.brain.responder import EMPTY, LISTENING, PRIME, SCHEMA_TOOL, Responder
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -29,6 +31,7 @@ from jarvis.contracts import (
     ToolAnswered,
     ToolCalled,
     ToolRowsDropped,
+    TurnReceived,
     Word,
 )
 from jarvis.sdk import rolling_handover
@@ -42,11 +45,14 @@ from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_reply import text
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, RunTool
 from tests.fakes.owner import owner as named_owner
 from tests.memory.samples import turn
 from tests.turns.fakes import drain
+
+REPO_CONFIG = Path(__file__).parents[2] / "config"
 
 RESULT = RunResult(
     session_id="s-1", num_turns=1, cost_usd=0.001, stop_reason="end_turn", is_error=False, result=""
@@ -180,6 +186,7 @@ def make_responder(
         lambda name, args, result: holder[0].record_action(name, args, result),
         listening=listening,
         extra=[] if notebook is None else [notebook.tool],
+        tool_timeout_s=60.0,
     )
     cwd = config.paths.data_dir / "run" / "responder"
     summarizer = summarizer or FakeSummarizer()
@@ -198,6 +205,7 @@ def make_responder(
             bus,
             cwd,
             named_owner(owner),
+            speakers=SpeakerRuns(named_owner(owner)),
             voice=StubVoice(),
             turns=config.turns,
             plugins=[],
@@ -536,6 +544,17 @@ async def test_a_piece_opens_a_listening_reply_and_the_commit_releases_it(respon
     assert LISTENING not in gateway.sessions[0].prompts[0]
 
 
+async def test_a_listening_query_publishes_turn_received_for_its_utterance(
+    responder, gateway, bus
+):
+    events = aiter(bus.subscribe(TurnReceived))
+    gateway.script("responder", reply("Fine, ", "thanks."))
+    await responder.start()
+    await listen(responder)
+    received = await asyncio.wait_for(anext(events), 2.0)
+    assert received.utterance_id == "U-1"
+
+
 async def test_a_listening_reply_carries_the_hearing_line(responder, gateway):
     gateway.script("responder", reply("Fine."))
     await responder.start()
@@ -557,18 +576,18 @@ async def test_a_listening_reply_carries_the_hearing_line(responder, gateway):
     assert '"How"' in "\n".join(started.exchange.context)
 
 
-async def test_a_superseded_listening_reply_logs_its_unheard_text(responder, gateway):
+async def test_a_superseded_listening_reply_logs_its_unheard_length(responder, gateway):
     gateway.script("responder", reply("Quiet words."), reply("Next."))
     await responder.start()
     first = await listen(responder)
     await until(lambda: first.finished)
     lines: list[str] = []
-    sink = logger.add(lines.append, level="INFO")
+    sink = logger.add(lines.append, level="DEBUG")
     try:
         await listen(responder, "so", 12.0)
     finally:
         logger.remove(sink)
-    assert any("superseded unheard: Quiet words." in line for line in lines)
+    assert any("Listening reply superseded" in line and "characters=12" in line for line in lines)
 
 
 async def test_single_question_one_query(responder, gateway):
@@ -747,19 +766,26 @@ async def test_a_listening_exchange_that_published_nothing_hands_its_lines_on(
     assert second.exchange.published
 
 
-async def test_a_garbled_turn_meets_the_repair_rule_and_reaches_haiku_as_heard(responder, gateway):
+async def test_a_garbled_turn_meets_the_repair_rule_and_reaches_haiku_as_heard(
+    responder, gateway, config
+):
     repair = "I didn't quite catch that; could you say the part about the urns again?"
     gateway.script("responder", reply(repair))
+    presets = config.paths.config_dir / "presets"
+    presets.mkdir(exist_ok=True)
+    (presets / "jarvis.preferences.md").write_text(
+        (REPO_CONFIG / "presets" / "jarvis.preferences.md").read_text()
+    )
     await responder.start()
-    garbled = "so the the night in uncertain tea urns what how"
+    garbled ="so the the night in uncertain tea urns what how"
     warnings = []
     sink = logger.add(warnings.append, level="WARNING")
     chunks = await collect_mind(responder.mind(user_turn("T-3", garbled)))
     logger.remove(sink)
     system = gateway.opens[0]["system_prompt"].read_text()
     hearing = " ".join(system.split("## Listening\n", 1)[1].split("\n## ", 1)[0].split())
-    assert '"I didn\'t quite catch that"' in hearing
     assert '"you said what about' in hearing
+    assert "\"I didn't quite catch that.\"" in " ".join(system.split())
     assert gateway.sessions[0].prompts == [asked(garbled)]
     assert "".join(chunks) == repair
     assert warnings == []
@@ -1253,25 +1279,111 @@ async def test_played_words_keep_the_said_aloud_fact_path(responder, gateway, bu
     assert gateway.sessions[0].prompts[1].startswith(f"{LISTENING}\n{SAID}One\n")
 
 
-async def test_a_fork_still_opening_at_the_piece_leaves_the_listening_frame(
-    responder, gateway, bus
-):
-    await unheard(responder, gateway, [[TextDelta(text="Fine. "), Hold()], reply("Next.")], [])
-    release = asyncio.Event()
+def held_open(gateway, release: asyncio.Event, fail: bool = False):
+    """Makes the next fork open wait for `release`, then open or raise."""
     opened = gateway.open
 
     async def slow(*args, **kwargs):
         await release.wait()
+        if fail:
+            raise ConnectionError("unreachable")
         return await opened(*args, **kwargs)
 
     gateway.open = slow
+
+
+async def test_a_draft_cut_while_its_fork_opens_switches_to_the_fork(
+    responder, gateway, bus
+):
+    await unheard(
+        responder, gateway, [[TextDelta(text="Fine. "), Hold()]], [reply("Fine, and you?")]
+    )
+    release = asyncio.Event()
+    held_open(gateway, release)
+    exchanges = aiter(bus.subscribe(ExchangeRecorded))
     onset(bus)
     await asyncio.sleep(0.02)
-    await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
-    await until(lambda: len(gateway.sessions[0].prompts) == 2)
-    assert gateway.sessions[0].prompts[1].startswith(LISTENING)
+    pending = responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     release.set()
-    await until(lambda: len(gateway.sessions) == 2 and gateway.sessions[1].closed)
+    again = await pending
+    await until(lambda: again.finished)
+    live, fork = gateway.sessions
+    assert fork.prompts == [f"{asked('How are')}\n{ALEX}you"]
+    assert LISTENING not in fork.prompts[0] and "Fine." not in fork.prompts[0]
+    assert live.prompts == [asked("How are")]
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "How are you", "U-1"), speech_end_ts=12.0)
+    ) == ["Fine, and you?"]
+    recorded = await asyncio.wait_for(anext(exchanges), 1.0)
+    assert not any("Fine. " in line for line in recorded.lines)
+    assert recorded.lines[-1] == f"{SAID}Fine, and you?"
+
+
+async def test_a_fork_that_fails_to_open_names_the_unheard_words_in_the_listening_line(
+    responder, gateway, bus
+):
+    await unheard(responder, gateway, [[TextDelta(text="Fine. "), Hold()], reply("Next.")], [])
+    release = asyncio.Event()
+    held_open(gateway, release, fail=True)
+    onset(bus)
+    await asyncio.sleep(0.02)
+    pending = responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    release.set()
+    await pending
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    prompt = gateway.sessions[0].prompts[1]
+    assert prompt.startswith(f'{LISTENING}\nThe words "Fine." stayed unspoken.\n')
+    assert len(gateway.sessions) == 1
+
+
+class HeldFork:
+    """Session stand-in for a fork that is still opening; it is closed without a transcript."""
+
+    async def discard(self):
+        """Accepts the discard of the fork."""
+
+
+async def test_a_query_keeps_the_kept_transcripts_while_a_fork_opens(responder, gateway):
+    gateway.script("responder", reply("Next."))
+    await responder.start()
+    gateway.sessions[0].point = (gateway.opens[0]["session_id"], "u-0")
+    live = responder._handover.session
+    deleted: list[str] = []
+
+    class Kept:
+        def delete_transcript(self):
+            deleted.append("kept")
+
+    responder._kept.append(Kept())  # type: ignore[arg-type]
+    release = asyncio.Event()
+
+    async def slow() -> HeldFork:
+        await release.wait()
+        return HeldFork()
+
+    rewound = Reply(None, "C-1", "listening")  # type: ignore[arg-type]
+    responder._fork.open(rewound, slow)
+    try:
+        await collect(responder._query(live, "A query", EMPTY, "R-1", rewound, False))
+        assert deleted == []
+    finally:
+        release.set()
+
+
+async def test_a_rewound_draft_leaves_no_assistant_text_in_the_recorded_exchanges(
+    responder, gateway, bus
+):
+    await unheard(
+        responder, gateway, [[TextDelta(text="Fine. "), Hold()]], [reply("Fine, and you?")]
+    )
+    exchanges = aiter(bus.subscribe(ExchangeRecorded))
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    await collect_mind(responder.mind(user_turn("T-1", "How are you", "U-1"), speech_end_ts=12.0))
+    recorded = await asyncio.wait_for(anext(exchanges), 1.0)
+    assert not any("Fine. " in line for line in recorded.lines)
 
 
 THREE = "One. Two. Three."
@@ -1365,7 +1477,9 @@ async def test_abbreviations_hold_the_tail_below_the_unit(responder, gateway):
     assert second is not first
 
 
-async def test_a_running_kept_reply_takes_a_unit_at_its_tool_break(responder, gateway):
+async def test_a_draft_piece_joins_the_running_query_at_once_during_a_tool_call(
+    responder, gateway
+):
     gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()])
     await responder.start()
     started = await listen(responder, THREE)
@@ -1375,21 +1489,50 @@ async def test_a_running_kept_reply_takes_a_unit_at_its_tool_break(responder, ga
     sink = logger.add(lambda message: lines.append(message.record["message"]))
     try:
         one = responder.listen(heard_run("Four.", 1.0, 2.0), "U-1", 12.0)
-        await asyncio.sleep(0.05)
-        assert len(responder._queued) == 1 and not one.done()
-        assert gateway.sessions[0].appended == []
-        two = responder.listen(heard_run("Five. Six.", 2.0, 3.0), "U-1", 13.0)
         await until(lambda: gateway.sessions[0].appended)
-        await until(lambda: any("Piece appended" in line for line in lines))
+        await until(lambda: any("Piece joins the running query" in line for line in lines))
     finally:
         logger.remove(sink)
     assert len(gateway.sessions[0].appended) == 1
-    assert "Four." in gateway.sessions[0].appended[0] and "Six." in gateway.sessions[0].appended[0]
-    assert (await one) is started and (await two) is started
+    assert "Four." in gateway.sessions[0].appended[0]
+    assert (await one) is started
     assert gateway.sessions[0].interrupts == 0
     assert len(gateway.sessions[0].prompts) == 1
-    assert "Six." in started.sent
+    assert "Four." in started.sent
     assert not responder._queued
+    await responder.interrupt()
+
+
+async def test_six_queued_sentences_during_a_tool_call_join_without_a_cut(responder, gateway):
+    gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()])
+    await responder.start()
+    started = await listen(responder, THREE)
+    session = responder._handover.session
+    await until(lambda: session is not None and session.tool_running)
+    six = responder.listen(heard_run("One. Two. Three. Four. Five. Six."), "U-1", 12.0)
+    await until(lambda: gateway.sessions[0].appended)
+    assert (await six) is started
+    assert gateway.sessions[0].interrupts == 0
+    assert "Six." in gateway.sessions[0].appended[0]
+    await responder.interrupt()
+
+
+async def test_a_typed_turn_during_a_tool_call_joins_the_running_query(responder, gateway):
+    gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()])
+    await responder.start()
+    await listen(responder, THREE)
+    session = responder._handover.session
+    await until(lambda: session is not None and session.tool_running)
+    typed = turn(
+        "T-2", "C-1", time.time(), "And also this.", speaker="user", channel="text",
+        was_interrupted=False,
+    )
+    stream = asyncio.create_task(collect_mind(responder.mind(typed)))
+    await until(lambda: gateway.sessions[0].appended)
+    assert "And also this." in gateway.sessions[0].appended[0]
+    assert gateway.sessions[0].interrupts == 0
+    stream.cancel()
+    await asyncio.gather(stream, return_exceptions=True)
     await responder.interrupt()
 
 
@@ -1437,7 +1580,8 @@ async def test_a_piece_queued_while_the_reply_writes_cuts_it_and_goes_as_a_new_p
         await until(lambda: len(gateway.sessions[0].prompts) == 2)
     finally:
         logger.remove(sink)
-    assert any("Reply cut at its text: 1 queued sentences go in" in line for line in lines)
+    assert any("Queue cuts the reply at its text" in line and "queued_sentences=1" in line
+               for line in lines)
     assert gateway.sessions[0].interrupts == 1
     assert gateway.sessions[0].appended == []
     assert "Four." in gateway.sessions[0].prompts[1]

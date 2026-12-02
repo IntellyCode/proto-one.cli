@@ -34,7 +34,6 @@ from jarvis.contracts import (
     VoiceBargeIn,
 )
 from jarvis.contracts.events.queue_noted import QueueNoteKind
-from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.turns.backchannel_guard import BackchannelGuard
@@ -106,7 +105,6 @@ class TurnController:
         responder: ResponderPort,
         riders: Riders,
         turns: TurnLog,
-        pauses: PauseLog,
         proposals: ProposalStore,
         clock: ConversationClock,
         gate: NameGate,
@@ -140,7 +138,7 @@ class TurnController:
         self._machine = TurnStateMachine(bus, now(), self._speaking)
         self._runner = ReplyRunner(self._machine, speech_out, responder, now)
         self._recorder = TurnRecorder(turns, bus, clock, channel, now)
-        self._pause = PauseRecorder(pauses, clock)
+        self._pause = PauseRecorder(clock)
         self._replies = CommitSequence(
             self._machine,
             self._runner,
@@ -234,7 +232,7 @@ class TurnController:
             state = self._machine.state
             if state != "user_speaking" and state not in PAUSED:
                 return
-            logger.info("Utterance dropped in {}", state)
+            logger.debug("Utterance dropped: state={}", state)
             self._utterance.drop()
             self._speech_in.abandon()
             self._guard.clear()
@@ -338,7 +336,7 @@ class TurnController:
         onset_ts, offset_ts, heard = self._guard.onset_ts, self._guard.offset_ts, self._guard.heard
         self._guard.clear()
         if verdict == "complete" and not heard.strip():
-            logger.info("Wordless sound in {} left the turn with Jarvis", self._machine.state)
+            logger.debug("Wordless sound left the turn with Jarvis: state={}", self._machine.state)
             self._speech_in.abandon()
             return
         await self._take_turn(onset_ts, offset_ts, now)
@@ -349,7 +347,7 @@ class TurnController:
         if not final.text.strip():
             return
         count = len(final.text.split())
-        logger.info("Held {} words heard in {}", count, self._machine.state)
+        logger.debug("Held speech: words={} state={}", count, self._machine.state)
         self._held.hold_voice(final, self._runs.heard(final))
         self._note("held_speech", f"Held {count} words for after the reply")
 
@@ -357,7 +355,7 @@ class TurnController:
         """Holds the interjection the owner spoke over before its first audio."""
         current, self._current = self._current, None
         await self._runner.cut()
-        logger.info("Interjection held: the owner started speaking")
+        logger.debug("Interjection held: the owner started speaking")
         if current is not None:
             injection, proposal = current
             if self._responder.streamed(injection):
@@ -392,7 +390,7 @@ class TurnController:
                 and not self._speech_out.is_playing()
                 and event.text.strip()
             ):
-                logger.info("Words heard in {} with nothing playing", self._machine.state)
+                logger.debug("Words heard with nothing playing: state={}", self._machine.state)
                 onset_ts, offset_ts = self._guard.onset_ts, self._guard.offset_ts
                 self._guard.clear()
                 await self._take_turn(onset_ts, offset_ts, now)
@@ -445,7 +443,7 @@ class TurnController:
         System 1's generation is interrupted in every state; a paused utterance is dropped.
         """
         if self._machine.state in PAUSED:
-            logger.info("Key stop in {}: the utterance is dropped", self._machine.state)
+            logger.debug("Key stop: state={} the utterance is dropped", self._machine.state)
             self._utterance.drop()
             self._speech_in.abandon()
             self._guard.clear()
@@ -461,12 +459,15 @@ class TurnController:
 
     async def _submit_text(self, text: str, now: float):
         if self._machine.state in PAUSED:
-            logger.info("Typed line waits for the spoken turn in {}", self._machine.state)
+            logger.debug("Typed line waits for the spoken turn: state={}", self._machine.state)
             self._deferred.hold_text(text)
+            return
+        if self._machine.state in SPEAKING and self._responder.tool_running:
+            await self._replies.tool_text(text, now)
             return
         if self._machine.state in SPEAKING:
             if not self._gate.addresses(text):
-                logger.info("Held a typed line in {}", self._machine.state)
+                logger.debug("Held typed line: state={}", self._machine.state)
                 self._held.hold_text(text)
                 return
             await self._barge_in("key", now)

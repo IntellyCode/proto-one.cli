@@ -6,7 +6,6 @@ from jarvis.app.data_folder import DataFolder
 from jarvis.app.mac_permissions import MacPermissions
 from jarvis.app.model_fetcher import ModelFetcher
 from jarvis.config import JarvisConfig
-from jarvis.personality.preset import Preset
 
 BUNDLED_SKILLS = ("landau-thinking", "skill-template")
 
@@ -21,26 +20,23 @@ class Initializer:
     `run` performs the remaining steps in order and returns one line per step: it creates the
     missing folders of `DataFolder`; backs up the database and memory files of an earlier Jarvis
     into `data/backups/pre-lean-<stamp>/` once; reports the owner's name stored in that database;
-    writes `config/personality/core.md` with the essay of `preset` when its text differs; writes
-    `MEMORY.md` from the old database through `seed`, a coroutine function that returns whether the
-    file was written, when the file is absent; lists the models missing for the configuration, the
-    bundled plugin at `plugin` when a skill or the manifest is missing, and the macOS permissions
-    `permissions` reports as not granted; and names the next command. The last two lines say
-    whether anything changed. `step` names the step in progress.
+    writes `MEMORY.md` from the old database through `seed`, a coroutine function that returns
+    whether the file was written, when the file is absent; lists the models missing for the
+    configuration, the bundled plugin at `plugin` when a skill or the manifest is missing, and the
+    macOS permissions `permissions` reports as not granted; and names the next command. The last two
+    lines say whether anything changed. `step` names the step in progress.
     """
 
     def __init__(
         self,
         config: JarvisConfig,
         claude_md: Path,
-        preset: Path,
         plugin: Path,
         permissions: MacPermissions,
         seed: Callable[[], Awaitable[bool]],
     ) -> None:
         self._config = config
         self._claude_md = claude_md
-        self._preset = preset
         self._plugin = plugin
         self._permissions = permissions
         self._seed = seed
@@ -69,7 +65,7 @@ class Initializer:
 
     async def run(self) -> list[str]:
         """Runs every step after the CLAUDE.md step and returns what each did."""
-        lines = [self._folders(), *self._backup(), self._owner(), self._core()]
+        lines = [self._folders(), *self._backup(), self._owner()]
         self.step = "the memory file MEMORY.md"
         lines.append(await self._memory())
         self.step = "the checks"
@@ -108,17 +104,6 @@ class Initializer:
         if name is None:
             return "The database holds no owner's name; Jarvis asks for it at the first start"
         return f"The database keeps the owner's name, {name}"
-
-    def _core(self) -> str:
-        self.step = "the character essay core.md"
-        essay = Preset(self._preset).essay
-        core = self._config.paths.config_dir / "personality" / "core.md"
-        if core.is_file() and core.read_text() == essay:
-            return f"{core} matches {self._preset}"
-        core.parent.mkdir(parents=True, exist_ok=True)
-        core.write_text(essay)
-        self._changed = True
-        return f"Wrote {core} from {self._preset}"
 
     async def _memory(self) -> str:
         memory = self._config.paths.data_dir / "memory" / "MEMORY.md"

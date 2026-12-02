@@ -1,12 +1,15 @@
 import asyncio
 import threading
 
+from loguru import logger
+
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     Event,
     PartialTranscript,
     SpeechStarted,
     StopRequested,
+    ToolCalled,
     UserTextSubmitted,
     VadFrame,
 )
@@ -89,3 +92,21 @@ async def test_call_soon_runs_the_callback_on_the_loop_and_drops_it_after_the_lo
     closed.close()
     EventBus(closed).call_soon(seen.append, ("b", 2))
     assert seen == [("a", 1)]
+
+
+async def test_each_event_but_vad_frames_is_logged_once_at_debug_without_bodies():
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
+    try:
+        bus = EventBus(asyncio.get_running_loop())
+        call = ToolCalled(ts=1.0, call_id="call-7", name="mail_send", args='{"body": "secret"}')
+        bus.publish(call)
+        bus.publish(VadFrame(ts=2.0, prob=0.1, rms=0.2, muted=False))
+    finally:
+        logger.remove(sink)
+    events = [line for line in lines if line.startswith("Event: ")]
+    assert len(events) == 1
+    assert "name='mail_send'" in events[0]
+    assert "call_id='call-7'" in events[0]
+    assert "args" not in events[0]
+    assert "secret" not in events[0]

@@ -134,12 +134,9 @@ def test_a_start_with_pending_init_steps_names_init_and_starts(rig, tmp_path, ca
     assert len(rig.apps) == 1
 
 
-def log_config(base_config, data_dir: Path, level: str = "INFO"):
+def log_config(base_config, data_dir: Path):
     return base_config.model_copy(
-        update={
-            "paths": base_config.paths.model_copy(update={"data_dir": data_dir}),
-            "logging": base_config.logging.model_copy(update={"level": level}),
-        }
+        update={"paths": base_config.paths.model_copy(update={"data_dir": data_dir})}
     )
 
 
@@ -178,8 +175,8 @@ def test_init_reports_an_unwritable_file_in_one_line_and_exits_1(tmp_path, capsy
 
 def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_path, capsys):
     class FailingInitializer:
-        def __init__(self, config, claude_md, preset, plugin, permissions, seed):
-            self.step = "the character core core.md"
+        def __init__(self, config, claude_md, plugin, permissions, seed):
+            self.step = "the memory file MEMORY.md"
 
         def claude_md(self, consent) -> str:
             return "ok"
@@ -192,7 +189,7 @@ def test_init_reports_a_failing_step_in_one_line_and_exits_1(monkeypatch, tmp_pa
     assert main(["init", "--claude-md", str(tmp_path / "CLAUDE.md")]) == 1
 
     captured = capsys.readouterr()
-    line = "jarvis: init failed at the character core core.md: Claude is logged out\n"
+    line = "jarvis: init failed at the memory file MEMORY.md: Claude is logged out\n"
     assert captured.err == line
 
 
@@ -200,7 +197,7 @@ def test_init_takes_its_own_data_dir(monkeypatch, tmp_path):
     seen = []
 
     class RecordingInitializer:
-        def __init__(self, config, claude_md, preset, plugin, permissions, seed):
+        def __init__(self, config, claude_md, plugin, permissions, seed):
             seen.append(config.paths.data_dir)
             self.step = "the folders"
 
@@ -224,7 +221,7 @@ def init_with(monkeypatch, tmp_path, argv, tty, answer=None):
     seen = []
 
     class Recording:
-        def __init__(self, config, claude_md, preset, plugin, permissions, seed):
+        def __init__(self, config, claude_md, plugin, permissions, seed):
             self.step = "the folders"
 
         def claude_md(self, consent) -> str:

@@ -40,7 +40,7 @@ class Listening:
     speaks waits for his turn to end. A name hit and an owner unmute restart the idle deadline
     at that moment. `woken_by_name` holds from a name that opens the closed gate until the next
     assistant turn or the next change of the gate. Every change publishes `ListeningChanged`,
-    logs its reason at INFO and calls `set_user_muted`; a close calls `drop_utterance`. Time
+    logs its reason at DEBUG and calls `set_user_muted`; a close calls `drop_utterance`. Time
     comes from `now` and waits from `sleep`.
     """
 
@@ -182,7 +182,7 @@ class Listening:
             return
         self._muted = muted
         self._woken = False
-        logger.info("Listening {} by {}", "muted" if muted else "unmuted", reason)
+        logger.debug("Listening changed: muted={} reason={}", muted, reason)
         self._set_user_muted(muted)
         if muted:
             self._drop_utterance()

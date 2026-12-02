@@ -65,11 +65,14 @@ class SendApproval:
             return text(self._stage(tool, preview))
         staged = self._staged.pop(code, None)
         if staged is None:
+            logger.debug("Send code unknown: tool={} code={}", tool, code)
             return text(UNKNOWN.format(code=code, tool=tool))
         staged_tool, staged_preview, expires = staged
         if self._clock() > expires:
+            logger.debug("Send code expired: tool={} code={}", tool, code)
             return text(EXPIRED.format(code=code, tool=tool))
         if (staged_tool, staged_preview) != (tool, preview):
+            logger.debug("Send code mismatched: tool={} code={}", tool, code)
             return text(CHANGED.format(code=code, tool=tool))
         logger.info("Send {} released by its code", tool)
         return text(await run())
@@ -79,7 +82,7 @@ class SendApproval:
         self._staged = {k: v for k, v in self._staged.items() if v[2] >= now}
         code = secrets.token_hex(3)
         self._staged[code] = (tool, preview, now + self._ttl_s)
-        logger.info("Staged {}: {}", tool, preview)
+        logger.debug("Send staged: tool={} code={} ttl_s={:g}", tool, code, self._ttl_s)
         return STAGED.format(
             preview=preview, code=code, minutes=round(self._ttl_s / 60), tool=tool
         )

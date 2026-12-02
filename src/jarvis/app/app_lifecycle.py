@@ -7,6 +7,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis.app.app_parts import AppParts
+from jarvis.app.health_beat import HealthBeat
 from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
@@ -57,6 +58,12 @@ class AppLifecycle:
         config = self._config
         paths = config.paths
         parts = self._parts
+        health = HealthBeat(
+            parts.bus,
+            parts.gateway,
+            SYSTEMS[config.tts.engine],
+            config.logging.heartbeat_min,
+        )
         opened = asyncio.Event()
         parts.tasks.append(asyncio.create_task(parts.controller.run(opened), name="controller"))
         if parts.listening is not None:
@@ -108,6 +115,7 @@ class AppLifecycle:
             "loop_watch": parts.loop_watch.run(),
             "clock": parts.clock.run(),
             "intentions": parts.intentions.run(),
+            "health": health.run(),
         }
         if parts.sessions is not None:
             background["sessions"] = parts.sessions.run()

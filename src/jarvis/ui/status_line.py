@@ -3,7 +3,7 @@ from jarvis.contracts.literals import SPEAKING_STATES as REPLYING
 from jarvis.ui.palette import BRASS, INK_DIM, STEEL, WARM
 
 GATE = ("mind", "microphone")
-HOLDING_STATES = frozenset({"user_paused", "user_thinking"})
+HOLDING_STATES = frozenset({"user_paused"})
 PENDING = frozenset({"waiting", "loading"})
 ENDING = frozenset({"closing", "closed"})
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -12,6 +12,7 @@ LOOK = {
     "LISTENING": ("●", WARM),
     "HEARING": ("●", f"bold {WARM}"),
     "HOLDING": ("◐", f"dim {WARM}"),
+    "IDLE": ("○", INK_DIM),
     "THINKING": ("⠋", BRASS),
     "SPEAKING": ("▶", STEEL),
     "TYPING": ("▶", STEEL),
@@ -31,7 +32,7 @@ WORD_LOOK = {
     "idle": ("○", INK_DIM),
 }
 WORD_ANIMATED = frozenset({"closing", "thinking", "working"})
-LISTENING_STATES = frozenset({"user_speaking", "user_paused", "user_thinking"})
+LISTENING_STATES = frozenset({"user_speaking", "user_paused"})
 
 
 def phase(
@@ -51,8 +52,8 @@ def phase(
     microphone is waiting or loading, then SPEAKING while `playing` (TYPING when `typing` marks
     the reply as text), THINKING while the reply runs without audio, MUTED, HEARING while the owner
     speaks (`turn_state` user_speaking or `hearing`), THINKING during a pause while a reply runs on
-    a provisional turn (`provisional`), HOLDING during his other pauses and LISTENING in every
-    other state.
+    a provisional turn (`provisional`), HOLDING during his pauses (`user_paused`), IDLE after a
+    silent reply (`user_thinking`) and LISTENING in every other state.
     """
     if closing or any(s.status in ENDING for s in systems.values()):
         return "CLOSING"
@@ -70,6 +71,8 @@ def phase(
         return "THINKING"
     if turn_state in HOLDING_STATES:
         return "HOLDING"
+    if turn_state == "user_thinking":
+        return "IDLE"
     return "LISTENING"
 
 

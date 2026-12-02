@@ -91,7 +91,7 @@ class MemorySeed:
         self._folder.write(files, set())
         if turns:
             await self._kv.set(LAST_TS, repr(turns[-1].t_start))
-        logger.info("Memory seed wrote {} characters", len(files[MEMORY]))
+        logger.debug("Memory seed wrote: chars={}", len(files[MEMORY]))
 
     async def _ask(self, message: str) -> dict[str, str]:
         system_prompt = self._prompts.file("memory_seed")
@@ -105,7 +105,7 @@ class MemorySeed:
             job_id=SEED_JOB,
         )
         if result.is_error:
-            raise ValueError(f"Memory seed reply is an error: {text[:200]!r}")
+            raise ValueError(f"Memory seed reply is an error: {len(text)} characters")
         files, _, _ = reply_files(text)
         if set(files) != {MEMORY}:
             raise ValueError(f"Memory seed reply holds {sorted(files)}, not {MEMORY}")

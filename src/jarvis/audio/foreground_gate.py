@@ -13,7 +13,7 @@ class ForegroundGate:
     at `floor_percentile`. `admits` takes the audio of a speech span: its level is the
     `segment_level_percentile` of its block levels and its SNR that level minus the floor. The
     span is foreground at a level of `min_speech_dbfs` or more and an SNR of
-    `foreground_margin_db` or more. Each decision logs one INFO line with the source, floor, level,
+    `foreground_margin_db` or more. Each decision logs one DEBUG line with the source, floor, level,
     SNR and verdict.
     """
 
@@ -38,12 +38,15 @@ class ForegroundGate:
         snr = level - floor
         audible = level >= config.min_speech_dbfs
         foreground = audible and snr >= config.foreground_margin_db
-        logger.info(
-            "Foreground {}: {} floor={:.1f} level={:.1f} snr={:.1f}",
+        logger.debug(
+            "Foreground check: source={} admitted={} floor={:.1f} level={:.1f} snr={:.1f} "
+            "margin_db={:.1f} min_dbfs={:.1f}",
             source,
-            "foreground" if foreground else "background",
+            foreground,
             floor,
             level,
             snr,
+            config.foreground_margin_db,
+            config.min_speech_dbfs,
         )
         return foreground

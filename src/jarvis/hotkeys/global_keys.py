@@ -1,7 +1,6 @@
 import asyncio
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from loguru import logger
@@ -27,20 +26,18 @@ class GlobalKeys:
     one ERROR is logged, `on_failed(text)` is called and Jarvis runs on without keys. The helper
     restarts when it dies, within the toolkit's budget, and `on_failed` is called when the
     budget ends. `close` waits for the start to finish, then ends the helper; later calls
-    return. The helper's stderr goes to `log_path`.
+    return.
     """
 
     def __init__(
         self,
         bus: EventBus,
         keys: dict[str, str],
-        log_path: Path,
         on_failed: Callable[[str], None],
         helper_factory: Callable[..., Helper] = Helper,
     ) -> None:
         self._bus = bus
         self._keys = keys
-        self._log_path = log_path
         self._on_failed = on_failed
         self._helper_factory = helper_factory
         self._helper: Helper | None = None
@@ -56,7 +53,6 @@ class GlobalKeys:
             name="hot-key",
             module="jarvis.hotkeys.hotkey_host",
             spec={"keys": specs},
-            log_path=self._log_path,
             on_ready=self._ready,
             on_failed=self._on_failed,
             on_event=self._event,
@@ -86,6 +82,7 @@ class GlobalKeys:
                 logger.warning("Global key {} registered with status {}", name, status)
 
     def _event(self, payload: dict[str, Any]) -> None:
+        logger.debug("Hot key event: key={}", payload.get("key"))
         match payload:
             case {"key": "interrupt"}:
                 self._bus.publish_threadsafe(StopRequested(ts=time.time(), source="hotkey"))

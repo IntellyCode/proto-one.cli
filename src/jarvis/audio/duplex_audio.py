@@ -3,7 +3,6 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -52,8 +51,8 @@ class DuplexAudio:
 
     `output_stream` and `input_stream` take the keyword arguments the player and `MicStream` pass
     to `sounddevice.OutputStream` and `sounddevice.InputStream` and return `DuplexHandle`s. The
-    first handle to start runs the audio helper (`Helper` on `jarvis.audio.audio_helper`, its
-    stderr appended to `log_path`), which owns the devices `(input_device, output_device)`:
+    first handle to start runs the audio helper (`Helper` on `jarvis.audio.audio_helper`), which
+    owns the devices `(input_device, output_device)`:
     one duplex `sounddevice.Stream` at 24 kHz, one channel each way, with `blocksize` frames per
     callback (`DuplexChild`), or, when the devices refuse a shared stream, an output stream at
     24 kHz and an input stream at 16 kHz aligned through a `PlaybackReference` by PortAudio's
@@ -84,8 +83,8 @@ class DuplexAudio:
     The third crash within a minute leaves the helper stopped and calls `on_failed(text)`.
 
     The helper's `SWAP` anomaly (its canceller renewed at the first reply after an audio slip)
-    logs INFO. Its `IN_LATENCY` and `OUT_LATENCY` anomalies (the stream's input and output
-    latency in milliseconds, NaN for an unknown side) update the latest pair, and one INFO line
+    logs DEBUG. Its `IN_LATENCY` and `OUT_LATENCY` anomalies (the stream's input and output
+    latency in milliseconds, NaN for an unknown side) update the latest pair, and one DEBUG line
     `Audio latency: input {a} ms, output {b} ms` logs per pump when none logged in the last
     `LATENCY_LOG_S` seconds (an unknown side prints `?`).
 
@@ -113,7 +112,6 @@ class DuplexAudio:
         blocksize: int,
         echo_cancel: bool,
         noise_suppression: bool,
-        log_path: Path,
         on_failed: Callable[[str], None],
         dump: EchoDump | None = None,
         helper_factory: Callable[..., Any] = Helper,
@@ -125,7 +123,6 @@ class DuplexAudio:
         self._blocksize = blocksize
         self._echo_cancel = echo_cancel
         self._noise_suppression = noise_suppression
-        self._log_path = log_path
         self._on_failed = on_failed
         self._helper_factory = helper_factory
         self._wall = wall
@@ -238,7 +235,6 @@ class DuplexAudio:
             name="audio",
             module="jarvis.audio.audio_helper",
             spec=spec,
-            log_path=self._log_path,
             on_ready=self._ready,
             on_failed=self._on_failed,
             on_wake=self._pump,
@@ -273,7 +269,7 @@ class DuplexAudio:
             elif kind == CLOCKS:
                 logger.info("Separate audio streams: their clocks differ by {:.1f} ms", ms)
             elif kind == SWAP:
-                logger.info("Echo canceller renewed at the start of a reply after an audio slip")
+                logger.debug("Echo canceller renewed at the start of a reply after an audio slip")
             elif kind in (IN_LATENCY, OUT_LATENCY):
                 self._latency[kind] = ms
                 latency_seen = True
@@ -309,7 +305,7 @@ class DuplexAudio:
         self._latency_logged = now
         sides = [self._latency.get(kind, float("nan")) for kind in (IN_LATENCY, OUT_LATENCY)]
         text = [f"{ms:.1f} ms" if ms == ms else "?" for ms in sides]
-        logger.info("Audio latency: input {}, output {}", *text)
+        logger.debug("Audio latency: input {}, output {}", *text)
 
     def _gc_hook(self, phase: str, info: dict[str, int]) -> None:
         if phase == "start":
@@ -344,7 +340,9 @@ class DuplexAudio:
             listed = ", ".join(f"{value:.1f}" for value in values)
             parts.append(f"{len(values)} {label} ({detail}; ms: {listed})")
         if parts:
-            logger.warning("audio timing: {}", ", ".join(parts))
+            routine = all(kind == "gc" for kind, values in found.items() if values)
+            log = logger.debug if routine else logger.warning
+            log("audio timing: {}", ", ".join(parts))
 
     def _deliver(self, flags: int) -> None:
         hear = self._hear

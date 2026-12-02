@@ -44,18 +44,18 @@ class Voice:
             async for unit in units:
                 reply = self._reader.read(unit.text)
                 if reply.nothing or not reply.text.strip():
-                    logger.info("Sentence silent: {!r}", unit.text)
+                    logger.debug("Sentence silent: chars={}", len(unit.text))
                     silent += 1
                     continue
-                logger.info("Sentence: {!r}", reply.text)
+                logger.debug("Sentence spoken: chars={}", len(reply.text))
                 self._humour += reply.humour
                 if first is None:
                     first = self._now() - started
                 written = self._reader.strip(unit.text)
                 yield SpokenClause(text=reply.text, lane="answer", written=written)
         finally:
-            logger.info(
-                "Voice turn: first_word {} silent {}",
-                "none" if first is None else f"{first:.2f}s",
+            logger.debug(
+                "Voice turn: first_word_took_s={} silent={}",
+                "none" if first is None else f"{first:.2f}",
                 silent,
             )

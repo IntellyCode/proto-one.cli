@@ -10,9 +10,7 @@ from jarvis.app import model_fetcher
 from jarvis.app.initializer import Initializer
 from jarvis.config import JarvisConfig
 from jarvis.skills.skills import BUNDLED_PLUGIN
-from tests.app.conftest import ROOT
 
-PRESET = ROOT / "config" / "presets" / "jarvis.md"
 MEMORY = "# Memory\n"
 
 
@@ -37,7 +35,7 @@ def rig(config: JarvisConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         return rig.seed_result
 
     rig.initializer = lambda plugin=BUNDLED_PLUGIN: Initializer(
-        config, tmp_path / "CLAUDE.md", PRESET, plugin, Permissions(), seed
+        config, tmp_path / "CLAUDE.md", plugin, Permissions(), seed
     )
     rig.data = config.paths.data_dir
     return rig
@@ -76,7 +74,6 @@ async def test_a_fresh_install_creates_the_folders_and_names_the_next_steps(rig,
     assert manifest["name"] == "owner"
     assert not list(rig.data.rglob(".git"))
     assert not (rig.data / "jarvis.db").exists()
-    assert (rig.config.paths.config_dir / "personality" / "core.md").is_file()
     assert rig.seeds == 0
     assert lines[1].startswith("Created ")
     assert "No earlier database; nothing to back up" in lines
@@ -130,11 +127,8 @@ async def test_a_second_run_changes_nothing_and_says_so(rig, migrated_database, 
     install_models(rig.config, tmp_path)
     await run(rig.initializer())
     before = sorted(path for path in tmp_path.rglob("*"))
-    core = rig.config.paths.config_dir / "personality" / "core.md"
-    stamp = core.stat().st_mtime_ns
     lines = await run(rig.initializer())
     assert sorted(tmp_path.rglob("*")) == before
-    assert core.stat().st_mtime_ns == stamp
     assert rig.seeds == 1
     assert lines[-2:] == ["Nothing changed.", "Next: run `uv run jarvis`."]
     assert any(line.startswith("Backup present at ") for line in lines)

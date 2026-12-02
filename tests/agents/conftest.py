@@ -50,6 +50,7 @@ class Rig:
         self.conversation = "C1"
         self.config = AgentsConfig(**config)
         self.skills = Skills(Path('/absent'), None)
+        self.tool_timeout_s = 60.0
         self.make()
 
     def make(self) -> None:
@@ -69,6 +70,7 @@ class Rig:
             lambda: self.conversation,
             "Jarvis",
             [],
+            self.tool_timeout_s,
         )
         self.agents.load()
 

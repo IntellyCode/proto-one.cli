@@ -19,7 +19,7 @@ class EchoSpans:
     Blocks whose reference reads all zero wait; they join the span when playback resumes within
     `GAP_S` seconds, so a reply is one span with its clause gaps inside, and `GAP_S` seconds of
     them in a row end the span. `close` ends the open span. Ending a span logs
-    `EchoSpan.summary` at INFO, hands the span's blocks to `EchoHealth` for its health line and
+    `EchoSpan.summary` at DEBUG, hands the span's blocks to `EchoHealth` for its health line and
     to a `dump`, and calls `on_close`.
     """
 
@@ -56,7 +56,7 @@ class EchoSpans:
         self._waiting.clear()
         if span is None:
             return
-        logger.info(span.summary(dropouts - self._first_dropouts))
+        logger.debug(span.summary(dropouts - self._first_dropouts))
         self._health.report(span.blocks)
         if self._dump is not None:
             self._dump.write(span.blocks)

@@ -40,7 +40,6 @@ from tests.fakes.owner import owner
 from tests.turns.fakes import (
     EchoVoice,
     FakeConversationStore,
-    FakePauseLog,
     FakeProposalStore,
     FakeResponder,
     FakeSpeechInput,
@@ -88,7 +87,6 @@ class Rig:
         self.responder = FakeResponder(self.time, REPLY)
         self.muted = False
         self.turns = FakeTurnLog()
-        self.pauses = FakePauseLog()
         self.proposals = FakeProposalStore()
         self.conversations = FakeConversationStore()
         self.clock = ConversationClock(
@@ -101,9 +99,7 @@ class Rig:
         self.responder.riders = self.riders
         self.controller = TurnController(
             turns,
-            DEFAULTS.audio.model_copy(
-                update={"echo_cancel": echo_cancel}
-            ),
+            DEFAULTS.audio.model_copy(update={"echo_cancel": echo_cancel}),
             self.bus,
             self.speech_in,
             self.speech_out,
@@ -112,7 +108,6 @@ class Rig:
             self.responder,
             self.riders,
             self.turns,
-            self.pauses,
             self.proposals,
             self.clock,
             NameGate(DEFAULTS.listen, PlainMatcher(), addressed_by_comma),
@@ -256,9 +251,11 @@ async def test_the_reply_starts_at_the_stop_plus_the_start_silence_without_a_tic
     assert rig.speech_in.transcripts == 1
 
 
-async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_ready(make):
+async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_ready(
+    make, closed_pauses
+):
     rig = await make()
-    end = await rig.speak()
+    await rig.speak()
     await advance_until(rig, lambda: rig.responder.calls, limit_s=2.0, align_s=0.03)
     await rig.time.advance(2.0)
     assert rig.states() == [
@@ -277,29 +274,28 @@ async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_rea
     assert assistant.text == REPLY
     assert assistant.injected_ids == []
     assert assistant.latency_to_first_audio_ms == pytest.approx(430, abs=1)
-    (pause,) = rig.pauses.records
-    assert (pause.verdict, pause.outcome, pause.end_of_turn_mode) == (
+    (pause,) = closed_pauses.lines
+    assert (pause["verdict"], pause["outcome"], pause["mode"]) == (
         "commit",
         "committed",
         "confident",
     )
-    assert (pause.rule_version, pause.turn_id) == ("start-1", user.turn_id)
-    assert pause.started_ts == end
-    assert 0.4 <= pause.ended_ts - end < 0.5
+    assert (pause["rule"], pause["turn"]) == ("start-1", user.turn_id)
+    assert 0.4 <= float(pause["gap_s"]) < 0.5
 
 
-async def test_end_without_playback_in_the_window_is_stored_uncensored(make):
+async def test_end_without_playback_in_the_window_is_stored_uncensored(make, closed_pauses):
     rig = await make()
     rig.responder.delay_s = 1.6
     await rig.commit()
     await rig.time.advance(1.0)
-    assert rig.pauses.records == []
+    assert closed_pauses.lines == []
     await rig.time.advance(0.8)
-    (pause,) = rig.pauses.records
-    assert (pause.outcome, pause.censored) == ("committed", False)
+    (pause,) = closed_pauses.lines
+    assert pause["outcome"] == "committed"
 
 
-async def test_a_resume_while_the_reply_thinks_is_an_uncensored_false_commit(make):
+async def test_a_resume_while_the_reply_thinks_is_an_uncensored_false_commit(make, closed_pauses):
     rig = await make()
     rig.responder.delay_s = 1.6
     await rig.commit()
@@ -308,11 +304,11 @@ async def test_a_resume_while_the_reply_thinks_is_an_uncensored_false_commit(mak
     assert not rig.speech_out.audio_started()
     rig.start_speech()
     await rig.time.advance(0.05)
-    (pause,) = rig.pauses.records
-    assert (pause.outcome, pause.censored) == ("committed_then_resumed", False)
+    (pause,) = closed_pauses.lines
+    assert pause["outcome"] == "committed_then_resumed"
 
 
-async def test_dropping_mid_sentence_returns_to_idle_without_a_commit(make):
+async def test_dropping_mid_sentence_returns_to_idle_without_a_commit(make, closed_pauses):
     rig = await make()
     rig.start_speech()
     await rig.time.advance(0.5)
@@ -321,10 +317,10 @@ async def test_dropping_mid_sentence_returns_to_idle_without_a_commit(make):
     await rig.time.advance(3.0)
     assert rig.states() == ["user_speaking", "idle"]
     assert rig.speech_in.abandons == 1
-    assert rig.turns.records == [] and rig.pauses.records == []
+    assert rig.turns.records == [] and closed_pauses.lines == []
 
 
-async def test_dropping_during_a_pause_returns_to_idle_without_a_commit(make):
+async def test_dropping_during_a_pause_returns_to_idle_without_a_commit(make, closed_pauses):
     rig = await make()
     rig.responder.start_outcome = "nothing"
     await rig.speak("I would like to know the answers")
@@ -333,11 +329,11 @@ async def test_dropping_during_a_pause_returns_to_idle_without_a_commit(make):
     await rig.controller.drop_utterance()
     await rig.time.advance(3.0)
     assert rig.states() == ["user_speaking", "user_paused", "user_thinking", "idle"]
-    assert rig.turns.records == [] and rig.pauses.records == []
+    assert rig.turns.records == [] and closed_pauses.lines == []
     assert rig.speech_out.said == []
 
 
-async def test_speech_after_the_window_opens_a_new_turn(make):
+async def test_speech_after_the_window_opens_a_new_turn(make, closed_pauses):
     rig = await make()
     rig.responder.reply = "Sure."
     await rig.commit()
@@ -346,11 +342,11 @@ async def test_speech_after_the_window_opens_a_new_turn(make):
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
     assert rig.responder.interrupts == 0
-    (pause,) = rig.pauses.records
-    assert pause.outcome == "committed"
+    (pause,) = closed_pauses.lines
+    assert pause["outcome"] == "committed"
 
 
-async def test_resume_from_paused_and_from_thinking_writes_resumed_pauses(make):
+async def test_resume_from_paused_and_from_thinking_writes_resumed_pauses(make, closed_pauses):
     rig = await make()
     rig.responder.start_outcome = None
     await rig.speak("what is the plan for today")
@@ -370,14 +366,14 @@ async def test_resume_from_paused_and_from_thinking_writes_resumed_pauses(make):
         "user_thinking",
         "user_speaking",
     ]
-    assert [(p.verdict, p.outcome, p.turn_id) for p in rig.pauses.records] == [
-        ("resume", "user_resumed", None),
-        ("resume", "user_resumed", None),
+    assert [(p["verdict"], p["outcome"], p["turn"]) for p in closed_pauses.lines] == [
+        ("resume", "user_resumed", "None"),
+        ("resume", "user_resumed", "None"),
     ]
     assert rig.responder.interrupts == 0
 
 
-async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make):
+async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make, closed_pauses):
     rig = await make()
     await rig.commit()
     await rig.time.advance(0.43)
@@ -392,7 +388,7 @@ async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make):
     assert assistant.end_of_turn_mode == "barge_in"
     assert rig.responder.interrupts == 1
     await rig.time.advance(1.0)
-    assert rig.pauses.records[0].outcome == "committed"
+    assert closed_pauses.lines[0]["outcome"] == "committed"
 
 
 def name_heard(ts: float, sentence_start_ts: float) -> NameHeard:
@@ -549,8 +545,16 @@ async def test_a_cough_over_an_interjection_leaves_it_to_be_told_once_the_room_i
     await rig.time.advance(0.3)
     now = rig.time.now()
     rig.speech_in.final = FinalTranscript(
-        ts=now, utterance_id="U-2", text="", raw_text="", words=[], tokens=[], corrections=[],
-        t_start=now - 0.3, t_end=now, mean_confidence=None,
+        ts=now,
+        utterance_id="U-2",
+        text="",
+        raw_text="",
+        words=[],
+        tokens=[],
+        corrections=[],
+        t_start=now - 0.3,
+        t_end=now,
+        mean_confidence=None,
     )
     rig.publish(SpeechStopped(ts=now, utterance_id="U-2", offset_ts=now))
     rig.responder.delay_s = 0.0
@@ -587,9 +591,7 @@ async def test_speech_before_an_interjection_opens_its_reply_plays_nothing(make)
     await rig.time.advance(0.5)
     assert rig.responder.injected == []
     assert rig.speech_out.said == []
-    assert [note.text for note in rig.of(QueueNoted)] == [
-        "Held: session waits for a quiet moment"
-    ]
+    assert [note.text for note in rig.of(QueueNoted)] == ["Held: session waits for a quiet moment"]
 
 
 async def test_dropping_a_paused_utterance_withdraws_the_provisional_turn(make):
@@ -927,7 +929,9 @@ async def test_a_pause_with_no_words_starts_nothing_and_drops_at_the_silent_clos
     assert rig.turns.records == []
 
 
-async def test_speech_after_a_words_commit_and_before_its_first_audio_resumes_the_turn(make):
+async def test_speech_after_a_words_commit_and_before_its_first_audio_resumes_the_turn(
+    make, closed_pauses
+):
     rig = await make()
     rig.speech_out.lead_s = 0.3
     await rig.speak()
@@ -938,8 +942,8 @@ async def test_speech_after_a_words_commit_and_before_its_first_audio_resumes_th
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
     assert (rig.responder.yields, rig.responder.interrupts) == (1, 0)
-    (pause,) = rig.pauses.records
-    assert pause.outcome == "committed_then_resumed"
+    (pause,) = closed_pauses.lines
+    assert pause["outcome"] == "committed_then_resumed"
 
 
 async def test_a_key_stop_while_paused_drops_the_utterance_and_no_reply_plays(make):

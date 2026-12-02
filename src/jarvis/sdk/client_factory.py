@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig
 from claude_agent_sdk.types import ToolsPreset
+from loguru import logger
 
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.contracts.literals import Effort, Role
@@ -208,6 +209,10 @@ class ClientFactory:
             env["API_TIMEOUT_MS"] = timeout_ms
             env["CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS"] = timeout_ms
             env["CLAUDE_CODE_MAX_RETRIES"] = str(self._config.request_retries)
+        tool_ms = str(round(self._config.tool_timeout_s * 1000))
+        env["BASH_DEFAULT_TIMEOUT_MS"] = tool_ms
+        env["BASH_MAX_TIMEOUT_MS"] = tool_ms
+        env["MCP_TOOL_TIMEOUT"] = tool_ms
         if self._config.config_dir is not None:
             env["CLAUDE_CONFIG_DIR"] = str(self._config.config_dir)
         if not auto_compact:
@@ -292,7 +297,7 @@ class ClientFactory:
             extra_args["replay-user-messages"] = None
         if chrome is not None:
             extra_args["chrome"] = None
-        return ClaudeAgentOptions(
+        options = ClaudeAgentOptions(
             model=model or self._config.roles[role],
             effort=effort,
             system_prompt={"type": "file", "path": str(system_prompt)},
@@ -319,3 +324,13 @@ class ClientFactory:
             resume_session_at=None if rewind is None else rewind[1],
             fork_session=rewind is not None,
         )
+        logger.debug(
+            "Client options: role={} model={} effort={} permission_mode={} cwd={!r} tools={!r}",
+            role,
+            options.model,
+            effort,
+            options.permission_mode,
+            str(cwd),
+            options.tools,
+        )
+        return options

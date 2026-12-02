@@ -111,7 +111,7 @@ class MailApp:
             except OsaError as error:
                 if not any(code in str(error) for code in LOADING) or self._clock() >= end:
                     raise
-                logger.info("Mail is loading its inbox; reading again")
+                logger.debug("Mail is loading its inbox; reading again")
             await asyncio.sleep(self._poll_s)
 
 

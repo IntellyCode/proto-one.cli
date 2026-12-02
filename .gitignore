@@ -26,7 +26,4 @@ plans/
 # UI mockup renders stay local
 research/ui_mockups/
 
-# Written by `jarvis init` from a preset
-config/personality/core.md
-config/personality/probes.yaml
 backups/

@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 from loguru import logger
@@ -26,6 +27,7 @@ class SessionRegistry:
         self._dir = registry_dir
         self._check = check
         self._statuses: set[str] = set()
+        self._seen: dict[str, str] = {}
         self.faults: list[SessionFormatError] = []
 
     async def list(self) -> list[ClaudeSession]:
@@ -44,9 +46,10 @@ class SessionRegistry:
             if e is not None and not e.entrypoint.startswith("sdk-") and e.kind in _KINDS
         ]
         for status in {e.status for e in entries} - self._statuses - {"idle", "busy", "waiting"}:
-            logger.info("Claude Code registry status {!r} counts as working", status)
+            logger.debug("Registry status counts as working: status={!r}", status)
         self._statuses |= {e.status for e in entries}
         live = [e for e in entries if await self._check.alive(e.pid, e.proc_start)]
+        self._log_changes(live)
         live.sort(key=lambda e: e.started, reverse=True)
         return [self._session(e) for e in live]
 
@@ -68,6 +71,20 @@ class SessionRegistry:
                 return session
         known = ", ".join(s.name for s in sessions) or "none"
         raise LookupError(f"No session matches {ref!r}; the open sessions are: {known}")
+
+    def _log_changes(self, live: Iterable[RegistryEntry]) -> None:
+        current = {e.session_id: e.status for e in live}
+        for session_id, status in current.items():
+            if self._seen.get(session_id) != status:
+                logger.debug(
+                    "Session status: session={} status={} was={}",
+                    session_id,
+                    status,
+                    self._seen.get(session_id),
+                )
+        for session_id in self._seen.keys() - current.keys():
+            logger.debug("Session gone: session={}", session_id)
+        self._seen = current
 
     def _read(self, path: Path) -> RegistryEntry | None:
         if not _ENTRY_NAME.fullmatch(path.name):

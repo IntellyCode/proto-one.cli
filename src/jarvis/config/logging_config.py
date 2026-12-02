@@ -1,16 +1,23 @@
-from typing import Literal
-
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, PositiveInt, model_validator
 
 
 class LoggingConfig(BaseModel):
-    """The log file's settings.
+    """The log settings: the health log, the debug record and their retention.
 
-    `level` is the lowest level the file records: `INFO` holds events, decisions and errors;
-    `DEBUG` adds the words Jarvis heard and spoke and the text its models wrote.
-    `tool_result_chars` is how many characters of each tool result of System 1 and System 2 the
-    debug log keeps.
+    `jarvis.log` holds INFO and above. `debug` adds `debug.log`, which holds every DEBUG line.
+    `keep_days` is the age after which a log file is deleted, `max_total_mb` the size that
+    `data/logs/` is trimmed to, `file_mb` the size at which a log file rotates, and
+    `heartbeat_min` the minutes between the `Health:` lines of `jarvis.log`.
     """
 
-    level: Literal["INFO", "DEBUG"]
-    tool_result_chars: PositiveInt
+    debug: bool
+    keep_days: PositiveInt
+    max_total_mb: PositiveInt
+    file_mb: PositiveInt
+    heartbeat_min: PositiveInt
+
+    @model_validator(mode="after")
+    def _budget_holds_four_files(self) -> "LoggingConfig":
+        if self.file_mb * 4 > self.max_total_mb:
+            raise ValueError("logging.file_mb times 4 must not exceed logging.max_total_mb")
+        return self

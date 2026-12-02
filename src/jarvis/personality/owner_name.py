@@ -35,4 +35,4 @@ class OwnerName:
         """
         await self._persons.rename(OWNER, name)
         self.name = name
-        logger.info("Learned the owner's name, {}", name)
+        logger.debug("Learned the owner's name: name={}", name)

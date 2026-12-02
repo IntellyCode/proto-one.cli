@@ -3,6 +3,7 @@ import json
 import sqlite3
 
 import numpy as np
+from loguru import logger
 
 from jarvis.contracts import Channel, Speaker, TurnRecord
 from jarvis.ids import new_id
@@ -59,9 +60,10 @@ class TurnLog:
     A turn's lexicon corrections live in `lexicon_events` and its humour attempts in
     `humour_attempts`; every read returns them on the `TurnRecord`. A user turn carries the
     `person_id` of its speaker and an assistant turn the `addressee_id` of the person it answers.
-    `on_record`, `since`, `after` and `answered_since` return kept turns only: spoken on the
-    record and outside the source turns of forgotten memories. `withheld` names the stored turns
-    among a list that memory leaves out. `set_off_record` marks a turn spoken off the record.
+    `on_record`, `since`, `after`, `earliest_after` and `answered_since` return kept turns only:
+    spoken on the record and outside the source turns of forgotten memories. `withheld` names the
+    stored turns among a list that memory leaves out. `set_off_record` marks a turn spoken off the
+    record.
     `begin_off_record(conversation_id)` opens an off-the-record span: every turn appended to that
     conversation is marked off the record until `end_off_record`; `off_record_in` tells whether a
     conversation is inside the span.
@@ -101,6 +103,12 @@ class TurnLog:
             record = record.model_copy(update={"off_record": True})
         vector = (await self._embedder.documents([record.text]))[0]
         stored = await self._database.run(lambda connection: _insert(connection, record, vector))
+        logger.debug(
+            "Turn appended: turn={} conv={} chars={}",
+            stored.turn_id,
+            stored.conversation_id,
+            len(stored.text),
+        )
         if self._cached is not None and self._cached[0] == record.conversation_id:
             turns = self._cached[1]
             at = bisect.bisect_right(turns, record.t_start, key=lambda turn: turn.t_start)
@@ -174,6 +182,13 @@ class TurnLog:
             {"ts": ts, "limit": limit},
         )
         return turns[::-1]
+
+    async def earliest_after(self, ts: float, limit: int) -> list[TurnRecord]:
+        """Returns the earliest `limit` kept turns that start after `ts`, in start order."""
+        return await self._select(
+            f"t_start > :ts AND {kept_turns('turns')} ORDER BY t_start LIMIT :limit",
+            {"ts": ts, "limit": limit},
+        )
 
     async def last_user_turn(self) -> TurnRecord | None:
         """Returns the most recent turn spoken or typed by the user."""

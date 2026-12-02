@@ -27,7 +27,7 @@ class SessionWatcher:
     """Publishes `SessionFinished` for the sessions Jarvis watches.
 
     `watch(session, until)` holds one watch per session; a new watch on a session replaces its
-    earlier one (mode and baseline) and logs one INFO line. A watch publishes once and ends.
+    earlier one (mode and baseline) and logs one DEBUG line. A watch publishes once and ends.
     `until="reply"` publishes when the transcript's newest reply id differs from the id on
     record when the watch started, whether the session is busy (stage `reply`) or idle (stage
     `both`). `until="idle"` publishes the newest reply (stage `both`) when the session turns from
@@ -79,13 +79,14 @@ class SessionWatcher:
             self._publish(session, "both", self._transcript.final_report(session) or NO_REPLY)
             return True
         if sid in self._watches:
-            logger.info("Session {} watch replaced", session.name)
+            logger.debug("Watch replaced: session={} until={}", sid, until)
         self._watches[sid] = _Watch(
             session=session,
             until=until,
             baseline=self._transcript.final_report_id(session),
             status=session.status,
         )
+        logger.debug("Watch started: session={} until={} status={}", sid, until, session.status)
         self._set_files()
         return False
 
@@ -128,6 +129,12 @@ class SessionWatcher:
         )
 
     def _publish(self, session: ClaudeSession, stage: str, report: str) -> None:
+        logger.debug(
+            "Watch fired: session={} stage={} chars={}",
+            session.session_id,
+            stage,
+            len(report),
+        )
         self._bus.publish(
             SessionFinished(
                 ts=time.time(),

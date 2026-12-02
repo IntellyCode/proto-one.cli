@@ -61,7 +61,6 @@ class TerminalUI:
             GlobalKeys(
                 bus,
                 config.global_keys,
-                native_log.parent / "hotkeys.log",
                 partial(report_failed, "hotkeys"),
             )
             if config.global_keys is not None

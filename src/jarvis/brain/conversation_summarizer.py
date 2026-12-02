@@ -54,5 +54,5 @@ class ConversationSummarizer:
         )
         text = text.strip()
         if result.is_error or not text:
-            raise ValueError(f"Handover summary is unusable: {text[:200]!r}")
+            raise ValueError(f"Handover summary is unusable: {len(text)} characters")
         return text

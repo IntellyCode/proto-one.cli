@@ -26,7 +26,6 @@ class QwenTtsEngine:
 
     def __init__(self, config: TtsConfig):
         self._config = config
-        self._first_clause_logged = False
 
     def load(self) -> None:
         """Loads the model, prepares the reference clip and speaks the warm-up text.
@@ -56,11 +55,9 @@ class QwenTtsEngine:
         self._reference = mx.array(audio.astype(np.float32))
         self._text = (voices / f"{self._config.qwen_voice}.txt").read_text().strip()
         started = time.perf_counter()
-        self._first_clause_logged = True
         warm_audio = 0
         for chunk in self.synthesize(WARM_TEXT, threading.Event()):
             warm_audio += chunk.size
-        self._first_clause_logged = False
         wall = time.perf_counter() - started
         if warm_audio == 0:
             raise ValueError("the Qwen warm-up produced no audio")
@@ -94,23 +91,10 @@ class QwenTtsEngine:
             streaming_interval=self._config.qwen_streaming_interval_s,
             verbose=False,
         )
-        started = time.perf_counter()
-        audio = 0
         try:
             for result in results:
                 if stop.is_set():
                     return
-                chunk = np.asarray(result.audio, dtype=np.float32).reshape(-1)
-                audio += chunk.size
-                yield chunk
+                yield np.asarray(result.audio, dtype=np.float32).reshape(-1)
         finally:
             results.close()
-        if audio > 0 and not self._first_clause_logged:
-            self._first_clause_logged = True
-            wall = time.perf_counter() - started
-            logger.info(
-                "Qwen3-TTS first clause: {:.2f} s of audio in {:.2f} s, real-time factor {:.2f}",
-                audio / SAMPLE_RATE,
-                wall,
-                wall / (audio / SAMPLE_RATE),
-            )

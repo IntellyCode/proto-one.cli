@@ -502,12 +502,12 @@ async def test_echo_listening_off_logs_the_guard_summary(monkeypatch, config, ma
     speech, events, feed = await _barging_speech(monkeypatch, config, matcher)
     await feed(*[tone(0.9)] * 6, *[SILENCE] * 40)
     lines: list[str] = []
-    sink = logger.add(lines.append, format="{message}", level="INFO")
+    sink = logger.add(lines.append, format="{message}", level="DEBUG")
     try:
         speech.set_echo_listening(False)
     finally:
         logger.remove(sink)
-    assert lines[0].startswith("Echo listening off t=")
+    assert lines[0].startswith("Echo listening: state=off t=")
     assert lines[0].endswith("playing=True utterance_open=True\n")
     summary = lines[1]
     assert summary.startswith("Echo guard summary: muted=0 playing_unguarded=")

@@ -40,6 +40,7 @@ from jarvis.contracts.events import (
     VadFrame,
     VoiceBargeIn,
 )
+from jarvis.contracts.events.turn_received import TurnReceived
 from jarvis.contracts.literals import (
     AgentSender,
     AgentStatus,
@@ -85,6 +86,7 @@ from jarvis.contracts.records import (
     ClaudeSession,
     ConversationRecord,
     Correction,
+    ExchangeSummary,
     HandoverState,
     Heard,
     HeardRun,
@@ -135,6 +137,7 @@ __all__ = [
     "ConversationRecord",
     "ConversationStarted",
     "Correction",
+    "ExchangeSummary",
     "Effort",
     "EndOfTurnMode",
     "EotMode",
@@ -210,6 +213,7 @@ __all__ = [
     "TurnProvisional",
     "TurnRecord",
     "TurnRecorded",
+    "TurnReceived",
     "TurnState",
     "TurnStateChanged",
     "TurnView",

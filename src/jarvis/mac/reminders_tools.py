@@ -546,7 +546,7 @@ class RemindersTools:
 
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
         reminder = await self._book.item(args["reminder_id"])
-        logger.info("Reminder delete: {}", _delete_readback(reminder, self._local))
+        logger.info("Reminder delete: id={}", reminder.reminder_id)
         return text(f"Deleted {await self._book.delete(reminder.reminder_id)}.")
 
     async def _list_add(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -562,7 +562,7 @@ class RemindersTools:
     async def _list_delete(self, args: dict[str, Any]) -> dict[str, Any]:
         rows = await self._book.lists()
         name, account = _one_list(rows, args["name"], args.get("account"))
-        logger.info("Reminder list delete: {} (account {})", name, account)
+        logger.info("Reminder list delete")
         return text(f"Deleted the list {await self._book.delete_list(name, account)}.")
 
     def _line(self, reminder: ReminderItem, flagged: bool = False) -> str:
@@ -629,14 +629,6 @@ def _when(reminder: ReminderItem, local: Callable[[float], datetime]) -> str | N
     if reminder.all_day:
         return f"{moment.date().isoformat()} all day"
     return moment.strftime("%Y-%m-%dT%H:%M")
-
-
-def _delete_readback(
-    reminder: ReminderItem, local: Callable[[float], datetime]
-) -> str:
-    when = _when(reminder, local)
-    tail = "" if when is None else f", due {when}"
-    return f"Delete «{reminder.title}» from the list {reminder.list_name}{tail}."
 
 
 def _list_line(row: CalendarInfo) -> str:

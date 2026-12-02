@@ -216,15 +216,15 @@ class SpeechInput:
         within `BARGE_WINDOW_S` that passes the foreground gate publishes `VoiceBargeIn`.
         """
         if active != self._echo_listening:
-            logger.info(
-                "Echo listening {} t={:.3f} playing={} utterance_open={}",
+            logger.debug(
+                "Echo listening: state={} t={:.3f} playing={} utterance_open={}",
                 "on" if active else "off",
                 time.time(),
                 self._playing(),
                 self._buffer.utterance_id is not None,
             )
             if not active:
-                logger.info("Echo guard summary: {}", self._stats.summary())
+                logger.debug("Echo guard summary: {}", self._stats.summary())
             self._stats = GuardStats()
         self._echo_listening = active
         self._hysteresis.start_frames = 1 if active else EDGE_FRAMES
@@ -308,7 +308,7 @@ class SpeechInput:
         rms = float(np.sqrt(np.mean(np.square(block))))
         playing = self._playing()
         if self._was_playing and not playing and self._stats.playing_unguarded:
-            logger.info(
+            logger.debug(
                 "Playback ended with echo listening off: playing_unguarded={}",
                 self._stats.playing_unguarded,
             )
@@ -395,6 +395,11 @@ class SpeechInput:
                 self._barge(end_ts)
             elif not self._hysteresis.speaking and end_ts - self._last_voiced_ts() > BARGE_WINDOW_S:
                 self._stats.abandoned += 1
+                logger.debug(
+                    "Barge-in candidate dropped: silence_s={:.2f} barge_in_ms={:.0f}",
+                    end_ts - self._last_voiced_ts(),
+                    self._barge_s * 1000,
+                )
                 self.abandon()
 
     def _track_burst(self, edge: str):
@@ -419,7 +424,15 @@ class SpeechInput:
         if not self._hysteresis.speaking:
             return None
         voiced = sum(max(0.0, (b[1] or end_ts) - max(b[0], floor)) for b in self._bursts)
-        return self._bursts[0][0] if voiced >= self._barge_s else None
+        if voiced < self._barge_s:
+            return None
+        logger.debug(
+            "Barge-in fired: ms={:.0f} barge_in_ms={:.0f} utterance={}",
+            voiced * 1000,
+            self._barge_s * 1000,
+            self._buffer.utterance_id,
+        )
+        return self._bursts[0][0]
 
     def _barge(self, end_ts: float):
         """Publishes `VoiceBargeIn` when the gate admits the speech heard over playback."""
@@ -510,7 +523,11 @@ class SpeechInput:
         )
         self._transcriber.begin(utterance_id, cut_ts)
         self._transcriber.feed(self._buffer.between(cut_ts, self._audio_end()))
-        logger.debug("Sentence cut at {:.2f} s", cut_ts - self._buffer.start_ts)
+        logger.debug(
+            "Sentence cut: utterance={} cut_s={:.2f}",
+            utterance_id,
+            cut_ts - self._buffer.start_ts,
+        )
 
     def _fixed(self, future: Future[FinalTranscript]):
         """Keeps the sentence pass of the cut in flight as fixed when `future` is that pass."""

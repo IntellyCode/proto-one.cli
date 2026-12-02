@@ -39,7 +39,7 @@ class Interruption:
         """Resumes the committed turn on a speech start at `onset_ts`; returns whether it did."""
         if not await self._pause.resume(now, self._playing()):
             return False
-        logger.info("Resumed before the answer began, in {}", self._machine.state)
+        logger.debug("Resumed before the answer began: state={}", self._machine.state)
         await self._runner.yield_floor()
         self._utterance.begin(onset_ts)
         self._machine.enter("user_speaking", now)
@@ -54,7 +54,7 @@ class Interruption:
         """
         if self._machine.state not in SPEAKING:
             return
-        logger.info("Barge-in by {} in {}", source, self._machine.state)
+        logger.debug("Barge-in: source={} state={} at={:.2f}", source, self._machine.state, now)
         if source == "voice":
             await self._pause.taken_back(now, self._playing())
             self._utterance.begin(now if onset_ts is None else onset_ts)

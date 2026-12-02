@@ -75,13 +75,16 @@ def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):
     ]
 
 
-def test_reports_a_missing_core_md(config: JarvisConfig, tmp_path: Path):
+def test_reports_a_missing_preset(config: JarvisConfig, tmp_path: Path):
     empty = tmp_path / "empty-config"
-    (empty / "personality").mkdir(parents=True)
+    empty.mkdir()
     paths = config.paths.model_copy(update={"config_dir": empty})
     errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
-    core = empty / "personality" / "core.md"
-    assert errors == [f"the character essay {core} is missing; run `uv run jarvis init`"]
+    preset = empty / "presets" / "jarvis.md"
+    assert errors == [
+        f"the character preset {preset} is missing; set personality.preset in "
+        "config/local.yaml to a preset in config/presets"
+    ]
 
 
 def test_reports_a_logged_out_claude(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch):

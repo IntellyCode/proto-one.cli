@@ -24,7 +24,6 @@ from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
-    FakePauseLog,
     FakeResponder,
     FakeSpeechInput,
     FakeSpeechOutput,
@@ -63,17 +62,10 @@ class Rig:
         if voice is not None:
             self.responder.voice = voice
         self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
-        self.runner = ReplyRunner(
-            self.machine, self.speech_out, self.responder, self.time.now
-        )
-        clock = ConversationClock(
-            self.bus, FakeConversationStore(), self.log, self.time.now
-        )
-        recorder = self.recorder = TurnRecorder(
-            self.log, self.bus, clock, "voice", self.time.now
-        )
-        self.pauses = FakePauseLog()
-        self.pause = PauseRecorder(self.pauses, clock)
+        self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
+        clock = ConversationClock(self.bus, FakeConversationStore(), self.log, self.time.now)
+        recorder = self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
+        self.pause = PauseRecorder(clock)
         self.runs = SpeakerRuns(owner())
         self.held = QueuedSpeech()
         self.sequence = CommitSequence(
@@ -137,7 +129,7 @@ class Rig:
         return end
 
 
-async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
+async def test_commit_enters_answer_speaking_and_records_the_spoken_answer(closed_pauses):
     rig = Rig()
     end = await rig.committed()
     assert rig.machine.state == "answer_speaking"
@@ -155,8 +147,12 @@ async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
         "idle",
     ]
     await rig.pause.watch(rig.time.now(), False)
-    (pause,) = rig.pauses.records
-    assert (pause.verdict, pause.outcome, pause.turn_id) == ("commit", "committed", user.turn_id)
+    (pause,) = closed_pauses.lines
+    assert (pause["verdict"], pause["outcome"], pause["turn"]) == (
+        "commit",
+        "committed",
+        user.turn_id,
+    )
 
 
 async def test_the_voice_words_the_answer_and_records_its_clauses():
@@ -242,9 +238,7 @@ async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     rig.pause.open(end)
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
-    await rig.sequence.commit(
-        "confident", rig.time.now(), end, rig.speech_in.final, -math.inf
-    )
+    await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final, -math.inf)
     await rig.time.advance(2.0)
     assert rig.responder.speech_ends == [end]
 

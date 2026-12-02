@@ -3,7 +3,6 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from loguru import logger
@@ -29,7 +28,7 @@ class Helper:
     ready, leaves it stopped: one ERROR is logged and `on_failed(text)` is called. `on_ready` runs
     before the first `on_event` and `on_wake` of each run, and all three run on the reader thread
     except the first `on_ready`, which runs in `start`'s caller. `wake` set by `on_wake` gives
-    the child a wake pipe. The helper's stderr is appended to `log_path`. `failed` reports a
+    the child a wake pipe. The helper's stderr is logged at DEBUG. `failed` reports a
     stopped helper. `send` hands a command to the helper's `wait_closed`. `close` returns with no
     child process and no reader thread left.
     """
@@ -39,7 +38,6 @@ class Helper:
         name: str,
         module: str,
         spec: dict[str, Any],
-        log_path: Path,
         on_ready: Callable[[dict[str, Any]], None],
         on_failed: Callable[[str], None],
         on_event: Callable[[dict[str, Any]], None] | None = None,
@@ -48,7 +46,6 @@ class Helper:
         self._name = name
         self._command = self.command(module)
         self._spec = spec
-        self._log_path = log_path
         self._on_ready = on_ready
         self._on_failed = on_failed
         self._on_event = on_event or _ignore
@@ -93,7 +90,6 @@ class Helper:
             self._name,
             self._command,
             self._spec,
-            self._log_path,
             self._wake,
             self._on_ready,
             self._on_event,
