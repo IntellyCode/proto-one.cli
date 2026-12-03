@@ -7846,7 +7846,7 @@ approval matrix:
 | Mail, WhatsApp, Safari sends | `mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`, `safari_submit`, `safari_click` | read-back with code, then classifier |
 | Session messages | `message_session`, `interrupt_session` | classifier |
 | Calls | `whatsapp_call` | classifier |
-| Deletes | `mail_delete`, `mail_mailbox_delete`, `mail_discard`, `mail_settings`, `calendar_delete`, `calendar_remove`, `reminder_delete`, `reminders_list_delete`, `iwork_delete`, `music_playlist_delete`, `music_playlist_remove` | classifier, no read-back |
+| Deletes | `mail_delete`, `mail_mailbox_delete`, `mail_draft_discard`, `mail_draft_delete`, `mail_settings`, `calendar_delete`, `calendar_remove`, `reminder_delete`, `reminders_list_delete`, `iwork_delete`, `music_playlist_delete`, `music_playlist_remove` | classifier, no read-back |
 
 **Reason:** one-way acts reach the classifier, which reads the conversation and also stops a
 model that replays a send's confirmation code without the owner's yes; reversible acts stay fast.
@@ -8275,3 +8275,31 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 **Chosen option:** the section sits in `config/presets/jarvis.md` after "I am warm with everyone". `config/presets/jarvis.preferences.md` gains eleven lines for reading the turn, questions inside tasks, thinking aloud, ideas in passing, shared news, disagreement, pushing back, judgement and values, agreement, fact checks and leading within a thread, each with a right example adapted from the owner's turns. Four lines narrow their scope ("a why or a request to go deeper", "answering a question", "replying", "corrected on how you work, speak or read his turns"). The joke line leaves its counts to context. A fact is checked when it is stated as known or when a decision or argument rests on it; a fact passing in small talk is judgement. `config/prompts/responder.md` points thinking aloud to the Standing preferences.
 
 **Why:** each kind of turn wants a different reply, the words carry the kind, and each house signals it its own way.
+
+## D-551 Mail drafts: open, add text, close saved or unsaved, list, delete by id
+
+**Status:** accepted, 2026-12-03.
+
+**Decision:** the draft tools are six: `mail_draft_open` opens a new message, a reply or a forward in a Mail window in front; `mail_draft_text` pastes text at the caret of any open draft through the typer, the one path every draft takes; `mail_draft_save` saves an open draft in Drafts and closes its window, answering the saved copy's `id:`; `mail_draft_discard` closes an open draft unsaved and deletes a named saved copy with it; `mail_drafts` lists the open drafts and the saved drafts; `mail_draft_delete` deletes one saved draft by its message id. An open draft is addressed by its `draft:` position in Mail's list and its subject, which the script checks before it acts. `mail_send` sends only an open draft, chosen by its `draft` number and `subject` from the `mail_drafts` listing, after the read-back and the owner's yes. A new email is sent by opening a draft, adding its text and sending that draft; `mail_send` takes no recipients, body, sender, signature or attachments. A draft's body is never set through scripted `content`; open creates the message empty and add text writes it.
+
+**Chosen option:** the open-draft position addresses the draft because Mail reports id 0 for every outgoing message, so `byId` cannot find one. Saved drafts keep their Drafts message id, which Mail reports. The former `mail_compose`, `mail_discard` and draft editing are removed. Sending stays on the `mail_send` read-back and approval.
+
+**Why:** the owner opens a draft, writes into it and closes it saved or unsaved; each tool does one of those acts, and every id comes from `mail_drafts`, so no tool guesses which draft is meant.
+
+## D-552 Mail mailboxes read like a file; threads from headers
+
+**Status:** accepted, 2026-12-03.
+
+**Decision:** `mail_mailboxes` gives each mailbox's name with its unread count: the All mailboxes (All Inboxes, All Sent, All Junk, All Bins, All Drafts), On My Mac, and each account's mailboxes. `mail_list` reads one mailbox newest first, `n` at most 200 and `offset` from the newest, with `unread_only` and `flagged_only`. `MailLister` reads the ids and dates of the mailbox in bulk, sorts them by date in the script, and reads the messages of each page by byId; the total is the count of ids. The reply opens with the range and the total, as in `messages 1-20 of 14,479`. `mail_read` locates a message by byId through a map that each listing fills with the account and mailbox of every message it lists; an id missing from the map is read from All Inboxes. `mail_thread` takes its candidates from the message's own account's inbox and sent mailbox, the newest 50 whose subject, without `Re:` and `Fwd:` prefixes, equals the message's; their headers are read by byId, and a candidate whose read fails is counted and skipped. A message on On My Mac uses All Inboxes and All Sent. The thread holds each message linked to the root through Message-ID, In-Reply-To and References, oldest first. A reply under another subject stays out of the candidates.
+
+**Why:** the owner browses a mailbox as a list, newest first, a page at a time. A bulk id and date read covers the 14,479 messages of All Inboxes, and per-message reads run only for the page shown. The header links are the only link the messages carry.
+
+**Measured on 2026-12-03:** `mail_mailboxes` 1.2 s, `mail_list` 5–7 s on All Inboxes, `mail_read` 0.8 s, `mail_thread` 5 s.
+
+## D-553 Mail sends only a listed draft
+
+**Status:** accepted, 2026-12-03.
+
+**Decision:** `mail_send` sends one open draft, named by its `draft` number and subject from `mail_drafts`, after its full read-back and the owner's yes. A new email is three steps: open a draft, add text, send that draft.
+
+**Why:** the owner reads and checks mail as he goes, and a draft is the concrete step he can watch or trust; one path keeps every body pasted, free of the leading empty line a scripted body carries (measured 2026-12-03).

@@ -2555,8 +2555,9 @@ components and `MacTools` composes the tool sets.
 | `reminder_item.py` | `ReminderItem` | one reminder record |
 | `mail_app.py` | `MailApp` | starts Mail and runs one Mail script with its retries |
 | `mail_reader.py` | `MailReader` | the reads of accounts, mailboxes, messages and the reply window |
-| `mail_editor.py` | `MailEditor` | marks, flags, junk and moves of messages |
-| `mail_sender.py` | `MailSender` | sending, redirecting and trashing messages |
+| `mail_lister.py` | `MailLister` | the mailbox counts, the newest-first message pages read by bulk property reads, and threads linked by their headers |
+| `mail_editor.py` | `MailEditor` | marks, flags, junk, moves and copies of messages, mailboxes, and the drafts: open, text, save, discard, list and delete; an open draft is addressed by its position and subject, a saved one by its message id |
+| `mail_sender.py` | `MailSender` | sending drafts, redirecting and trashing messages |
 | `mail_header.py` | `MailHeader` | one message header record |
 | `player_remote.py` | `PlayerRemote` | play, pause, next, previous and the settings of both players |
 | `now_playing.py` | `NowPlaying` | one player state record |
@@ -2583,10 +2584,10 @@ read that checks it; a read that runs past the limit raises a plain `TimeoutErro
 property of a reminder goes through the Reminders scripting dictionary in `ReminderFlags`. Mail goes through JXA (`MailApp` over
 `OsaRunner`); `LOCATE` resolves a mailbox and a message and throws `NO_MAILBOX`, `NO_ACCOUNT` or
 `NO_MESSAGE`, `ask` maps a marker to a `ValueError` naming what exists, and `ask_loaded` repeats a
-read while Mail answers `-1719` or `-1728`. `mail_send` and `mail_compose` resolve each attachment
+read while Mail answers `-1719` or `-1728`. `mail_draft_open` resolves each attachment
 to its real path, take single files, pass the resolved path to the task's `readable`, which answers
-with the task's `ReadCheck`, and attach the file at that path; the read-back names each attachment
-by its file name. Apple Music keeps the branch's AppleScript
+with the task's `ReadCheck`, and attach the file at that path; the send's read-back gives the
+attachment count. Apple Music keeps the branch's AppleScript
 templates for play, pause, next, previous and the state read, and serves its library through JXA in
 `MusicLibrary`; Spotify plays, pauses, skips and sets its state through its small dictionary, and a
 track or playlist plays by URI. Chrome reaches a worker through the CLI's Claude in Chrome
@@ -2596,7 +2597,7 @@ Calendar, Reminders, Mail and Music, and the descriptions of the acting tools na
 
 Tool sets. `MacTools.worker_tools()` returns every tool of every set except the screen tools, fresh
 on each call. The worker set holds `reminders_*` and `reminder_*` (11 tools), `calendar_*` (8),
-`mail_*` (13), `music_*` (15) and `spotify_*` (4). `MacTools.mind_tools(owner, submit, origin)`
+`mail_*` (22), `music_*` (15) and `spotify_*` (4). `MacTools.mind_tools(owner, submit, origin)`
 returns System 1's quick set: `calendar_events`, `calendar_add`, `reminders_open`, `reminder_add`,
 `reminder_done`, `music_control`, `music_now_playing`, `spotify_control`, `spotify_now_playing`,
 plus the mail pair `mail_unread` and `mail_read`. Each acting or private quick tool

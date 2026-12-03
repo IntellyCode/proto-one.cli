@@ -25,7 +25,7 @@ class Mac:
     screen tools join the sets; a look runs while `absence` returns an empty string. Mail alerts
     of the calendar go to the addresses of Mail's accounts, read through
     the Mail reader while `mail` is on. `readable` returns None for a readable path and the
-    policy's reason for any other; `mail_send`, `mail_compose` and `whatsapp_send_file` ask it
+    policy's reason for any other; `mail_draft_open` and `whatsapp_send_file` ask it
     for each attachment, and the Books tools for every database and book file they open.
     `writable` returns None for a path inside the write folders and the policy's reason
     for any other; the iWork tools
@@ -109,6 +109,7 @@ class Mac:
             bundles["Mail"] = "com.apple.mail"
             from jarvis.mac.mail_app import MailApp
             from jarvis.mac.mail_editor import MailEditor
+            from jarvis.mac.mail_lister import MailLister
             from jarvis.mac.mail_reader import MailReader
             from jarvis.mac.mail_sender import MailSender
             from jarvis.mac.mail_settings import MailSettings
@@ -126,6 +127,7 @@ class Mac:
             sets.append(
                 MailTools(
                     mail,
+                    MailLister(app, keeper),
                     MailEditor(app, keeper),
                     MailSender(app, keeper, config.mail_timeout_s),
                     typer,

@@ -118,6 +118,13 @@ async def test_a_missing_account_is_named():
         await app(runner).ask("script", "work", "Inbox")
 
 
+async def test_a_missing_draft_or_saved_draft_is_named():
+    with pytest.raises(ValueError, match="open draft has that position and subject"):
+        await app(FakeRunner([OsaError("execution error: Error: NO_DRAFT (-1728)")])).ask("s")
+    with pytest.raises(ValueError, match="No saved draft has that id"):
+        await app(FakeRunner([OsaError("execution error: Error: NO_SAVED_DRAFT (-1728)")])).ask("s")
+
+
 async def test_a_loading_inbox_is_asked_again():
     loading = OsaError("execution error: Mail got an error: Invalid index. (-1719)")
     runner = FakeRunner([loading, "done"])

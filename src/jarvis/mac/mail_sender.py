@@ -1,10 +1,7 @@
 import json
 
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.mail_app import BUNDLE, FIND_DRAFT, LOCATE, OUTGOING, MailApp
-
-SEND = OUTGOING + """function run(a){const mail=Application("com.apple.mail");
-outgoing(mail,a,false).send();return "ok"}"""
+from jarvis.mac.mail_app import BUNDLE, FIND_DRAFT, LOCATE, MailApp
 
 REDIRECT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
@@ -13,7 +10,7 @@ for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]
 r.send();return "ok"}"""
 
 SEND_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
-draft(mail,a[0]).send();return "ok"}"""
+draft(mail,a[0],a[1]).send();return "ok"}"""
 
 TRASH = LOCATE + """function run(a){const mail=Application("com.apple.mail");
 mail.delete(message(box(mail,a[0],a[1]),a[2]));return "ok"}"""
@@ -25,13 +22,13 @@ mail.delete(b);return "ok"}"""
 
 
 class MailSender:
-    """Sends new messages and drafts, redirects and trashes mail, deletes mailboxes.
+    """Sends drafts, redirects and trashes mail, deletes mailboxes.
 
     Every method starts a closed Mail hidden, gives the front back to the app that held it, and
     ends within `timeout_s` seconds (`automation.mail_timeout_s`); each runs one fixed script from
-    this module through `MailApp`, and the addresses and the message text reach the script as
-    argv. Each method answers one line naming what it did. These calls belong inside a staged
-    action's run. `send` writes the new message's content and sends it.
+    this module through `MailApp`, and the arguments reach the script as argv. Each method answers
+    one line naming what it did. These calls belong inside a staged action's run. `send_draft`
+    sends an open draft by its position and subject.
     """
 
     def __init__(self, app: MailApp, keeper: FocusKeeper, timeout_s: float):
@@ -39,40 +36,15 @@ class MailSender:
         self._keeper = keeper
         self._timeout_s = timeout_s
 
-    async def send(
-        self,
-        to: list[str],
-        cc: list[str],
-        bcc: list[str],
-        subject: str,
-        body: str,
-        sender: str = "",
-        attachments: list[str] | None = None,
-        signature: str = "",
-    ) -> str:
-        """Sends one message and returns a line naming its recipients."""
-        await self._ask(
-            SEND,
-            json.dumps(to),
-            json.dumps(cc),
-            json.dumps(bcc),
-            subject,
-            body,
-            sender,
-            json.dumps(attachments or []),
-            signature,
-        )
-        return f"sent to {', '.join(to)}"
-
     async def redirect(self, message_id: int, account: str, mailbox: str, to: list[str]) -> str:
         """Redirects one message, its original sender kept, and returns a line naming them."""
         await self._ask(REDIRECT, account, mailbox, str(message_id), json.dumps(to))
         return f"Redirected message {message_id} to {', '.join(to)}."
 
-    async def send_draft(self, draft_id: int) -> str:
-        """Sends an open draft and returns a line naming it."""
-        await self._ask(SEND_DRAFT, str(draft_id))
-        return f"Sent the draft draft:{draft_id}."
+    async def send_draft(self, draft: int, subject: str) -> str:
+        """Sends the open draft at position `draft` whose subject is `subject`; returns a line."""
+        await self._ask(SEND_DRAFT, str(draft), subject)
+        return f"Sent the draft draft:{draft} «{subject}»."
 
     async def trash(self, message_id: int, account: str, mailbox: str) -> str:
         """Moves one message to the Trash and returns a line naming it."""

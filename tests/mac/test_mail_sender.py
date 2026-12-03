@@ -6,7 +6,6 @@ from jarvis.mac.mail_app import MailApp
 from jarvis.mac.mail_sender import (
     DELETE_MAILBOX,
     REDIRECT,
-    SEND,
     SEND_DRAFT,
     TRASH,
     MailSender,
@@ -75,43 +74,6 @@ def sender(
     )
 
 
-async def test_send_passes_every_field_as_argv():
-    runner = FakeRunner()
-    line = await sender(runner).send(
-        ["ann@example.com", "bo@example.com"],
-        ["cc@example.com"],
-        ["bcc@example.com"],
-        "Plans",
-        "See attached.",
-        sender="me@example.com",
-        attachments=["/tmp/slides.pdf"],
-        signature="Work",
-    )
-    assert runner.calls == [
-        (
-            SEND,
-            (
-                json.dumps(["ann@example.com", "bo@example.com"]),
-                json.dumps(["cc@example.com"]),
-                json.dumps(["bcc@example.com"]),
-                "Plans",
-                "See attached.",
-                "me@example.com",
-                json.dumps(["/tmp/slides.pdf"]),
-                "Work",
-            ),
-            480.0,
-        )
-    ]
-    assert line == "sent to ann@example.com, bo@example.com"
-    assert "See attached." not in SEND
-
-
-def test_send_sends_the_message_without_reading_its_content_back():
-    assert "content()" not in SEND
-    assert "outgoing(mail,a,false).send()" in SEND
-
-
 async def test_redirect_passes_the_recipients_as_json():
     runner = FakeRunner()
     line = await sender(runner).redirect(12, "work", "inbox", ["bo@example.com"])
@@ -121,11 +83,11 @@ async def test_redirect_passes_the_recipients_as_json():
     assert line == "Redirected message 12 to bo@example.com."
 
 
-async def test_send_draft_sends_the_open_draft():
+async def test_send_draft_sends_the_open_draft_by_position_and_subject():
     runner = FakeRunner()
-    line = await sender(runner).send_draft(4)
-    assert runner.calls[0][:2] == (SEND_DRAFT, ("4",))
-    assert line == "Sent the draft draft:4."
+    line = await sender(runner).send_draft(4, "Plans")
+    assert runner.calls[0][:2] == (SEND_DRAFT, ("4", "Plans"))
+    assert line == "Sent the draft draft:4 «Plans»."
 
 
 async def test_trash_moves_the_message():

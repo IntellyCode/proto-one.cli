@@ -57,9 +57,17 @@ class SendApproval:
         self._staged: dict[str, tuple[str, str, float]] = {}
 
     async def send(
-        self, tool: str, args: dict[str, Any], preview: str, run: Callable[[], Awaitable[str]]
+        self,
+        tool: str,
+        args: dict[str, Any],
+        preview: str,
+        run: Callable[[], Awaitable[str]],
+        changed: str | None = None,
     ) -> dict[str, Any]:
-        """Stages the send, or runs it when `args["confirm"]` holds the matching code."""
+        """Stages the send, or runs it when `args["confirm"]` holds the matching code.
+
+        A code whose preview differs answers `changed` when given, else the generic refusal.
+        """
         code = args.get("confirm")
         if not code:
             return text(self._stage(tool, preview))
@@ -73,7 +81,7 @@ class SendApproval:
             return text(EXPIRED.format(code=code, tool=tool))
         if (staged_tool, staged_preview) != (tool, preview):
             logger.debug("Send code mismatched: tool={} code={}", tool, code)
-            return text(CHANGED.format(code=code, tool=tool))
+            return text(changed or CHANGED.format(code=code, tool=tool))
         logger.info("Send {} released by its code", tool)
         return text(await run())
 
