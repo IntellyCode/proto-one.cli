@@ -26,8 +26,8 @@ striking it was. Something that would change many replies goes in, however quiet
 remark in passing, a correction inside a longer thought and a reaction in tone all count as much as
 an explicit instruction.
 
-The answer to that question decides the form. The principle carries the lesson to situations the
-conversation never showed; the example lets {name} recognise the situation and hear the reply that
+The answer to that question decides the form. The principle carries the lesson to situations beyond
+the ones the conversation showed; the example lets {name} recognise the situation and hear the reply that
 fits it. Each is weak alone, so a lesson holds both. The example is a moment from the conversation,
 {owner}'s turn paired with the reply that fits it, as close to his words as the line allows; when he
 gave the reply himself, his reply is the example. Only a true one-off, where no principle carries
