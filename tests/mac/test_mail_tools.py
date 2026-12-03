@@ -951,7 +951,7 @@ async def test_mail_send_of_an_open_draft_stages_its_own_read_back():
         "Send the open draft draft:4 from maya@work.example to anna@example.com; cc none; "
         "bcc none; subject «Slides»; body «Here.»; 1 attached files; saved copy id:12."
     )
-    assert result["content"][0]["text"] == staged_line(readback)
+    assert result["content"][0]["text"].startswith(staged_line(readback))
     assert sender.sent_drafts == []
     assert await stage.runs[0]() == "Sent the draft draft:4 «Slides»."
     assert sender.sent_drafts == [4]
@@ -973,7 +973,7 @@ async def test_mail_send_confirm_passes_the_saved_copy_id_its_preview_named():
     sender = FakeSender()
     send = find(mail_tools(editor=editor, sender=sender, stage=SendApproval()), "mail_send")
     staged = await send.handler({"draft": 4, "subject": "Slides"})
-    assert "saved copy id:12." in staged["content"][0]["text"]
+    assert "Saved copy id:12;" in staged["content"][0]["text"]
     code = re.search(r"Code: (\w+),", staged["content"][0]["text"]).group(1)
     result = await send.handler(
         {"draft": 4, "subject": "Slides", "previous": 12, "confirm": code}

@@ -891,7 +891,7 @@ class MailTools:
             f"Send the open draft draft:{draft} from {info['sender'] or 'the default account'} "
             f"to {_names(info['to'])}; cc {_names(info['cc'])}; "
             f"bcc {_names(info['bcc'])}; subject «{info['subject']}»; {body}; "
-            f"{info['attachments']} attached files; saved copy id:{info['id']}."
+            f"{info['attachments']} attached files."
         )
 
         async def run() -> str:
@@ -901,13 +901,18 @@ class MailTools:
                 lambda: self._sender.send_draft(draft, args["subject"]),
             )
 
-        return await self._approval.send(
+        reply = await self._approval.send(
             "mail_send",
             args,
             readback,
             run,
             changed="The draft changed since the read-back; ask again.",
         )
+        if "confirm" in args:
+            return reply
+        copy = f"\nSaved copy id:{info['id']}; pass it as `previous` on the confirm call."
+        first = reply["content"][0]
+        return {**reply, "content": [{**first, "text": first["text"] + copy}]}
 
     async def _attachments(self, paths: list[str]) -> list[str]:
         return [await self._attachment(path) for path in paths]
