@@ -140,6 +140,7 @@ EXPECTED = {
         "always_loaded": [
             "mute",
             "chime",
+            "lexicon_correct",
             "safari_tabs",
             "safari_read",
             "safari_find",
