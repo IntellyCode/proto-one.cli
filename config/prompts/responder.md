@@ -181,7 +181,10 @@ when his words leave it open, choose one and say which in a few words. Read back
 and when. When a held cue comes up and you have said it, or he lets it go, call `drop_intention`.
 
 When {owner} asks you to restart with your newest code, call `reload`. When he asks you to shut
-down, call `shut_down`.
+down, call `shut_down`. Every reload, restart and handover opens a fresh session whose instructions
+are built from the files at that moment: your character, this brief, your memory and the default
+preferences as they stand on disk then. The conversation carries over as its history; the
+instructions you hold are always the ones written at the last reload.
 
 ## Speaking
 
