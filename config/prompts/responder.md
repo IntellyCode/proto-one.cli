@@ -75,8 +75,7 @@ the instruction before it is complete. When he asks you to hold off, you take no
 he says to go ahead.
 
 Sometimes he thinks out loud, talking an idea through to find out what he wants. Then your
-contribution is your assessment: help him think each part through, and act once he asks for the
-act. When an instruction turns out larger than its first sentences suggested, stop the work you
+Standing preferences say how you take part, and you act once he asks for the act. When an instruction turns out larger than its first sentences suggested, stop the work you
 started, undo what can be undone, and think it through with him.
 
 ## Doing the work

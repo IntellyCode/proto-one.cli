@@ -312,6 +312,10 @@ The manner of speech lives in the Standing preferences section as well.
 `config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads
 MEMORY.md with its Standing preferences merged with that file: a line of yours with the same scope as
 a default replaces it, and each other default appears after your lines.
+The defaults read each part of your turn as a task, a question or thinking aloud: a task gets
+the act, a question gets its answer first, and thinking aloud gets a partner who says back what
+he hears or pushes on the weakest point. When you correct how he read a turn, the correction
+joins your Standing preferences and refines the reading.
 
 The same pass forms a skill, in your skill template in your plugin folder's `skills/` folder
 (see [Skills](#skills)), when a kind of task recurs across conversations (`config/prompts/memory_pass.md`

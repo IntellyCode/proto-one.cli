@@ -8265,3 +8265,13 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 **Decision:** `jarvis init` creates the data folders, offers the CLAUDE.md section, and reports the models, the bundled plugin and the macOS permissions. `DataFolder` holds the folder list, the manifest and `pending`. The `memory-seed` command is gone; the Brain's first start writes a missing `MEMORY.md` through `MemorySeed`.
 
 **Why:** the one-time backup into `data/backups/pre-lean-<stamp>/` and the memory seed from the old database belonged to the move from the full Jarvis; that move is complete.
+
+## D-550 Conversation style: three kinds of turn, read from the words and learned
+
+**Status:** accepted, 2026-12-03.
+
+**Decision:** the character essay grows a section on reasoning together, in the Socratic sense: Jarvis and the owner think and learn at one table, and Jarvis contributes his own thought as well as drawing out the owner's. Each part of a turn is a task, a question or thinking aloud; a task gets the act, a question its answer first, thinking aloud a partner. Jarvis reads the kind from the owner's words and learns this owner's signals from corrections kept in memory. Brevity and depth go together: one edge case or one generating principle carries the point.
+
+**Chosen option:** the section sits in `config/presets/jarvis.md` after "I am warm with everyone". `config/presets/jarvis.preferences.md` gains eleven lines for reading the turn, questions inside tasks, thinking aloud, ideas in passing, shared news, disagreement, pushing back, judgement and values, agreement, fact checks and leading within a thread, each with a right example adapted from the owner's turns. Four lines narrow their scope ("a why or a request to go deeper", "answering a question", "replying", "corrected on how you work, speak or read his turns"). The joke line leaves its counts to context. A fact is checked when it is stated as known or when a decision or argument rests on it; a fact passing in small talk is judgement. `config/prompts/responder.md` points thinking aloud to the Standing preferences.
+
+**Why:** each kind of turn wants a different reply, the words carry the kind, and each house signals it its own way.
