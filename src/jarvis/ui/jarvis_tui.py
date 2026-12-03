@@ -75,7 +75,7 @@ from jarvis.ui.tasks_pane import TasksPane
 from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.tool_frame import RUNNING
 from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
-from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
+from jarvis.ui.transcript_view import JARVIS, LABEL_WIDTH, TranscriptView
 from jarvis.ui.turn_block import GAP
 from jarvis.ui.ui_sources import UiSources
 
@@ -249,6 +249,8 @@ class JarvisTui(App[None]):
         self._summaries = AgentSummaries()
         self._blocks: dict[str, int] = {}
         self._calls: dict[str, tuple[int, str, str]] = {}
+        self._current = False
+        self._pending = False
         self._outcomes: dict[str, str] = {}
         self._agents = sources.agents
         self._open: str | None = None
@@ -580,7 +582,12 @@ class JarvisTui(App[None]):
         """Draws the running block of a tool call; an agent tool names its core in the header."""
         _, core = self._agent_of(event.name, event.args, "")
         name = event.name if core is None else f"{event.name} · Core {core}"
-        number = self.transcript.add_tool(name, event.args, RUNNING)
+        label = ""
+        if not self._current:
+            label = JARVIS
+            self._current = True
+            self._pending = True
+        number = self.transcript.add_tool(name, event.args, RUNNING, label)
         self._calls[event.call_id] = (number, event.name, event.args)
 
     def _tool_answered(self, event: ToolAnswered) -> None:
@@ -633,7 +640,11 @@ class JarvisTui(App[None]):
 
     async def _follow(self) -> None:
         async for event in self._subscription:
+            was_generating = self.state.generating
             self._reducer.apply(self.state, event, time.monotonic())
+            if self.state.generating and not was_generating:
+                self._current = False
+                self._pending = False
             self.plate.wake()
             if isinstance(event, VadFrame):
                 continue
@@ -643,13 +654,21 @@ class JarvisTui(App[None]):
                 case TurnRecorded(record=record) if record.channel == "voice":
                     self._voice_turns[record.turn_id] = record
                     self._turn_labels[record.turn_id] = self._printer.speaker(record)
-                    self.transcript.add_turn(
-                        self._turn_labels[record.turn_id],
-                        self._marked(record),
-                        record.turn_id,
-                        (record.t_start, record.t_end),
-                        record.utterance_id,
-                    )
+                    if record.speaker == "assistant" and self._pending:
+                        self.transcript.add_turn(
+                            "", self._marked(record), record.turn_id, None, None, ""
+                        )
+                        self._pending = False
+                    else:
+                        self.transcript.add_turn(
+                            self._turn_labels[record.turn_id],
+                            self._marked(record),
+                            record.turn_id,
+                            (record.t_start, record.t_end),
+                            record.utterance_id,
+                        )
+                    if record.speaker == "assistant":
+                        self._current = True
                     self.transcript.remove_provisional()
                 case TurnProvisional(utterance_id=utterance_id) if (
                     utterance_id in self.state.dictated

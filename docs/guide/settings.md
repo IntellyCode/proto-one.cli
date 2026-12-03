@@ -131,7 +131,7 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `responder.tool_search` | `true` | his tools load on demand through `ToolSearch`, each when he first reaches for it |
-| `responder.always_loaded` | `mute`, `chime`, `lexicon_correct` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
+| `responder.always_loaded` | `mute`, `chime`, `lexicon_correct`, `hold_intention`, `drop_intention` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
 | `claude.roles.memory` | `sonnet` | the model of the memory pass |
 | `claude.roles.exchange` | `haiku` | the model that summarises the tool calls of each exchange |
 

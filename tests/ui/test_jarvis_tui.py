@@ -12,11 +12,13 @@ from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     ExchangeRecorded,
+    MindActivity,
     StopRequested,
     SystemStatus,
     ToolAnswered,
     ToolCalled,
     ToolRowsDropped,
+    TurnRecorded,
     TurnStateChanged,
     TurnView,
     UserTextSubmitted,
@@ -26,7 +28,7 @@ from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.ui.jarvis_tui import FUNCTION_VIEWS, VIEWS, JarvisTui
 from jarvis.ui.message_box import MessageBox
 from jarvis.ui.ui_sources import UiSources
-from tests.contracts.samples import TS
+from tests.contracts.samples import TS, TURN_RECORD
 from tests.fakes.held_events import take_held
 from tests.ui.test_brain_reducer import partial
 
@@ -376,7 +378,7 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
         await pilot.press(*"hi", "enter")
         bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args='{"text": "milk"}'))
         await settle(pilot)
-        assert app.transcript.printed == ["You: hi", '▸ note({"text": "milk"})']
+        assert app.transcript.printed == ["You: hi", "Jarvis:", '▸ note({"text": "milk"})']
         assert "● note" in rows(app) and "✓" not in rows(app)
         bus.publish(ToolAnswered(ts=TS, call_id="k1", result="saved", failed=False))
         bus.publish(
@@ -391,13 +393,15 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
         assert "✓ note" in rows(app) and "●" not in rows(app)
         app.write("Noted.")
         await settle(pilot)
-        assert app.transcript.printed == ["You: hi", '▸ note({"text": "milk"})', "Jarvis: Noted."]
+        assert app.transcript.printed == [
+            "You: hi", "Jarvis:", '▸ note({"text": "milk"})', "Jarvis: Noted.",
+        ]
         await pilot.press("ctrl+o")
         await settle(pilot)
-        assert app.transcript.printed[1:3] == ['▾ note({"text": "milk"})', "saved"]
+        assert app.transcript.printed[2:4] == ['▾ note({"text": "milk"})', "saved"]
         await pilot.press("ctrl+o")
         await settle(pilot)
-        assert app.transcript.printed[1] == '▸ note({"text": "milk"})'
+        assert app.transcript.printed[2] == '▸ note({"text": "milk"})'
 
 
 async def test_the_brain_view_comes_first_and_shows_the_parts_that_remain():
@@ -406,3 +410,48 @@ async def test_the_brain_view_comes_first_and_shows_the_parts_that_remain():
         assert set(app.plate.geometry().anchor) == {
             "responder", "hands", "memory", "self", "ear", "voice", "sleep",
         }
+
+
+def spoken(speaker: str, text: str, turn_id: str) -> TurnRecorded:
+    record = TURN_RECORD.model_copy(update={"speaker": speaker, "text": text, "turn_id": turn_id})
+    return TurnRecorded(ts=TS, record=record)
+
+
+async def test_a_generation_that_starts_with_a_tool_call_fills_its_own_jarvis_block():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(spoken("assistant", "One minute, the meat.", "t1"))
+        await settle(pilot)
+        bus.publish(MindActivity(ts=TS, generating=True, tool=False))
+        bus.publish(ToolCalled(ts=TS, call_id="k1", name="drop_intention", args="{}"))
+        bus.publish(ToolAnswered(ts=TS, call_id="k1", result="dropped", failed=False))
+        bus.publish(ToolCalled(ts=TS, call_id="k2", name="drop_intention", args="{}"))
+        bus.publish(ToolAnswered(ts=TS, call_id="k2", result="dropped", failed=False))
+        bus.publish(spoken("assistant", "Denis, take the meat off the stove.", "t2"))
+        await settle(pilot)
+        assert app.transcript.printed == [
+            "Jarvis: One minute, the meat.",
+            "Jarvis:",
+            "▸ drop_intention({})",
+            "▸ drop_intention({})",
+            "Denis, take the meat off the stove.",
+        ]
+
+
+async def test_a_generation_whose_text_comes_first_keeps_its_rows_under_that_turn():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(MindActivity(ts=TS, generating=True, tool=False))
+        bus.publish(spoken("assistant", "Hi.", "t1"))
+        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        await settle(pilot)
+        assert app.transcript.printed == ["Jarvis: Hi.", "▸ note({})"]
+
+
+async def test_a_pending_jarvis_block_fills_under_the_owner_turn_that_precedes_it():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(spoken("user", "Remind me.", "t0"))
+        await settle(pilot)
+        bus.publish(MindActivity(ts=TS, generating=True, tool=False))
+        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        bus.publish(spoken("assistant", "Done.", "t1"))
+        await settle(pilot)
+        assert app.transcript.printed[1:] == ["Jarvis:", "▸ note({})", "Done."]

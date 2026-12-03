@@ -390,17 +390,17 @@ class TranscriptView(FollowingLog):
         text = _text(words)
         if self._turn_precedes(label):
             self.write(Text(""), width=self._render_width())
-        self.printed.append(f"{label}: {text.plain}")
+        self.printed.append(f"{label}: {text.plain}" if label else text.plain)
         block = TurnBlock(label, self._color(label), text, LABEL_WIDTH, stamp)
         self._write_measured(block, text, LABEL_WIDTH + GAP, STAMP_WIDTH if stamp else 0)
 
     def _turn_precedes(self, label: str | None = None) -> bool:
         """Tells whether a blank line separates the latest entry from the one before it.
 
-        Every turn (`label` set) follows the entry above after a blank line; a tool line
-        (no `label`) sits tight under the entry above.
+        A turn with a `label` follows the entry above after a blank line; a tool line (no
+        `label`) and a continuation turn (empty `label`) sit tight under the entry above.
         """
-        return label is not None and len(self._entries) >= 2
+        return bool(label) and len(self._entries) >= 2
 
     def on_resize(self) -> None:
         """Redraws every line at the pane's content width, again once the layout has settled."""

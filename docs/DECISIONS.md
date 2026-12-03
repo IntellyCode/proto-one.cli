@@ -8182,7 +8182,7 @@ objects the SDK built for the listed names. It reads them from the server's `too
 (`instance._request_handlers["tools/list"]`), since the SDK exposes no public route to `_meta` for
 an in-process tool. A listed name served by no tool in the run is logged at DEBUG and skipped, so
 a switch that removes a tool (`mute` without a listening port, the Safari tools with Safari off)
-leaves the shipped list valid. The shipped list is `mute`, `chime`, `lexicon_correct` and the 14 `safari_*` tools.
+leaves the shipped list valid. The shipped list is `mute`, `chime`, `lexicon_correct`, `hold_intention`, `drop_intention` and the 14 `safari_*` tools.
 
 **Why:** these tools load with every session, so System 1 calls them without a `ToolSearch` round
 trip. The reach pins SDK 0.2.179 in

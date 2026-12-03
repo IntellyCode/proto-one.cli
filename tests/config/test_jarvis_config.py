@@ -141,6 +141,8 @@ EXPECTED = {
             "mute",
             "chime",
             "lexicon_correct",
+            "hold_intention",
+            "drop_intention",
             "safari_tabs",
             "safari_read",
             "safari_find",
