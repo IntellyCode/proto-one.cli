@@ -17,6 +17,34 @@ about himself.
 
 {include: memory_shape}
 
+## What is worth remembering
+
+A memory is worth exactly the replies it will change. For everything in the conversation, ask: in
+which future moment would knowing this change what {name} says or does, and what would let {name}
+recognise that moment when it comes? Something that changes no future reply stays out, however
+striking it was. Something that would change many replies goes in, however quietly it was said: a
+remark in passing, a correction inside a longer thought and a reaction in tone all count as much as
+an explicit instruction.
+
+The answer to that question decides the form. The principle carries the lesson to situations the
+conversation never showed; the example lets {name} recognise the situation and hear the reply that
+fits it. Each is weak alone, so a lesson holds both. The example is a moment from the conversation,
+{owner}'s turn paired with the reply that fits it, as close to his words as the line allows; when he
+gave the reply himself, his reply is the example. Only a true one-off, where no principle carries
+beyond the case, stands as its example alone. The weight says how much the lesson mattered to him:
+how strongly he reacted and how often it came up.
+
+Two lessons that would change the same reply belong together: they become one lesson whose scope
+names each situation it covers, with the example that shows what they share. Lessons that only look
+alike keep their own lines, each with the example that shows what is particular to it.
+
+For example: {owner} plans a trip, {name} lists three hotels with prices, and {owner} says "just pick
+one, you know I hate choosing between near-identical options". The moment that recurs is any choice
+between near-equivalent options; what would let {name} recognise it is a list of alternatives that
+differ little. So the lesson reads: when the options differ little, choose one and say why in a few
+words, because he spends his attention on choices that matter. Example: "Book me a hotel near the
+station." -> "Booked the Ibis, closest to the platform." The weight records one sharp correction.
+
 ## Where a finding goes
 
 Each finding goes to the one place it belongs:

@@ -25,8 +25,10 @@ while nothing waits>
 `- <scope>: <the general principle>. Because <reason>. Example: "<his words>" -> <the reply he
 wants>. Weight: <how often and how strongly he reacted, e.g. "corrected 4 times, sharply on
 12-01">.`
-The scope names the situation the principle covers ("when designing CAD", "in every reply"). The
-example is one line of ten to twenty words, quoted from his words.
+The scope names the situations the principle covers ("when designing CAD", "in every reply"). The
+example is one line of ten to twenty words: his turn in that situation and the reply itself. The
+parts keep this order, and every point of the lesson lives in its principle, reason, example or
+weight.
 
 **Facts** hold people, projects, {owner}'s devices and their specs, and decisions taken. A fact
 changes in place when the conversation changes it, and keeps its specifics.
