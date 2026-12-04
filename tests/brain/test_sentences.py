@@ -18,6 +18,13 @@ def test_a_sentence_closes_after_its_end_mark_and_whitespace():
     assert subject.flush() == ["Second"]
 
 
+def test_a_paragraph_break_split_across_pieces_stays_whole():
+    subject = Sentences()
+    assert subject.feed("First.\n") == []
+    assert subject.feed("\nSecond.") == ["First.\n\n"]
+    assert subject.flush() == ["Second."]
+
+
 def test_a_newline_closes_a_sentence():
     subject = Sentences()
     assert subject.feed("First one\nSecond") == ["First one\n"]

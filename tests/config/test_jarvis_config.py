@@ -116,6 +116,12 @@ EXPECTED = {
         "qwen_streaming_interval_s": 0.32,
         "qwen_lead_ms": 300,
     },
+    "speech": {
+        "paragraph_pause_s": 1.2,
+        "paragraph_pause_sd_s": 0.15,
+        "pocket_chars_per_s": 15.5,
+        "qwen_chars_per_s": 14.0,
+    },
     "turns": {
         "start_silence_s": 0.4,
         "transcript_lead_s": 0.15,

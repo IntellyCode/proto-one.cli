@@ -110,6 +110,8 @@ async def test_the_system_prompt_holds_the_whole_memory_and_the_brief(rig: Rig):
     assert "{include" not in prompt
     assert "## Facts\n- Likes tea." in prompt
     assert "## Standing preferences\n- Short answers." in prompt
+    assert "# How you speak and act by default\n\n- when muting: say nothing." in prompt
+    assert "# What you remember about Alex\n\n" in prompt
     assert "Yesterday" in prompt and "## Mistakes" in prompt
     assert prompt.rstrip().endswith("## Your brief\n\nResearch tea")
 

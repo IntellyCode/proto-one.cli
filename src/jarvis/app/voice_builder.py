@@ -91,7 +91,7 @@ class VoiceBuilder:
 
         parts.typed = TypedMode()
         parts.tts = (
-            SpeechOutput(config.tts, parts.bus, output_stream)
+            SpeechOutput(config.tts, config.speech, parts.bus, output_stream)
             if self._voice
             else None
         )

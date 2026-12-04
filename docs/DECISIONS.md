@@ -8188,29 +8188,29 @@ leaves the shipped list valid. The shipped list is `mute`, `chime`, `lexicon_cor
 trip. The reach pins SDK 0.2.179 in
 `tests/brain/test_jarvis_tools.py`; an SDK upgrade fails that test.
 
-## D-545 The default standing preferences are a preset file merged into memory
+## D-545 The defaults and the owner's memory are two named sections of the prompt
 
-**Status:** accepted, 2026-12-02.
+**Status:** accepted, 2026-12-04.
 
-**Decision:** the manner lines of System 1's brief move out of `responder.md` into the Standing
-preferences of memory. The defaults live in `config/presets/jarvis.preferences.md`, one line per
-scope in the memory format (`- <scope>: <preference>`), each with its principle, reason and example.
-Each prompt reads the preset through `default_preferences_path`; the owner's line of the same scope
-follows its default and decides wherever they differ.
+**Decision:** System 1's system prompt is assembled from named sections in a fixed order. Each
+section opens with a heading that names it, so any part can refer to another by name. The order is
+`# Your brief` (`responder.md` with its includes, then the screen paragraph with `automation.screen`),
+`# Your character` (the preset essay), `# How you speak and act by default` (the shipped
+`config/presets/<preset>.preferences.md`, whole), `# What you remember about <owner>` (MEMORY.md
+whole, opening with "Your memory refines the default preferences above and decides wherever they
+differ."), then `## My body`, `## Where I live`, `## Your skills` and, for a handover, `## This
+conversation so far`. Each section is left out while its file is empty.
 
-**Chosen option:** `MergedMemory(folder, defaults_path).text()` returns MEMORY.md with its
-`## Standing preferences` section opening with one sentence that states the owner's lines refine
-the defaults. Each default line comes next, followed directly by the owner's lines of its scope;
-the owner's lines whose scope no default holds follow the defaults. A scope is the text before the
-first `: `, compared case-folded. The session prompt (`CoreLayers.memory()`) and the agents' prompt
-(`AgentPrompt`) read the merged text whole. `responder.md` keeps the mechanism of the pipeline, the
-lines, tools and acting; its closing section names the Standing preferences section as the part
-that decides how Jarvis speaks.
+**Chosen option:** `StandingSections` (`personality/standing_sections.py`) returns the defaults
+section and the memory section as one text, read on each call. `CoreLayers`, `ContextAssembler` and
+`AgentPrompt` take it. The agents' prompt holds the same two sections with the same headings and
+sentence after `agent.md`. The memory pass reads the defaults under `# How you speak and act by
+default`. `responder.md` names both sections in its closing section: the defaults give the shipped
+manner for each scope, and the Standing preferences of the memory refine it.
 
-**Why:** the owner's line sits beside the default it refines, so System 1 and the agents read the
-default and the owner's words together, and the owner's line decides where they differ. The lines
-keep their substance: the manner sentences are the same text, and `{owner}` in them reads as "he",
-because the memory text reaches the prompt unrendered.
+**Why:** each part of the prompt has a name, so a line can refer to another part by its heading,
+and the owner's memory stands whole beside the defaults, with its opening sentence setting which
+one decides where they differ.
 
 ## D-546 The memory pass reads the earliest turns and the exchange summaries, and keeps wishes in a problem file
 
@@ -8220,7 +8220,7 @@ rest for the next run. Each turn line is followed by the summaries of `ExchangeL
 before the next turn, as `(<name>'s tools: <summary>)`. The message carries three fixed texts that
 the pass reads and builds on: `# The character` (the preset's essay through `CoreCharacter`, as
 System 1 receives it), `# The responder brief` (`responder.md` with its includes resolved and its
-`{tool_summary}` line dropped) and `# Default preferences` (the shipped preset, read through
+`{tool_summary}` line dropped) and `# How you speak and act by default` (the shipped preset, read through
 `default_preferences_path`). A lesson that a fixed text already states is written as a reference
 to that text by its words or its scope; a lesson that contradicts one is written as the owner's
 current preference and ends with `[Overrides: <scope or quoted words>]`. Each run logs the count
@@ -8303,3 +8303,12 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 **Decision:** `mail_send` sends one open draft, named by its `draft` number and subject from `mail_drafts`, after its full read-back and the owner's yes. A new email is three steps: open a draft, add text, send that draft.
 
 **Why:** the owner reads and checks mail as he goes, and a draft is the concrete step he can watch or trust; one path keeps every body pasted, free of the leading empty line a scripted body carries (measured 2026-12-03).
+
+## D-554 Speech groups queued sentences per engine call and pauses between paragraphs
+
+**Status:** accepted, 2026-12-04.
+
+**Decision:** `SpeechOutput` synthesises a reply's first sentence alone. Each later engine call takes the queued sentences of its lane up to the next paragraph break, a blank line in System 1's text, joined by spaces, and plays them as one player clause. Before the first call after a paragraph break, the player plays a silence drawn from a normal distribution with mean `speech.paragraph_pause_s` (1.2 s) and standard deviation `speech.paragraph_pause_sd_s` (0.15 s), clipped to 0.9 to 1.5 s. The silence is its own player segment: it belongs to no clause and counts toward no clause's played or received audio. The reply's first audio and last audio carry no silence. The grouping is in the engine-independent path, so Pocket TTS and Qwen3-TTS both take it; the Qwen grouped output is not measured. A playback cut inside a group names the group's clause. A sealed clause credits its played share of its words. An unsealed clause credits the words whose text ends within its played seconds at the engine's speaking rate, `speech.pocket_chars_per_s` (15.5 characters a second, measured 2026-12-04) or `speech.qwen_chars_per_s` (14.0 characters a second, an estimate not yet measured), so a cut 2 s into an unsealed Pocket group credits about 31 characters, rounded down to whole words. The clause's ClauseStarted fires when its words start, after the silence, and its audio length excludes the silence. The transcript keeps each sentence as written, its paragraph breaks included.
+
+**Why:** Pocket pauses at full stops and shapes intonation across the sentences of one call (measured 2026-12-04: a pause of about 0.7 s at full stops). Its time to first audio stays at 0.15 to 0.2 s for 500 words (measured 2026-12-04), so the first sentence alone starts the reply at once and the later groups carry the prosody. The paragraph silence gives a reply its rhythm.
+

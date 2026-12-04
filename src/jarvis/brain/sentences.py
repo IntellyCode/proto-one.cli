@@ -10,6 +10,9 @@ class Sentences:
 
     A sentence closes at `. ! ?`, past any closing quote or bracket, followed by whitespace.
     A newline closes one. The abbreviations in `ABBREVIATIONS` stay inside their sentence.
+    The whitespace after a sentence belongs to it. Whitespace that holds a newline and runs to
+    the end of the streamed text waits for the next character, so a paragraph break split across
+    pieces stays whole.
     """
 
     def __init__(self):
@@ -32,17 +35,18 @@ class Sentences:
                         char != "."
                         or _last_word(self._buffer[start : index + 1]) not in ABBREVIATIONS
                     ):
-                        while end < len(self._buffer) and self._buffer[end].isspace():
-                            end += 1
-                        units.append(self._buffer[start:end])
-                        start = index = end
+                        stop = _past_space(self._buffer, end)
+                        if _held(self._buffer, end, stop):
+                            break
+                        units.append(self._buffer[start:stop])
+                        start = index = stop
                         continue
             elif char == "\n":
-                end = index + 1
-                while end < len(self._buffer) and self._buffer[end].isspace():
-                    end += 1
-                units.append(self._buffer[start:end])
-                start = index = end
+                stop = _past_space(self._buffer, index + 1)
+                if _held(self._buffer, index + 1, stop):
+                    break
+                units.append(self._buffer[start:stop])
+                start = index = stop
                 continue
             index += 1
         self._buffer = self._buffer[start:]
@@ -52,6 +56,16 @@ class Sentences:
         """Returns the unfinished sentence at the end of the stream."""
         text, self._buffer = self._buffer, ""
         return [text] if text.strip() else []
+
+
+def _past_space(text: str, index: int) -> int:
+    while index < len(text) and text[index].isspace():
+        index += 1
+    return index
+
+
+def _held(text: str, begin: int, stop: int) -> bool:
+    return stop == len(text) and "\n" in text[begin:stop]
 
 
 def _last_word(text: str) -> str:

@@ -21,12 +21,13 @@ while it is empty>
 while nothing waits>
 ```
 
-**The lesson shape.** Each standing preference and each mistake is one line:
+**The lesson shape.** Each standing preference and each mistake is one bullet:
 `- <scope>: <the general principle>. Because <reason>. Example: "<his words>" -> <the reply he
 wants>. Weight: <how often and how strongly he reacted, e.g. "corrected 4 times, sharply on
 12-01">.`
 The scope names the situations the principle covers ("when designing CAD", "in every reply"). The
-example is one line of ten to twenty words: his turn in that situation and the reply itself. The
+example is one line of ten to twenty words: his turn in that situation and the reply itself. An
+example may continue on indented lines beneath its bullet. The
 parts keep this order, and every point of the lesson lives in its principle, reason, example or
 weight.
 
@@ -36,8 +37,8 @@ changes in place when the conversation changes it, and keeps its specifics.
 **Standing preferences** hold how {owner} wants {name} to behave across tasks, each with its scope.
 A preference enters when {owner} states it as standing ("from now on", "always", "I prefer") or
 when it recurs across conversations. {name} acts first unless a standing preference says
-otherwise. A preference of his that refines a default of the message keeps that default's scope,
-and its lesson refers to the default by its words or its scope.
+otherwise. A preference of his that refines a default of `# How you speak and act by default`
+keeps that default's scope, and its lesson refers to the default by its words or its scope.
 
 **Mistakes** hold the concrete cases {owner} corrected that belong to no skill, each in the lesson
 shape. When two or more share one cause, the cause becomes a standing preference that covers each

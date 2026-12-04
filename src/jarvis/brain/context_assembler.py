@@ -14,12 +14,12 @@ from jarvis.contracts import (
     TurnRecord,
 )
 from jarvis.memory.memory_folder import MemoryFolder
-from jarvis.memory.merged_memory import MergedMemory
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.personality.standing_sections import StandingSections
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.skills.skills import BUNDLED_PLUGIN, Skills
 
@@ -59,13 +59,14 @@ class ContextAssembler:
         self._run_dir = config.paths.data_dir / "run"
         self._layers = CoreLayers(
             personality,
-            MergedMemory(
+            StandingSections(
                 MemoryFolder(
                     config.paths.data_dir / "memory",
                     config.owner_skills_dir,
                     config.memory_file.max_chars,
                 ),
                 default_preferences_path(config.paths.config_dir, config.personality.preset),
+                owner,
             ),
             Skills(BUNDLED_PLUGIN, config.owner_plugin_dir),
         )
@@ -181,13 +182,14 @@ class ContextAssembler:
     ) -> SessionPrompt:
         """Writes the system prompt of the responder session `job_id` and returns it.
 
-        The file holds, in order: the whole character essay, `responder.md`, "## My body"
-        and "## Where I live" from the running config, "## My memory" with `MEMORY.md` whole
-        while it holds text, "## Your skills" with one line per skill of the owner, and, for a
-        session that continues a conversation, "## This
-        conversation so far" with `summary` and the `carried` lines word for word. With
-        `automation.screen` on, the screen paragraph of `responder_screen.md` follows the
-        responder prompt.
+        The file holds, in order: `# Your brief` with `responder.md` (and the screen paragraph
+        of `responder_screen.md` with `automation.screen` on), `# Your character` with the whole
+        character essay, `# How you speak and act by default` with the shipped defaults file
+        whole, `# What you remember about <owner>` with `MEMORY.md` whole, "## My body" and
+        "## Where I live" from the running config, "## Your skills" with one line per skill of the
+        owner, and, for a session that continues a conversation, "## This conversation so far"
+        with `summary` and the `carried` lines word for word. Each section is left out while its
+        file is empty.
 
         Args:
             job_id: The job id of the session, the name of the file.
@@ -198,16 +200,15 @@ class ContextAssembler:
             The file and the time it was written.
         """
         responder = self._prompts.text("responder").strip()
-        parts = [
-            self.constitution(),
-            responder.replace("{tool_summary}", self._tool_summary),
-        ]
+        brief = responder.replace("{tool_summary}", self._tool_summary)
+        parts = [f"# Your brief\n\n{brief}"]
         if self._screen:
             parts.append(self._prompts.text("responder_screen").strip())
+        parts.append(f"# Your character\n\n{self.constitution()}")
+        standing = self._layers.standing()
+        if standing is not None:
+            parts.append(standing)
         parts += [self._body.body(), self._body.home()]
-        memory = self._layers.memory()
-        if memory is not None:
-            parts.append(memory)
         skills = self._layers.skills()
         if skills is not None:
             parts.append(skills)

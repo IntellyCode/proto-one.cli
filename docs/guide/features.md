@@ -310,8 +310,9 @@ without the file writes it from his old memories.
 
 The manner of speech lives in the Standing preferences section as well.
 `config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads
-MEMORY.md with its Standing preferences merged with that file: a line of yours with the same scope as
-a default replaces it, and each other default appears after your lines.
+the defaults under `# How you speak and act by default`, then MEMORY.md whole under `# What you
+remember about <owner>`: your Standing preferences refine the defaults and decide wherever they
+differ.
 The defaults read each part of your turn as a task, a question or thinking aloud: a task gets
 the act, a question gets its answer first, and thinking aloud gets a partner who says back what
 he hears or pushes on the weakest point. When you correct how he read a turn, the correction
@@ -325,7 +326,7 @@ drop it.
 The pass reads each preference and mistake against three fixed texts sent in its message: the
 character preset `config/presets/<preset>.md` under `# The character`, the responder prompt
 `config/prompts/responder.md` under `# The responder brief`, and the default preferences
-`config/presets/<preset>.preferences.md` under `# Default preferences`. A lesson those texts
+`config/presets/<preset>.preferences.md` under `# How you speak and act by default`. A lesson those texts
 already state is written as a reference to them, and your line for a default's scope refines that
 default. A lesson that contradicts a fixed text is marked `[Overrides: ...]` in the file.
 When `skills.owner_plugin_dir` sits inside a git repository you already have, each pass first commits your uncommitted edits as

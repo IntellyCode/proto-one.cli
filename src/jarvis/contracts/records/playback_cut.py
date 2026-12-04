@@ -19,8 +19,7 @@ class PlaybackCut(BaseModel):
 
     `clause_index` is the position of the cut clause among the utterance's clauses, counting
     from zero. `unsealed` is true when the cut clause still waited for its final marker.
-    `spoken_prefix` is every fully played clause plus the played words of the cut clause, and
-    `heard_words` is those played words, both counted by `words_heard`.
+    `spoken_prefix` is every fully played clause plus the played words of the cut clause.
     """
 
     utterance_id: str
@@ -29,9 +28,3 @@ class PlaybackCut(BaseModel):
     fraction_played: float
     spoken_prefix: str
     unsealed: bool = False
-
-    @property
-    def heard_words(self) -> str:
-        """The words of the cut clause that played before the cut."""
-        words = self.clause_text.split()
-        return " ".join(words[: words_heard(self.fraction_played, len(words), self.unsealed)])

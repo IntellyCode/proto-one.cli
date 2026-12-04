@@ -32,6 +32,7 @@ from jarvis.contracts import (
 )
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.personality.standing_sections import StandingSections
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.worker_policy import WorkerPolicy
@@ -82,7 +83,7 @@ class Agents:
         owner: OwnerName,
         prompts: PromptLibrary,
         skills: Skills,
-        memory: Callable[[], str],
+        standing: StandingSections,
         policy: WorkerPolicy,
         mac_tools: Callable[[], list[SdkMcpTool[Any]]],
         conversation: Callable[[], str | None],
@@ -102,7 +103,7 @@ class Agents:
         self._opener = AgentOpener(
             config,
             gateway,
-            AgentPrompt(prompts, skills, memory, run_dir, write_roots),
+            AgentPrompt(prompts, skills, standing, run_dir, write_roots),
             skills,
             policy,
             mac_tools,

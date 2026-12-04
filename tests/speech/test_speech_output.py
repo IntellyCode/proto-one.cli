@@ -9,6 +9,7 @@ import pytest
 from loguru import logger
 
 from jarvis.config import JarvisConfig
+from jarvis.config.speech_config import SpeechConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import (
     Lane,
@@ -18,7 +19,7 @@ from jarvis.contracts import (
     SpokenResult,
 )
 from jarvis.speech import SpeechOutput, speech_output
-from jarvis.speech.audio_player import RAMP, AudioPlayer
+from jarvis.speech.audio_player import RAMP, SAMPLE_RATE, AudioPlayer
 from tests.speech.fakes import (
     CHUNK,
     SINE,
@@ -45,6 +46,13 @@ TTS = TtsConfig(
     voices_dir=Path("config/voices"),
     qwen_voice="jarvis",
     qwen_streaming_interval_s=0.32,
+)
+
+SPEECH = SpeechConfig(
+    paragraph_pause_s=1.2,
+    paragraph_pause_sd_s=0.15,
+    pocket_chars_per_s=15.5,
+    qwen_chars_per_s=14.0,
 )
 
 
@@ -89,7 +97,7 @@ async def speech(
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
 
     async def start(_: bool = False, config: TtsConfig = TTS) -> Rig:
-        output = SpeechOutput(config, RecordingBus())
+        output = SpeechOutput(config, SPEECH, RecordingBus())
         await output.start()
         outputs.append(output)
         return output, engines[-1], streams[-1]
@@ -253,7 +261,7 @@ async def test_the_qwen_engine_is_built_from_the_config(base_config, monkeypatch
 
     monkeypatch.setitem(speech_output.ENGINES, "qwen", factory)
     config = base_config.tts.model_copy(update={"engine": "qwen"})
-    output = SpeechOutput(config, RecordingBus())
+    output = SpeechOutput(config, SPEECH, RecordingBus())
     assert built == [config]
     await output.close()
 
@@ -389,7 +397,7 @@ async def test_close_twice_ends_the_tts_thread_and_closes_the_stream(speech):
 
 async def test_close_before_start_finishes(monkeypatch):
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": fake_engine})
-    output = SpeechOutput(TTS, RecordingBus())
+    output = SpeechOutput(TTS, SPEECH, RecordingBus())
     await output.close()
     await output.close()
     assert tts_threads() == []
@@ -397,7 +405,7 @@ async def test_close_before_start_finishes(monkeypatch):
 
 async def test_stop_before_start_returns_none(monkeypatch):
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": fake_engine})
-    output = SpeechOutput(TTS, RecordingBus())
+    output = SpeechOutput(TTS, SPEECH, RecordingBus())
     assert output.stop() is None
     await output.close()
 
@@ -519,7 +527,7 @@ async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
 
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": lambda config: GatedEngine(gate)})
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
-    output = SpeechOutput(TTS, RecordingBus())
+    output = SpeechOutput(TTS, SPEECH, RecordingBus())
     await output.start()
     try:
         say = asyncio.create_task(output.say(clauses(spoken("Hello there.", "answer")), "U-1"))
@@ -565,7 +573,6 @@ async def test_a_stop_with_the_first_clause_played_cuts_before_the_queued_second
     assert cut.clause_text == "World"
     assert cut.fraction_played == 0.0
     assert cut.spoken_prefix == "Hello"
-    assert cut.heard_words == ""
     result = await asyncio.wait_for(say, 2.0)
     assert result.text_spoken == "Hello"
     assert result.was_stopped
@@ -687,7 +694,95 @@ async def test_a_cue_sounds_on_the_stream_and_leaves_the_reply_state_alone(speec
 
 async def test_a_cue_before_start_and_after_close_plays_nothing(speech):
     started, _, _ = await speech()
-    unstarted = SpeechOutput(TTS, RecordingBus())
+    unstarted = SpeechOutput(TTS, SPEECH, RecordingBus())
     unstarted.play_cue(np.ones(CHUNK, np.float32))
     await started.close()
     started.play_cue(np.ones(CHUNK, np.float32))
+
+
+async def test_the_first_sentence_speaks_alone_then_queued_sentences_group_to_a_break(speech):
+    output, engine, stream = await speech(False)
+    gate = threading.Event()
+    holding(engine, "One two.", gate, 1)
+    say = asyncio.create_task(
+        output.say(
+            clauses(
+                spoken("One two.", "answer"),
+                spoken("Three four.", "answer"),
+                SpokenClause(text="Five six.", lane="answer", written="Five six.\n\n"),
+                spoken("Seven eight.", "answer"),
+            ),
+            "U-1",
+        )
+    )
+    pumping = asyncio.create_task(pump(stream))
+    try:
+        await until(lambda: len(output._pending.get("U-1", [])) == 3)
+        gate.set()
+        result = await asyncio.wait_for(say, 5.0)
+    finally:
+        gate.set()
+        pumping.cancel()
+    assert engine.texts == ["One two.", "Three four. Five six.", "Seven eight."]
+    assert result.text_spoken == "One two. Three four. Five six.\n\nSeven eight."
+
+
+async def test_a_paragraph_break_plays_one_pause_within_the_clip_range(speech, monkeypatch):
+    output, _, stream = await speech(False)
+    pauses: list[np.ndarray] = []
+    enqueue_silence = output._player.enqueue_silence
+
+    def record(lane, samples):
+        pauses.append(samples)
+        enqueue_silence(lane, samples)
+
+    monkeypatch.setattr(output._player, "enqueue_silence", record)
+    pumping = asyncio.create_task(pump(stream))
+    try:
+        await asyncio.wait_for(
+            output.say(
+                clauses(
+                    spoken("One two.", "answer"),
+                    SpokenClause(text="Three four.", lane="answer", written="Three four.\n\n"),
+                    spoken("Five six.", "answer"),
+                ),
+                "U-1",
+            ),
+            5.0,
+        )
+    finally:
+        pumping.cancel()
+    assert len(pauses) == 1
+    assert not pauses[0].any()
+    assert 0.9 * SAMPLE_RATE <= len(pauses[0]) <= 1.5 * SAMPLE_RATE
+
+
+async def test_a_stop_inside_a_group_cuts_at_the_group_clause(speech):
+    output, engine, stream = await speech(False)
+    gate = threading.Event()
+    holding(engine, "Three four. Five six.", gate, 1)
+    say = asyncio.create_task(
+        output.say(
+            clauses(
+                spoken("One two.", "answer"),
+                spoken("Three four.", "answer"),
+                spoken("Five six.", "answer"),
+            ),
+            "U-1",
+        )
+    )
+    try:
+        await until(lambda: "U-1-1" in output._player.states())
+        pull(stream, 2 * CHUNK + 140)
+        cut = output.stop()
+        assert cut is not None
+        assert cut.clause_index == 1
+        assert cut.clause_text == "Three four. Five six."
+        assert cut.unsealed is True
+        assert cut.spoken_prefix.startswith("One two.")
+        result = await asyncio.wait_for(say, 2.0)
+        assert result.was_stopped
+    finally:
+        gate.set()
+        await until(lambda: not output._feeds)
+

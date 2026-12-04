@@ -10,6 +10,7 @@ import sounddevice
 from loguru import logger
 
 from jarvis.bus import EventBus
+from jarvis.config.speech_config import SpeechConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import Lane, PlaybackCut, SpokenClause, SpokenResult
 from jarvis.speech.audio_player import SAMPLE_RATE, AudioPlayer
@@ -32,16 +33,27 @@ LEADS_MS: dict[str, Callable[[TtsConfig], int]] = {
     "pocket": lambda config: 0,
     "qwen": lambda config: config.qwen_lead_ms,
 }
+CHARS_PER_S: dict[str, Callable[[SpeechConfig], float]] = {
+    "pocket": lambda speech: speech.pocket_chars_per_s,
+    "qwen": lambda speech: speech.qwen_chars_per_s,
+}
 POLL_S = 0.005
+PAUSE_RANGE_S = (0.9, 1.5)
 EMPTY = np.zeros(0, np.float32)
 
 
 class SpeechOutput:
     """Streamed clauses to speech on the bridge and answer lanes; implements `SpeechOutputPort`.
 
-    `say()` hands each clause to the tts thread, which synthesises it with the engine named by
-    `tts.engine`, Pocket TTS or Qwen3-TTS, in the voice `tts.voice` and feeds its chunks into the
-    clause's lane of the player. Every chunk the engine yields is scaled by the engine's volume,
+    `say()` queues each clause, and the poll of `say()` hands the queue to the tts thread whenever
+    no synthesis runs: one engine call per group, the first clause of an utterance alone, then
+    the queued clauses of its lane up to the next paragraph break, a blank line in the written
+    text. The engine is named by `tts.engine`, Pocket TTS or Qwen3-TTS, in the voice `tts.voice`,
+    and feeds the chunks of a group into its clause of the player; a group's clause text joins
+    its clauses with spaces. Before a group that follows a paragraph break, the player plays a
+    silence drawn from a normal distribution with `speech.paragraph_pause_s` and
+    `speech.paragraph_pause_sd_s`, clipped to 0.9 to 1.5 seconds; the silence belongs to no clause.
+    Every chunk the engine yields is scaled by the engine's volume,
     `tts.pocket_volume_db` or `tts.qwen_volume_db` decibels, and clipped to [-1, 1] on the tts
     thread before it enters its lane. Every clause in flight shares one stop event; `stop()` sets
     it, empties both lanes and starts a fresh event for later utterances. The player publishes
@@ -56,14 +68,18 @@ class SpeechOutput:
     def __init__(
         self,
         config: TtsConfig,
+        speech: SpeechConfig,
         bus: EventBus,
         stream_factory: Callable[..., Any] = sounddevice.OutputStream,
     ):
         self._config = config
+        self._speech = speech
+        self._rng = np.random.default_rng()
         self._bus = bus
         self._stream_factory = stream_factory
         self._engine = ENGINES[config.engine](config)
         self._gain = 10 ** (VOLUMES_DB[config.engine](config) / 20)
+        self._chars_per_s = CHARS_PER_S[config.engine](speech)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -74,6 +90,8 @@ class SpeechOutput:
         self._cuts: dict[str, PlaybackCut] = {}
         self._finished: set[str] = set()
         self._feeds: dict[str, asyncio.Task[None]] = {}
+        self._pending: dict[str, list[SpokenClause]] = {}
+        self._after_break: dict[str, bool] = {}
         self._sounded: set[str] = set()
         self._player: AudioPlayer | None = None
         self._ready = asyncio.Event()
@@ -108,9 +126,7 @@ class SpeechOutput:
                 if player is not None:
                     player.close()
 
-    async def say(
-        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
-    ) -> SpokenResult:
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
         """Speaks the clauses on their lanes.
 
         Returns once every clause has played or `stop()` has cut the utterance. After a stop
@@ -148,10 +164,10 @@ class SpeechOutput:
             The cut of the utterance being spoken, or None. The finished clauses of that
             utterance are heard whole, its first other clause contributes the words heard of it,
             and every later clause, queued, synthesising or still to come, is unheard. The words
-            heard of an unsealed clause number the floor of its fraction times its words, at most
-            one fewer than the clause holds. The answer is None when every clause of the
-            utterance has played all its samples and its feed has ended, and before the
-            utterance's first sample plays.
+            heard of an unsealed clause are the words that end within its played seconds at the
+            engine's speaking rate, `speech.pocket_chars_per_s` or `speech.qwen_chars_per_s`. The
+            answer is None when every clause of the utterance has played all its samples and its
+            feed has ended, and before the utterance's first sample plays.
         """
         with self._lock:
             self._stop_event.set()
@@ -162,11 +178,15 @@ class SpeechOutput:
         for utterance_id, texts in self._texts.items():
             ids = [_clause_id(utterance_id, index) for index in range(len(texts))]
             played = [states.get(clause_id, UNPLAYED) for clause_id in ids]
-            self._finished.update(
-                c for c, state in zip(ids, played, strict=True) if state.finished
-            )
+            self._finished.update(c for c, state in zip(ids, played, strict=True) if state.finished)
             feed = self._feeds.get(utterance_id)
-            cut = utterance_cut(utterance_id, texts, played, feed is None or feed.done())
+            cut = utterance_cut(
+                utterance_id,
+                texts,
+                played,
+                (feed is None or feed.done()) and not self._pending.get(utterance_id),
+                self._chars_per_s,
+            )
             if cut is not None:
                 self._cuts[utterance_id] = cut
                 logger.debug(
@@ -229,6 +249,8 @@ class SpeechOutput:
         self._texts[utterance_id] = []
         self._written[utterance_id] = []
         self._jobs[utterance_id] = []
+        self._pending[utterance_id] = []
+        self._after_break[utterance_id] = False
 
     def _register(self, utterance_id: str, text: str, written: str) -> str:
         texts = self._texts[utterance_id]
@@ -247,23 +269,45 @@ class SpeechOutput:
     ) -> None:
         async for clause in clauses:
             if not stop.is_set():
-                self._submit_clause(clause, utterance_id, stop)
+                self._submit_clause(clause, utterance_id)
 
-    def _submit_clause(
-        self, clause: SpokenClause, utterance_id: str, stop: threading.Event
-    ) -> None:
-        text = clause.text.strip()
-        if not text:
+    def _submit_clause(self, clause: SpokenClause, utterance_id: str) -> None:
+        if clause.text.strip():
+            self._pending[utterance_id].append(clause)
+
+    def _dispatch(self, utterance_id: str, stop: threading.Event) -> None:
+        pending = self._pending[utterance_id]
+        if not pending or stop.is_set() or any(not job.done() for job in self._jobs[utterance_id]):
             return
-        clause_id = self._register(utterance_id, text, clause.written or text)
-        job = self._executor.submit(self._synthesize, clause.lane, clause_id, text, stop)
+        group = [pending.pop(0)]
+        if self._texts[utterance_id]:
+            while (
+                pending
+                and pending[0].lane == group[-1].lane
+                and not _paragraph_break(_written(group[-1]))
+            ):
+                group.append(pending.pop(0))
+        text = joined_text([clause.text.strip() for clause in group])
+        written = _group_written([_written(clause) for clause in group])
+        pause = self._pause_s() if self._after_break[utterance_id] else 0.0
+        self._after_break[utterance_id] = _paragraph_break(_written(group[-1]))
+        clause_id = self._register(utterance_id, text, written)
+        job = self._executor.submit(self._synthesize, group[0].lane, clause_id, text, stop, pause)
         self._jobs[utterance_id].append(job)
 
-    def _synthesize(self, lane: Lane, clause_id: str, text: str, stop: threading.Event) -> None:
+    def _pause_s(self) -> float:
+        draw = self._rng.normal(self._speech.paragraph_pause_s, self._speech.paragraph_pause_sd_s)
+        return float(np.clip(draw, *PAUSE_RANGE_S))
+
+    def _synthesize(
+        self, lane: Lane, clause_id: str, text: str, stop: threading.Event, pause: float
+    ) -> None:
         if stop.is_set():
             return
         started = time.perf_counter()
         audio = 0
+        if pause:
+            self._enqueue_silence(lane, np.zeros(round(pause * SAMPLE_RATE), np.float32), stop)
         for samples in self._engine.synthesize(text, stop):
             audio += len(samples)
             self._enqueue(lane, clause_id, np.clip(samples * self._gain, -1.0, 1.0), False, stop)
@@ -278,6 +322,11 @@ class SpeechOutput:
             synth_s,
             synth_s / audio_s if audio else 0.0,
         )
+
+    def _enqueue_silence(self, lane: Lane, samples: np.ndarray, stop: threading.Event) -> None:
+        with self._lock:
+            if not stop.is_set():
+                self._player.enqueue_silence(lane, samples)
 
     def _enqueue(
         self, lane: Lane, clause_id: str, samples: np.ndarray, final: bool, stop: threading.Event
@@ -294,6 +343,7 @@ class SpeechOutput:
         states: dict[str, ClauseState] = {}
         first_audio_ts = None
         while not stop.is_set():
+            self._dispatch(utterance_id, stop)
             states = self._player.states()
             ids = [_clause_id(utterance_id, index) for index in range(len(texts))]
             if first_audio_ts is None and any(
@@ -307,7 +357,11 @@ class SpeechOutput:
                 if job.done():
                     job.result()
             fed = feed is None or feed.done()
-            if fed and all(states.get(clause_id, UNPLAYED).finished for clause_id in ids):
+            if (
+                fed
+                and not self._pending[utterance_id]
+                and all(states.get(clause_id, UNPLAYED).finished for clause_id in ids)
+            ):
                 break
             await asyncio.sleep(POLL_S)
         ids = [_clause_id(utterance_id, index) for index in range(len(texts))]
@@ -334,6 +388,8 @@ class SpeechOutput:
         texts = self._texts.pop(utterance_id)
         del self._written[utterance_id]
         del self._jobs[utterance_id]
+        del self._pending[utterance_id]
+        del self._after_break[utterance_id]
         self._sounded.discard(utterance_id)
         self._cuts.pop(utterance_id, None)
         for index in range(len(texts)):
@@ -344,3 +400,16 @@ class SpeechOutput:
 
 def _clause_id(utterance_id: str, index: int) -> str:
     return f"{utterance_id}-{index}"
+
+
+def _written(clause: SpokenClause) -> str:
+    return clause.written or clause.text.strip()
+
+
+def _group_written(parts: list[str]) -> str:
+    text = joined_text(parts)
+    return text + parts[-1][len(parts[-1].rstrip()) :]
+
+
+def _paragraph_break(written: str) -> bool:
+    return written[len(written.rstrip()) :].count("\n") >= 2

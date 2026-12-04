@@ -375,7 +375,7 @@ suffix (`_ms`, `_s`).
 | `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`, `intention`, `question`, `owner_words`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id, heartbeat tick id, or for `owner_words` the id of the owner's user turn the words are written as) |
 | `speech_proposal.py` | `SpeechProposal` | `proposal_id`, `source: ProposalSource`, `source_ref: str` (task id or heartbeat tick id; the delivery ledger key), `priority: Literal[1, 2, 3]`, `injection: Injection`, `evidence_ids: list[str]`, `created_ts`, `expires_ts` |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None` |
-| `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `unsealed: bool = False` (true when the cut clause still waited for its final marker); `heard_words` returns the played words of the cut clause, and `spoken_prefix` counts them the same way through `words_heard(fraction, total, unsealed)`: a sealed clause credits `round(fraction * total)` words, an unsealed clause the floor of `fraction * total`, at most `total - 1` |
+| `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `unsealed: bool = False` (true when the cut clause still waited for its final marker); `words_heard(fraction, total, unsealed)` gives the sealed share as `round(fraction * total)` words and the unsealed share as the floor of `fraction * total`, at most `total - 1` |
 | `intention.py` | `Intention` | `intention_id`, `kind: Literal["say", "check", "night"] = "say"`, `text`, `trigger: Literal["clock", "cue", "both", "night"]`, `due_ts: float \| None`, `cue: str \| None`, the status, `created_ts`, `done_ts`, `turn_id` and `task_id` (the worker task that answers a night question) |
 | `sdk_run_record.py` | `SdkRunRecord` | `run_id`, `role: Role`, `model: str`, `effort: Effort`, `job_id: str`, `started_ts`, `finished_ts`, `num_turns: int`, `cost_usd: float \| None`, `stop_reason: str \| None`, `is_error: bool` |
 | `conversation_record.py` | `ConversationRecord` | `conversation_id`, `started_ts`, `ended_ts: float \| None`, `n_turns: int`, `ingested_ts: float \| None`, `captured_ts: float \| None` |
@@ -929,7 +929,7 @@ audio at that boundary inside the reply's own steer, so the steered answer speak
 next utterance. With no generation running, the same open-utterance read (`speaking()`) lets
 `cut_at_word` stop at the word, in a playing clause, between two clauses and while a clause
 synthesises, and the controller delivers the thought with a `[Context]` line from `speech_cut` that
-quotes the sentence and `heard_words`, and sets the latest `[Said aloud]` line to what played
+quotes the sentence and `spoken_prefix`, and sets the latest `[Said aloud]` line to what played
 through `Responder.heard_last`. A stop the reply makes itself keeps its cut with `was_stopped`
 false, and the assistant turn reads `was_interrupted` false with where the cut fell. A written reply
 reports its clause as whole and stops at once.

@@ -20,6 +20,7 @@ from jarvis.config.personality_config import PersonalityConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sessions_config import SessionsConfig
 from jarvis.config.skills_config import SkillsConfig
+from jarvis.config.speech_config import SpeechConfig
 from jarvis.config.time_config import TimeConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.config.turns_config import TurnsConfig
@@ -36,6 +37,7 @@ class JarvisConfig(BaseModel):
     audio: AudioConfig
     listen: ListenConfig
     tts: TtsConfig
+    speech: SpeechConfig
     turns: TurnsConfig
     responder: ResponderConfig
     automation: AutomationConfig

@@ -1,6 +1,6 @@
 import json
 
-from jarvis.contracts import Place, PlaybackCut, TurnRecord
+from jarvis.contracts import Place, TurnRecord
 from jarvis.contracts.records.playback_cut import words_heard
 from tests.contracts.samples import PLACE, TURN_RECORD_V2
 
@@ -25,40 +25,6 @@ def test_round_one_turn_record_json_takes_the_new_defaults():
 def test_place_is_current_until_it_is_found_gone():
     record = Place.model_validate(PLACE.model_dump(exclude={"stale_ts"}))
     assert record.stale_ts is None
-
-
-def test_heard_words_takes_the_played_share_of_the_clause():
-    cut = PlaybackCut(
-        utterance_id="U-1",
-        clause_index=0,
-        clause_text="we meet at seven tonight",
-        fraction_played=0.6,
-        spoken_prefix="we meet at",
-    )
-    assert cut.heard_words == "we meet at"
-
-
-def test_heard_words_of_an_unsealed_clause_leave_the_last_word():
-    cut = PlaybackCut(
-        utterance_id="U-1",
-        clause_index=0,
-        clause_text="one two three four five six",
-        fraction_played=0.95,
-        spoken_prefix="one two three four five",
-        unsealed=True,
-    )
-    assert cut.heard_words == "one two three four five"
-
-
-def test_heard_words_of_a_sealed_clause_round_the_played_share():
-    cut = PlaybackCut(
-        utterance_id="U-1",
-        clause_index=0,
-        clause_text="one two three four five six",
-        fraction_played=0.95,
-        spoken_prefix="one two three four five six",
-    )
-    assert cut.heard_words == "one two three four five six"
 
 
 def test_words_heard_floors_an_unsealed_clause_and_rounds_a_sealed_one():

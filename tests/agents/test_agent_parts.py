@@ -13,7 +13,7 @@ from jarvis.agents.process_rss import ProcessRss
 from jarvis.contracts import AgentQuestion, AgentRecord
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.skills.skills import Skills
-from tests.agents.conftest import MEMORY, PROMPTS
+from tests.agents.conftest import PROMPTS, standing
 from tests.fakes.owner import owner
 
 
@@ -64,7 +64,7 @@ def test_the_prompt_lists_the_owners_skills(tmp_path):
     prompt = AgentPrompt(
         PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
         Skills(tmp_path / "absent", root),
-        lambda: MEMORY,
+        standing(tmp_path),
         tmp_path / "agents",
         [],
     )
@@ -80,7 +80,7 @@ def test_the_agent_prompt_holds_the_whole_memory_file(tmp_path):
     prompt = AgentPrompt(
         PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
         Skills(tmp_path / "absent", None),
-        lambda: MEMORY,
+        standing(tmp_path),
         tmp_path / "agents",
         [],
     )
@@ -92,7 +92,7 @@ def test_a_memory_without_sections_adds_none(tmp_path):
     prompt = AgentPrompt(
         PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
         Skills(tmp_path / "absent", None),
-        lambda: "",
+        standing(tmp_path, ""),
         tmp_path / "agents",
         [],
     )
@@ -166,7 +166,7 @@ def test_the_prompt_names_the_write_folders_or_that_there_are_none(tmp_path, roo
     prompt = AgentPrompt(
         PromptLibrary(PROMPTS, tmp_path / "run", owner(), "Jarvis"),
         Skills(tmp_path / "absent", None),
-        lambda: MEMORY,
+        standing(tmp_path),
         tmp_path / "agents",
         roots,
     )

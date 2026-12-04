@@ -45,8 +45,10 @@ class AudioPlayer:
     in over its next `RAMP` samples, across as many chunks as those samples span. A fade-out
     that has begun plays to its end before the clause plays on, and a final marker's end ramp
     covers the samples queued after it. `starved()` names the clauses that wait for more audio
-    after a fade-out, and `states()` reports each tracked clause's fraction played, whether its
-    final marker arrived and whether it has played every sample.
+    after a fade-out, and `states()` reports each tracked clause's fraction played, its seconds
+    played, whether its final marker arrived and whether it has played every sample.
+    `enqueue_silence()` adds a segment that belongs to no clause: it plays zeros and appears in
+    no clause's samples, progress, states or events.
 
     The callback hands one batch of notices per block to the loop thread, which logs the start
     and end of each clause with its utterance id and publishes `PlaybackChanged`: `playing` when
@@ -70,7 +72,7 @@ class AudioPlayer:
         self._bus = bus
         self._loop = loop
         self._lock = threading.Lock()
-        self._lanes: dict[Lane, deque[tuple[str, np.ndarray | None]]] = {
+        self._lanes: dict[Lane, deque[tuple[str | None, np.ndarray | None]]] = {
             lane: deque() for lane in LANE_ORDER
         }
         self._current: tuple[Lane, str] | None = None
@@ -189,6 +191,16 @@ class AudioPlayer:
                 len(self._lanes[lane]),
             )
 
+    def enqueue_silence(self, lane: Lane, samples: np.ndarray) -> None:
+        """Appends silence to a lane as a segment that belongs to no clause.
+
+        Args:
+            lane: The lane that plays the silence.
+            samples: 24 kHz float32 zeros.
+        """
+        with self._lock:
+            self._lanes[lane].append((None, samples))
+
     def stop(self) -> dict[str, ClauseState]:
         """Empties both lanes and returns the state of each tracked clause at that instant.
 
@@ -278,6 +290,11 @@ class AudioPlayer:
                     break
                 queue = self._lanes[lane]
                 clause_id, samples = queue[0]
+                if clause_id is None:
+                    block = self._take(queue, None, frames - filled)
+                    outdata[filled : filled + len(block), 0] = block
+                    filled += len(block)
+                    continue
                 utterance_id = self._utterances[clause_id]
                 if samples is None:
                     queue.popleft()
@@ -371,15 +388,16 @@ class AudioPlayer:
         sealed = clause_id in self._sealed
         if sealed and self._played[clause_id] == self._received[clause_id]:
             return ClauseState(1.0, True, True)
-        return ClauseState(self._fraction(clause_id), sealed, False)
+        played_s = self._played[clause_id] / SAMPLE_RATE
+        return ClauseState(self._fraction(clause_id), sealed, False, played_s)
 
     def _ready(self, clause_id: str) -> bool:
         return clause_id in self._sealed or self._queued[clause_id] >= max(self._lead, 2 * RAMP)
 
     def _take(
         self,
-        queue: deque[tuple[str, np.ndarray | None]],
-        clause_id: str,
+        queue: deque[tuple[str | None, np.ndarray | None]],
+        clause_id: str | None,
         limit: int,
     ) -> np.ndarray:
         parts: list[np.ndarray] = []

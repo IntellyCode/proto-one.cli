@@ -15,6 +15,7 @@ from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.personality.standing_sections import DEFAULTS_HEADING
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.usage_paused_error import UsagePausedError
 
@@ -276,7 +277,7 @@ class MemoryPass:
                 FIXED,
                 "# The character\n" + self._character.text(),
                 "# The responder brief\n" + responder,
-                "# Default preferences\n" + (defaults or "none"),
+                f"{DEFAULTS_HEADING}\n" + (defaults or "none"),
                 "# The memory file\n" + (folder.memory() or "empty"),
                 "# Your skills\n" + (_blocks(folder, owned) or "none"),
                 "# The owner's skills\n" + (", ".join(others) or "none"),

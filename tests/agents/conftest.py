@@ -9,7 +9,9 @@ from jarvis.bus import EventBus
 from jarvis.config.access_config import AccessConfig
 from jarvis.config.agents_config import AgentsConfig
 from jarvis.config.paths_config import PathsConfig
+from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.personality.standing_sections import StandingSections
 from jarvis.sdk.tool_reply import text
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.skills.skills import Skills
@@ -21,6 +23,18 @@ MEMORY = (
     "# What I know\n\n## Facts\n- Likes tea.\n\n## Standing preferences\n- Short answers.\n\n"
     "## Recent\n- Yesterday.\n\n## Mistakes\n- none\n"
 )
+
+
+DEFAULTS = "- when muting: say nothing.\n"
+
+
+def standing(root: Path, memory: str = MEMORY) -> StandingSections:
+    """Returns the standing sections over the memory `memory` and the defaults under `root`."""
+    (root / "memory").mkdir(parents=True, exist_ok=True)
+    (root / "memory" / "MEMORY.md").write_text(memory)
+    (root / "preferences.md").write_text(DEFAULTS)
+    folder = MemoryFolder(root / "memory", root / "skills", 10_000)
+    return StandingSections(folder, root / "preferences.md", owner())
 
 
 async def noop(args: dict) -> dict:
@@ -64,7 +78,7 @@ class Rig:
             owner(),
             PromptLibrary(PROMPTS, run, owner(), "Jarvis"),
             self.skills,
-            lambda: MEMORY,
+            standing(self.paths.data_dir.parent / "standing"),
             WorkerPolicy(AccessConfig(deny_read=["~/.ssh/**"]), self.paths, run),
             mac_tools,
             lambda: self.conversation,

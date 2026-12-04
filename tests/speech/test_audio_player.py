@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from loguru import logger
 
-from jarvis.speech.audio_player import RAMP, AudioPlayer
+from jarvis.speech.audio_player import RAMP, SAMPLE_RATE, AudioPlayer
 from jarvis.speech.clause_state import ClauseState
 from tests.speech.fakes import FakeStream, ImmediateLoop, RecordingBus, pull, recording_factory
 
@@ -83,7 +83,7 @@ def test_stop_empties_both_lanes_and_returns_the_clause_states():
     audio_player.enqueue("answer", "a", "u", tone(0.5), final=True)
     pull(stream, BLOCK)
     assert audio_player.stop() == {
-        "b": ClauseState(0.5, True, False),
+        "b": ClauseState(0.5, True, False, BLOCK / SAMPLE_RATE),
         "a": ClauseState(0.0, True, False),
     }
     assert np.all(pull(stream, BLOCK) == 0.0)
@@ -224,7 +224,7 @@ def test_states_report_the_fraction_and_the_seal_of_each_clause():
     audio_player.enqueue("answer", "b", "u", tone(0.5, 10), final=True)
     pull(stream, 100)
     assert audio_player.states() == {
-        "a": ClauseState(0.25, False, False),
+        "a": ClauseState(0.25, False, False, 100 / SAMPLE_RATE),
         "b": ClauseState(0.0, True, False),
     }
 
@@ -360,3 +360,24 @@ def test_stream_start_failure_closes_the_stream_and_raises():
         )
     assert [stream.closed for stream in streams] == [True]
 
+
+def test_an_unsealed_clause_reports_the_seconds_it_played():
+    audio_player, stream = player()
+    audio_player.enqueue("answer", "a", "u", tone(0.5, 400), final=False)
+    pull(stream, 100)
+    assert audio_player.states()["a"].played_s == 100 / SAMPLE_RATE
+
+
+def test_a_silence_segment_belongs_to_no_clause():
+    bus = RecordingBus()
+    audio_player, stream = player(bus)
+    audio_player.label("b", "Second.")
+    audio_player.enqueue("answer", "a", "u", tone(0.5, 8), final=True)
+    audio_player.enqueue_silence("answer", np.zeros(8, np.float32))
+    audio_player.enqueue("answer", "b", "u", tone(0.5, 8), final=True)
+    pull(stream, 16)
+    assert audio_player.states()["b"] == ClauseState(0.0, True, False, 0.0)
+    assert not [event for event in bus.clauses() if event.clause_id == "b"]
+    pull(stream, 8)
+    started = [event for event in bus.clauses() if event.clause_id == "b"]
+    assert [(event.text, event.seconds) for event in started] == [("Second.", 8 / SAMPLE_RATE)]

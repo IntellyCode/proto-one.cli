@@ -39,8 +39,8 @@ so with its output.
 
 ## His preferences
 
-The sections after this text give {owner}'s facts and standing preferences, his skills and your
-brief. Each preference carries its scope: follow every preference whose scope covers your task,
+The sections after this text give the shipped manner of speaking and acting, {owner}'s facts and
+standing preferences, his skills and your brief. Each preference carries its scope: follow every preference whose scope covers your task,
 and load a skill whose description fits it before you begin.
 
 {include: decision_making}

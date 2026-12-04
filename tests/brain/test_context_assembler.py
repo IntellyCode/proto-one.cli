@@ -245,10 +245,12 @@ async def test_an_unknown_owner_name_is_said(config, memory):
     ]
 
 
-async def test_the_session_prompt_holds_the_essay_the_prompt_the_body_and_the_home(config, memory):
+async def test_the_session_prompt_holds_the_brief_the_essay_the_body_and_the_home(config, memory):
     context = assembler(config, memory)
     text = (await context.session_prompt("responder-1", None, [])).path.read_text()
-    assert text.startswith(context.constitution())
+    assert text.startswith("# Your brief\n\n")
+    assert f"# Your character\n\n{context.constitution()}" in text
+    assert text.index("# Your brief") < text.index("# Your character") < text.index("## My body")
     assert text.rindex("## My body") < text.rindex("## Where I live")
     assert text.rstrip().endswith("I read anything in it myself.")
     assert "## This conversation so far" not in text
@@ -267,13 +269,23 @@ def test_the_shipped_responder_prompt_places_the_summary_once():
     assert prompt.splitlines().count("{tool_summary}") == 1
 
 
-async def test_the_session_prompt_holds_the_memory_file_whole_after_the_home(config, memory):
+async def test_the_session_prompt_holds_the_defaults_then_the_memory_file_after_the_character(
+    config, memory
+):
+    preset = config.paths.config_dir / "presets" / f"{config.personality.preset}.preferences.md"
+    preset.parent.mkdir(parents=True, exist_ok=True)
+    preset.write_text("- when called by name: answer first.\n")
     path = config.paths.data_dir / "memory" / "MEMORY.md"
     path.parent.mkdir(parents=True)
     path.write_text("# What I know about Alex\n\n- Alex sources parts from Mouser.\n")
     text = (await assembler(config, memory).session_prompt("r-1", None, [])).path.read_text()
-    assert text.index("## Where I live") < text.index("## My memory")
-    assert text.rstrip().endswith("- Alex sources parts from Mouser.")
+    assert text.index("# Your character") < text.index("# How you speak and act by default")
+    assert text.index("# How you speak and act by default") < text.index(
+        "# What you remember about Alex"
+    )
+    assert text.index("# What you remember about Alex") < text.index("## My body")
+    assert "- when called by name: answer first.\n\n# What you remember about Alex" in text
+    assert "- Alex sources parts from Mouser." in text
 
 
 async def test_the_session_prompt_names_the_owner_skills_after_the_memory(config, memory, tmp_path):

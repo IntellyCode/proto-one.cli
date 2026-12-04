@@ -128,7 +128,10 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert options["cwd"] == config.paths.data_dir / "run" / "memory"
     [message] = gateway.sessions[0].prompts
     assert "# The memory file\nempty" in message
-    assert "# Default preferences\n## Standing preferences\n- when called by name" in message
+    assert (
+        "# How you speak and act by default\n## Standing preferences\n- when called by name"
+        in message
+    )
     assert "# The character\nI am Jarvis." in message
     assert "# The responder brief\n" in message
     assert "{tool_summary}" not in message
