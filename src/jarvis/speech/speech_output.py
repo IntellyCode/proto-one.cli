@@ -38,7 +38,6 @@ CHARS_PER_S: dict[str, Callable[[SpeechConfig], float]] = {
     "qwen": lambda speech: speech.qwen_chars_per_s,
 }
 POLL_S = 0.005
-PAUSE_RANGE_S = (0.9, 1.5)
 EMPTY = np.zeros(0, np.float32)
 
 
@@ -52,7 +51,8 @@ class SpeechOutput:
     and feeds the chunks of a group into its clause of the player; a group's clause text joins
     its clauses with spaces. Before a group that follows a paragraph break, the player plays a
     silence drawn from a normal distribution with `speech.paragraph_pause_s` and
-    `speech.paragraph_pause_sd_s`, clipped to 0.9 to 1.5 seconds; the silence belongs to no clause.
+    `speech.paragraph_pause_sd_s`, clipped to two standard deviations around the mean; the
+    silence belongs to no clause.
     Every chunk the engine yields is scaled by the engine's volume,
     `tts.pocket_volume_db` or `tts.qwen_volume_db` decibels, and clipped to [-1, 1] on the tts
     thread before it enters its lane. Every clause in flight shares one stop event; `stop()` sets
@@ -297,7 +297,8 @@ class SpeechOutput:
 
     def _pause_s(self) -> float:
         draw = self._rng.normal(self._speech.paragraph_pause_s, self._speech.paragraph_pause_sd_s)
-        return float(np.clip(draw, *PAUSE_RANGE_S))
+        mean, sd = self._speech.paragraph_pause_s, self._speech.paragraph_pause_sd_s
+        return float(np.clip(draw, mean - 2 * sd, mean + 2 * sd))
 
     def _synthesize(
         self, lane: Lane, clause_id: str, text: str, stop: threading.Event, pause: float

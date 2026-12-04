@@ -127,9 +127,10 @@ tts:
   qwen_lead_ms: 300
 
 # The spoken reply's rhythm: the silence between two paragraphs of one reply is a draw from a
-# normal distribution with this mean and standard deviation in seconds, clipped to 0.9 to 1.5 s.
+# normal distribution with this mean and standard deviation in seconds, clipped to two standard
+# deviations around the mean.
 speech:
-  paragraph_pause_s: 1.2
+  paragraph_pause_s: 1.0
   paragraph_pause_sd_s: 0.15
   # Characters of spoken text per second of audio, read by a cut to find the words of an unsealed
   # clause that played. The Pocket value is measured; the Qwen value is an estimate.

@@ -117,7 +117,7 @@ EXPECTED = {
         "qwen_lead_ms": 300,
     },
     "speech": {
-        "paragraph_pause_s": 1.2,
+        "paragraph_pause_s": 1.0,
         "paragraph_pause_sd_s": 0.15,
         "pocket_chars_per_s": 15.5,
         "qwen_chars_per_s": 14.0,

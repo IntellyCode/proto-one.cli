@@ -6,7 +6,8 @@ class SpeechConfig(BaseModel):
 
     `paragraph_pause_s` is the mean and `paragraph_pause_sd_s` the standard deviation, in
     seconds, of the silence played between two paragraphs of one reply. Each silence is drawn
-    from a normal distribution with these parameters and clipped to 0.9 to 1.5 seconds.
+    from a normal distribution with these parameters and clipped to two standard deviations
+    around the mean.
 
     `pocket_chars_per_s` and `qwen_chars_per_s` are the speaking rates of the two engines, in
     characters of spoken text per second of audio. A cut through an unsealed clause credits the
