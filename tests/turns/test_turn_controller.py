@@ -687,6 +687,19 @@ async def thinking_rig(make) -> Rig:
     return rig
 
 
+async def test_the_stop_takes_its_text_from_the_final_only_in_user_speaking(make):
+    rig = await make()
+    now = rig.time.now()
+    assert not rig.controller.final_carries_stop()
+    rig.controller._machine.enter("user_speaking", now)
+    assert rig.controller.final_carries_stop()
+    rig.controller._guard.started(now)
+    assert not rig.controller.final_carries_stop()
+    rig.controller._guard.clear()
+    rig.controller._machine.enter("answer_speaking", now)
+    assert not rig.controller.final_carries_stop()
+
+
 def stop_speech(rig: Rig) -> float:
     """Publishes a speech stop now and returns its time."""
     now = rig.time.now()

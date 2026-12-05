@@ -113,7 +113,7 @@ def test_a_listed_name_served_by_no_tool_is_skipped_without_failing():
 
 
 def test_the_sdk_serves_the_built_tools_from_its_tools_list_handler():
-    assert claude_agent_sdk.__version__ == "0.2.179", (
+    assert claude_agent_sdk.__version__ == "0.2.190", (
         "JarvisTools.server reads the SDK's tools/list handler; re-check that reach on upgrade"
     )
     extra = [tool(name, name, EMPTY)(remember_place) for name in ("a", "b")]

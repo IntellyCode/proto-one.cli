@@ -224,7 +224,12 @@ def config() -> JarvisConfig:
 
 
 @pytest.fixture
-async def setup(monkeypatch, config, matcher, playback, gate):
+def turn():
+    return SimpleNamespace(text_only=False)
+
+
+@pytest.fixture
+async def setup(monkeypatch, config, matcher, playback, gate, turn):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
@@ -240,10 +245,48 @@ async def setup(monkeypatch, config, matcher, playback, gate):
         playback.playing,
         lambda: gate.muted,
         lambda text: True,
+        turn_text_only=lambda: turn.text_only,
     )
     await speech.load()
     speech.open()
     yield speech, events
+    await speech.stop()
+
+
+class FakeDump:
+    """`UtteranceDump` that keeps every write as an (audio, meta) pair."""
+
+    def __init__(self):
+        self.writes: list[tuple[np.ndarray, dict]] = []
+
+    def write(self, audio: np.ndarray, meta: dict):
+        """Keeps the written audio and metadata."""
+        self.writes.append((audio, meta))
+
+
+@pytest.fixture
+async def dumped(monkeypatch, config, matcher, playback, gate):
+    monkeypatch.setattr(speech_input, "MicStream", FakeMic)
+    monkeypatch.setattr(speech_input, "VadModel", FakeVad)
+    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
+    bus = EventBus(asyncio.get_running_loop())
+    events = Recorder(bus)
+    dump = FakeDump()
+    speech = SpeechInput(
+        config.audio,
+        config.listen,
+        Path("models"),
+        bus,
+        matcher,
+        matcher,
+        playback.playing,
+        lambda: gate.muted,
+        lambda text: True,
+        dump=dump,
+    )
+    await speech.load()
+    speech.open()
+    yield speech, dump, events
     await speech.stop()
 
 
@@ -315,6 +358,64 @@ async def test_speech_stop_drains_the_stream_tail_once(setup):
     final = await speech.transcript()
     assert final.text == "Hello"
     assert transcriber.drained == 1
+
+
+async def test_a_listening_stop_skips_the_drain_and_the_final_covers_the_tail(setup, turn):
+    speech, _ = setup
+    turn.text_only = True
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE)
+    transcriber = FakeTranscriber.last
+    await feed(SILENCE, SILENCE)
+    assert transcriber.drained == 0
+    final = await speech.transcript()
+    assert final.text == "Hello"
+    assert transcriber.finals[-1][1] == len(speech.recent_audio(60.0))
+
+
+async def test_a_stop_keeps_the_drain_when_the_turn_needs_the_stop_text(setup, turn):
+    _, _ = setup
+    turn.text_only = False
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
+    assert FakeTranscriber.last.drained == 1
+
+
+async def test_a_user_muted_stop_keeps_the_drain(setup, turn, gate):
+    _, _ = setup
+    turn.text_only = True
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE)
+    gate.muted = True
+    await feed(SILENCE, SILENCE)
+    assert FakeTranscriber.last.drained == 1
+
+
+async def test_a_half_duplex_mute_keeps_the_drain(setup, turn):
+    speech, _ = setup
+    turn.text_only = True
+    assert speech._drain_skipped()
+    speech.set_muted(True)
+    assert not speech._drain_skipped()
+
+
+async def test_a_name_search_pending_keeps_the_drain(setup, turn, gate):
+    _, _ = setup
+    turn.text_only = True
+    feed = Feeder()
+    gate.muted = True
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
+    gate.muted = False
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
+    assert FakeTranscriber.last.drained == 1
+
+
+async def test_a_barge_in_candidate_keeps_the_drain(monkeypatch, config, matcher):
+    speech, _, _ = await _barging_speech(monkeypatch, config, matcher)
+    speech._turn_text_only = lambda: True
+    assert speech._drain_skipped()
+    speech._barging = True
+    assert not speech._drain_skipped()
 
 
 async def test_flush_publishes_the_corrected_final_and_closes_the_utterance(setup, matcher):
@@ -809,3 +910,41 @@ async def test_a_cue_during_a_dictation_leaves_its_stream_alone(setup, gate):
     speech.set_user_muted(True)
     assert transcriber.abandoned == abandoned
     assert len(transcriber.began) == began
+
+
+async def test_flush_hands_the_audio_and_the_record_to_the_dump(dumped):
+    speech, dump, events = dumped
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
+    FakeTranscriber.last.on_partial(
+        "hello", [Word(text="hello", start_ts=100.0, end_ts=100.4)], [], 100.5
+    )
+    await asyncio.sleep(0)
+    [partial] = [e for e in await events.drain() if isinstance(e, PartialTranscript)]
+    expected = speech.recent_audio(8.0).copy()
+    final = await speech.flush()
+    [(audio, meta)] = dump.writes
+    np.testing.assert_array_equal(audio, expected)
+    assert meta["utterance_id"] == final.utterance_id
+    assert meta["start_ts"] == pytest.approx(100.0 + 22 * BLOCK_S - 0.3)
+    assert meta["closed_by"] == "flush"
+    assert meta["final_text"] == final.text == "Hello"
+    assert meta["edges"][0]["edge"] == "start"
+    assert meta["edges"][-1] == {"edge": "stop", "ts": pytest.approx(100.0 + 23 * BLOCK_S)}
+    assert meta["partials"] == [
+        {"published_ts": pytest.approx(partial.ts), "audio_end_ts": 100.5, "text": partial.text}
+    ]
+
+
+async def test_abandon_hands_the_open_utterance_to_the_dump(dumped):
+    speech, dump, _ = dumped
+    feed = Feeder()
+    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9))
+    expected = speech.recent_audio(8.0).copy()
+    speech.abandon()
+    [(audio, meta)] = dump.writes
+    np.testing.assert_array_equal(audio, expected)
+    assert meta["closed_by"] == "abandon"
+    assert meta["final_text"] is None
+    assert meta["edges"] == [{"edge": "start", "ts": pytest.approx(100.0 + 20 * BLOCK_S)}]
+    assert meta["partials"] == []

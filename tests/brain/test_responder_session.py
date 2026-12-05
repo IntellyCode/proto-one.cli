@@ -136,6 +136,18 @@ async def test_the_first_text_logs_the_first_token_time_once(session):
     assert len([line for line in lines if line.startswith("Responder first token:")]) == 1
 
 
+async def test_a_query_logs_its_first_event_and_each_released_sentence(session):
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    context = TurnContext(text="", injected_ids=[])
+    events = [event async for event in session.stream("Anything running?", context)]
+    logger.remove(sink)
+    assert len([line for line in lines if line.startswith("Responder first event:")]) == 1
+    released = [line for line in lines if line.startswith("Sentence released:")]
+    assert len(released) == len(events)
+    assert released[0].startswith(f"Sentence released: session={session.session_id} index=0 ")
+
+
 async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
     gateway, tools, config, tmp_path
 ):

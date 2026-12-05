@@ -66,6 +66,8 @@ EXPECTED = {
         "echo_cancel": True,
         "echo_dump": False,
         "echo_dump_keep": 100,
+        "utterance_dump": False,
+        "utterance_dump_keep": 500,
         "noise_suppression": False,
         "stream_latency": None,
         "floor_window_s": 10.0,
@@ -146,6 +148,7 @@ EXPECTED = {
         "always_loaded": [
             "mute",
             "chime",
+            "reload",
             "lexicon_correct",
             "hold_intention",
             "drop_intention",
@@ -266,6 +269,7 @@ EXPECTED = {
             "interrupt": "option+cmd+grave",
             "mute": "ctrl+cmd+m",
         },
+        "typed_as_spoken": False,
     },
     "time": {"timezone": None},
     "logging": {
@@ -327,6 +331,13 @@ def test_a_role_accepts_a_full_model_id(tmp_path):
 def test_a_role_refuses_an_unknown_name(tmp_path):
     override = tmp_path / "override.yaml"
     override.write_text("claude:\n  roles:\n    responder: gpt-4\n")
+    with pytest.raises(ValidationError):
+        JarvisConfig.load(DEFAULTS, override)
+
+
+def test_a_responder_thinking_outside_the_three_modes_is_refused(tmp_path):
+    override = tmp_path / "override.yaml"
+    override.write_text("responder:\n  thinking: sometimes\n")
     with pytest.raises(ValidationError):
         JarvisConfig.load(DEFAULTS, override)
 

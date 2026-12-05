@@ -1,13 +1,13 @@
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig
 from claude_agent_sdk.types import ToolsPreset
 from loguru import logger
 
 from jarvis.config.claude_config import ClaudeConfig
-from jarvis.contracts.literals import Effort, Role
+from jarvis.contracts.literals import Effort, Role, Thinking
 from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.tool_fence import ToolFence
@@ -134,7 +134,7 @@ class ClientFactory:
         replay: bool = False,
         max_budget_usd: float | None = None,
         partial: bool = False,
-        thinking: Literal["adaptive", "disabled"] | None = None,
+        thinking: Thinking | None = None,
         auto_compact: bool = True,
         tool_search: bool = False,
         plugins: Sequence[Path] = (),
@@ -171,7 +171,8 @@ class ClientFactory:
             replay: Whether the CLI echoes each query when it takes it up.
             max_budget_usd: The USD cap of the client.
             partial: Whether text streams as `StreamEvent` deltas.
-            thinking: The thinking mode; `None` uses the CLI default.
+            thinking: The thinking mode, sent as the SDK `thinking` option; `None` uses the CLI
+                default.
             auto_compact: Whether the CLI compacts the conversation near its window; False sets
                 `DISABLE_AUTO_COMPACT=1` in the env.
             tool_search: Whether the session defers its tool schemas behind `ToolSearch`; True
@@ -195,6 +196,7 @@ class ClientFactory:
             if not path.is_absolute():
                 raise ValueError(f"{name} {path} is a relative path")
         auto = role == AGENT_ROLE or (self._config.permissions == "auto" and role == MIND_ROLE)
+        session_model = model or self._config.roles[role]
         env = {
             "CLAUDE_CODE_ENTRYPOINT": ENTRYPOINT,
             "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
@@ -298,7 +300,7 @@ class ClientFactory:
         if chrome is not None:
             extra_args["chrome"] = None
         options = ClaudeAgentOptions(
-            model=model or self._config.roles[role],
+            model=session_model,
             effort=effort,
             system_prompt={"type": "file", "path": str(system_prompt)},
             cwd=cwd,

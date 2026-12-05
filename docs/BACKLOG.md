@@ -110,6 +110,18 @@ H10. **Barge-in with echo cancellation on.** With `echo_cancel` and `voice_barge
     speech interrupts, so `HalfDuplex.barged_in` reads `echo_cancel` too.
 H14. **Playback headroom.** Three 20 ms buffers of headroom are checked for crackle in a long
     answer while a worker runs.
+H19. **System 1 thinks between tool steps (between_tools).** The API accepts
+    `thinking: {"type": "between_tools"}` for Sonnet 5.5 (effort `high` or below). CLI 2.1.337
+    (SDK 0.2.190) accepts only `enabled`, `adaptive` and `disabled` for `--thinking`. The env
+    `CLAUDE_CODE_EXTRA_BODY` `{"thinking":{"type":"between_tools"},"context_management":{"edits":[]}}`
+    reaches the API and goes into every CLI request; WebFetch's and WebSearch's side requests to
+    the small model return 400 `thinking.type.between_tools is not supported for this model`
+    unless `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` point at the session
+    model. Measured on Denis's replayed turns through the full Jarvis, 5 instances each
+    (2026-12-05): first text 0.82 s median (p90 1.13 s) against 1.93 s (p90 2.83 s) under
+    adaptive; first sentence 1.04 s against 2.10 s; zero turns with thinking before speech against
+    42 of 49 under adaptive. Trigger: a CLI release whose `--thinking` accepts `between_tools`;
+    then the responder alone gets it. Denis (2026-12-05).
 
 ### Maintenance
 

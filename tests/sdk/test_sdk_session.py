@@ -652,3 +652,11 @@ async def test_append_without_a_running_ask_raises():
     sdk_session = session(replaying(StubClient(True, [])))
     with pytest.raises(RuntimeError):
         await sdk_session.append("more")
+
+
+async def test_the_result_reports_the_output_tokens_of_the_query():
+    usage = {"input_tokens": 6, "output_tokens": 310}
+    for reported, tokens in ((usage, 310), ({"input_tokens": 6}, 0), (None, None)):
+        result = replace(RESULT, usage=reported)
+        _, run = await session(StubClient(False, [TEXT, result])).text("hi")
+        assert run.output_tokens == tokens

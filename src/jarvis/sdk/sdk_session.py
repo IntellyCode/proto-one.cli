@@ -410,6 +410,9 @@ class SdkSession:
                     input_tokens=None if call is None else call[0],
                     cache_read_tokens=None if call is None else call[1],
                     cache_creation_tokens=None if call is None else call[2],
+                    output_tokens=(
+                        None if message.usage is None else message.usage.get("output_tokens", 0)
+                    ),
                 )
 
     async def _next(self) -> Message | None:

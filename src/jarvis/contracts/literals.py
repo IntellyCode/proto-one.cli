@@ -63,6 +63,7 @@ ListenReason = Literal["idle", "said_for_else", "owner", "name", "transcribe", "
 TranscriptionSource = Literal["key", "unmute"]
 Effort = Literal["low", "medium", "high"]
 SelfEffort = Literal["medium", "high"]
+Thinking = Literal["adaptive", "disabled"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]
 Role = Literal["responder", "summary", "memory", "probe", "agent", "exchange"]
 AgentStatus = Literal["starting", "running", "idle", "stopped", "failed"]

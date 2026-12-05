@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         "--data-dir",
         str(data_dir),
         "--config",
-        str(_overlay(config, out)),
+        str(_overlay(config, out, args.typed_as_spoken)),
     ]
     recorder = TranscriptRecorder(base=time.monotonic())
     session = PtySession(command, ROOT, recorder, cols=args.cols, rows=args.rows)
@@ -110,6 +110,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--shutdown-timeout", type=float, default=300.0, help="seconds from Ctrl-D to exit"
     )
+    parser.add_argument(
+        "--typed-as-spoken",
+        action="store_true",
+        help="frame typed lines as spoken turns of the owner (ui.typed_as_spoken)",
+    )
     return parser
 
 
@@ -120,12 +125,14 @@ def _dialogue(args: argparse.Namespace) -> Dialogue:
     return Dialogue.from_say(args.say, gap)
 
 
-def _overlay(config: Path | None, out: Path) -> Path:
+def _overlay(config: Path | None, out: Path, typed_as_spoken: bool) -> Path:
     data = {} if config is None else dict(yaml.safe_load(config.read_text(encoding="utf-8")))
     for section, values in BACKGROUND_OFF.items():
         data[section] = dict(data.get(section) or {}) | values
     ui = dict(data.get("ui") or {})
     ui["mode"] = "lines"
+    if typed_as_spoken:
+        ui["typed_as_spoken"] = True
     data["ui"] = ui
     path = out / "harness.yaml"
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")

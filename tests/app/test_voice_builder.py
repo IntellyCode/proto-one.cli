@@ -76,7 +76,7 @@ async def test_absent_factories_hand_one_duplex_audio_to_the_output_and_the_inpu
     config = config.model_copy(update={"audio": audio})
     outputs, inputs = await build_voice(config, monkeypatch, None, None)
     speaker = outputs[0][3]
-    microphone = inputs[0][-1]
+    microphone = inputs[0][-3]
     duplex = speaker.__self__
     assert isinstance(duplex, DuplexAudio)
     assert microphone.__self__ is duplex
@@ -92,7 +92,7 @@ async def test_given_factories_reach_the_speech_output_and_input_directly(
     input_stream, output_stream = object(), object()
     outputs, inputs = await build_voice(config, monkeypatch, input_stream, output_stream)
     assert outputs[0][3] is output_stream
-    assert inputs[0][-1] is input_stream
+    assert inputs[0][-3] is input_stream
 
 
 async def test_a_failed_audio_helper_stops_the_speech_output(

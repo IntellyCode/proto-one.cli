@@ -317,3 +317,32 @@ async def test_the_screen_paragraph_joins_with_the_screen_switch(config, memory)
     changed = config.model_copy(update={"automation": automation})
     prompt = await assembler(changed, memory).session_prompt("r-5", None, [])
     assert "look at the screen when pointed to it" in prompt.path.read_text()
+
+
+def typed_as_spoken(config: JarvisConfig, switch: bool) -> JarvisConfig:
+    ui = config.ui.model_copy(update={"typed_as_spoken": switch})
+    return config.model_copy(update={"ui": ui})
+
+
+async def test_a_typed_turn_reads_as_typed_by_default(config, memory):
+    context = assembler(config, memory)
+    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
+    assert context.speakers(typed) == ["[Context]: Channel: typed."]
+    assert context.speech(typed, None) == ["[Typed]: Hello."]
+
+
+async def test_a_typed_turn_reads_as_a_voice_turn_under_the_switch(config, memory):
+    context = assembler(typed_as_spoken(config, True), memory)
+    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
+    voice = turn("T-2", "C-1", 1.0, "Hello.", speaker="user", channel="voice")
+    assert context.speakers(typed) == ["[Context]: Channel: spoken."]
+    assert context.speech(typed, None) == ["[Person: Alex]: Hello."]
+    assert context.speakers(typed) == context.speakers(voice)
+    assert context.speech(typed, None) == context.speech(voice, None)
+
+
+async def test_a_typed_run_reads_as_a_spoken_run_under_the_switch(config, memory):
+    voice = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="voice")
+    assert assembler(config, memory).speech(voice, heard(("Hello.", True))) == ["[Typed]: Hello."]
+    spoken = assembler(typed_as_spoken(config, True), memory)
+    assert spoken.speech(voice, heard(("Hello.", True))) == ["[Person: Alex]: Hello."]

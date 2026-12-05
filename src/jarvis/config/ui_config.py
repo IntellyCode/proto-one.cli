@@ -22,7 +22,9 @@ class UiConfig(BaseModel):
     position) that work in every app and keyboard layout; the defaults are Option+Command+`grave`
     (the key left of Z on an ISO keyboard) and Control+Command+M, and `transcribe` has no
     default, so transcription stays off until a key is bound; a map that holds some of the names
-    registers those, and null switches them off.
+    registers those, and null switches them off. `typed_as_spoken` makes every typed line enter
+    as a spoken turn of the owner: the framing and context lines of a voice turn, and the tool set
+    of voice mode with `mute`, whose text-mode port records the request and does nothing else.
     """
 
     show_partials: bool
@@ -31,6 +33,7 @@ class UiConfig(BaseModel):
     fps: Annotated[int, Field(ge=1, le=15)]
     color_system: Literal["auto", "truecolor", "256"]
     global_keys: dict[str, str] | None = Field(default_factory=lambda: dict(GLOBAL_KEYS))
+    typed_as_spoken: bool = False
 
     @field_validator("global_keys")
     @classmethod

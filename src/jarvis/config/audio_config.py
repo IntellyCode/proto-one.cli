@@ -11,6 +11,8 @@ class AudioConfig(BaseModel):
     the foreground gate for `barge_in_ms` milliseconds stops him; with
     `echo_dump` on, the microphone, the reference and the cleaned audio of each playback span go
     to `data/echo_dumps/`, newest `echo_dump_keep` folders kept.
+    With `utterance_dump` on, each utterance's audio, its speech edges, its partial transcripts
+    and its final text go to `data/utterance_dumps/`, newest `utterance_dump_keep` folders kept.
     `stream_latency` is the `latency` of the duplex stream: `low`, `high` or seconds; unset keeps
     PortAudio's default.
     `noise_suppression` switches the canceller's noise suppression on.
@@ -35,6 +37,8 @@ class AudioConfig(BaseModel):
     echo_cancel: bool
     echo_dump: bool
     echo_dump_keep: PositiveInt
+    utterance_dump: bool
+    utterance_dump_keep: PositiveInt
     noise_suppression: bool
     stream_latency: str | float | None
     floor_window_s: float

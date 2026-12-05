@@ -90,7 +90,7 @@ class StreamingTranscriber:
         while len(self._pending) >= self._chunk_samples:
             chunk = self._pending[: self._chunk_samples]
             self._pending = self._pending[self._chunk_samples :]
-            self._jobs.put(partial(self._partial, self._generation, self._start_ts, chunk))
+            self._queue_partial(chunk)
 
     def flush(self):
         """Pads the pending audio with silence to a full chunk and queues its partial job."""
@@ -107,7 +107,13 @@ class StreamingTranscriber:
         if not len(self._pending):
             return
         chunk, self._pending = self._pending, np.zeros(0, dtype=np.float32)
-        self._jobs.put(partial(self._partial, self._generation, self._start_ts, chunk))
+        self._queue_partial(chunk)
+
+    def _queue_partial(self, chunk: np.ndarray):
+        """Queues a partial job for `chunk`, stamped with the time it was queued."""
+        self._jobs.put(
+            partial(self._partial, self._generation, self._start_ts, chunk, time.perf_counter())
+        )
 
     def batch(
         self,
@@ -141,7 +147,15 @@ class StreamingTranscriber:
         """
         future: Future[FinalTranscript] = Future()
         self._jobs.put(
-            partial(self._final, self._utterance_id, start_ts, audio, future, silences)
+            partial(
+                self._final,
+                self._utterance_id,
+                start_ts,
+                audio,
+                future,
+                silences,
+                time.perf_counter(),
+            )
         )
         return future
 
@@ -175,7 +189,7 @@ class StreamingTranscriber:
                 job()
                 continue
             audio, following, stopped = self._merge_partials(job)
-            job.func(job.args[0], job.args[1], audio)
+            job.func(job.args[0], job.args[1], audio, job.args[3])
             if stopped:
                 break
             if following is not None:
@@ -184,8 +198,8 @@ class StreamingTranscriber:
 
     @staticmethod
     def _is_partial(job: Callable[[], None]) -> bool:
-        """Returns whether `job` is a queued partial transcription, a three-argument job."""
-        return isinstance(job, partial) and len(job.args) == 3
+        """Returns whether `job` is a queued partial transcription, a four-argument job."""
+        return isinstance(job, partial) and len(job.args) == 4
 
     def _merge_partials(
         self, first: partial
@@ -195,7 +209,7 @@ class StreamingTranscriber:
         Returns the joined audio, the first job after the partial run, and whether the stop
         sentinel ended the run.
         """
-        generation, _, chunk = first.args
+        generation, _, chunk, _ = first.args
         chunks = [chunk]
         while True:
             try:
@@ -218,7 +232,8 @@ class StreamingTranscriber:
             logger.debug("Partial merged: chunks={}", len(chunks))
         return np.concatenate(chunks)
 
-    def _partial(self, generation: int, start_ts: float, chunk: np.ndarray):
+    def _partial(self, generation: int, start_ts: float, chunk: np.ndarray, submitted: float):
+        started = time.perf_counter()
         if generation != self._generation:
             return
         if self._stream_generation != generation:
@@ -237,6 +252,13 @@ class StreamingTranscriber:
             words_from_tokens(result.tokens, start_ts),
             tokens_from_aligned(result.tokens, start_ts),
             start_ts + self._stream_samples / SAMPLE_RATE,
+        )
+        logger.debug(
+            "Partial pass done: utterance={} audio_s={:.2f} waited_s={:.3f} took_s={:.3f}",
+            self._utterance_id,
+            len(chunk) / SAMPLE_RATE,
+            started - submitted,
+            time.perf_counter() - started,
         )
 
     def _batch(
@@ -264,7 +286,9 @@ class StreamingTranscriber:
         audio: np.ndarray,
         future: Future[FinalTranscript],
         silences: Sequence[tuple[float, float]],
+        submitted: float,
     ):
+        started = time.perf_counter()
         if self._stream_generation != self._generation:
             self._close_stream()
         try:
@@ -272,6 +296,13 @@ class StreamingTranscriber:
         except Exception as error:
             future.set_exception(error)
             return
+        logger.debug(
+            "Final pass done: utterance={} audio_s={:.2f} waited_s={:.3f} took_s={:.3f}",
+            utterance_id,
+            len(audio) / SAMPLE_RATE,
+            started - submitted,
+            time.perf_counter() - started,
+        )
         future.set_result(
             FinalTranscript(
                 ts=time.time(),

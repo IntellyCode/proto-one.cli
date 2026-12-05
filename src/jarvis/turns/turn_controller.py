@@ -238,6 +238,14 @@ class TurnController:
             self._guard.clear()
             self._machine.enter("idle", self._now())
 
+    def final_carries_stop(self) -> bool:
+        """Returns whether a speech stop now takes its turn text from the batch final.
+
+        The stop starts the transcript of the user's utterance in `user_speaking` with no
+        backchannel verdict pending, so the final alone carries the stop's words.
+        """
+        return not self._guard.pending and self._machine.state == "user_speaking"
+
     async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome:
         """Evaluates `proposal` through the gate, stores it and returns the outcome.
 

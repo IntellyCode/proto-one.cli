@@ -131,6 +131,11 @@ class MutedNameSearch:
                 batch = self._transcriber.batch(audio, start_ts, silences)
                 self._batch = (self._utterance_id, batch)
 
+    @property
+    def pending(self) -> bool:
+        """Whether a muted segment's name search holds an utterance id."""
+        return self._utterance_id is not None
+
     def hear(self, tokens: list[Token]):
         """Reopens the utterance with the kept audio when the tokens hold the owner's name."""
         if self._utterance_id is None:

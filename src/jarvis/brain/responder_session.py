@@ -18,6 +18,7 @@ from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.text_delta import TextDelta
+from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
@@ -210,14 +211,24 @@ class ResponderSession:
         self._pending = context.text
         self._cut = False
         self._tools_running = 0
+        self._released = 0
         self._calls.clear()
         answer = Sentences()
         started_ts = asked_ts = time.monotonic()
         first = True
+        first_event = True
+        first_thinking = True
         stepping = True
         received = False
         try:
             async for message in self._session.ask(text):
+                if first_event:
+                    first_event = False
+                    logger.debug(
+                        "Responder first event: session={} took_s={:.2f}",
+                        self.session_id,
+                        time.monotonic() - asked_ts,
+                    )
                 if isinstance(message, ToolOutcome):
                     self._answered(message)
                 if self._cut:
@@ -226,6 +237,14 @@ class ResponderSession:
                     received = True
                     self._on_received()
                 match message:
+                    case ThinkingDelta():
+                        if first_thinking:
+                            first_thinking = False
+                            logger.debug(
+                                "Responder first thinking: session={} took_s={:.2f}",
+                                self.session_id,
+                                time.monotonic() - asked_ts,
+                            )
                     case TextDelta():
                         if stepping and message.text:
                             stepping = False
@@ -238,10 +257,10 @@ class ResponderSession:
                                 time.monotonic() - asked_ts,
                             )
                         for unit in answer.feed(message.text):
-                            yield AnswerUnit(text=unit)
+                            yield self._unit(unit)
                     case ToolStarted():
                         for unit in answer.flush():
-                            yield AnswerUnit(text=unit + " ")
+                            yield self._unit(unit + " ")
                         self._tools_running += 1
                         self._on_tool(message.name)
                         started_ts = time.monotonic()
@@ -267,10 +286,11 @@ class ResponderSession:
                     case RunResult():
                         self.result = message
                         logger.debug(
-                            "Responder usage: session={} input={} cache_read={} "
+                            "Responder usage: session={} input={} output={} cache_read={} "
                             "cache_creation={} context={} cost_usd={}",
                             self.session_id,
                             message.input_tokens,
+                            message.output_tokens,
                             message.cache_read_tokens,
                             message.cache_creation_tokens,
                             message.context_tokens,
@@ -286,7 +306,19 @@ class ResponderSession:
             self._on_tool_done()
         if not self._cut:
             for unit in answer.flush():
-                yield AnswerUnit(text=unit)
+                yield self._unit(unit)
+
+    def _unit(self, text: str) -> AnswerUnit:
+        """Returns the next answer sentence of the running query, logging its release."""
+        index = self._released
+        self._released += 1
+        logger.debug(
+            "Sentence released: session={} index={} chars={}",
+            self.session_id,
+            index,
+            len(text),
+        )
+        return AnswerUnit(text=text)
 
     async def append(self, text: str):
         """Sends `text` into the running query."""

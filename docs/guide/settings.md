@@ -102,6 +102,8 @@ to `ask` when a session should check with you first.
 | `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so any voice above the room's sound can stop him while he speaks; other sound, such as music, keeps its volume. `false` runs the same audio helper with the canceller off: the microphone reaches Jarvis as heard, through the high-pass filter, and he stops listening while he speaks |
 | `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest `audio.echo_dump_keep` kept |
 | `audio.echo_dump_keep` | `100` | the echo dump folders kept: diagnostic recordings, about 1 MB per span |
+| `audio.utterance_dump` | `false` | each utterance saves its audio, its speech start and stop times, its partial transcripts and its final text under `data/utterance_dumps/`, for turn-taking measurements |
+| `audio.utterance_dump_keep` | `500` | the utterance dump folders kept |
 | `audio.noise_suppression` | `false` | switches the echo canceller's noise suppression on for the cleaned microphone |
 | `audio.stream_latency` | `null` | the latency of the speaker-and-microphone stream in the audio helper: `low`, `high` or seconds; `null` keeps PortAudio's default; a larger value gives the audio callback more time between blocks; each playback span logs a WARNING `audio timing` line when the callback ran late, the output clock stepped, the speaker played a gap or a garbage collection paused |
 | `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate stops him once the speech heard within the last 1.5 seconds adds up to this many milliseconds, so a voice broken into short bursts counts as one; a lower value reacts to shorter sounds, such as a cough |
@@ -131,7 +133,7 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `responder.tool_search` | `true` | his tools load on demand through `ToolSearch`, each when he first reaches for it |
-| `responder.always_loaded` | `mute`, `chime`, `lexicon_correct`, `hold_intention`, `drop_intention` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
+| `responder.always_loaded` | `mute`, `chime`, `reload`, `lexicon_correct`, `hold_intention`, `drop_intention` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
 | `claude.roles.memory` | `sonnet` | the model of the memory pass |
 | `claude.roles.exchange` | `haiku` | the model that summarises the tool calls of each exchange |
 
@@ -160,6 +162,7 @@ responder:
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ui.mode` | `plate` | `plate` for the full screen with the chip drawing, `lines` for plain lines of text |
+| `ui.typed_as_spoken` | `false` | in `--text`, each typed line reaches System 1 as a spoken turn: the same framing and context lines, and the voice tool set with `mute`, which in text mode records the request and does nothing else |
 | `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m` | Shortcuts that work from any app and under any keyboard layout, with no macOS permission. Modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by physical position (letters, digits, `space`, `grave`). `grave` is the key left of Z on an ISO keyboard. `transcribe` has no default: binding it (for example `transcribe: ctrl+cmd+z`) switches transcription on. A map with some of the names registers those, and `null` switches all of them off. Control+Option is VoiceOver's modifier pair; the defaults leave it free. |
 | `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
 | `sessions.poll_s` | `5.0` | seconds between looks at the session list while a message you sent waits |

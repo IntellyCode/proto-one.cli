@@ -101,9 +101,12 @@ def test_an_entry_created_after_construction_appears_at_the_next_call(tmp_path):
     data = data_folder(tmp_path)
     policy = build(tmp_path)
     (data / "echo_dumps").mkdir()
+    (data / "utterance_dumps").mkdir()
     assert f"{data}/echo_dumps/**" in policy.deny()
+    assert f"{data}/utterance_dumps/**" in policy.deny()
     rules = read(policy.write("x"))["permissions"]["deny"]
     assert f"Read(//{str(data)[1:]}/echo_dumps/**)" in rules
+    assert f"Read(//{str(data)[1:]}/utterance_dumps/**)" in rules
 
 
 def test_the_settings_file_denies_the_entries_and_names_no_workspace_rule(tmp_path):

@@ -53,6 +53,11 @@ audio:
   echo_dump: false
   # Echo dump folders kept: diagnostic recordings, about 1 MB per span.
   echo_dump_keep: 100
+  # Each utterance saves its audio, speech edges, partial transcripts and final text under
+  # data/utterance_dumps.
+  utterance_dump: false
+  # Utterance dump folders kept: turn-taking measurements on the owner's speech.
+  utterance_dump_keep: 500
   # The canceller's noise suppression, applied to the cleaned microphone.
   noise_suppression: false
   # The duplex stream's output latency: low, high or seconds; null keeps PortAudio's default.
@@ -161,11 +166,12 @@ responder:
   read_files: true
   # System 1's tool schemas load on demand through ToolSearch.
   tool_search: true
-  # The jarvis tools whose schemas load with every session, not behind ToolSearch: the mute and
-  # chime tools and every Safari tool.
+  # The jarvis tools whose schemas load with every session, not behind ToolSearch: the mute,
+  # chime and reload tools and every Safari tool.
   always_loaded:
     - mute
     - chime
+    - reload
     - lexicon_correct
     - hold_intention
     - drop_intention
@@ -189,6 +195,7 @@ responder:
   connection_line:
     - "I'm having trouble reaching Claude, {owner}. I'll try again in a moment."
     - "The connection dropped, {owner}. Ask me again when it's back."
+  # adaptive or disabled.
   thinking: adaptive
   warm_at_start: true
   carry_verbatim: 128000
@@ -333,6 +340,8 @@ ui:
   global_keys:
     interrupt: option+cmd+grave
     mute: ctrl+cmd+m
+  # true frames each typed line as a spoken turn of the owner, with the voice tool set (text mode).
+  typed_as_spoken: false
 
 time:
   timezone: null

@@ -293,6 +293,14 @@ def test_the_responder_runs_on_a_full_model_id_with_thinking_disabled():
     assert options.thinking == {"type": "disabled"}
 
 
+def test_adaptive_thinking_sends_no_extra_body():
+    options = ClientFactory(CONFIG.claude).options(
+        "responder", "medium", system_prompt=PROMPT, cwd=RUN / "responder", thinking="adaptive"
+    )
+    assert options.thinking == {"type": "adaptive"}
+    assert "CLAUDE_CODE_EXTRA_BODY" not in options.env
+
+
 @pytest.mark.parametrize(("permissions", "allowed"), [("safe", True), ("auto", False)])
 def test_external_servers_sit_beside_jarvis_and_safe_mode_allows_them(permissions, allowed):
     fusion = {"type": "http", "url": "http://127.0.0.1:27182/mcp"}

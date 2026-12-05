@@ -292,6 +292,7 @@ class SpeechOutput:
         pause = self._pause_s() if self._after_break[utterance_id] else 0.0
         self._after_break[utterance_id] = _paragraph_break(_written(group[-1]))
         clause_id = self._register(utterance_id, text, written)
+        logger.debug("TTS request: utterance={} chars={}", utterance_id, len(text))
         job = self._executor.submit(self._synthesize, group[0].lane, clause_id, text, stop, pause)
         self._jobs[utterance_id].append(job)
 

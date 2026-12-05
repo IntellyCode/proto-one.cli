@@ -7,6 +7,7 @@ from jarvis.audio.address_classifier import WEIGHTS, AddressClassifier
 from jarvis.audio.duplex_audio import DuplexAudio
 from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.name_gate import NameGate
+from jarvis.audio.utterance_dump import UtteranceDump
 from jarvis.config import JarvisConfig
 from jarvis.contracts import TypedMode
 from jarvis.mac.clipboard import Clipboard
@@ -137,6 +138,12 @@ class VoiceBuilder:
         if self._voice:
 
             def load_vad():
+                audio = config.audio
+                dump = (
+                    UtteranceDump(paths.data_dir / "utterance_dumps", audio.utterance_dump_keep)
+                    if audio.utterance_dump
+                    else None
+                )
                 parts.speech_in = SpeechInput(
                     config.audio,
                     config.listen,
@@ -148,6 +155,8 @@ class VoiceBuilder:
                     lambda: parts.listening.muted,
                     address_classifier(config, parts),
                     input_stream,
+                    dump,
+                    lambda: parts.controller.final_carries_stop(),
                 )
 
             parts.startup.register("vad", load_vad)

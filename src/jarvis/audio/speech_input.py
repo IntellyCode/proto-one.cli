@@ -18,6 +18,7 @@ from jarvis.audio.sentence_fixer import SentenceFixer
 from jarvis.audio.silence_log import SilenceLog
 from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
 from jarvis.audio.utterance_buffer import UtteranceBuffer
+from jarvis.audio.utterance_dump import UtteranceDump
 from jarvis.audio.vad_hysteresis import EDGE_FRAMES, VadHysteresis
 from jarvis.audio.vad_model import VadModel
 from jarvis.bus import EventBus
@@ -69,7 +70,9 @@ class SpeechInput:
     the event loop and published as `VadFrame`. A speech start opens an utterance with the
     pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped`, then the
     `SpeechSegment` from the latest start's onset to the stop's offset with its audio, and leaves
-    the utterance open, so resumed speech continues the same utterance. Non-speech stretches of
+    the utterance open, so resumed speech continues the same utterance. A stop skips the
+    stream's drain while `turn_text_only()` holds in the listening state, and the batch final
+    covers that audio. Non-speech stretches of
     at least 200 ms are kept with the utterance and travel with its audio to the batch passes.
     The open utterance streams to Parakeet. When a partial within the stream's `timed_s` shows a
     sentence mark that a word follows, the audio up to the gap after the mark takes a batch pass
@@ -102,6 +105,8 @@ class SpeechInput:
         user_muted: Callable[[], bool],
         addressing: Callable[[str], bool],
         stream_factory: Callable[..., Any] = sounddevice.InputStream,
+        dump: UtteranceDump | None = None,
+        turn_text_only: Callable[[], bool] = lambda: False,
     ):
         self._config = config
         self._foreground = ForegroundGate(config)
@@ -121,6 +126,10 @@ class SpeechInput:
         self._stats = GuardStats()
         self._was_playing = False
         self._segment_start_ts = 0.0
+        self._dump = dump
+        self._turn_text_only = turn_text_only
+        self._edges: list[dict[str, Any]] = []
+        self._partials: list[dict[str, Any]] = []
         self._mic = MicStream(config.input_device, self._on_block, stream_factory)
         self._vad = VadModel()
         self._hysteresis = VadHysteresis(config.vad_start, config.vad_stop)
@@ -254,8 +263,10 @@ class SpeechInput:
         call is made, and queued partial jobs are dropped.
         """
         passes = self._passes()
+        captured = self._capture("flush")
         self._reset_utterance()
         final = self._lexicon.correct(await self._composed(*passes))
+        self._hand_over(captured, final.text)
         self._bus.publish(final)
         return final
 
@@ -264,7 +275,9 @@ class SpeechInput:
 
         `final` is published, and queued partial jobs are dropped.
         """
+        captured = self._capture("close")
         self._reset_utterance()
+        self._hand_over(captured, final.text)
         self._bus.publish(final)
 
     def _reset_utterance(self):
@@ -274,12 +287,15 @@ class SpeechInput:
         self._reset_sentences()
         self._reset_partial_correction()
         self._hysteresis.reset()
+        self._reset_record()
 
     def abandon(self):
         """Drops the current utterance and any wake segment in progress.
 
         A running dictation keeps its stream.
         """
+        self._hand_over(self._capture("abandon"), None)
+        self._reset_record()
         if self._dictation is None:
             self._transcriber.abandon()
         self._buffer.clear()
@@ -302,6 +318,23 @@ class SpeechInput:
     ):
         self._loop.call_soon_threadsafe(
             self._publish_partial, text, words, tokens, audio_end_ts
+        )
+
+    def _drain_skipped(self) -> bool:
+        """Returns whether a stop edge leaves the stream's pending audio to the batch final.
+
+        The turn reads the stop's text from the batch final when `turn_text_only` holds, and
+        the listening state has no name search, barge-in candidate or dictation that reads the
+        streamed text.
+        """
+        return (
+            self._turn_text_only()
+            and not self._muted
+            and not self._user_muted()
+            and not self._search.pending
+            and not self._barging
+            and not self._pending
+            and self._dictation is None
         )
 
     def _process(self, block: np.ndarray, ts: float):
@@ -368,12 +401,15 @@ class SpeechInput:
             resume_ts, self._search.resume_ts = self._search.resume_ts, None
             self._segment_start_ts = edge_ts if resume_ts is None else resume_ts
             started = SpeechStarted(ts=ts, utterance_id=utterance_id, onset_ts=edge_ts)
+            self._note_edge("start", edge_ts)
             if self._pending:
                 self._held = started
             else:
                 self._bus.publish(started)
         elif edge == "stop":
-            self._transcriber.drain()
+            self._note_edge("stop", edge_ts)
+            if not self._drain_skipped():
+                self._transcriber.drain()
             ended = [
                 SpeechStopped(ts=ts, utterance_id=utterance_id, offset_ts=edge_ts),
                 SpeechSegment(
@@ -475,9 +511,11 @@ class SpeechInput:
         utterance_id = self._buffer.utterance_id
         raw_text, running_words, running_tokens = self._fixer.running(text, words, tokens)
         corrected, corrections = self._correct_partial(running_words)
+        published_ts = time.time()
+        self._note_partial(published_ts, audio_end_ts, corrected)
         self._bus.publish(
             PartialTranscript(
-                ts=time.time(),
+                ts=published_ts,
                 utterance_id=utterance_id,
                 text=corrected,
                 words=running_words,
@@ -497,6 +535,50 @@ class SpeechInput:
                 )
             if cut_ts is not None:
                 self._cut(utterance_id, cut_ts)
+
+    def _capture(self, closed_by: str) -> tuple[np.ndarray, dict[str, Any]] | None:
+        """Returns a copy of the open utterance's audio and its record, when the dump takes them.
+
+        The dump takes an utterance when it is set, the utterance is open and no dictation runs.
+        """
+        if self._dump is None or self._dictation is not None or self._buffer.utterance_id is None:
+            return None
+        meta = {
+            "utterance_id": self._buffer.utterance_id,
+            "start_ts": self._buffer.start_ts,
+            "closed_ts": time.time(),
+            "closed_by": closed_by,
+            "edges": self._edges,
+            "partials": self._partials,
+        }
+        return self._buffer.audio().copy(), meta
+
+    def _hand_over(
+        self, captured: tuple[np.ndarray, dict[str, Any]] | None, final_text: str | None
+    ):
+        """Writes a captured utterance to the dump with the text it closed with."""
+        if captured is None:
+            return
+        audio, meta = captured
+        meta["final_text"] = final_text
+        self._dump.write(audio, meta)
+
+    def _note_edge(self, edge: str, ts: float):
+        """Records a speech edge of the open utterance for the dump."""
+        if self._dump is not None:
+            self._edges.append({"edge": edge, "ts": ts})
+
+    def _note_partial(self, published_ts: float, audio_end_ts: float, text: str):
+        """Records a published partial of the open utterance for the dump."""
+        if self._dump is not None:
+            self._partials.append(
+                {"published_ts": published_ts, "audio_end_ts": audio_end_ts, "text": text}
+            )
+
+    def _reset_record(self):
+        """Clears the speech edges and partials of the open utterance."""
+        self._edges = []
+        self._partials = []
 
     def _stream_start(self) -> float:
         """Returns the time of the first sample after the latest cut, or the utterance start."""

@@ -2,6 +2,7 @@ import pytest
 
 from jarvis.app.mind_builder import MindBuilder
 from jarvis.app.tools_builder import ToolsBuilder
+from jarvis.audio.text_listening import TextListening
 from jarvis.config import JarvisConfig
 from tests.app.test_core_builder import opened
 
@@ -34,6 +35,23 @@ async def test_a_text_mode_mind_holds_self_and_intention_tools_and_no_mute(
         "agent_answer",
     } <= names
     assert "mute" not in names
+
+
+async def test_typed_lines_as_spoken_give_the_text_mind_the_mute_tool_and_a_text_port(
+    config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
+):
+    switched = config.model_copy(
+        update={"ui": config.ui.model_copy(update={"typed_as_spoken": True})}
+    )
+    parts = await opened(switched, monkeypatch)
+    try:
+        ToolsBuilder(switched).build(parts)
+        MindBuilder(switched, False).build(parts)
+        assert isinstance(parts.listening, TextListening)
+        assert parts.transcription is None
+        assert "mute" in parts.brain.tools.names
+    finally:
+        await parts.memory.close()
 
 
 async def test_the_mind_holds_every_mac_tool_of_the_apps_switched_on(

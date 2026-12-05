@@ -54,6 +54,7 @@ class ContextAssembler:
         self._owner = owner
         self._tool_summary = tool_summary
         self._listening = listening
+        self._typed_as_spoken = config.ui.typed_as_spoken
         self._body = BodyFacts(config)
         self._screen = config.automation.screen
         self._run_dir = config.paths.data_dir / "run"
@@ -135,7 +136,7 @@ class ContextAssembler:
         The lines name the channel, "The owner's name is unknown." while it is, and "Your name
         just woke you." while the listening gate reports a wake by name.
         """
-        channel = "spoken" if turn.channel == "voice" else "typed"
+        channel = "spoken" if self._spoken(turn) else "typed"
         lines = [_line("Context", f"Channel: {channel}.")]
         if self._owner.name is None:
             lines.append(_line("Context", UNKNOWN_OWNER))
@@ -147,20 +148,25 @@ class ContextAssembler:
         """Returns the turn's speech lines, one per run of `heard`.
 
         A typed run, and a typed turn without `heard`, reads `[Typed]`; every spoken run, and a
-        spoken turn without `heard`, reads `[Person: owner]` with the owner's label.
+        spoken turn without `heard`, reads `[Person: owner]` with the owner's label. Under
+        `ui.typed_as_spoken` every typed turn and run reads `[Person: owner]`.
         """
         if heard is not None:
             lines = [
                 SignalLine(tag="Typed", label=None, text=run.text)
-                if run.typed
+                if run.typed and not self._typed_as_spoken
                 else SignalLine(tag="Person", label=self._owner.label, text=run.text)
                 for run in heard.runs
             ]
-        elif turn.channel == "text":
-            lines = [SignalLine(tag="Typed", label=None, text=turn.text)]
-        else:
+        elif self._spoken(turn):
             lines = [SignalLine(tag="Person", label=self._owner.label, text=turn.text)]
+        else:
+            lines = [SignalLine(tag="Typed", label=None, text=turn.text)]
         return [RENDERER.render([line]) for line in lines]
+
+    def _spoken(self, turn: TurnRecord) -> bool:
+        """Returns whether the turn reads as spoken: a voice turn, or any turn under the switch."""
+        return turn.channel == "voice" or self._typed_as_spoken
 
     def _said_aloud(self, conversation_id: str, replies: list[TurnRecord]) -> list[SignalLine]:
         """Returns the spoken words of each assistant turn of `replies`, one line per turn.

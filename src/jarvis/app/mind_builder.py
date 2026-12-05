@@ -7,6 +7,7 @@ from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.self_tools import SelfTools
 from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.audio.listening import Listening
+from jarvis.audio.text_listening import TextListening
 from jarvis.audio.transcription import Transcription
 from jarvis.badge import TranscriptionBadge
 from jarvis.brain import Brain
@@ -30,8 +31,9 @@ class MindBuilder:
 
     It sets `Agents` over the brain's write roots, the intentions, the reload trigger, the
     shutdown trigger, the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
-    gate and, when `ui.global_keys` binds `transcribe`, transcription with its badge (over the Mac
-    part's typer, or one of its own), the riders, and the brain, whose tools are the Mac tools,
+    gate (or the `TextListening` port under `ui.typed_as_spoken`) and, when `ui.global_keys`
+    binds `transcribe`, transcription with its badge (over the Mac part's typer, or one of its
+    own), the riders, and the brain, whose tools are the Mac tools,
     the send gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`,
     `lexicon_correct`, the intention tools, the agent tools of `Agents` and the Claude Code
     session tools, and whose plugins are the owner's skills root
@@ -105,6 +107,8 @@ class MindBuilder:
                     parts.mac.typer or _typer(),
                     TranscriptionBadge(config.paths.data_dir / "badge.json"),
                 )
+        elif config.ui.typed_as_spoken:
+            parts.listening = TextListening()
         parts.riders = Riders()
         writes = (
             [config.paths.wiki_dir, config.paths.workspace_dir]

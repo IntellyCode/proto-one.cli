@@ -2,7 +2,7 @@ from typing import Any, Self
 
 from pydantic import BaseModel, PositiveFloat, model_validator
 
-from jarvis.contracts.literals import SelfEffort
+from jarvis.contracts.literals import SelfEffort, Thinking
 
 
 class ResponderConfig(BaseModel):
@@ -24,13 +24,14 @@ class ResponderConfig(BaseModel):
     `mcp_servers` are external MCP server
     entries System 1 holds beside its own tools, by name, such as the Fusion 360 add-in's
     `{"type": "http", "url": ...}`; a server that refuses connection leaves the session usable.
-    `effort` is `medium` or `high`. `connection_line` lists the lines spoken when the
-    connection to Claude drops; `{owner}` stands for the owner's name.
+    `effort` is `medium` or `high`. `thinking` is `adaptive` or `disabled`. `connection_line`
+    lists the lines spoken when the connection to Claude drops; `{owner}` stands for the owner's
+    name.
     """
 
     effort: SelfEffort
     connection_line: list[str]
-    thinking: str
+    thinking: Thinking
     warm_at_start: bool
     read_files: bool = True
     tool_search: bool

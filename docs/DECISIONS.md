@@ -8312,3 +8312,18 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 **Why:** Pocket pauses at full stops and shapes intonation across the sentences of one call (measured 2026-12-04: a pause of about 0.7 s at full stops). Its time to first audio stays at 0.15 to 0.2 s for 500 words (measured 2026-12-04), so the first sentence alone starts the reply at once and the later groups carry the prosody. The paragraph silence gives a reply its rhythm.
 
+## D-555 Utterance dump records each utterance's audio and timing
+
+**Status:** accepted, 2026-12-05.
+
+**Decision:** `UtteranceDump` saves each utterance the owner speaks under `data/utterance_dumps/<YYYYMMDD-HHMMSS>-<utterance_id>/` as `audio.wav`, 16 kHz mono float, the utterance's audio from its pre-roll to its close, and `meta.json`, with the utterance id, `start_ts`, `closed_ts`, how it closed (`flush`, `close` or `abandon`), every speech start and stop edge with its timestamp, every partial transcript published for it with its published time, its `audio_end_ts` and its text, and the final text when it closed through flush or close. `SpeechInput` hands a copy of the open utterance to the dump at each of those three closes when no dictation runs; the daemon thread writes the folder, and the newest `audio.utterance_dump_keep` (500) folders are kept. `audio.utterance_dump` is off by default and on in the local config.
+
+**Why:** turn-taking measurements need the owner's real utterances under the current architecture, with the VAD edges and the partial transcripts as the bus published them.
+
+## D-556 The final pass leads at a pause
+
+**Status:** accepted, 2026-12-05; the live measurement is pending.
+
+**Decision:** At a VAD stop edge, `SpeechInput` skips `drain()` when `turn_text_only()` holds and its own state is listening: not muted, no muted name search pending, no barge-in candidate, no dictation. `turn_text_only` is `TurnController.final_carries_stop()`, true in `user_speaking` with no backchannel verdict pending. The pending sub-chunk stays in the stream and the batch final covers it. Every other state runs the drain as before.
+
+**Why:** the drain's streaming partial queues on the single `stt` thread ahead of the batch final, and the final waits behind it. Measured 2026-12-05: "Transcript started" to "Transcript read" 0.58 s median, against 0.06 to 0.17 s for a bare final. The target is the bare final's time at the pause. The backchannel verdict reads the partial's words, and the name gate, wake and barge decisions read the streamed text, so those states keep the drain.
