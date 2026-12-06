@@ -22,6 +22,7 @@ from loguru import logger
 
 from jarvis.bus import EventBus
 from jarvis.contracts import SdkRunRecorded
+from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError, SdkSession
@@ -694,3 +695,62 @@ async def test_the_result_reports_the_output_tokens_of_the_query():
         result = replace(RESULT, usage=reported)
         _, run = await session(StubClient(False, [TEXT, result])).text("hi")
         assert run.output_tokens == tokens
+
+
+ACKNOWLEDGED = replace(RESULT, num_turns=0, total_cost_usd=0.0, result="", duration_api_ms=0)
+INJECTED = [
+    {"type": "assistant", "message": {"role": "assistant", "content": []}},
+    {"type": "user", "message": {"role": "user", "content": []}},
+]
+
+
+class InjectionClient(StubClient):
+    """`StubClient` that acknowledges a `shouldQuery: false` line and answers the injected lines.
+
+    The owner line queues its echo and a zero-turn result, as the CLI does; the injected user
+    dict queues the turn's text and its result.
+    """
+
+    def __init__(self):
+        super().__init__(False, [])
+        self.written: list[dict] = []
+
+    async def query(self, prompt):
+        """Records each written dict and queues the CLI's answer to it."""
+        if isinstance(prompt, str):
+            self.prompts.append(prompt)
+            return
+        async for message in prompt:
+            self.written.append(message)
+            if message.get("shouldQuery") is False:
+                self.queue.put_nowait(UserMessage(content=message["message"]["content"]))
+                self.queue.put_nowait(ACKNOWLEDGED)
+            elif message["type"] == "user":
+                self.queue.put_nowait(TEXT)
+                self.queue.put_nowait(RESULT)
+
+
+async def test_an_injected_ask_sends_the_owner_line_without_a_turn_and_waits_for_its_result():
+    client = InjectionClient()
+    sink = FakeRunSink()
+    messages = [m async for m in session(client, sink).ask("Good morning.", INJECTED)]
+    assert client.written[0] == {
+        "type": "user",
+        "message": {"role": "user", "content": "Good morning."},
+        "parent_tool_use_id": None,
+        "shouldQuery": False,
+    }
+    assert client.written[1:] == [
+        {"type": "assistant", "message": {"model": "haiku", "role": "assistant", "content": []}},
+        INJECTED[1],
+    ]
+    assert [type(m) for m in messages] == [PromptEcho, AssistantText, RunResult]
+    assert messages[-1] == RUN_RESULT
+    assert [record.num_turns for record in sink.runs] == [0, 2]
+
+
+async def test_an_ask_without_injected_lines_sends_the_prompt_as_one_query():
+    client = StubClient(False, [TEXT, RESULT])
+    messages = [m async for m in session(client).ask("Hello.")]
+    assert client.prompts == ["Hello."]
+    assert messages[-1] == RUN_RESULT

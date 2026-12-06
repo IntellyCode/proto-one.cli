@@ -33,6 +33,11 @@ class AudioOutput:
         self.open = False
         self.started = False
         self.unplayed = 0.0
+        self.kept: list[str] = []
+
+    async def keep(self, text: str) -> None:
+        """Records `text` as kept."""
+        self.kept.append(text)
 
     def unplayed_s(self) -> float:
         """Returns the unplayed seconds the test sets."""
@@ -89,6 +94,12 @@ def rig(mode: TypedMode) -> tuple[SpeechRouter, AudioOutput, list[str], Recordin
     audio = AudioOutput()
     text = TextSpeechOutput(written.append, TTS, bus)
     return SpeechRouter(audio, text, mode), audio, written, bus
+
+
+async def test_a_clip_is_kept_in_the_speech_output_only():
+    out, audio, _, _ = rig(TypedMode())
+    await out.keep("On it.")
+    assert audio.kept == ["On it."]
 
 
 async def test_a_typed_turn_is_answered_in_text_and_the_engine_stays_silent():

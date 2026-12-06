@@ -46,6 +46,11 @@ async def until(condition: Callable[[], bool]) -> None:
         await asyncio.sleep(0.001)
 
 
+async def test_keep_keeps_no_clip():
+    output = TextSpeechOutput(lambda line: None, TTS, RecordingBus())
+    assert await output.keep("On it.") is None
+
+
 async def test_say_shows_each_clause_and_writes_the_reply_once():
     written: list[str] = []
     bus = RecordingBus()

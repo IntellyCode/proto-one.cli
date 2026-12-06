@@ -31,6 +31,10 @@ class SpeechRouter:
         output = self._text if self._mode.on else self._speech
         return await output.say(clauses, utterance_id)
 
+    async def keep(self, text: str) -> None:
+        """Keeps the clip of `text` in the speech output."""
+        await self._speech.keep(text)
+
     def stop(self) -> PlaybackCut | None:
         """Stops both outputs and returns the cut of the one that was playing, or None."""
         cuts = [self._speech.stop(), self._text.stop()]

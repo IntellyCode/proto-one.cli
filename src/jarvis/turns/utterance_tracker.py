@@ -40,7 +40,9 @@ class UtteranceTracker:
     The reply to the latest piece decides the pause. A speech sentence waiting in it or a tool
     call it reached commits the turn on the whole transcript, and the commit lets the held call
     run; a reply of `<|nothing|>` enters `user_thinking` and keeps the utterance open; the
-    silence reaching `silent_close_s` commits whatever stands. The commit passes the whole
+    silence reaching `silent_close_s` commits whatever stands. No commit happens before the
+    silence after the VAD stop reaches `commit_silence_s`; speech inside that window resumes the
+    pause. The commit passes the whole
     transcript and where the turn's words start. `drop` abandons the utterance and publishes
     `TurnWithdrawn`.
 
@@ -62,6 +64,7 @@ class UtteranceTracker:
         self._now = now
         self._start_silence_s = config.start_silence_s
         self._silent_close_s = config.silent_close_s
+        self._commit_silence_s = config.commit_silence_s
         self._machine = machine
         self._pause = pause
         self._commits = commits
@@ -240,6 +243,8 @@ class UtteranceTracker:
                     )
                     self._machine.enter("user_thinking", now)
                 return
+        if silence_s < self._commit_silence_s:
+            return
         logger.debug(
             "Pause commit: utt={} outcome={} waiting={} silence_s={:.2f} silent_close_s={}",
             self._final.utterance_id,

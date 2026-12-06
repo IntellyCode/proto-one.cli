@@ -1,0 +1,34 @@
+# The reflex's phrases, per class. `time` is morning (05:00-12:00), afternoon (12:00-18:00),
+# evening (18:00-05:00) or any; `{owner}` takes the owner's name.
+greeting:
+  - {text: "Good morning, {owner}.", language: en, time: morning}
+  - {text: "Good morning.", language: en, time: morning}
+  - {text: "Good afternoon, {owner}.", language: en, time: afternoon}
+  - {text: "Good afternoon.", language: en, time: afternoon}
+  - {text: "Good evening, {owner}.", language: en, time: evening}
+  - {text: "Good evening.", language: en, time: evening}
+presence:
+  - {text: "Here.", language: en, time: any}
+  - {text: "Yes, I'm here.", language: en, time: any}
+  - {text: "I'm listening.", language: en, time: any}
+task_ack:
+  - {text: "On it.", language: en, time: any}
+  - {text: "Checking.", language: en, time: any}
+  - {text: "Let me look.", language: en, time: any}
+understood:
+  - {text: "Understood.", language: en, time: any}
+  - {text: "Got it.", language: en, time: any}
+  - {text: "Noted.", language: en, time: any}
+thinking:
+  - {text: "Let me think.", language: en, time: any}
+  - {text: "Hmm, let me think.", language: en, time: any}
+  - {text: "Let me check.", language: en, time: any}
+thanks_received:
+  - {text: "You're welcome.", language: en, time: any}
+  - {text: "Any time.", language: en, time: any}
+  - {text: "Gladly.", language: en, time: any}
+goodbye:
+  - {text: "Goodbye.", language: en, time: any}
+good_night:
+  - {text: "Good night, {owner}.", language: en, time: any}
+silence: []

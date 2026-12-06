@@ -1,7 +1,7 @@
 import asyncio
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
@@ -62,9 +62,10 @@ class SpeechOutput:
     `PlaybackChanged` on `bus`; an utterance stays open to the player from `say()` until every
     clause has played. `SYSTEMS` names the startup system of each engine. The player buffers
     `tts.qwen_lead_ms` of a Qwen clause before it plays and after it runs dry, and starts and
-    resumes a Pocket clause on its first samples. `play_cue()` mixes a short sound into the same
-    stream without a lane, so `is_playing()` and the playback events ignore it; before `start()`
-    and after `close()` it plays nothing.
+    resumes a Pocket clause on its first samples. `keep()` renders a text once and stores its
+    samples; a group of that text plays them in place of an engine call. `play_cue()` mixes a
+    short sound into the same stream without a lane, so `is_playing()` and the playback events
+    ignore it; before `start()` and after `close()` it plays nothing.
     """
 
     def __init__(
@@ -96,6 +97,7 @@ class SpeechOutput:
         self._pending: dict[str, list[SpokenClause]] = {}
         self._after_break: dict[str, bool] = {}
         self._sounded: set[str] = set()
+        self._clips: dict[str, list[np.ndarray]] = {}
         self._player: AudioPlayer | None = None
         self._ready = asyncio.Event()
 
@@ -128,6 +130,17 @@ class SpeechOutput:
                 player, self._player = self._player, None
                 if player is not None:
                     player.close()
+
+    async def keep(self, text: str) -> None:
+        """Renders `text` on the tts thread and keeps the clip under that text.
+
+        A group whose text equals `text` plays the clip and makes no engine call.
+        """
+        await self._ready.wait()
+        text = text.strip()
+        self._clips[text] = await asyncio.get_running_loop().run_in_executor(
+            self._executor, self._render, text
+        )
 
     async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
         """Speaks the clauses on their lanes.
@@ -338,9 +351,9 @@ class SpeechOutput:
         audio = 0
         if pause:
             self._enqueue_silence(lane, np.zeros(round(pause * SAMPLE_RATE), np.float32), stop)
-        for samples in self._engine.synthesize(text, stop):
+        for samples in self._chunks(text, stop):
             audio += len(samples)
-            self._enqueue(lane, clause_id, np.clip(samples * self._gain, -1.0, 1.0), False, stop)
+            self._enqueue(lane, clause_id, samples, False, stop)
         self._enqueue(lane, clause_id, EMPTY, True, stop)
         synth_s = time.perf_counter() - started
         audio_s = audio / SAMPLE_RATE
@@ -352,6 +365,18 @@ class SpeechOutput:
             synth_s,
             synth_s / audio_s if audio else 0.0,
         )
+
+    def _chunks(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        """Returns the output samples of `text`: its kept clip, or the engine's audio."""
+        clip = self._clips.get(text)
+        return iter(clip) if clip is not None else self._voiced(text, stop)
+
+    def _voiced(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        for samples in self._engine.synthesize(text, stop):
+            yield np.clip(samples * self._gain, -1.0, 1.0)
+
+    def _render(self, text: str) -> list[np.ndarray]:
+        return list(self._voiced(text, threading.Event()))
 
     def _enqueue_silence(self, lane: Lane, samples: np.ndarray, stop: threading.Event) -> None:
         with self._lock:

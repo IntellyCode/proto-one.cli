@@ -419,6 +419,32 @@ async def test_zero_decibels_plays_the_engine_samples_unchanged(speech):
     assert np.array_equal(blocks[1][:-RAMP], SINE[:-RAMP])
 
 
+async def test_a_kept_clip_plays_without_an_engine_call(speech):
+    output, engine, stream = await speech(False)
+    await output.keep("Good morning.")
+    assert engine.texts == ["Good morning."]
+    blocks, result = await asyncio.wait_for(speak(output, stream, "Good morning."), 2.0)
+    assert engine.texts == ["Good morning."]
+    assert len(blocks) == 2
+    assert np.array_equal(blocks[0][RAMP:], SINE[RAMP:])
+    assert result.text_spoken == "Good morning."
+
+
+async def test_a_clause_without_a_kept_clip_synthesises(speech):
+    output, engine, stream = await speech(False)
+    await output.keep("Good morning.")
+    await asyncio.wait_for(speak(output, stream, "Good evening."), 2.0)
+    assert engine.texts == ["Good morning.", "Good evening."]
+
+
+async def test_a_kept_clip_carries_the_volume_it_was_rendered_at(speech):
+    config = TTS.model_copy(update={"pocket_volume_db": 12.0})
+    output, _, stream = await speech(False, config)
+    await output.keep("Here.")
+    blocks, _ = await asyncio.wait_for(speak(output, stream, "Here."), 2.0)
+    assert np.allclose(blocks[0][RAMP:-RAMP], (SINE * 10 ** (12 / 20))[RAMP:-RAMP])
+
+
 async def test_the_pocket_volume_scales_every_chunk(speech, monkeypatch):
     config = TTS.model_copy(update={"pocket_volume_db": 12.0})
     output, _, stream = await speech(False, config)

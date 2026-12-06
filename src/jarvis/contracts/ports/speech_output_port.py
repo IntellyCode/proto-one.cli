@@ -15,6 +15,13 @@ class SpeechOutputPort(Protocol):
         """Speaks the clauses on their lanes and returns what was spoken."""
         ...
 
+    async def keep(self, text: str) -> None:
+        """Renders `text` once and keeps its clip.
+
+        A clause whose text equals `text` plays the kept clip.
+        """
+        ...
+
     def stop(self) -> PlaybackCut | None:
         """Stops playback and returns where the utterance being spoken was cut.
 

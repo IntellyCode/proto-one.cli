@@ -129,6 +129,7 @@ EXPECTED = {
         "start_silence_s": 0.4,
         "transcript_lead_s": 0.15,
         "silent_close_s": 8.0,
+        "commit_silence_s": 1.0,
         "unit_sentences": 3,
         "queue_sentences": 6,
         "tick_ms": 100,
@@ -136,6 +137,7 @@ EXPECTED = {
         "backchannel_settle_ms": 500,
         "loop_stall_s": 5.0,
     },
+    "reflex": {"enabled": False, "threshold": 0.9},
     "responder": {
         "effort": "medium",
         "connection_line": [

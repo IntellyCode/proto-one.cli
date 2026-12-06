@@ -181,7 +181,7 @@ class Rig:
         )
         return end
 
-    async def commit(self, after_s: float = 0.7) -> float:
+    async def commit(self, after_s: float = 1.1) -> float:
         """Speaks the question and waits `after_s` of silence; returns the last word end."""
         end = await self.speak()
         await self.time.advance(after_s)
@@ -273,7 +273,7 @@ async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_rea
     assert rig.responder.calls == [user]
     assert assistant.text == REPLY
     assert assistant.injected_ids == []
-    assert assistant.latency_to_first_audio_ms == pytest.approx(430, abs=1)
+    assert assistant.latency_to_first_audio_ms == pytest.approx(1030, abs=1)
     (pause,) = closed_pauses.lines
     assert (pause["verdict"], pause["outcome"], pause["mode"]) == (
         "commit",
@@ -281,7 +281,7 @@ async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_rea
         "confident",
     )
     assert (pause["rule"], pause["turn"]) == ("start-1", user.turn_id)
-    assert 0.4 <= float(pause["gap_s"]) < 0.5
+    assert 1.0 <= float(pause["gap_s"]) < 1.1
 
 
 async def test_end_without_playback_in_the_window_is_stored_uncensored(make, closed_pauses):
@@ -437,7 +437,7 @@ async def test_half_duplex_mutes_while_playing_and_for_the_tail(make):
     end = await rig.commit()
     await rig.time.advance(0.1)
     assert rig.speech_in.muted == [True]
-    await rig.time.advance(end + 1.35 - rig.time.now())
+    await rig.time.advance(end + 1.95 - rig.time.now())
     assert rig.speech_out.is_playing()
     await rig.time.advance(0.15)
     assert not rig.speech_out.is_playing()

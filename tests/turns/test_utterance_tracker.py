@@ -155,7 +155,7 @@ async def test_the_pause_opens_after_the_start_silence_and_starts_the_reply_on_t
 
 async def test_a_ready_reply_commits_on_the_transcript_it_started_on():
     utterance, machine, pause, commits, responder, _ = await paused()
-    now = NOW + 1.5
+    now = NOW + 2.0
     await utterance.advance(now)
     assert commits.commits == []
     responder.started[-1][2].mark_ready("words")
@@ -165,10 +165,29 @@ async def test_a_ready_reply_commits_on_the_transcript_it_started_on():
     assert pause.answers == 0
 
 
+async def test_a_waiting_reply_commits_once_the_silence_reaches_the_commit_floor():
+    utterance, machine, pause, commits, responder, _ = await paused()
+    responder.started[-1][2].mark_ready("words")
+    await utterance.advance(NOW + 1.0 + TURNS.commit_silence_s - 0.5)
+    assert commits.commits == []
+    await utterance.advance(NOW + 1.0 + TURNS.commit_silence_s)
+    assert len(commits.commits) == 1
+
+
+async def test_speech_inside_the_commit_floor_resumes_the_pause_without_a_commit():
+    utterance, machine, pause, commits, responder, _ = await paused()
+    responder.started[-1][2].mark_ready("words")
+    await utterance.advance(NOW + 1.7)
+    await utterance.speech_started(NOW + 1.7, NOW + 1.7)
+    assert commits.commits == []
+    assert machine.state == "user_speaking"
+    assert pause.closed == [(NOW + 1.7, "resume", None, None, "user_resumed")]
+
+
 async def test_a_reply_that_reaches_a_tool_call_commits_the_turn():
     utterance, machine, pause, commits, responder, _ = await paused()
     responder.started[-1][2].mark_ready("tool")
-    await utterance.advance(NOW + 1.5)
+    await utterance.advance(NOW + 2.0)
     assert len(commits.commits) == 1
     assert machine.state != "user_thinking"
     assert pause.answers == 1

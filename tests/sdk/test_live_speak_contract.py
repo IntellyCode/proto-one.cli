@@ -30,7 +30,7 @@ PROMPT = (
 ASK = "Alex says: tell me about the sea, in one speak call."
 
 
-async def open_session(tmp_path: Path, model: str | None):
+async def open_session(tmp_path: Path, model: str | None, system: str = PROMPT):
     """Opens a scratch responder session with an in-process `speak` tool."""
     config = JarvisConfig.load(Path("config/jarvis.yaml"))
     calls: list[dict] = []
@@ -41,7 +41,7 @@ async def open_session(tmp_path: Path, model: str | None):
         return {"content": [{"type": "text", "text": f"queued as S{len(calls)}"}]}
 
     prompt = tmp_path / "prompt.md"
-    prompt.write_text(PROMPT)
+    prompt.write_text(system)
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     session_id = str(uuid.uuid4())

@@ -25,7 +25,7 @@ class TextSpeechOutput:
     played. A reply publishes `PlaybackChanged` with `typed` set, playing at its first clause
     and idle when `say()` ends, after the entry is written. Each clause carries the speech id of
     its `speak` call; a stop cuts the call of the last written clause, and the result lists the
-    calls written whole. `unplayed_s()` is 0.0: a clause appears whole.
+    calls written whole. `unplayed_s()` is 0.0: a clause appears whole, and `keep()` keeps no clip.
     """
 
     def __init__(self, write: Callable[[str], None], config: TtsConfig, bus: EventBus):
@@ -76,6 +76,9 @@ class TextSpeechOutput:
         ids = [i for i in speech if cut is None or i != cut.speech_id] if stop.is_set() else speech
         played = list(dict.fromkeys(i for i in ids if i is not None))
         return _result(utterance_id, joined_text(written), stop.is_set(), cut, played)
+
+    async def keep(self, text: str) -> None:
+        """Keeps nothing: a clause appears as written."""
 
     def stop(self) -> PlaybackCut | None:
         """Ends every reply in progress after its last written clause.

@@ -29,7 +29,8 @@ class AppLifecycle:
     cues, the terminal, the reload watch and the shutdown watch, registers the third startup
     round (Parakeet and the configured TTS engine in voice mode, the memory text embedder, which
     the address classifier shares, and the mind, then the input and the
-    microphone in voice mode), runs it, starts the loop watch and the background components, and
+    microphone in voice mode), runs it, starts the loop watch and the background components, with
+    the reflex's phrases rendering one by one into the speech output's clips beside them, and
     resumes a saved reload state, which ends with a status proposal whose
     `[Context]` line tells System 1 the reload succeeded. The status turn carries
     the turn that asked for the reload, within `RELOADED_EXPIRY_S`. Starting the mind registers
@@ -110,6 +111,10 @@ class AppLifecycle:
         logger.info("Garbage collector skips {} startup objects", gc.get_freeze_count())
         parts.loop_watch.start()
         parts.shutdown.register("loop_watch", parts.loop_watch.stop)
+        if parts.reflex is not None:
+            clips = asyncio.create_task(self._keep_clips(), name="reflex_clips")
+            parts.dropping.add(clips)
+            clips.add_done_callback(parts.dropping.discard)
         background = {
             "memory": parts.memory.run(),
             "loop_watch": parts.loop_watch.run(),
@@ -248,6 +253,17 @@ class AppLifecycle:
                 self._failed = self._failed or not self._saved
         finally:
             parts.brain.responder.delete_transcripts()
+
+    async def _keep_clips(self) -> None:
+        """Renders every opener phrase once through the speech output, one at a time."""
+        parts = self._parts
+        texts = parts.reflex.texts()
+        for text in texts:
+            try:
+                await parts.speech_out.keep(text)
+            except Exception:
+                logger.exception("Reflex clip failed: {!r}", text)
+        logger.debug("Reflex clips rendered: {}", len(texts))
 
     def _load_embedder(self) -> None:
         """Loads the embedder on its thread."""

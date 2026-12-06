@@ -5,7 +5,8 @@ class TurnsConfig(BaseModel):
     """Turn timing.
 
     System 1 starts its reply once the speaker has been silent `start_silence_s` after the VAD
-    stop; the transcript of the utterance starts `transcript_lead_s` after the stop. After a
+    stop; the transcript of the utterance starts `transcript_lead_s` after the stop. The turn
+    commits, and the reply starts to play, once the silence reaches `commit_silence_s`. After a
     reply of `<|nothing|>`, the utterance closes as a user turn with no reply when the silence
     reaches `silent_close_s`. A submission of the owner's words is a draft until the words since the
     anchor reach `unit_sentences` complete sentences; each pause sends the words at once and a
@@ -20,6 +21,7 @@ class TurnsConfig(BaseModel):
 
     start_silence_s: PositiveFloat
     silent_close_s: PositiveFloat
+    commit_silence_s: PositiveFloat
     unit_sentences: PositiveInt
     queue_sentences: PositiveInt
     tick_ms: int

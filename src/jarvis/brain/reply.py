@@ -60,7 +60,7 @@ class Reply:
     dropped before its query reached the session, `finished` its run's end, `settled` that its
     units were released or superseded, `closed` that its exchange ended, `carried_riders` that
     its opening query carried riders, and `listened` that it began as a listening reply. `played`
-    marks that its audio started playing.
+    marks that its audio started playing, and `opened` that its query carries a reflex opener.
 
     `sent` is the text of the reply's latest query as the session received it, `anchor` the
     session's transcript point when that query started, `said_ids` the assistant turn ids whose
@@ -117,6 +117,7 @@ class Reply:
         self.prefix = ""
         self.since = Heard(runs=[])
         self.played = False
+        self.opened = False
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None
 

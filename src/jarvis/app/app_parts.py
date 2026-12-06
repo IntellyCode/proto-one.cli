@@ -23,6 +23,7 @@ from jarvis.memory.embedder import Embedder
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
+from jarvis.reflex import Reflex
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.sessions import Sessions
@@ -73,6 +74,7 @@ class AppParts:
     listening: Listening | None
     transcription: Transcription | None
     brain: Brain
+    reflex: Reflex | None
     typed: TypedMode
     tts: SpeechOutput | None
     cues: Cues | None

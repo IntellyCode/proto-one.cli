@@ -88,15 +88,19 @@ class FakeSdkSession:
         self._error: Exception | None = None
         self.prompts: list[str] = []
         self.appended: list[str] = []
+        self.injected: list[list[dict] | None] = []
         self.interrupts = 0
         self.closed = False
         self._interrupted = asyncio.Event()
         self.point: tuple[str, str] | None = None
         self.tasks: set[str] = set()
 
-    async def ask(self, prompt: str) -> AsyncIterator[SdkMessage]:
-        """Records `prompt` and yields the next scripted message list."""
+    async def ask(
+        self, prompt: str, injected: list[dict] | None = None
+    ) -> AsyncIterator[SdkMessage]:
+        """Records `prompt` and its `injected` lines and yields the next scripted message list."""
         self.prompts.append(prompt)
+        self.injected.append(injected)
         self._interrupted.clear()
         for message in self._asks.popleft():
             if isinstance(message, Fail):

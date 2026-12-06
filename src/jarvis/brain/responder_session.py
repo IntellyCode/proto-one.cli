@@ -226,8 +226,15 @@ class ResponderSession:
         """Returns whether a tool call of the current query is between its start and outcome."""
         return self._tools_running > 0
 
-    async def stream(self, text: str, context: TurnContext) -> AsyncIterator[AnswerUnit]:
-        """Sends `text` with `context` as its per-turn context; yields the answer sentences."""
+    async def stream(
+        self, text: str, context: TurnContext, opener: str | None = None
+    ) -> AsyncIterator[AnswerUnit]:
+        """Sends `text` with `context` as its per-turn context; yields the answer sentences.
+
+        With an `opener`, the session holds a `speak` call of that text, answered `queued`, ahead
+        of the model's turn: the opener's sentences come first, and the model starts after the
+        call's result.
+        """
         self._pending = context.text
         self._cut = False
         self._tools_running = 0
@@ -241,8 +248,18 @@ class ResponderSession:
         first_thinking = True
         stepping = True
         received = False
+        injected = None
+        injected_id = ""
+        if opener is not None:
+            injected_id = f"toolu_{uuid.uuid4().hex[:24]}"
+            line = self._ledger.inject(injected_id, opener)
+            injected = injected_call(injected_id, opener, line.id)
+            for unit in self._speak_units(line, SpeakCall(line).repeat(opener)):
+                yield unit
         try:
-            async for message in self._session.ask(text):
+            async for message in self._session.ask(text, injected):
+                if _echoes(message, injected_id):
+                    continue
                 if first_event:
                     first_event = False
                     logger.debug(
@@ -428,3 +445,41 @@ class ResponderSession:
 
     async def _context(self) -> str:
         return self._pending
+
+
+def injected_call(call_id: str, text: str, speech_id: str) -> list[dict[str, Any]]:
+    """Returns the transcript lines of a `speak` call of `text` and its `queued` result."""
+    return [
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {"type": "tool_use", "id": call_id, "name": SPEAK_TOOL, "input": {"text": text}}
+                ],
+            },
+            "parent_tool_use_id": None,
+        },
+        {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": call_id,
+                        "content": f"queued as {speech_id}",
+                    }
+                ],
+            },
+            "parent_tool_use_id": None,
+        },
+    ]
+
+
+def _echoes(message: object, call_id: str) -> bool:
+    """Returns whether `message` is the CLI's echo of the injected call `call_id`."""
+    match message:
+        case ToolCall(id=found) | ToolOutcome(tool_use_id=found):
+            return bool(call_id) and found == call_id
+    return False

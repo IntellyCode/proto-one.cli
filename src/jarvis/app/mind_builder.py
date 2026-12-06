@@ -1,4 +1,6 @@
 import asyncio
+import random
+import time
 
 from jarvis.agents import Agents
 from jarvis.agents.agent_tools import AgentTools
@@ -21,8 +23,11 @@ from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.text_typer import TextTyper
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
-from jarvis.personality.preset import default_preferences_path
+from jarvis.personality.preset import default_preferences_path, reflex_path
 from jarvis.personality.standing_sections import StandingSections
+from jarvis.reflex import Reflex
+from jarvis.reflex.reflex_head import WEIGHTS, ReflexHead
+from jarvis.reflex.reflex_phrases import ReflexPhrases
 from jarvis.sessions import Sessions
 from jarvis.sessions.session_tools import SessionTools
 from jarvis.turns.riders import Riders
@@ -32,7 +37,8 @@ class MindBuilder:
     """Builds the mind of a run: the brain with every tool System 1 holds.
 
     It sets `Agents` over the brain's write roots, the intentions, the reload trigger, the
-    shutdown trigger, the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
+    shutdown trigger, the `Reflex` when `reflex.enabled` (the head over the shipped weights and
+    the preset's phrases), the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
     gate (or the `TextListening` port under `ui.typed_as_spoken`) and, when `ui.global_keys`
     binds `transcribe`, transcription with its badge (over the Mac part's typer, or one of its
     own), the riders, and the brain, whose tools are the Mac tools,
@@ -142,6 +148,19 @@ class MindBuilder:
             config.claude.tool_timeout_s,
         )
         parts.agents.load()
+        parts.reflex = (
+            Reflex(
+                parts.embedder,
+                ReflexHead(WEIGHTS),
+                ReflexPhrases(reflex_path(config.paths.config_dir, config.personality.preset)),
+                parts.owner,
+                lambda: parts.time_sense.local(time.time()),
+                config.reflex.threshold,
+                random.Random(),
+            )
+            if config.reflex.enabled
+            else None
+        )
         parts.brain = Brain(
             config,
             parts.gateway,
@@ -183,6 +202,7 @@ class MindBuilder:
             plugins=parts.skills.plugins(),
             judged=parts.mac.tools.judged()
             | (frozenset() if parts.sessions is None else SessionTools.JUDGED),
+            reflex=parts.reflex,
         )
         parts.skills.log_loaded()
         if parts.resume is not None:

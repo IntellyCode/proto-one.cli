@@ -179,3 +179,35 @@ def test_reset_keeps_the_ids_rising_and_the_lines_still_queued():
     ledger.played(["S3"])
     assert [line.id for line in ledger.between(3)] == ["S4"]
     assert ledger.between(0)[0].status == "played"
+
+
+def test_an_injected_line_is_queued_with_its_text_and_no_handler_receives_it():
+    ledger = SpeechLedger()
+    line = ledger.inject("toolu-opener", "On it.")
+    assert (line.id, line.status, line.text, line.tool_use_id) == (
+        "S1",
+        "queued",
+        "On it.",
+        "toolu-opener",
+    )
+    assert ledger.text("S1") == "On it."
+    assert ledger.mark() == 1
+    assert [injected.id for injected in ledger.between(0)] == ["S1"]
+
+
+async def test_a_handler_call_with_the_text_of_an_injected_line_waits_for_its_own_line():
+    ledger = SpeechLedger()
+    ledger.inject("toolu-opener", "On it.")
+    answer = asyncio.ensure_future(ledger.answer({"text": "On it."}))
+    await asyncio.sleep(0)
+    assert not answer.done()
+    own = ledger.open("toolu-own", True)
+    ledger.complete("toolu-own", {"text": "On it."})
+    assert (await answer).id == own.id == "S2"
+
+
+def test_an_injected_line_survives_the_end_of_its_query():
+    ledger = SpeechLedger()
+    ledger.inject("toolu-opener", "Here.")
+    ledger.abandon()
+    assert ledger.text("S1") == "Here."

@@ -35,6 +35,7 @@ from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.voice import Voice
 
 if TYPE_CHECKING:
+    from jarvis.reflex import Reflex
     from jarvis.turns.riders import Riders
 
 
@@ -58,7 +59,8 @@ class Brain:
     in under `claude.permissions: auto`. `plugins` are the plugin roots System 1 and its subagents
     load their skills from. `reflector` keeps the owner's memory file, skills and threads; it runs
     at `close`, at each handover, and at `start` to catch up turns a cut-short run left. `held`
-    gives the session prompt the clock intentions Jarvis holds.
+    gives the session prompt the clock intentions Jarvis holds. `reflex` gives the responder its
+    opener for each listening reply.
     """
 
     def __init__(
@@ -81,6 +83,7 @@ class Brain:
         write_roots: list[Path] | None = None,
         plugins: list[Path] | None = None,
         judged: frozenset[str] = frozenset(),
+        reflex: "Reflex | None" = None,
     ):
         run_dir = config.paths.data_dir / "run"
         prompts = PromptLibrary(
@@ -175,6 +178,7 @@ class Brain:
             chrome=chrome,
             write_roots=write_roots,
             learn=self.reflector.start,
+            reflex=reflex,
         )
         self._seed = config.memory_file.enabled
         self._restored = False

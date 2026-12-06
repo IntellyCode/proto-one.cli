@@ -70,6 +70,7 @@ from jarvis.signals.reply_reader import NOTHING
 from jarvis.signals.signal_renderer import SignalRenderer
 
 if TYPE_CHECKING:
+    from jarvis.reflex import Reflex
     from jarvis.turns.riders import Rider, Riders
     from jarvis.turns.speaker_runs import SpeakerRuns
 
@@ -159,6 +160,11 @@ class Responder:
     session's transcript stays until a query starts on a session whose `point` names its own id,
     so a second rewind finds its anchor in the transcript the first rewind resumed from.
 
+    With a `reflex`, each listening reply's query opens with the reflex's opener for the owner's
+    words since the anchor: a `speak` call the session holds ahead of System 1's turn, whose line
+    plays first when the turn commits and leaves with the draft when the draft rewinds. Once an
+    opener's audio plays, the reflex stays off until that reply ends or is interrupted.
+
     `inject()` sends signal lines that carry no speech: a finished Claude Code session, an
     agent's report or question, a status line or an intention. `streamed(injection)` reads
     whether the query of `inject(injection)` reached the session, and `held()` opens the next
@@ -231,8 +237,11 @@ class Responder:
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
         learn: Callable[[], object] | None = None,
+        reflex: "Reflex | None" = None,
     ):
         self._learn = learn
+        self._reflex = reflex
+        self._opener_played = False
         self._speakers = speakers
         self._riders = riders
         self._unit = turns.unit_sentences
@@ -523,6 +532,17 @@ class Responder:
         self._start_sender()
         return piece.future
 
+    def _opener(self, generation: Reply) -> str | None:
+        """Returns the reflex opener for the words `generation` carries, or None.
+
+        The reflex runs while no opener has played in the reply that is under way.
+        """
+        if self._reflex is None or self._opener_played:
+            return None
+        found = self._reflex.opener(words(generation.since))
+        generation.opened = found is not None
+        return None if found is None else found.text
+
     def _joins(self, generation: Reply | None) -> bool:
         """Returns whether a piece queues for `generation` and joins its reply.
 
@@ -727,6 +747,7 @@ class Responder:
             generation.consuming = False
             generation.forget_yield()
             if ended:
+                self._opener_played = False
                 self._say_released(generation)
             if ended or generation.state == "live":
                 generation.settled = True
@@ -803,6 +824,7 @@ class Responder:
         `cut` where playback stopped; the speech lines are marked by it.
         """
         self._stopped(cut)
+        self._opener_played = False
         running = self._running
         if running is not None:
             running.cut = True
@@ -964,6 +986,7 @@ class Responder:
                 if event.playing and event.utterance_id is not None:
                     if self._generation is not None:
                         self._generation.played = True
+                        self._opener_played = self._opener_played or self._generation.opened
                     self._hand_over_floor()
                 continue
             generation = self._generation
@@ -1059,6 +1082,7 @@ class Responder:
                 at = len(self._handover.lines)
                 self._handover.lines.extend(speech)
                 riders = generation.riders
+                opener = self._opener(generation)
                 query = (
                     [generation.prefix, *carried, *speech]
                     if generation.prefix
@@ -1071,6 +1095,7 @@ class Responder:
                     generation.utterance_id or "listening",
                     generation,
                     record=False,
+                    opener=opener,
                 )
                 first = True
                 async for item in stream:
@@ -1317,12 +1342,14 @@ class Responder:
         reply: Reply,
         record: bool = True,
         heard: bool = True,
+        opener: str | None = None,
     ) -> AsyncIterator[AnswerUnit]:
         """Streams the query `text` of `reply`.
 
         With `record` true the run adds its `[Said aloud]` line to the reply's exchange and ends
         the exchange; a run with `record` false leaves those to its consumer. With `heard` true
-        the query carries the owner's words and the notices of the speech lines.
+        the query carries the owner's words and the notices of the speech lines. An `opener`
+        goes to the session as the first line of the reply.
         """
         exchange = reply.exchange
         self._running = reply
@@ -1330,7 +1357,9 @@ class Responder:
         reply.generating = True
         self._signal()
         try:
-            async for unit in self._query(session, text, context, ref, reply, record, heard):
+            async for unit in self._query(
+                session, text, context, ref, reply, record, heard, opener
+            ):
                 yield unit
         finally:
             reply.generating = False
@@ -1350,6 +1379,7 @@ class Responder:
         reply: Reply,
         record: bool,
         heard: bool,
+        opener: str | None = None,
     ) -> AsyncIterator[AnswerUnit]:
         text = self._framed(text, heard)
         reply.sent, reply.anchor = text, session.point
@@ -1369,7 +1399,7 @@ class Responder:
         reply.cut = False
         before = session.result
         try:
-            async for unit in session.stream(text, context):
+            async for unit in session.stream(text, context, opener):
                 chunks.append(unit.text)
                 yield unit
         finally:

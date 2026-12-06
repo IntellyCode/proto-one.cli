@@ -17,6 +17,7 @@ from jarvis.config.memory_config import MemoryConfig
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.config.personality_config import PersonalityConfig
+from jarvis.config.reflex_config import ReflexConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sessions_config import SessionsConfig
 from jarvis.config.skills_config import SkillsConfig
@@ -39,6 +40,7 @@ class JarvisConfig(BaseModel):
     tts: TtsConfig
     speech: SpeechConfig
     turns: TurnsConfig
+    reflex: ReflexConfig
     responder: ResponderConfig
     automation: AutomationConfig
     memory: MemoryConfig

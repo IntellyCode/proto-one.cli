@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from jarvis.personality.preset import Preset, default_preferences_path, preset_path
+from jarvis.personality.preset import Preset, default_preferences_path, preset_path, reflex_path
 
 JARVIS = Path(__file__).parents[2] / "config" / "presets" / "jarvis.md"
 
@@ -23,3 +23,7 @@ def test_the_essay_is_the_body_below_the_title(tmp_path):
 def test_the_paths_of_a_preset_sit_side_by_side(tmp_path):
     assert preset_path(tmp_path, "ada") == tmp_path / "presets" / "ada.md"
     assert default_preferences_path(tmp_path, "ada") == tmp_path / "presets" / "ada.preferences.md"
+
+
+def test_the_reflex_phrases_sit_beside_the_preset(tmp_path):
+    assert reflex_path(tmp_path, "ada") == tmp_path / "presets" / "ada.reflex.yaml"

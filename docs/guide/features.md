@@ -31,6 +31,16 @@ reach three sentences; that submission stays. Sentences after it wait while his 
 unit of three joins a tool that runs, his first text cuts the reply and the waiting sentences go in
 as one piece, and they also go when his reply ends or the waiting sentences reach six. Abbreviations such as "e.g." and "Dr." and numbers such as "3.5" end no sentence.
 
+Your turn commits after `turns.commit_silence_s` (one second) of silence; his reply starts to play
+then, and speech inside that second takes it back. With `reflex.enabled`, a small model on your
+Mac reads your words at the first pause and picks a short first line when one fits: a greeting for
+the time of day ("Good morning, Denis."), "Here." when you call him, "On it." after a request,
+"Understood." after an instruction, "Let me think." after a hard question, "You're welcome." after
+thanks, "Goodbye." and "Good night, Denis." when you leave. The line plays from a clip rendered at
+startup, and he continues behind it without saying it again. Words that need his own answer, and
+a thought you have not finished, get no first line. The phrases live in
+`config/presets/jarvis.reflex.yaml`.
+
 While he is muted, his name wakes him when the sentence around it speaks to him ("Jarvis, what
 time is it?", "Thanks, Jarvis.") and leaves him muted when it mentions him ("I told Jarvis
 yesterday", "Hey Max, have you seen what Jarvis is doing?"). A small model on your Mac judges the

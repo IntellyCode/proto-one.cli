@@ -27,6 +27,7 @@ from jarvis.contracts import (
     HeardRun,
     Injection,
     MindActivity,
+    Opener,
     PlaybackChanged,
     PlaybackCut,
     SessionHandedOver,
@@ -2034,3 +2035,85 @@ async def test_the_ledger_numbers_on_in_the_session_a_handover_opens(rolling, ga
     assert statuses(responder) == [("S1", "queued")]
     await collect_mind(responder.mind(user_turn("T-2", "And then?")))
     assert statuses(responder) == [("S1", "queued"), ("S2", "queued")]
+
+
+class FakeReflex:
+    """Reflex stand-in that records the words it judges and returns scripted openers."""
+
+    def __init__(self, *openers: str | None):
+        self.openers = list(openers)
+        self.words: list[str] = []
+
+    def opener(self, text: str) -> Opener | None:
+        """Records `text` and returns the next scripted opener."""
+        self.words.append(text)
+        line = self.openers.pop(0) if self.openers else None
+        return None if line is None else Opener(text=line, label="task_ack", probability=0.99)
+
+
+async def test_a_listening_reply_queues_the_opener_first_and_the_models_lines_follow(
+    responder, gateway
+):
+    responder._reflex = FakeReflex("On it.")
+    gateway.script("responder", reply("Let me look."))
+    await responder.start()
+    started = await listen(responder, "Check my calendar")
+    await until(lambda: started.finished)
+    chunks = await collect_mind(
+        responder.mind(user_turn("T-1", "Check my calendar", "U-1"), speech_end_ts=10.05)
+    )
+    assert chunks == ["On it.", "Let me look."]
+    assert responder._reflex.words == ["Check my calendar"]
+    [injected] = gateway.sessions[0].injected
+    assert injected is not None
+    assert responder._ledger.text("S1") == "On it."
+
+
+async def test_a_reply_without_a_reflex_queues_no_opener(responder, gateway):
+    gateway.script("responder", reply("Fine."))
+    await responder.start()
+    started = await listen(responder)
+    await until(lambda: started.finished)
+    assert gateway.sessions[0].injected == [None]
+
+
+async def test_a_rewound_draft_drops_its_opener_line_and_the_regrown_draft_asks_again(
+    responder, gateway, bus
+):
+    responder._reflex = FakeReflex("On it.", "Understood.")
+    started = await unheard(
+        responder, gateway, [[*reply("Fine. ")]], [NOTHING_REPLY, reply("Next.")]
+    )
+    assert responder._ledger.text("S1") == "On it."
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    assert started is not again
+    assert [line.id for line in responder._ledger.between(0)] == ["S3"]
+    assert responder._reflex.words == ["How are", "How are you"]
+    assert responder._ledger.text("S3") == "Understood."
+
+
+async def test_the_reflex_stays_off_once_an_opener_played_until_that_reply_ends(
+    responder, gateway, bus
+):
+    responder._reflex = FakeReflex("On it.", "Noted.", "Gladly.")
+    gateway.script("responder", reply("Fine."), reply("Next."), reply("Done."))
+    await responder.start()
+    first = await listen(responder, "Check this")
+    await until(lambda: first.finished)
+    played(bus)
+    await until(lambda: responder._opener_played)
+    second = responder.listen(heard_run("and that"), "U-1", 12.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    assert (await second) is not first
+    assert responder._reflex.words == ["Check this"]
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "Check this and that", "U-1"), speech_end_ts=12.05)
+    ) == ["Next."]
+    assert not responder._opener_played
+    third = responder.listen(heard_run("Thank you", 20.0, 21.0), "U-2", 21.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 3)
+    assert (await third) is not first
+    assert responder._reflex.words == ["Check this", "Thank you"]

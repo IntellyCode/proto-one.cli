@@ -147,8 +147,16 @@ class SdkSession:
         self.point: tuple[str, str] | None = None
         self.tasks: set[str] = set()
 
-    async def ask(self, prompt: str) -> AsyncIterator[SdkMessage]:
+    async def ask(
+        self, prompt: str, injected: list[dict[str, Any]] | None = None
+    ) -> AsyncIterator[SdkMessage]:
         """Sends `prompt` and yields its messages.
+
+        With `injected`, the prompt goes as a user message the CLI appends to the transcript
+        without starting a turn (`shouldQuery` false); once the CLI acknowledges it with a
+        zero-turn `ResultMessage`, which is metered and yielded as nothing, the `injected` message
+        dicts go to the CLI in order, each assistant message naming the session's model, and the
+        turn runs on the transcript they complete.
 
         Text arrives as `TextDelta`s when partial messages are on and as `AssistantText`s
         otherwise. With partial messages on, a thinking block's start arrives as
@@ -169,7 +177,17 @@ class SdkSession:
             logger.debug(
                 "Query sent: role={} job={} prompt_chars={}", self._role, self._job_id, len(prompt)
             )
-            await self._client.query(prompt)
+            if injected is None:
+                await self._client.query(prompt)
+            else:
+                await self._client.query(_lines([_owner_line(prompt)]))
+                while (message := await self._receive(query)) is not None:
+                    if isinstance(message, ResultMessage):
+                        break
+                    async for item in self._translated(message):
+                        yield item
+                self._in_flight = True
+                await self._client.query(_lines(_modelled(injected, self._client.options.model)))
             while (message := await self._receive(query)) is not None:
                 if isinstance(message, ResultMessage):
                     failed = message.is_error and message.subtype == "success"
@@ -552,6 +570,31 @@ def _echo_text(message: Message) -> str | None:
     if content and not any(isinstance(block, ToolResultBlock) for block in content):
         return "\n".join(block.text for block in content if isinstance(block, TextBlock))
     return None
+
+
+def _owner_line(prompt: str) -> dict[str, Any]:
+    """Returns the user message dict that joins the transcript without starting a turn."""
+    return {
+        "type": "user",
+        "message": {"role": "user", "content": prompt},
+        "parent_tool_use_id": None,
+        "shouldQuery": False,
+    }
+
+
+def _modelled(messages: list[dict[str, Any]], model: str | None) -> list[dict[str, Any]]:
+    """Returns `messages` with each assistant message naming `model`, as the CLI's own do."""
+    return [
+        {**message, "message": {"model": model, **message["message"]}}
+        if message["type"] == "assistant"
+        else message
+        for message in messages
+    ]
+
+
+async def _lines(messages: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+    for message in messages:
+        yield message
 
 
 async def _message(blocks: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:

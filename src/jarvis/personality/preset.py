@@ -13,6 +13,11 @@ def default_preferences_path(config_dir: Path, preset: str) -> Path:
     return config_dir / "presets" / f"{preset}.preferences.md"
 
 
+def reflex_path(config_dir: Path, preset: str) -> Path:
+    """Returns the reflex phrases `<preset>.reflex.yaml` beside the preset."""
+    return config_dir / "presets" / f"{preset}.reflex.yaml"
+
+
 class Preset:
     """A character preset under `config/presets/`: front matter, then the character essay.
 

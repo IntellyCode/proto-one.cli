@@ -9,7 +9,9 @@ class SpeechLedger:
 
     `open()` takes the next id `S<n>` for a call the stream announced, `queued` when the room was
     quiet and `held` otherwise, and `complete()` sets the line's text from the call's whole input,
-    a `repeat` taking the text of the line it names. `answer()` serves the handler of the call:
+    a `repeat` taking the text of the line it names. `inject()` opens a `queued` line with its
+    text for a call the session holds without the model's making it. `answer()` serves the
+    handler of the call:
     it receives the first completed, unanswered line whose text (or `repeat` id) equals the
     call's, and waits for the stream to complete one while none matches. `mark()` returns the
     number of lines opened so far, and `between()` returns the lines opened between two marks,
@@ -34,6 +36,15 @@ class SpeechLedger:
             id=f"S{self._count}", tool_use_id=tool_use_id, status="queued" if quiet else "held"
         )
         self._lines.append(line)
+        return line
+
+    def inject(self, tool_use_id: str, text: str) -> SpeechLine:
+        """Opens a `queued` line of the call `tool_use_id` with `text`, outside every handler.
+
+        The call is one the session holds without the model having made it: no handler answers it.
+        """
+        line = self.open(tool_use_id, True)
+        line.text = text
         return line
 
     def complete(self, tool_use_id: str, args: dict[str, Any]) -> SpeechLine:

@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 
 import pytest
 from loguru import logger
@@ -535,3 +536,70 @@ async def test_plain_text_beside_nothing_yields_the_bare_token_alone(
     session = await opened(gateway, tools, config, tmp_path)
     units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
     assert units == [AnswerUnit(text="<|nothing|>")]
+
+
+async def test_an_opener_streams_first_and_the_models_sentences_follow(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [*speak("Let me look. "), RESULT])
+    ledger = SpeechLedger()
+    session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
+    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT, opener="On it.")]
+    assert units == [
+        AnswerUnit(text="On it.\n\n", speech_id="S1"),
+        AnswerUnit(text="Let me look.\n\n", speech_id="S2"),
+    ]
+    assert ledger.text("S1") == "On it."
+
+
+async def test_an_opener_goes_to_the_session_as_a_queued_speak_call_and_its_result(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [*speak("Fine. "), RESULT])
+    session = await opened(gateway, tools, config, tmp_path)
+    [unit async for unit in session.stream("Go.", EMPTY_CONTEXT, opener="Here.")]
+    [injected] = gateway.sessions[0].injected
+    call, result = injected
+    [use] = call["message"]["content"]
+    [answer] = result["message"]["content"]
+    assert (call["type"], use["type"], use["name"], use["input"]) == (
+        "assistant",
+        "tool_use",
+        SPEAK_TOOL,
+        {"text": "Here."},
+    )
+    assert use["id"].startswith("toolu_")
+    assert (result["type"], answer["type"], answer["tool_use_id"], answer["content"]) == (
+        "user",
+        "tool_result",
+        use["id"],
+        "queued as S1",
+    )
+
+
+async def test_the_cli_echo_of_the_injected_call_yields_nothing(
+    gateway, tools, config, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("jarvis.brain.responder_session.uuid.uuid4", lambda: uuid.UUID(int=7))
+    call_id = "toolu_" + uuid.UUID(int=7).hex[:24]
+    gateway.script(
+        "responder",
+        [
+            ToolCall(name=SPEAK_TOOL, input={"text": "Here."}, id=call_id),
+            ToolOutcome(tool_use_id=call_id, text="queued as S1", is_error=False),
+            *speak("Fine. "),
+            RESULT,
+        ],
+    )
+    ledger = SpeechLedger()
+    session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
+    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT, opener="Here.")]
+    assert [unit.text for unit in units] == ["Here.\n\n", "Fine.\n\n"]
+    assert [line.id for line in ledger.between(0)] == ["S1", "S2"]
+
+
+async def test_a_stream_without_an_opener_injects_nothing(gateway, tools, config, tmp_path):
+    gateway.script("responder", [*speak("Fine. "), RESULT])
+    session = await opened(gateway, tools, config, tmp_path)
+    [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
+    assert gateway.sessions[0].injected == [None]

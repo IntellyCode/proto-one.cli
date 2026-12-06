@@ -329,6 +329,9 @@ class FakeSpeechOutput:
         """Returns 0.0: the fake plays each clause at once."""
         return 0.0
 
+    async def keep(self, text: str) -> None:
+        """Keeps nothing."""
+
 
 class EchoVoice:
     """Voice that speaks each answer unit as its own text and tags it `understatement`."""

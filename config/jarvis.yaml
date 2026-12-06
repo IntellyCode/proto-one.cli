@@ -151,6 +151,9 @@ turns:
   # System 1 starts its reply once the speaker has been silent this long.
   start_silence_s: 0.4
   transcript_lead_s: 0.15
+  # The turn commits, and the reply starts to play, once the silence after your last word
+  # reaches this length. Speech inside it rewinds the reply.
+  commit_silence_s: 1.0
   # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
   silent_close_s: 8.0
   # Your words are a draft until they reach unit_sentences sentences since the anchor; each
@@ -164,6 +167,14 @@ turns:
   backchannel_settle_ms: 500
   # A loop stall longer than this writes every thread's stack to logs/stalls.log.
   loop_stall_s: 5.0
+
+reflex:
+  # A short content-free opener ("Good morning, Denis.", "On it.") chosen from your words at the
+  # first pause; it plays first when the turn commits. false switches the reflex off.
+  enabled: false
+  # The opener fires when its class reaches this probability; 0.9 keeps false openers on
+  # held-out silence near 5% (tools/train_reflex.py).
+  threshold: 0.9
 
 responder:
   effort: medium
