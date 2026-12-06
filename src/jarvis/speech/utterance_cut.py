@@ -3,6 +3,7 @@ import re
 from jarvis.contracts import PlaybackCut
 from jarvis.contracts.records.playback_cut import words_heard
 from jarvis.speech.clause_state import ClauseState
+from jarvis.speech.joined_text import joined_text
 
 WORD = re.compile(r"\S+")
 
@@ -28,7 +29,8 @@ def utterance_cut(
 
     Args:
         utterance_id: The utterance the clauses belong to.
-        texts: The texts of its clauses, in spoken order.
+        texts: The texts of its clauses, in spoken order, each ending in the written whitespace
+            that follows it, so a paragraph break closes its clause.
         states: The player's state of each clause, in the order of `texts`.
         fed: Whether the utterance's feed has ended.
         chars_per_s: Characters of spoken text per second of audio for the engine in use.
@@ -44,9 +46,9 @@ def utterance_cut(
         return PlaybackCut(
             utterance_id=utterance_id,
             clause_index=len(texts) - 1,
-            clause_text=texts[-1],
+            clause_text=texts[-1].strip(),
             fraction_played=states[-1].fraction,
-            spoken_prefix=" ".join(texts),
+            spoken_prefix=joined_text(texts),
             played_ids=list(dict.fromkeys(i for i in speech_ids if i is not None)),
         )
     state = states[index]
@@ -62,12 +64,12 @@ def utterance_cut(
     return PlaybackCut(
         utterance_id=utterance_id,
         clause_index=index,
-        clause_text=text,
+        clause_text=text.strip(),
         fraction_played=state.fraction,
-        spoken_prefix=" ".join([*whole, *heard]),
+        spoken_prefix=joined_text([*whole, *heard]),
         unsealed=not state.sealed,
         speech_id=speech_id,
-        speech_prefix="" if speech_id is None else " ".join([*own, *heard]),
+        speech_prefix="" if speech_id is None else joined_text([*own, *heard]),
     )
 
 

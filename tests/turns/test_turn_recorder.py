@@ -12,8 +12,12 @@ from jarvis.contracts import (
     SpokenResult,
     TurnRecorded,
 )
+from jarvis.speech.clause_state import ClauseState
+from jarvis.speech.joined_text import joined_text
+from jarvis.speech.utterance_cut import utterance_cut
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.turn_recorder import TurnRecorder
+from jarvis.turns.turn_recorder import CUT_MARK, TurnRecorder
+from jarvis.ui.transcript_printer import TranscriptPrinter
 from tests.turns.fakes import (
     FakeConversationStore,
     FakeTurnLog,
@@ -23,6 +27,8 @@ from tests.turns.fakes import (
     words,
 )
 
+DONE = ClauseState(1.0, True, True)
+PRINTER = TranscriptPrinter()
 TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
 REPLY_FIELDS = {"bridge_source": "none", "bridge_text": None, "task_id": None}
 
@@ -287,3 +293,39 @@ async def test_a_reply_of_two_results_marks_the_cut_inside_its_text():
     await turns.reply([first, second], now, None, None, **REPLY_FIELDS)
     (record,) = log.records
     assert record.text == "The paper is from… Actually, it is from 2019."
+
+
+LABELS = ["one two.\n\n", "three four.\n\n", "five six seven eight."]
+LIVE = [(label, float(index), 1.0) for index, label in enumerate(LABELS)]
+
+
+async def test_an_interrupted_reply_records_the_paragraphs_of_its_live_entry():
+    turns, log, _, time = recorder("voice")
+    now = time.now()
+    states = [DONE, DONE, ClauseState(0.5, True, False)]
+    cut = utterance_cut("U-1", LABELS, states, False, 15.5, [None] * 3)
+    assert cut is not None
+    await turns.reply(
+        [spoken(cut.spoken_prefix, now, now + 3.0, cut)], now, None, None, **REPLY_FIELDS
+    )
+    (record,) = log.records
+    assert record.text == "one two.\n\nthree four.\n\nfive six" + CUT_MARK
+    assert record.text.startswith(PRINTER.revealed(LIVE, 2.5, 15.5))
+    assert PRINTER.revealed(LIVE, 2.5, 15.5) == "one two.\n\nthree four.\n\nfive six"
+
+
+async def test_the_live_entry_is_a_prefix_of_the_recorded_text_whole_or_interrupted():
+    for stopped_at in (None, 2.5):
+        turns, log, _, time = recorder("voice")
+        now = time.now()
+        if stopped_at is None:
+            result = spoken(joined_text(LABELS), now, now + 3.0)
+        else:
+            states = [DONE, DONE, ClauseState(0.5, True, False)]
+            cut = utterance_cut("U-1", LABELS, states, False, 15.5, [None] * 3)
+            result = spoken(cut.spoken_prefix, now, now + 3.0, cut)
+        await turns.reply([result], now, None, None, **REPLY_FIELDS)
+        text = log.records[-1].text.removesuffix(CUT_MARK)
+        for at in (0.3, 0.8, 1.0, 1.5, 2.0, 2.5, stopped_at or 3.0):
+            started = [clause for clause in LIVE if clause[1] <= at]
+            assert text.startswith(PRINTER.revealed(started, at, 15.5))

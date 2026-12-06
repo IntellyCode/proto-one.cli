@@ -18,6 +18,7 @@ from jarvis.contracts import (
 from jarvis.ids import new_id
 from jarvis.memory.person_store import OWNER
 from jarvis.memory.turn_log import TurnLog
+from jarvis.speech.joined_text import joined_text
 from jarvis.turns.conversation_clock import ConversationClock
 
 CUT_MARK = "…"
@@ -212,7 +213,7 @@ class TurnRecorder:
         the cut fell and reads `was_interrupted` false. Each spoken result that playback cut ends
         in `CUT_MARK` inside the turn's text, so the text shows where speech stopped.
         """
-        text = " ".join(_marked(r) for r in results if r.text_spoken)
+        text = joined_text([_marked(r) for r in results if r.text_spoken])
         if not text and not failed:
             return None
         stopped = failed or any(r.was_stopped for r in results)

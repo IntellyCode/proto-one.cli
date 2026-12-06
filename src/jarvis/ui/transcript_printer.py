@@ -1,6 +1,7 @@
 import math
 
 from jarvis.contracts import Correction, Event, TurnRecord, TurnRecorded
+from jarvis.speech.joined_text import joined_text
 
 PARTIAL_PREFIX = "  ... "
 USER_LABEL = "You"
@@ -53,7 +54,7 @@ class TranscriptPrinter:
         are unknown takes `len(text) / chars_per_s`. A paragraph break that ends a clause's text
         shows once all its words show.
         """
-        shown = ""
+        shown = []
         for text, started, seconds in reply:
             words = text.split()
             span = len(text.strip()) / chars_per_s if seconds is None else seconds
@@ -61,12 +62,10 @@ class TranscriptPrinter:
                 words = words[: math.ceil(len(words) * min(1.0, (now - started) / span))]
             if not words:
                 continue
-            if shown and not shown[-1].isspace():
-                shown += " "
-            shown += " ".join(words)
+            shown.append(" ".join(words))
             if len(words) == len(text.split()):
-                shown += text[len(text.rstrip()) :]
-        return shown.rstrip()
+                shown[-1] += text[len(text.rstrip()) :]
+        return joined_text(shown)
 
     def partial_rows(
         self, segments: list[tuple[str, str]], width: int, rows: int = ROWS

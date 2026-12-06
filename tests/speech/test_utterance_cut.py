@@ -123,3 +123,14 @@ def test_a_stop_between_two_calls_names_the_finished_lines_as_played():
     assert cut is not None
     assert (cut.speech_id, cut.speech_prefix) == (None, "")
     assert cut.played_ids == ["S1", "S2"]
+
+
+def test_a_paragraph_break_ending_a_clause_stays_in_the_spoken_prefix():
+    texts = ["One two.\n\n", "Three four.\n\n", "Five six seven eight."]
+    cut = utterance_cut("U-1", texts, [DONE, DONE, ClauseState(0.5, True, False)], False, POCKET)
+    assert cut is not None
+    assert cut.clause_text == "Five six seven eight."
+    assert cut.spoken_prefix == "One two.\n\nThree four.\n\nFive six"
+    cut = utterance_cut("U-1", texts, [DONE, DONE, UNPLAYED], True, POCKET)
+    assert cut is not None
+    assert cut.spoken_prefix == "One two.\n\nThree four."

@@ -183,9 +183,10 @@ class SpeechOutput:
             played = [states.get(clause_id, UNPLAYED) for clause_id in ids]
             self._finished.update(c for c, state in zip(ids, played, strict=True) if state.finished)
             feed = self._feeds.get(utterance_id)
+            labels = [_label(t, w) for t, w in zip(texts, self._written[utterance_id], strict=True)]
             cut = utterance_cut(
                 utterance_id,
-                texts,
+                labels,
                 played,
                 (feed is None or feed.done()) and not self._pending.get(utterance_id),
                 self._chars_per_s,
@@ -282,7 +283,7 @@ class SpeechOutput:
         texts.append(text)
         self._written[utterance_id].append(written)
         self._speech_ids[utterance_id].append(speech_id)
-        self._player.label(clause_id, text + written[len(written.rstrip()) :])
+        self._player.label(clause_id, _label(text, written))
         return clause_id
 
     async def _feed(
@@ -449,9 +450,12 @@ def _written(clause: SpokenClause) -> str:
     return clause.written or clause.text.strip()
 
 
+def _label(text: str, written: str) -> str:
+    return text + written[len(written.rstrip()) :]
+
+
 def _group_written(parts: list[str]) -> str:
-    text = joined_text(parts)
-    return text + parts[-1][len(parts[-1].rstrip()) :]
+    return _label(joined_text(parts), parts[-1])
 
 
 def _paragraph_break(written: str) -> bool:
