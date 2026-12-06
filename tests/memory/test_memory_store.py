@@ -10,7 +10,6 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import ProposalResolved
 from jarvis.memory import MemoryStore
 from tests.contracts.samples import SPEECH_PROPOSAL
-from tests.fakes.fake_embedder import FakeEmbedder
 
 
 @pytest.fixture
@@ -18,7 +17,7 @@ async def store(config: JarvisConfig, tmp_path: Path):
     config = config.model_copy(
         update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}
     )
-    store = MemoryStore(config, EventBus(asyncio.get_running_loop()), FakeEmbedder())
+    store = MemoryStore(config, EventBus(asyncio.get_running_loop()))
     await store.open()
     await store.conversations.open("C-1", 1_000.0)
     await store.conversations.close("C-1", 1_100.0, 4)
@@ -33,7 +32,7 @@ async def test_open_migrates_into_the_backups_directory_of_the_data_dir(
     data.mkdir()
     shutil.copy(version_1_database, data / "jarvis.db")
     config = config.model_copy(update={"paths": config.paths.model_copy(update={"data_dir": data})})
-    store = MemoryStore(config, EventBus(asyncio.get_running_loop()), FakeEmbedder())
+    store = MemoryStore(config, EventBus(asyncio.get_running_loop()))
     await store.open()
     await store.close()
     assert [entry.name.startswith("jarvis-v1-") for entry in (data / "backups").iterdir()] == [True]
@@ -54,7 +53,7 @@ async def test_run_persists_proposal_resolutions(config: JarvisConfig, tmp_path:
         update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}
     )
     bus = EventBus(asyncio.get_running_loop())
-    store = MemoryStore(config, bus, FakeEmbedder())
+    store = MemoryStore(config, bus)
     await store.open()
     await store.proposals.record(SPEECH_PROPOSAL, "accepted")
     runner = asyncio.create_task(store.run())

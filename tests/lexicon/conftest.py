@@ -10,7 +10,6 @@ from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.lexicon.ordinary_words import VOCABULARY, OrdinaryWords
 from jarvis.memory import MemoryStore
 from tests.db_template import preopened
-from tests.fakes.fake_embedder import FakeEmbedder
 
 ROOT = Path(__file__).parents[2]
 PIECES = ["<unk>", "▁the", "▁um", "▁uh", "▁Um", "▁zorblax", "quuxen"]
@@ -77,7 +76,7 @@ async def store(
     migrated_database: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    store = MemoryStore(config, bus, FakeEmbedder())
+    store = MemoryStore(config, bus)
     with preopened(migrated_database, config.paths.data_dir / "jarvis.db", monkeypatch):
         await store.open()
     yield store

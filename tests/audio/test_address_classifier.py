@@ -50,7 +50,7 @@ def test_the_features_mark_the_punctuation_around_the_placeholder(text, found):
     assert features(text).tolist() == found
 
 
-def test_the_shipped_weights_fit_the_nomic_embedding_and_the_features():
+def test_the_shipped_weights_fit_the_gemma_embedding_and_the_features():
     weights = np.load(WEIGHTS)
     assert weights["coef"].shape == (768 + 6,)
     assert np.isfinite(weights["coef"]).all()

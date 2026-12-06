@@ -4,7 +4,6 @@ from jarvis.contracts import ConversationRecord
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
 from jarvis.memory.turn_log import TurnLog
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
 
 
@@ -24,10 +23,10 @@ async def test_pending_lists_ended_unmarked_conversations_oldest_first(database:
 
 
 async def test_close_orphans_ends_open_conversations_at_their_last_turn(
-    database: Database, embedder: FakeEmbedder
+    database: Database,
 ):
     store = ConversationStore(database)
-    turns = TurnLog(database, embedder)
+    turns = TurnLog(database)
     await store.open("C-closed", 100.0)
     await store.open("C-turns", 1_000.0)
     await store.open("C-empty", 2_000.0)

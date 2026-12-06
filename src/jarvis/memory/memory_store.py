@@ -3,7 +3,6 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import ProposalResolved
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
-from jarvis.memory.embedder import Embedder
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.lexicon_store import LexiconStore
@@ -22,13 +21,12 @@ class MemoryStore:
     `ProposalResolved` events of the bus.
     """
 
-    def __init__(self, config: JarvisConfig, bus: EventBus, embedder: Embedder) -> None:
+    def __init__(self, config: JarvisConfig, bus: EventBus) -> None:
         self._path = config.paths.data_dir / "jarvis.db"
         self._config_dir = config.paths.config_dir
         self._bus = bus
         self.database = Database()
-        self.embedder = embedder
-        self.turns = TurnLog(self.database, embedder)
+        self.turns = TurnLog(self.database)
         self.pauses = PauseLog(self.database)
         self.persons = PersonStore(self.database)
         self.kv = KvStore(self.database)

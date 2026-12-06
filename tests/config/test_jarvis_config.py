@@ -206,7 +206,7 @@ EXPECTED = {
         "library_timeout_s": 60.0,
         "poll_s": 0.25,
     },
-    "memory": {"embed_model": "nomic-ai/nomic-embed-text-v1.5"},
+    "memory": {"embed_model": "mlx-community/embeddinggemma-300m-bf16"},
     "memory_file": {
         "enabled": True,
         "shutdown_timeout_s": 300,

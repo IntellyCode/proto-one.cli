@@ -260,7 +260,8 @@ automation:
   poll_s: 0.25
 
 memory:
-  embed_model: nomic-ai/nomic-embed-text-v1.5
+  # Hugging Face repo of the text embedding model; loads on MLX from the pinned snapshot.
+  embed_model: mlx-community/embeddinggemma-300m-bf16
 
 memory_file:
   # data/memory/MEMORY.md, read whole into every System 1 session prompt. The reflector runs at

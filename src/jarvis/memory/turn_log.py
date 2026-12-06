@@ -2,13 +2,11 @@ import bisect
 import json
 import sqlite3
 
-import numpy as np
 from loguru import logger
 
 from jarvis.contracts import Channel, Speaker, TurnRecord
 from jarvis.ids import new_id
 from jarvis.memory.database import Database
-from jarvis.memory.embedder import Embedder
 from jarvis.memory.kept_turns import kept_turns
 from jarvis.memory.read_back import verify
 
@@ -55,7 +53,7 @@ EVENT_COLUMNS = (
 )
 
 class TurnLog:
-    """The `turns` table, with each turn indexed in `turn_vec` and `turn_fts`.
+    """The `turns` table, with each turn indexed in `turn_fts`.
 
     A turn's lexicon corrections live in `lexicon_events` and its humour attempts in
     `humour_attempts`; every read returns them on the `TurnRecord`. A user turn carries the
@@ -72,9 +70,8 @@ class TurnLog:
     open; `on_record` reads the database.
     """
 
-    def __init__(self, database: Database, embedder: Embedder) -> None:
+    def __init__(self, database: Database) -> None:
         self._database = database
-        self._embedder = embedder
         self._cached: tuple[str, list[TurnRecord]] | None = None
         self._off_record_in: str | None = None
 
@@ -96,13 +93,12 @@ class TurnLog:
         The conversation held in memory gains the turn as its row reads back.
 
         Raises:
-            LostWriteError: The stored turn, its embedding, a correction or a humour attempt
+            LostWriteError: The stored turn, a correction or a humour attempt
                 differs from its row on read-back.
         """
         if self.off_record_in(record.conversation_id):
             record = record.model_copy(update={"off_record": True})
-        vector = (await self._embedder.documents([record.text]))[0]
-        stored = await self._database.run(lambda connection: _insert(connection, record, vector))
+        stored = await self._database.run(lambda connection: _insert(connection, record))
         logger.debug(
             "Turn appended: turn={} conv={} chars={}",
             stored.turn_id,
@@ -253,7 +249,7 @@ class TurnLog:
         return await self._database.run(lambda connection: _turns(connection, where, parameters))
 
 
-def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarray) -> TurnRecord:
+def _insert(connection: sqlite3.Connection, record: TurnRecord) -> TurnRecord:
     turn = {
         **record.model_dump(include=set(TURN_COLUMNS)),
         "injected_ids": json.dumps(record.injected_ids),
@@ -267,11 +263,6 @@ def _insert(connection: sqlite3.Connection, record: TurnRecord, vector: np.ndarr
     connection.execute(
         "INSERT INTO turn_fts (rowid, text) VALUES (?, ?)", (cursor.lastrowid, record.text)
     )
-    indexed = {"turn_id": record.turn_id, "embedding": vector.tobytes()}
-    connection.execute(
-        "INSERT INTO turn_vec (turn_id, embedding) VALUES (:turn_id, :embedding)", indexed
-    )
-    verify(connection, "turn_vec", ("turn_id",), [indexed])
     events = [
         {
             **correction.model_dump(include=set(EVENT_COLUMNS)),

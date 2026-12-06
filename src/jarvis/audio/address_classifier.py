@@ -3,10 +3,10 @@ from pathlib import Path
 import numpy as np
 from loguru import logger
 
-from jarvis.memory.embedder import Embedder
+from jarvis.memory.embedder import CLASSIFICATION, Embedder
 
 PLACEHOLDER = "[NAME]"
-PREFIX = "classification: "
+PREFIX = CLASSIFICATION
 SENTENCE_MARKS = ".!?"
 WEIGHTS = Path(__file__).with_suffix(".npz")
 WORDS_BEFORE = 12
@@ -60,7 +60,7 @@ class AddressClassifier:
 
     The sentence arrives with every spoken form of the assistant's name replaced by
     `PLACEHOLDER`, so one model serves any name. `probability(text)` cuts `text` to its
-    `window`, embeds `PREFIX` and the window through the nomic `Embedder` on the calling thread,
+    `window`, embeds `PREFIX` and the window through the `Embedder` on the calling thread,
     appends the window's `features` and applies the logistic head stored at `path` (`coef` and
     `intercept`, written by tools/train_address_classifier.py; `WEIGHTS` ships in the
     repository); `addressed(text)` compares it with `threshold`.

@@ -9,7 +9,6 @@ from jarvis.memory.person_store import PersonStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.time_sense import TimeSense
 from tests.db_template import preopened
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 
 
@@ -32,7 +31,7 @@ async def database(
 
 @pytest.fixture
 def turns(database: Database) -> TurnLog:
-    return TurnLog(database, FakeEmbedder())
+    return TurnLog(database)
 
 
 @pytest.fixture

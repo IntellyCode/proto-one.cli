@@ -1,8 +1,8 @@
 """Trains the address classifier that wakes a muted Jarvis and judges typed lines.
 
 The classifier reads a sentence whose assistant name is replaced by `PLACEHOLDER` and returns
-the probability that the sentence speaks to the assistant. It is a logistic regression (C=16,
-balanced classes) on the nomic-embed-text vector (`classification: ` prefix) of the sentence's
+the probability that the sentence speaks to the assistant. It is a logistic regression (C=64,
+balanced classes) on the EmbeddingGemma vector (`CLASSIFICATION` prefix) of the sentence's
 `window` joined with the six punctuation indicators of `features`, trained on the generated
 sentences of tools/address_sentences.py and the owner's labelled sentences in
 data/name_classifier/real.json (fields `text` with the name already replaced, `label`, `group`,
@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REAL = ROOT / "data" / "name_classifier" / "real.json"
 FOLDS = 5
 SHUFFLES = (3, 4, 5)
-C = 16.0
+C = 64.0
 THRESHOLD = 0.5
 
 

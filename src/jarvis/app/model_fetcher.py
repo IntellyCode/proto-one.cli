@@ -5,7 +5,7 @@ from loguru import logger
 
 from jarvis.audio.speech_input import PARAKEET_DIR
 from jarvis.config import JarvisConfig
-from jarvis.memory.embedder import EMBED_MODEL, EMBED_SNAPSHOT, Embedder
+from jarvis.memory.embedder import EMBED_MODEL, EMBED_REVISION, EMBED_SNAPSHOT
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 
 DEFAULT_MODELS = ["parakeet", "embedder", "pocket-tts"]
@@ -29,7 +29,7 @@ class ModelFetcher:
     """Downloads the local model weights by name.
 
     `parakeet` lands in `models_dir/parakeet-tdt-0.6b-v3/` through `snapshot_download`; `embedder`
-    fills the fastembed cache under `models_dir`; `pocket-tts` loads the Pocket TTS model and
+    fills the Hugging Face cache under `models_dir`; `pocket-tts` loads the Pocket TTS model and
     voice, which fills the Hugging Face cache; `qwen` downloads the Qwen3-TTS snapshot of the
     size `tts.qwen_size` names into the Hugging Face cache under `models_dir`, at the path
     `tts.qwen_model` names. `DEFAULT_MODELS` is the set the default config uses; `qwen` is
@@ -94,7 +94,7 @@ class ModelFetcher:
                         local_dir=models_dir / PARAKEET_DIR,
                     )
                 case "embedder":
-                    Embedder(self._config.memory.embed_model, models_dir).load()
+                    snapshot_download(EMBED_MODEL, revision=EMBED_REVISION, cache_dir=models_dir)
                 case "pocket-tts":
                     PocketTtsEngine(
                         self._config.tts.voice, self._config.tts.frames_after_eos

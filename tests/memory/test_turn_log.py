@@ -10,13 +10,12 @@ from jarvis.memory.database import Database
 from jarvis.memory.lexicon_store import LexiconStore
 from jarvis.memory.turn_log import TurnLog
 from tests.contracts.samples import LEXICON_TERM, TURN_RECORD_V2
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
 
 
 @pytest.fixture
-def log(database: Database, embedder: FakeEmbedder, conversations) -> TurnLog:
-    return TurnLog(database, embedder)
+def log(database: Database, conversations) -> TurnLog:
+    return TurnLog(database)
 
 
 @pytest.fixture
@@ -24,7 +23,7 @@ async def store(config: JarvisConfig, tmp_path: Path):
     config = config.model_copy(
         update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}
     )
-    store = MemoryStore(config, EventBus(asyncio.get_running_loop()), FakeEmbedder())
+    store = MemoryStore(config, EventBus(asyncio.get_running_loop()))
     await store.open()
     await store.conversations.open("C-1", 1_000.0)
     yield store
@@ -41,10 +40,9 @@ async def test_append_round_trips_and_indexes(log: TurnLog, database: Database):
             "SELECT t.turn_id FROM turn_fts JOIN turns t ON t.rowid = turn_fts.rowid "
             "WHERE turn_fts MATCH 'munich'"
         ).fetchall()
-        vec = connection.execute("SELECT turn_id FROM turn_vec").fetchall()
-        return [row[0] for row in fts], [row[0] for row in vec]
+        return [row[0] for row in fts]
 
-    assert await database.run(indexes) == (["T-1"], ["T-1"])
+    assert await database.run(indexes) == ["T-1"]
 
 
 async def test_recent_returns_last_n_oldest_first(log: TurnLog):
@@ -169,7 +167,7 @@ async def test_answered_since_returns_assistant_turns_with_ids_after_the_mark(lo
 
 
 async def test_a_cached_read_equals_a_fresh_read_on_every_field(
-    log: TurnLog, database: Database, embedder: FakeEmbedder
+    log: TurnLog, database: Database
 ):
     await LexiconStore(database).upsert_term(LEXICON_TERM)
     cid = TURN_RECORD_V2.conversation_id
@@ -188,7 +186,7 @@ async def test_a_cached_read_equals_a_fresh_read_on_every_field(
             }
         )
     )
-    assert await log.conversation(cid) == await TurnLog(database, embedder).conversation(cid)
+    assert await log.conversation(cid) == await TurnLog(database).conversation(cid)
 
 
 async def test_an_off_record_span_marks_every_turn_appended_to_its_conversation(log: TurnLog):

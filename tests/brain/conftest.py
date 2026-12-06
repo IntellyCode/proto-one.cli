@@ -16,7 +16,6 @@ from jarvis.personality.preset import preset_path
 from jarvis.personality.prompt_library import PromptLibrary
 from tests.db_template import preopened
 from tests.fakes import FakeClaudeGateway
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 
 REPO_CONFIG = Path(__file__).parents[2] / "config"
@@ -57,7 +56,7 @@ async def memory(
     migrated_database: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    store = MemoryStore(config, bus, FakeEmbedder())
+    store = MemoryStore(config, bus)
     with preopened(migrated_database, config.paths.data_dir / "jarvis.db", monkeypatch):
         await store.open()
     yield store

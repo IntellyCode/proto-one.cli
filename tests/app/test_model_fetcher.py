@@ -23,8 +23,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
         calls.append(("snapshot_download", repo_id, kwargs))
 
     monkeypatch.setattr(model_fetcher, "snapshot_download", snapshot_download)
-    for name in ("Embedder", "PocketTtsEngine"):
-        monkeypatch.setattr(model_fetcher, name, type(name, (Recorder,), {}))
+    monkeypatch.setattr(model_fetcher, "PocketTtsEngine", type("PocketTtsEngine", (Recorder,), {}))
     return calls
 
 
@@ -40,8 +39,11 @@ def test_fetches_every_model_into_models_dir(config: JarvisConfig, calls: list[t
                 "local_dir": models / "parakeet-tdt-0.6b-v3",
             },
         ),
-        ("Embedder", "nomic-ai/nomic-embed-text-v1.5", models),
-        ("load",),
+        (
+            "snapshot_download",
+            "mlx-community/embeddinggemma-300m-bf16",
+            {"revision": model_fetcher.EMBED_REVISION, "cache_dir": models},
+        ),
         ("PocketTtsEngine", "stuart_bell", 2),
         ("load",),
         (
@@ -75,8 +77,11 @@ def test_qwen_size_large_fetches_the_larger_snapshot(base_config: JarvisConfig, 
 def test_fetches_only_the_named_models(config: JarvisConfig, calls: list[tuple]):
     ModelFetcher(config).fetch(["embedder"])
     assert calls == [
-        ("Embedder", "nomic-ai/nomic-embed-text-v1.5", config.paths.models_dir),
-        ("load",),
+        (
+            "snapshot_download",
+            "mlx-community/embeddinggemma-300m-bf16",
+            {"revision": model_fetcher.EMBED_REVISION, "cache_dir": config.paths.models_dir},
+        ),
     ]
 
 
