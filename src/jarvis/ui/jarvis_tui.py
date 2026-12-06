@@ -585,7 +585,9 @@ class JarvisTui(App[None]):
         _, core = self._agent_of(event.name, event.args, "")
         name = event.name if core is None else f"{event.name} · Core {core}"
         label = ""
-        if not self._current:
+        if self._reply is not None:
+            self._current = True
+        elif not self._current:
             label = JARVIS
             self._current = True
             self._pending = True

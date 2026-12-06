@@ -482,6 +482,29 @@ async def test_the_first_clause_adds_a_jarvis_entry_that_each_clause_extends():
         assert app.transcript.printed == ["You: Hi.", "Jarvis: Hello there. How are you?"]
 
 
+async def test_speech_before_a_tool_call_keeps_its_jarvis_label_and_the_tool_row_follows_it():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(spoken("user", "Open my calendar.", "t0"))
+        bus.publish(MindActivity(ts=TS, generating=True, tool=False))
+        bus.publish(clause("U-9", 0, "Checking."))
+        await settle(pilot)
+        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        await settle(pilot)
+        await pilot.pause(0.3)
+        assert app.transcript.printed == [
+            "You: Open my calendar.",
+            "Jarvis: Checking.",
+            "▸ note({})",
+        ]
+        bus.publish(spoken("assistant", "Checking. Opened.", "t1"))
+        await settle(pilot)
+        assert app.transcript.printed == [
+            "You: Open my calendar.",
+            "Jarvis: Checking. Opened.",
+            "▸ note({})",
+        ]
+
+
 async def test_the_recorded_assistant_turn_replaces_the_entry_in_place():
     async with running(first="transcript") as (bus, app, pilot, _):
         bus.publish(spoken("user", "Hi.", "t0"))
