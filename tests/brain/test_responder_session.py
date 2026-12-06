@@ -12,6 +12,7 @@ from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
 from jarvis.contracts import AnswerUnit
 from jarvis.sdk.run_result import RunResult
+from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
@@ -21,7 +22,7 @@ from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_room import FakeRoom
-from tests.fakes.fake_sdk_session import Hold
+from tests.fakes.fake_sdk_session import Fail, Hold
 from tests.fakes.speak_call import repeat, speak
 
 RESULT = RunResult(
@@ -603,3 +604,15 @@ async def test_a_stream_without_an_opener_injects_nothing(gateway, tools, config
     session = await opened(gateway, tools, config, tmp_path)
     [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
     assert gateway.sessions[0].injected == [None]
+
+
+async def test_a_query_that_fails_before_the_cli_accepts_it_yields_no_opener_unit(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [Fail(ConnectionTroubleError("connection dropped"))])
+    session = await opened(gateway, tools, config, tmp_path)
+    units: list[AnswerUnit] = []
+    with pytest.raises(ConnectionTroubleError):
+        async for unit in session.stream("Go.", EMPTY_CONTEXT, opener="On it."):
+            units.append(unit)
+    assert units == []

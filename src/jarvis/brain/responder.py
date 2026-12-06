@@ -535,11 +535,15 @@ class Responder:
     def _opener(self, generation: Reply) -> str | None:
         """Returns the reflex opener for the words `generation` carries, or None.
 
-        The reflex runs while no opener has played in the reply that is under way.
+        The reflex runs on spoken words while no opener has played in the reply that is under way.
         """
-        if self._reflex is None or self._opener_played:
+        if (
+            self._reflex is None
+            or self._opener_played
+            or any(run.typed for run in generation.since.runs)
+        ):
             return None
-        found = self._reflex.opener(words(generation.since))
+        found = self._reflex.opener(words(generation.since), generation.utterance_id or "")
         generation.opened = found is not None
         return None if found is None else found.text
 

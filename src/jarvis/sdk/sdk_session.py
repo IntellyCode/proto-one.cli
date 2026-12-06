@@ -140,6 +140,7 @@ class SdkSession:
         self._paused = False
         self._cut = False
         self._owed: list[str] = []
+        self._injected_ids: set[str] = set()
         self._replay = "replay-user-messages" in client.options.extra_args
         self._started_ts = 0.0
         self._total_usd = 0.0
@@ -156,7 +157,8 @@ class SdkSession:
         without starting a turn (`shouldQuery` false); once the CLI acknowledges it with a
         zero-turn `ResultMessage`, which is metered and yielded as nothing, the `injected` message
         dicts go to the CLI in order, each assistant message naming the session's model, and the
-        turn runs on the transcript they complete.
+        turn runs on the transcript they complete. An `interrupt()` that arrives before the
+        acknowledgement ends the `ask()` with no injected line written and no turn started.
 
         Text arrives as `TextDelta`s when partial messages are on and as `AssistantText`s
         otherwise. With partial messages on, a thinking block's start arrives as
@@ -173,6 +175,7 @@ class SdkSession:
             self._in_flight = True
             self._cut = False
             self._owed = []
+            self._injected_ids = _tool_use_ids(injected or [])
             failed = False
             logger.debug(
                 "Query sent: role={} job={} prompt_chars={}", self._role, self._job_id, len(prompt)
@@ -184,8 +187,8 @@ class SdkSession:
                 while (message := await self._receive(query)) is not None:
                     if isinstance(message, ResultMessage):
                         break
-                    async for item in self._translated(message):
-                        yield item
+                if self._cut:
+                    return
                 self._in_flight = True
                 await self._client.query(_lines(_modelled(injected, self._client.options.model)))
             while (message := await self._receive(query)) is not None:
@@ -461,7 +464,9 @@ class SdkSession:
     def _observe(self, message: Message | None):
         """Keeps `point` and `tasks` up to date with `message`."""
         match message:
-            case AssistantMessage(parent_tool_use_id=None, session_id=str(), uuid=str()):
+            case AssistantMessage(
+                parent_tool_use_id=None, session_id=str(), uuid=str()
+            ) if not self._echoes_injected(message):
                 self.point = (message.session_id, message.uuid)
             case TaskStartedMessage():
                 self.tasks.add(message.task_id)
@@ -471,6 +476,13 @@ class SdkSession:
                 message.status or message.patch.get("status")
             ) in TERMINAL_TASK_STATUSES:
                 self.tasks.discard(message.task_id)
+
+    def _echoes_injected(self, message: AssistantMessage) -> bool:
+        """Returns whether `message` carries a tool call of the lines `ask()` injected."""
+        return any(
+            isinstance(block, ToolUseBlock) and block.id in self._injected_ids
+            for block in message.content
+        )
 
     async def _meter(self, message: ResultMessage):
         total = message.total_cost_usd
@@ -579,6 +591,17 @@ def _owner_line(prompt: str) -> dict[str, Any]:
         "message": {"role": "user", "content": prompt},
         "parent_tool_use_id": None,
         "shouldQuery": False,
+    }
+
+
+def _tool_use_ids(messages: list[dict[str, Any]]) -> set[str]:
+    """Returns the ids of the tool calls in the assistant messages of `messages`."""
+    return {
+        block["id"]
+        for message in messages
+        if message["type"] == "assistant"
+        for block in message["message"]["content"]
+        if block.get("type") == "tool_use"
     }
 
 

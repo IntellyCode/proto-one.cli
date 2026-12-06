@@ -744,7 +744,7 @@ async def test_an_injected_ask_sends_the_owner_line_without_a_turn_and_waits_for
         {"type": "assistant", "message": {"model": "haiku", "role": "assistant", "content": []}},
         INJECTED[1],
     ]
-    assert [type(m) for m in messages] == [PromptEcho, AssistantText, RunResult]
+    assert [type(m) for m in messages] == [AssistantText, RunResult]
     assert messages[-1] == RUN_RESULT
     assert [record.num_turns for record in sink.runs] == [0, 2]
 
@@ -754,3 +754,91 @@ async def test_an_ask_without_injected_lines_sends_the_prompt_as_one_query():
     messages = [m async for m in session(client).ask("Hello.")]
     assert client.prompts == ["Hello."]
     assert messages[-1] == RUN_RESULT
+
+
+class SlowAckClient(InjectionClient):
+    """`InjectionClient` that holds the acknowledgement of the owner line until `ack` is set."""
+
+    def __init__(self):
+        super().__init__()
+        self.ack = asyncio.Event()
+
+    async def query(self, prompt):
+        """Records each written dict; the owner line's acknowledgement waits for `ack`."""
+        if isinstance(prompt, str):
+            self.prompts.append(prompt)
+            return
+        async for message in prompt:
+            self.written.append(message)
+            if message.get("shouldQuery") is False:
+                asyncio.get_running_loop().create_task(self._acknowledge(message))
+            elif message["type"] == "user":
+                self.queue.put_nowait(TEXT)
+                self.queue.put_nowait(RESULT)
+
+    async def _acknowledge(self, message: dict):
+        await self.ack.wait()
+        self.queue.put_nowait(UserMessage(content=message["message"]["content"]))
+        self.queue.put_nowait(ACKNOWLEDGED)
+
+
+async def test_an_interrupt_before_the_acknowledgement_writes_no_injected_line_and_starts_no_turn():
+    client = SlowAckClient()
+    sdk_session = session(client)
+    messages: list = []
+
+    async def consume():
+        messages.extend([m async for m in sdk_session.ask("Good morning.", INJECTED)])
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0.01)
+    stop = asyncio.create_task(sdk_session.interrupt())
+    await asyncio.sleep(0.01)
+    client.ack.set()
+    await asyncio.wait_for(stop, 2)
+    await asyncio.wait_for(task, 2)
+    assert client.interrupts == 1
+    assert [message.get("shouldQuery") for message in client.written] == [False]
+    assert messages == []
+
+
+class EchoingClient(InjectionClient):
+    """`InjectionClient` that echoes the injected assistant call ahead of the turn's text."""
+
+    async def query(self, prompt):
+        """Records each written dict; the injected call comes back as an assistant message."""
+        if isinstance(prompt, str):
+            await super().query(prompt)
+            return
+        async for message in prompt:
+            if message["type"] == "assistant":
+                block = message["message"]["content"][0]
+                self.queue.put_nowait(
+                    AssistantMessage(
+                        content=[ToolUseBlock(id=block["id"], name=block["name"], input={})],
+                        model="claude-haiku-5-5",
+                        session_id="s-1",
+                        uuid="u-echo",
+                    )
+                )
+            await super().query(_single(message))
+
+
+async def _single(message: dict):
+    yield message
+
+
+async def test_the_point_skips_the_cli_echo_of_an_injected_call():
+    injected = [
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "t-inj", "name": "speak", "input": {}}],
+            },
+        },
+        INJECTED[1],
+    ]
+    sdk_session = session(EchoingClient())
+    [m async for m in sdk_session.ask("Good morning.", injected)]
+    assert sdk_session.point is None

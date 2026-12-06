@@ -22,11 +22,19 @@ drafts that fire no opener and the threshold that keeps false openers on held-ou
 `FALSE_OPENER_LIMIT`, then fits on everything and writes `WEIGHTS`
 (src/jarvis/reflex/reflex_head.npz).
 
-Run: uv run python tools/train_reflex.py [--data <data folder>]
+`--labels <path>` reads a JSON object of turn_id -> class and labels each owner turn from it
+(a turn missing from the file is `silence`); without the option the first-sentence mapping above
+applies.
+
+`--out <path>` names the weights file (default `WEIGHTS`).
+
+Run: uv run python tools/train_reflex.py [--data <data folder>] [--labels <labels.json>]
+[--out <weights.npz>]
 """
 
 import argparse
 import ast
+import json
 import random
 import re
 import sqlite3
@@ -103,24 +111,32 @@ def opener_label(opener: str, owner: str) -> str:
     return SILENCE
 
 
-def owner_turns(data: Path) -> list[tuple[str, str, str]]:
-    """The owner's turns since `SINCE` as (conversation, text, label), read-only."""
+def owner_turns(
+    data: Path, labels: dict[str, str] | None = None
+) -> list[tuple[str, str, str]]:
+    """The owner's turns since `SINCE` as (conversation, text, label), read-only.
+
+    `labels` maps turn ids to classes; without it the first sentence of the answer decides.
+    """
     database = sqlite3.connect(f"file:{data / 'jarvis.db'}?mode=ro", uri=True)
     rows = database.execute(
-        "SELECT conversation_id, speaker, text, utterance_id FROM turns WHERE t_start >= ? "
+        "SELECT conversation_id, speaker, text, turn_id FROM turns WHERE t_start >= ? "
         "AND off_record = 0 ORDER BY conversation_id, t_start",
         (SINCE,),
     ).fetchall()
     database.close()
     turns = []
-    for index, (conversation, speaker, text, _) in enumerate(rows):
+    for index, (conversation, speaker, text, turn_id) in enumerate(rows):
         if speaker != "user" or not text.strip():
             continue
         following = rows[index + 1] if index + 1 < len(rows) else None
         answered = (
             following is not None and following[0] == conversation and following[1] == "assistant"
         )
-        label = opener_label(first_sentence(following[2]), text) if answered else SILENCE
+        if labels is not None:
+            label = labels.get(turn_id, SILENCE)
+        else:
+            label = opener_label(first_sentence(following[2]), text) if answered else SILENCE
         turns.append((conversation, text.strip(), label))
     return turns
 
@@ -205,11 +221,24 @@ def pick_threshold(probabilities: np.ndarray, classes: list[str], silent: np.nda
     return float(THRESHOLDS[-1])
 
 
+def opener_recall(truth: np.ndarray, guess: np.ndarray) -> float:
+    """Macro recall over the eight opener classes."""
+    return float(
+        precision_recall_fscore_support(
+            truth, guess, labels=LABELS[:-1], average="macro", zero_division=0
+        )[1]
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, default=ROOT / "data")
-    data = parser.parse_args().data
-    turns = owner_turns(data)
+    parser.add_argument("--labels", type=Path, default=None)
+    parser.add_argument("--out", type=Path, default=WEIGHTS)
+    args = parser.parse_args()
+    data = args.data
+    labels_by_turn = json.loads(args.labels.read_text()) if args.labels else None
+    turns = owner_turns(data, labels_by_turn)
     drafts = unfinished_drafts(data, utterance_conversations(data))
     synthetic = generated(random.Random(7))
     texts = [text for _, text, _ in turns] + [text for _, text in drafts]
@@ -250,6 +279,7 @@ def main() -> None:
     for label in LABELS:
         row = [int(((truth == label) & (guess == other)).sum()) for other in LABELS]
         print(f"{label:16s}" + " ".join(f"{count:6d}" for count in row))
+    print(f"macro recall over the opener classes: {opener_recall(truth, guess):.3f}")
     silent = truth == SILENCE
     unfinished = ~finished
     print(f"false openers on held-out silence: {fired[silent].mean():.3f} of {int(silent.sum())}")
@@ -261,12 +291,12 @@ def main() -> None:
 
     final = head(best_c).fit(np.vstack([synth_x, real_x]), np.concatenate([synth_y, real_y]))
     np.savez(
-        WEIGHTS,
+        args.out,
         coef=final.coef_.astype(np.float32),
         intercept=final.intercept_.astype(np.float32),
         labels=np.array(list(final.classes_)),
     )
-    print(f"wrote {WEIGHTS} (classes {list(final.classes_)})")
+    print(f"wrote {args.out} (classes {list(final.classes_)})")
 
 
 if __name__ == "__main__":

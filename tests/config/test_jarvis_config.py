@@ -137,7 +137,7 @@ EXPECTED = {
         "backchannel_settle_ms": 500,
         "loop_stall_s": 5.0,
     },
-    "reflex": {"enabled": False, "threshold": 0.9},
+    "reflex": {"enabled": False, "threshold": 0.94},
     "responder": {
         "effort": "medium",
         "connection_line": [

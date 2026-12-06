@@ -2043,10 +2043,12 @@ class FakeReflex:
     def __init__(self, *openers: str | None):
         self.openers = list(openers)
         self.words: list[str] = []
+        self.utterances: list[str] = []
 
-    def opener(self, text: str) -> Opener | None:
-        """Records `text` and returns the next scripted opener."""
+    def opener(self, text: str, utterance_id: str) -> Opener | None:
+        """Records `text` and `utterance_id` and returns the next scripted opener."""
         self.words.append(text)
+        self.utterances.append(utterance_id)
         line = self.openers.pop(0) if self.openers else None
         return None if line is None else Opener(text=line, label="task_ack", probability=0.99)
 
@@ -2117,3 +2119,28 @@ async def test_the_reflex_stays_off_once_an_opener_played_until_that_reply_ends(
     await until(lambda: len(gateway.sessions[0].prompts) == 3)
     assert (await third) is not first
     assert responder._reflex.words == ["Check this", "Thank you"]
+
+
+async def test_a_typed_line_resent_after_an_append_failure_runs_no_reflex(responder, gateway):
+    responder._reflex = FakeReflex("On it.", "Noted.")
+    gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()], reply("Done."))
+    await responder.start()
+    await listen(responder, THREE)
+    session = responder._handover.session
+    await until(lambda: session is not None and session.tool_running)
+    calls = len(responder._reflex.words)
+
+    async def refuse(prompt: str):
+        raise RuntimeError("append refused")
+
+    gateway.sessions[0].append = refuse  # type: ignore[method-assign]
+    typed = turn(
+        "T-2", "C-1", time.time(), "And also this.", speaker="user", channel="text",
+        was_interrupted=False,
+    )
+    stream = asyncio.create_task(collect_mind(responder.mind(typed)))
+    await until(lambda: len(gateway.sessions[0].prompts) == 2 or len(gateway.sessions) == 2)
+    assert len(responder._reflex.words) == calls
+    stream.cancel()
+    await asyncio.gather(stream, return_exceptions=True)
+    await responder.interrupt()

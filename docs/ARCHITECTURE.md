@@ -1444,7 +1444,7 @@ memory; `recall_deep` returns them.
 `BodyFacts` writes two session-prompt sections from config (D-044, D-114). "## My body": "I think
 here, on this computer" at the responder's effort, hearing through Parakeet and speaking with the
 Pocket TTS voice `stuart_bell` on this computer, memories found by meaning with
-nomic-embed-text-v1.5, reading files itself while background tasks write and edit, and the
+EmbeddingGemma-300M, reading files itself while background tasks write and edit, and the
 camera's state. "## Where I live": "My folder is <paths.wiki_dir>. I read anything in it myself,
 and my background tasks write in it where I am asked to", then the folder description when set.
 Workers receive "## Where I live" too.
@@ -2724,7 +2724,7 @@ owner's skills goes through a worker the owner asks for.
 | `data/show/<task_id>/` | one task's panel content: its content file, `panel.json` (title, label, kind, source, page, seq), and `view.html` beside a picture; the sibling `<task_id>.previous/` holds the earlier files while a show is on its way | `ShowFolder`, `PanelStore` |
 | `data/artifacts/<artifact_id>/` | one kept artifact: its files and `artifact.json` (id, title, description, date, task, `main`, `files`) | `ArtifactStore` |
 | `models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` | the CAM++ speaker embedder, fetched by `jarvis fetch-models speaker` | `ModelFetcher` |
-| `models/parakeet-tdt-0.6b-v3/`, `models/pocket-tts/`, `models/nomic-embed-text-v1.5/`, `models/smart-turn-v3.2-cpu.onnx`, and in the camera stage `models/face_landmarker.task`, `models/pose_landmarker_lite.task`, `models/emotiefflib/` | weights | `jarvis fetch-models` |
+| `models/parakeet-tdt-0.6b-v3/`, `models/pocket-tts/`, `models/models--mlx-community--embeddinggemma-300m-bf16/`, `models/smart-turn-v3.2-cpu.onnx`, and in the camera stage `models/face_landmarker.task`, `models/pose_landmarker_lite.task`, `models/emotiefflib/` | weights | `jarvis fetch-models` |
 
 `.gitignore` keeps `data/`, `models/`, `research/repos/`, `research/papers/`,
 `research/voice_samples/`, `config/local.yaml`, `.env`, `.env.*`, `.claude/*.lock`,
@@ -3171,7 +3171,7 @@ sentence, so the owner's measured first-sound number is the time to that sentenc
 | Silero VAD ONNX + Smart Turn v3.2 ONNX (8.7 MB) + sounddevice | 0.30 GB | `[measured]` probe RSS |
 | MediaPipe Face Landmarker + Pose Landmarker lite | 0.25 GB | `[measured]` 171 MB and 195 MB process peaks sharing one runtime `[estimate for the pair]` |
 | EmotiEffLib enet_b0_8_va_mtl ONNX (16 MB) | 0.10 GB | `[documented]` |
-| nomic-embed-text-v1.5 via fastembed ONNX | 0.40 GB | `[estimate]` from 137M parameters |
+| EmbeddingGemma-300M bf16 (MLX, `mlx-embeddings`) | 1.30 GB | `[measured]` process RSS (`ps`) after the model loaded and embedded one text, which includes the Python and MLX imports; the weight file is 0.62 GB |
 | CAM++ speaker embedder (sherpa-onnx, 29.6 MB model) | 0.34 GB peak | `[measured]` peak RSS of the E3 run, which includes 913 s of resident audio (`research/notes/speaker_embedder_e3.md`) |
 | OpenCV, camera buffers, SQLite and sqlite-vec, Python | 0.35 GB | `[estimate]` |
 | **Thin-slice total** | **about 3.4 GB** | sum of probe RSS figures, which double-count the interpreter, so the shared process lands below it |
@@ -3193,7 +3193,7 @@ their RSS is `[unmeasured]`.
 ### 8.1 Risks
 
 1. **One process, four native runtimes.** MLX (Parakeet), torch (Pocket TTS), onnxruntime (Silero,
-   Smart Turn, EmotiEffLib, fastembed) and MediaPipe share one process and the GIL. Audio callback
+   Smart Turn, EmotiEffLib) and MediaPipe share one process and the GIL. Audio callback
    underruns or VAD jitter show up as clicks and late commits. Measure: sounddevice `status` flags and
    callback timing with every model active. Contingency: move `VisionService` into a spawned process
    that sends the same pydantic records over a `multiprocessing` queue; the ports stay unchanged.
@@ -3260,7 +3260,7 @@ their RSS is `[unmeasured]`.
 | Opus long-context latency of the mind past 300k tokens (D-039 was measured on Haiku) | `handover_at` for the Opus mind |
 | Interrupt on the Opus mind mid-thinking and the history it leaves | barge-in note wording |
 | Context assembly time (embed + vec + FTS + scoring) at 10k rows | 60 to 80 ms target |
-| fastembed nomic-embed-text-v1.5 latency and RSS on this Mac | embedder choice |
+| EmbeddingGemma on MLX latency (8.5 / 9.8 / 18.5 ms for 4 / 25 / 120 words) and RSS on this Mac | embedder choice, D-559 |
 | Combined process RSS and CPU with every model loaded and the camera on | RAM table, risk 1 |
 | RSS of each Claude CLI child process | concurrency caps |
 | Pause commit rate and false-commit rate | fusion thresholds |

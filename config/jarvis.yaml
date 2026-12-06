@@ -172,9 +172,10 @@ reflex:
   # A short content-free opener ("Good morning, Denis.", "On it.") chosen from your words at the
   # first pause; it plays first when the turn commits. false switches the reflex off.
   enabled: false
-  # The opener fires when its class reaches this probability; 0.9 keeps false openers on
-  # held-out silence near 5% (tools/train_reflex.py).
-  threshold: 0.9
+  # The opener fires when its class reaches this probability; 0.94 is the lowest value that
+  # keeps false openers on held-out silence under 5% for the shipped weights
+  # (tools/train_reflex.py prints it). Raise it for fewer openers, lower it for more.
+  threshold: 0.94
 
 responder:
   effort: medium

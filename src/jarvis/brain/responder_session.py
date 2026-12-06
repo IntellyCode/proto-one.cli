@@ -233,7 +233,8 @@ class ResponderSession:
 
         With an `opener`, the session holds a `speak` call of that text, answered `queued`, ahead
         of the model's turn: the opener's sentences come first, and the model starts after the
-        call's result.
+        call's result. The opener's sentences reach the caller with the first message of the
+        query, after the CLI accepted it; a query that fails before that yields none.
         """
         self._pending = context.text
         self._cut = False
@@ -250,14 +251,17 @@ class ResponderSession:
         received = False
         injected = None
         injected_id = ""
+        opening: list[AnswerUnit] = []
         if opener is not None:
             injected_id = f"toolu_{uuid.uuid4().hex[:24]}"
             line = self._ledger.inject(injected_id, opener)
             injected = injected_call(injected_id, opener, line.id)
-            for unit in self._speak_units(line, SpeakCall(line).repeat(opener)):
-                yield unit
+            opening = list(self._speak_units(line, SpeakCall(line).repeat(opener)))
         try:
             async for message in self._session.ask(text, injected):
+                for unit in opening:
+                    yield unit
+                opening = []
                 if _echoes(message, injected_id):
                     continue
                 if first_event:

@@ -20,10 +20,11 @@ GREETING_FORMS = [
 ]  # fmt: skip
 PRESENCE_FORMS = [
     "{n}, are you there", "are you there", "you there", "{n}, you there", "{n}?", "{n}",
-    "{n}, can you hear me", "can you hear me", "are you listening", "{n}, are you listening",
+    "{n}, can you hear me", "is my voice coming through", "are you listening",
+    "{n}, are you listening",
     "do you hear me", "are you awake", "{n}, wake up", "hello, are you there", "is anyone there",
-    "{n}, are you still there", "did you mute yourself", "are you with me", "can you hear me, {n}",
-    "{n}, are you up",
+    "{n}, are you still there", "have you gone quiet", "are you with me",
+    "{n}, is my voice coming through", "{n}, are you up",
 ]  # fmt: skip
 VERBS = [
     "open", "find", "play", "check", "send", "search for", "look up", "start", "close", "show me",
@@ -31,8 +32,8 @@ VERBS = [
     "summarise", "delete", "update", "remind me about", "add",
 ]  # fmt: skip
 OBJECTS = [
-    "my calendar for tomorrow", "the last email from my professor", "some Tchaikovsky",
-    "the weather in Munich", "the research notes on the battery", "a timer for ten minutes",
+    "my agenda for Thursday", "the last email from my professor", "some Tchaikovsky",
+    "the forecast for Lisbon", "the research notes on the battery", "a timer for ten minutes",
     "the draft in Pages", "the brake supplier list", "the exercise sheet", "my reminders for today",
     "the Spotify playlist for focus", "the latest Claude Code session", "the pull request",
     "the folder on my desktop", "the document I wrote yesterday", "an agent for the motor search",
@@ -46,12 +47,12 @@ REQUEST_FORMS = [
 ]  # fmt: skip
 INSTRUCTIONS = [
     "from now on answer in English when I write German",
-    "don't start speaking when the results arrive, just ping me",
+    "when the download finishes, just play a chime",
     "please keep your answers short",
     "remember that I prefer the terminal for this",
     "no need to announce the task, just do it",
     "always use Mail for my emails",
-    "stop narrating what you do",
+    "quit explaining every step",
     "when I say night, mute yourself",
     "use bash instead of the terminal tool from now on",
     "keep that in mind for the future",
@@ -61,7 +62,7 @@ INSTRUCTIONS = [
     "next time, put the results in a file instead of reading them out",
     "you should confirm before deleting something",
     "I prefer when you answer in one sentence",
-    "please remember that my sister's name is Maya",
+    "please remember that my cousin's name is Tobias",
     "whenever I mention the paper, check the wiki first",
     "that is the wrong folder, use the workspace one",
     "it should copy the notes, not the old file",
@@ -111,11 +112,11 @@ THINKING = [
     "remember we talked about the printer shop, what was the issue",
 ]  # fmt: skip
 THANKS = [
-    "thank you", "thanks", "thank you, {n}", "thanks, {n}", "thanks a lot", "thank you so much",
+    "thank you", "thanks", "thank you, {n}", "thanks, {n}", "thanks a lot", "thanks ever so much",
     "ty", "thanks, that helps", "thank you, that was helpful", "great, thank you",
     "perfect, thanks",
-    "amazing story, thank you so much", "thanks for that", "cheers", "much appreciated",
-    "okay, thank you", "that's great, thanks {n}", "thank you very much", "thanks a bunch",
+    "lovely summary, many thanks", "thanks for that", "cheers", "much appreciated",
+    "alright, cheers then", "that's great, thanks {n}", "thank you ever so much", "thanks a bunch",
     "wonderful, thank you", "thanks for your help", "alright, thanks", "thank you for checking",
     "I appreciate it, thanks", "nice, thank you", "thanks {n}, that's all",
     "thank you, that's exactly what I needed", "thanks, that was quick", "ok thanks",
@@ -126,16 +127,17 @@ GOODBYES = [
     "talk to you later", "I'm leaving now, bye", "see you, {n}", "bye for now",
     "I have to go, goodbye", "catch you later", "I'm heading out, see you", "bye bye",
     "see you soon", "okay, I'm off, bye", "that's it for now, bye {n}", "I'll be back later, bye",
-    "talk to you tomorrow", "take care, {n}", "I'm going out, see you later",
+    "speak again tomorrow", "take care, {n}", "I'm going out, see you later",
     "goodbye for now", "alright, bye", "see you in an hour", "farewell, {n}",
     "I'm leaving, talk to you later", "have a good one, bye", "bye, I'm off to uni",
     "gotta run, bye", "later, {n}",
 ]  # fmt: skip
 NIGHTS = [
     "good night", "good night, {n}", "goodnight", "night", "night, {n}", "night night",
-    "{n}, good night", "I'm going to bed, good night", "good night, see you tomorrow",
-    "okay, good night", "good night for now", "I'm going to sleep, good night {n}",
-    "nighty night", "goodnight {n}", "good night, and mute please", "time for bed, good night",
+    "{n}, good night", "I'm heading upstairs, good night", "good night, see you tomorrow",
+    "okay, good night", "good night until later", "I'm going to sleep, good night {n}",
+    "nighty night", "goodnight {n}", "good night, and stay quiet please",
+    "time for bed, good night",
     "anyway, good night", "it's late, good night", "I'm off to sleep, night",
     "good night, {n}, see you in the morning", "alright, good night", "sleep well, good night",
     "night {n}", "I'm done for today, good night", "good night, sleep tight",
@@ -143,9 +145,9 @@ NIGHTS = [
     "good night, thanks for today", "well, good night",
 ]  # fmt: skip
 SHORT_QUESTIONS = [
-    "is Berlin the capital of Germany", "do you have an off the record feature",
-    "can you run a task in the background", "is it going to rain tomorrow",
-    "does the driver support CAN", "is the test done", "are the logs on the disk",
+    "is Berlin the capital of Germany", "do you keep a private mode",
+    "can you work on something while I read", "is it going to rain tomorrow",
+    "does the driver support CAN", "is the benchmark finished", "are the logs on the disk",
     "did it work", "is that the right folder", "do you know what time it is",
     "does Pages have a dark mode", "is the meeting at three", "was that a bug or a feature",
     "do we have a second branch", "is the battery above fifty percent",
@@ -156,7 +158,7 @@ SHORT_QUESTIONS = [
     "are you using the new embedding model", "is it eight already", "does it need a restart",
 ]  # fmt: skip
 STATEMENTS = [
-    "I was just thinking out loud", "that was not meant for you", "the weather is nice today",
+    "I was just thinking out loud", "that one was for somebody else", "the weather is nice today",
     "I think the second option is better", "I had pasta for lunch",
     "my sister is visiting next week",
     "the lecture was really boring today", "I played Minecraft for two hours",
@@ -165,12 +167,12 @@ STATEMENTS = [
     "I am not sure about this yet", "the exam is on Monday", "my laptop battery is almost empty",
     "it was a long day", "honestly I like the old design more", "the report is nearly finished",
     "I think that is fair", "the train was late again", "I might go for a run later",
-    "the neighbours are loud tonight", "that was a great story", "I will think about it",
-    "mm-hmm", "interesting", "okay, that makes sense", "right, I see", "yeah, exactly",
+    "the neighbours are loud tonight", "that was a great story", "I will sleep on that",
+    "mm-hmm", "interesting", "okay, that adds up", "right, I see", "yeah, exactly",
     "the supplier replied this morning", "I forgot my keys again", "it is quite cold outside",
     "the code looks fine to me", "I believe the paper is from twenty nineteen",
     "my friend told me about a new game", "the coffee is cold already",
-    "Jordan said he would call back", "I need to study for physics tonight",
+    "Ottokar said he would call back", "I need to study for physics tonight",
     "we should be done by five",
 ]  # fmt: skip
 OPINIONS = [
@@ -185,10 +187,11 @@ UNFINISHED = [
     "let me think, the next step is", "what I mean is that the", "so basically I", "but",
     "and also the", "I was wondering whether we", "so, um", "the problem is that when the",
     "well, actually, it depends on", "I think that the,", "yeah and the other thing is",
-    "so the plan for tomorrow is to", "okay, and then after that I would", "if we change the",
+    "so the plan for tomorrow is to", "okay, and then after that I would",
+    "supposing we replace the",
     "and I also wanted to mention that", "the only issue with this is", "um, so",
     "I was reading the paper and it says that the", "so we take the sensor and",
-    "no wait, I meant the", "hold on, the file is called", "and what about the",
+    "no wait, I meant the", "hold on, the file is called", "and how about the",
     "it should be like a", "for example the first one is",
 ]  # fmt: skip
 

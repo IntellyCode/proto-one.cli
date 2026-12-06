@@ -37,7 +37,9 @@ Mac reads your words at the first pause and picks a short first line when one fi
 the time of day ("Good morning, Denis."), "Here." when you call him, "On it." after a request,
 "Understood." after an instruction, "Let me think." after a hard question, "You're welcome." after
 thanks, "Goodbye." and "Good night, Denis." when you leave. The line plays from a clip rendered at
-startup, and he continues behind it without saying it again. Words that need his own answer, and
+startup, and he continues behind it without saying it again. The model works from your own
+words only; a typed line gets no first line. `reflex.threshold` sets how sure it must be
+(`docs/guide/settings.md`), and `turns.commit_silence_s` sets the silence before any reply starts. Words that need his own answer, and
 a thought you have not finished, get no first line. The phrases live in
 `config/presets/jarvis.reflex.yaml`.
 
