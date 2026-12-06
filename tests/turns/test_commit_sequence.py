@@ -378,3 +378,11 @@ async def test_a_spoken_reply_leaves_the_answered_user_turn_on_the_record():
     await rig.time.advance(2.5)
     user, _ = rig.log.records
     assert user.off_record is False
+
+
+async def test_the_lines_that_played_in_full_reach_the_responder():
+    rig = Rig()
+    rig.responder.speech_id = "S1"
+    await rig.committed()
+    await rig.time.advance(2.5)
+    assert rig.responder.lines == ["S1"]

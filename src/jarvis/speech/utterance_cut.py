@@ -13,6 +13,7 @@ def utterance_cut(
     states: list[ClauseState],
     fed: bool,
     chars_per_s: float,
+    speech_ids: list[str | None],
 ) -> PlaybackCut | None:
     """Returns where the utterance stopped, or None when it played whole or before its audio.
 
@@ -20,7 +21,8 @@ def utterance_cut(
     words; every later clause is unheard. A sealed clause credits the words `words_heard` counts
     for its fraction played. An unsealed clause credits the words that end within its played
     seconds times `chars_per_s`, the speaking rate of the engine. When every clause is finished
-    and `fed` is false, the clause still to come is unheard and the cut names the last clause.
+    and `fed` is false, the cut names the last clause with no speech id and lists the speech ids
+    of the finished clauses as `played_ids`.
     The answer is None when every clause is finished and `fed` is true, and when every clause
     reads 0.0.
 
@@ -30,6 +32,8 @@ def utterance_cut(
         states: The player's state of each clause, in the order of `texts`.
         fed: Whether the utterance's feed has ended.
         chars_per_s: Characters of spoken text per second of audio for the engine in use.
+        speech_ids: The speech id of each clause, in the order of `texts`; the cut carries the
+            id of the cut clause and the played words of that id's clauses.
     """
     if not any(state.fraction > 0.0 for state in states):
         return None
@@ -37,7 +41,14 @@ def utterance_cut(
     if index is None:
         if fed:
             return None
-        index = len(texts) - 1
+        return PlaybackCut(
+            utterance_id=utterance_id,
+            clause_index=len(texts) - 1,
+            clause_text=texts[-1],
+            fraction_played=states[-1].fraction,
+            spoken_prefix=" ".join(texts),
+            played_ids=list(dict.fromkeys(i for i in speech_ids if i is not None)),
+        )
     state = states[index]
     text = texts[index]
     if state.sealed:
@@ -46,6 +57,8 @@ def utterance_cut(
     else:
         heard = _words_within(text, state.played_s * chars_per_s)
     whole = list(texts[:index])
+    speech_id = speech_ids[index]
+    own = [text for text, id_ in zip(texts[:index], speech_ids, strict=False) if id_ == speech_id]
     return PlaybackCut(
         utterance_id=utterance_id,
         clause_index=index,
@@ -53,6 +66,8 @@ def utterance_cut(
         fraction_played=state.fraction,
         spoken_prefix=" ".join([*whole, *heard]),
         unsealed=not state.sealed,
+        speech_id=speech_id,
+        speech_prefix="" if speech_id is None else " ".join([*own, *heard]),
     )
 
 

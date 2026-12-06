@@ -346,6 +346,7 @@ class CommitSequence:
         except Exception:
             logger.exception("Voice reply to {} failed", turn_id)
             reply.failed = True
+        self._responder.lines_played(reply.played_ids)
         if self._runner.is_current(me):
             if reply.paused is not None and not reply.said:
                 logger.debug("Voice reply paused by usage: turn={}", turn_id)

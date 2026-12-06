@@ -42,6 +42,14 @@ class SpeechOutputPort(Protocol):
         """
         ...
 
+    def unplayed_s(self) -> float:
+        """Returns the seconds of audio still to play.
+
+        Every clause not yet played, queued or waiting for synthesis, counts its characters at
+        the engine's speaking rate.
+        """
+        ...
+
     def current_clause_text(self) -> str | None:
         """Returns the text of the clause being played, or None when nothing plays."""
         ...

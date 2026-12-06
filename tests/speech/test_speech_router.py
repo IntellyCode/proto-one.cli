@@ -32,6 +32,11 @@ class AudioOutput:
         self.progress: tuple[str, float] | None = None
         self.open = False
         self.started = False
+        self.unplayed = 0.0
+
+    def unplayed_s(self) -> float:
+        """Returns the unplayed seconds the test sets."""
+        return self.unplayed
 
     async def say(
         self, clauses: AsyncIterator[SpokenClause], utterance_id: str
@@ -154,3 +159,9 @@ async def test_audio_started_reads_the_speech_output():
     assert out.audio_started() is False
     audio.started = True
     assert out.audio_started() is True
+
+
+async def test_unplayed_s_reads_the_speech_output():
+    out, audio, _, _ = rig(TypedMode())
+    audio.unplayed = 12.5
+    assert out.unplayed_s() == 12.5

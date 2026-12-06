@@ -70,6 +70,8 @@ A few things to know from the start:
 
 - Jarvis stops listening after five quiet minutes. Say "Jarvis, ..." with a short pause after
   the name to wake him.
+- Jarvis speaks through a `speak` tool, one paragraph per call; when you stop him, he learns where
+  each paragraph stopped.
 - Press Enter on an empty input line to stop him speaking. Option+Command+` stops him and
   Control+Command+M toggles the mute from any app; see
   [Talking to Jarvis](docs/guide/talking-to-jarvis.md).

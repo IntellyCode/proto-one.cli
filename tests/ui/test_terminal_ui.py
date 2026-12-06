@@ -44,6 +44,7 @@ def sources() -> UiSources:
         clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
+        chars_per_s=15.5,
         systems=lambda: {},
     )
 

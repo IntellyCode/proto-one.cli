@@ -53,6 +53,7 @@ SPEECH = SpeechConfig(
     paragraph_pause_sd_s=0.15,
     pocket_chars_per_s=15.5,
     qwen_chars_per_s=14.0,
+    speak_queue_s=30.0,
 )
 
 
@@ -786,3 +787,172 @@ async def test_a_stop_inside_a_group_cuts_at_the_group_clause(speech):
         gate.set()
         await until(lambda: not output._feeds)
 
+
+
+async def test_unplayed_s_counts_the_characters_of_clauses_not_yet_played(speech):
+    output, engine, stream = await speech(False)
+    gate = threading.Event()
+    holding(engine, "One two.", gate, 1)
+    assert output.unplayed_s() == 0.0
+    say = asyncio.create_task(
+        output.say(
+            clauses(spoken("One two.", "answer"), spoken("Three four five six.", "answer")), "U-1"
+        )
+    )
+    try:
+        await until(lambda: len(output._pending.get("U-1", [])) == 1)
+        waiting = output.unplayed_s()
+        assert waiting > len("Three four five six.") / 15.5
+        gate.set()
+        pull(stream, 3 * CHUNK)
+        assert output.unplayed_s() < waiting
+        pumping = asyncio.create_task(pump(stream))
+        await asyncio.wait_for(say, 5.0)
+        pumping.cancel()
+    finally:
+        gate.set()
+    assert output.unplayed_s() == 0.0
+
+
+async def test_the_pause_after_an_idle_gap_is_the_draw_less_the_gap(speech, monkeypatch):
+    output, _, stream = await speech(False)
+    pauses: list[int] = []
+    enqueue_silence = output._player.enqueue_silence
+
+    def record(lane, samples):
+        pauses.append(len(samples))
+        enqueue_silence(lane, samples)
+
+    monkeypatch.setattr(output._player, "enqueue_silence", record)
+    monkeypatch.setattr(output, "_pause_s", lambda: 1.0)
+    monkeypatch.setattr(output._player, "idle_since", lambda lane: 0.4)
+    pumping = asyncio.create_task(pump(stream))
+    try:
+        await asyncio.wait_for(
+            output.say(
+                clauses(
+                    SpokenClause(text="One two.", lane="answer", written="One two.\n\n"),
+                    spoken("Three four.", "answer"),
+                ),
+                "U-1",
+            ),
+            5.0,
+        )
+    finally:
+        pumping.cancel()
+    assert pauses == [round(0.6 * SAMPLE_RATE)]
+
+
+async def test_no_pause_plays_after_an_idle_gap_longer_than_the_draw(speech, monkeypatch):
+    output, _, stream = await speech(False)
+    pauses: list[int] = []
+    monkeypatch.setattr(output._player, "enqueue_silence", lambda lane, s: pauses.append(len(s)))
+    monkeypatch.setattr(output, "_pause_s", lambda: 1.0)
+    monkeypatch.setattr(output._player, "idle_since", lambda lane: 2.5)
+    pumping = asyncio.create_task(pump(stream))
+    try:
+        await asyncio.wait_for(
+            output.say(
+                clauses(
+                    SpokenClause(text="One two.", lane="answer", written="One two.\n\n"),
+                    spoken("Three four.", "answer"),
+                ),
+                "U-1",
+            ),
+            5.0,
+        )
+    finally:
+        pumping.cancel()
+    assert pauses == []
+
+
+def line(text: str, speech_id: str, written: str | None = None) -> SpokenClause:
+    return SpokenClause(text=text, lane="answer", written=written, speech_id=speech_id)
+
+
+async def test_a_group_never_joins_the_clauses_of_two_speak_calls(speech):
+    output, engine, stream = await speech(False)
+    gate = threading.Event()
+    holding(engine, "One two.", gate, 1)
+    say = asyncio.create_task(
+        output.say(
+            clauses(line("One two.", "S1"), line("Three four.", "S1"), line("Five six.", "S2")),
+            "U-1",
+        )
+    )
+    pumping = asyncio.create_task(pump(stream))
+    try:
+        await until(lambda: len(output._pending.get("U-1", [])) == 2)
+        gate.set()
+        await asyncio.wait_for(say, 5.0)
+    finally:
+        gate.set()
+        pumping.cancel()
+    assert engine.texts == ["One two.", "Three four.", "Five six."]
+
+
+async def test_the_result_lists_the_speak_calls_that_played_in_full(speech):
+    output, _, stream = await speech(False)
+    pumping = asyncio.create_task(pump(stream))
+    try:
+        result = await asyncio.wait_for(
+            output.say(
+                clauses(line("One two.", "S1"), line("Three four.", "S1"), line("Five.", "S2")),
+                "U-1",
+            ),
+            5.0,
+        )
+    finally:
+        pumping.cancel()
+    assert result.played_ids == ["S1", "S2"]
+
+
+async def test_a_stop_names_the_speak_call_it_fell_in_and_the_result_lists_the_calls_before_it(
+    speech,
+):
+    output, engine, stream = await speech(False)
+    gate = threading.Event()
+    holding(engine, "Three four five six.", gate, 1)
+    say = asyncio.create_task(
+        output.say(
+            clauses(line("One two.", "S1"), line("Three four five six.", "S2")),
+            "U-1",
+        )
+    )
+    try:
+        await until(lambda: "U-1-1" in output._player.states())
+        pull(stream, 4 * CHUNK)
+        cut = output.stop()
+        assert cut is not None
+        assert (cut.speech_id, cut.clause_index) == ("S2", 1)
+        assert (cut.spoken_prefix, cut.speech_prefix) == ("One two.", "")
+        result = await asyncio.wait_for(say, 2.0)
+        assert result.played_ids == ["S1"]
+    finally:
+        gate.set()
+        await until(lambda: not output._feeds)
+
+
+async def test_a_clause_start_carries_the_paragraph_break_that_ends_its_written_text(speech):
+    output, _, stream = await speech(False)
+    pumping = asyncio.create_task(pump(stream))
+    try:
+        await asyncio.wait_for(
+            output.say(
+                clauses(
+                    spoken("One two.", "answer"),
+                    SpokenClause(text="Three four.", lane="answer", written="Three four.\n\n"),
+                    spoken("Five six.", "answer"),
+                ),
+                "U-1",
+            ),
+            5.0,
+        )
+        await asyncio.sleep(0.05)
+    finally:
+        pumping.cancel()
+    assert [event.text for event in output._bus.clauses()] == [
+        "One two.",
+        "Three four.\n\n",
+        "Five six.",
+    ]

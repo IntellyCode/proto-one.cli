@@ -19,9 +19,14 @@ from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.piece import Piece, batch_heard
 from jarvis.brain.reply import YIELDED, Reply, join_heard, words
 from jarvis.brain.responder_session import JARVIS_PREFIX, ResponderSession
+from jarvis.brain.room import Room
 from jarvis.brain.said_line import SaidLine
 from jarvis.brain.session_fork import SessionFork
 from jarvis.brain.session_prompt import SessionPrompt
+from jarvis.brain.speak_tools import SPEAK
+from jarvis.brain.speech_ledger import SpeechLedger
+from jarvis.brain.speech_line import SpeechLine
+from jarvis.brain.speech_notice import SpeechNotice
 from jarvis.brain.turn_context import TurnContext
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -40,6 +45,7 @@ from jarvis.contracts import (
     InjectionKind,
     MindActivity,
     PlaybackChanged,
+    PlaybackCut,
     SessionHandedOver,
     SignalLine,
     SpeechStarted,
@@ -86,7 +92,6 @@ LISTENING = RENDERER.render(
     ]
 )
 HELD_LABELS: dict[str, str] = {"session": "session message", "agent": "agent message"}
-HEARD_NOTHING = RENDERER.render([SignalLine(tag="Said aloud", label=None, text="(nothing)")])
 SENT_KEPT = 32
 
 
@@ -97,8 +102,9 @@ class Responder:
     then one speech line per run of the owner's words, read from `speakers.with_held` for a turn
     whose runs it built or joined with the speech held before it, and the owner's words for every
     other voice turn. It answers `<|nothing|>` for speech meant for someone else, calls a tool
-    when the turn needs an action, and answers with speech for every other turn. `mind()` and
-    `inject()` stream the reply as complete answer sentences, spoken as written. Each exchange
+    when the turn needs an action, and speaks through `speak` calls for every other turn.
+    `mind()` and `inject()` stream the reply as complete answer sentences, the `text` of its
+    `speak` calls, spoken as written. Each exchange
     joins the conversation's lines and the catch-up lines as speech, injection and `[Said aloud]`
     lines, so System 1 reads it at the start of its next prompt; a `<|nothing|>` answer joins as
     nothing. The `[Hearing]` line of `hearing` joins the context of every voice turn. A turn's
@@ -133,18 +139,25 @@ class Responder:
     System 1 reads opens with a `[Listening]` line after units with speech were superseded, a
     piece interrupted a generation, or a released reply was cut.
 
+    Each `speak` call of a reply has a line in the `ledger`. A superseded listening reply
+    leaves its queued lines `held`; a rewound draft drops its lines. `yield_floor()` and
+    `interrupt()` read the playback cut: the line it fell in is `cut`, the lines before it
+    `played` and the later ones `held`. `lines_played()` marks the lines a finished utterance
+    played in full. The next message that carries the owner's words opens with `[Listening]`
+    when due and then the `SpeechNotice` of every cut and held line not yet reported.
+
     System 1's session persists its transcript, and a `SpeechStarted` read straight from the bus
     rewinds an unheard reply. While a listening draft (tail under `turns.unit_sentences`) has run
     no tool call and released no unit, running or finished, the onset opens a `SessionFork` of
     the live session rewound to
     the transcript point before that reply's query. A piece that supersedes the reply while its
     fork is open switches the conversation to the fork: the old session closes, and the piece's
-    query repeats the superseded query's text ahead of the piece's speech, with no `[Listening]`
-    line for that reply. A fork that is still opening at the piece is discarded and the piece
-    takes the `[Listening]` path; a fork is also discarded when its reply is released, when
-    another query clears it. The retired session's transcript stays until a
-    query starts on a session whose `point` names its own id, so a second rewind finds its anchor
-    in the transcript the first rewind resumed from.
+    query repeats every message text sent after the reply's anchor, the superseded reply's own
+    last, ahead of the piece's speech, with no `[Listening]` line for that reply. A fork that is
+    still opening at the piece is discarded and the piece takes the `[Listening]` path; a fork is
+    also discarded when its reply is released, when another query clears it. The retired
+    session's transcript stays until a query starts on a session whose `point` names its own id,
+    so a second rewind finds its anchor in the transcript the first rewind resumed from.
 
     `inject()` sends signal lines that carry no speech: a finished Claude Code session, an
     agent's report or question, a status line or an intention. `streamed(injection)` reads
@@ -208,6 +221,9 @@ class Responder:
         cwd: Path,
         owner: OwnerName,
         voice: ClauseSpeakerPort,
+        ledger: SpeechLedger,
+        notice: SpeechNotice,
+        room: Room,
         turns: TurnsConfig,
         plugins: list[Path],
         speakers: "SpeakerRuns | None" = None,
@@ -244,8 +260,10 @@ class Responder:
         self._pieces: list[Piece] = []
         self._sender: asyncio.Task[None] | None = None
         self._due = False
-        self._unheard: str | None = None
-        self._fact: str | None = None
+        self._ledger = ledger
+        self._notice = notice
+        self._room = room
+        self._anchored: tuple[tuple[str, str] | None, list[str]] = (None, [])
         self._carry: list[str] = []
         self._conversation_id: str | None = None
         self._activity = (False, False, 0)
@@ -459,7 +477,7 @@ class Responder:
 
     def record_action(self, name: str, args: dict[str, Any], result: str):
         """Adds the tool call `name` with `args` and its `result` to the running exchange."""
-        if self._running is None:
+        if self._running is None or name == SPEAK:
             return
         call = f"{name}({json.dumps(args, ensure_ascii=False)}) -> {' '.join(result.split())}"
         self._running.exchange.actions.append(
@@ -585,8 +603,9 @@ class Responder:
         turn = TurnRecord.model_construct(channel="voice", text=words(heard))
         speech = self._context.speech(turn, heard)
         text = "\n".join(speech)
+        notice = self._notice.render(self._ledger.deviations())
         try:
-            await session.append(text)
+            await session.append(f"{notice}\n{text}" if notice else text)
         except Exception as error:
             logger.warning("Appending to the running query failed: {}", error)
             self._resend(batch)
@@ -602,6 +621,8 @@ class Responder:
             if not piece.future.done():
                 piece.future.set_result(generation)
         generation.sent += f"\n{text}"
+        if generation.since_anchor:
+            generation.since_anchor[-1] = generation.sent
         generation.utterance_id = batch[-1].utterance_id
         generation.audio_end_ts = batch[-1].audio_end_ts
         generation.exchange.context.extend(speech)
@@ -611,22 +632,23 @@ class Responder:
         if self._sender is None or self._sender.done():
             self._sender = asyncio.create_task(self._send())
 
-    async def yield_floor(self, played: str = ""):
+    async def yield_floor(self, played: str = "", cut: PlaybackCut | None = None):
         """Returns a released listening reply to `listening`; any other reply is interrupted.
 
         The released reply's waiting sentences are superseded and its generation runs on.
-        `played` holds the words the room heard of the reply; the next message states them as
-        its `[Said aloud]` fact.
+        `played` holds the words the room heard of the reply, which its `[Said aloud]` line
+        keeps, and `cut` where playback stopped: the speech lines are marked by it.
         """
         generation = self._generation
         if generation is None or not generation.listened:
-            await self.interrupt(played)
+            await self.interrupt(played, cut)
             return
         if generation.state == "listening":
             return
         logger.debug("Reply yields the floor: gen={}", generation.gen)
         self._due = True
         self._played(generation, played)
+        self._stopped(cut)
         if generation.closed:
             self._generation = None
             return
@@ -752,7 +774,12 @@ class Responder:
             self._sent.append(injection)
             try:
                 stream = self._stream(
-                    session, "\n".join(injection.lines), EMPTY, injection.source_ref, reply
+                    session,
+                    "\n".join(injection.lines),
+                    EMPTY,
+                    injection.source_ref,
+                    reply,
+                    heard=False,
                 )
                 async for unit in stream:
                     if NOTHING in unit.text:
@@ -769,11 +796,13 @@ class Responder:
                 if not spoken:
                     yield AnswerUnit(text=self.connection_line())
 
-    async def interrupt(self, played: str | None = None):
+    async def interrupt(self, played: str | None = None, cut: PlaybackCut | None = None):
         """Interrupts the running reply of System 1 and drains it.
 
-        `played`, when given, holds the words the room heard of a released listening reply.
+        `played`, when given, holds the words the room heard of a released listening reply, and
+        `cut` where playback stopped; the speech lines are marked by it.
         """
+        self._stopped(cut)
         running = self._running
         if running is not None:
             running.cut = True
@@ -872,7 +901,7 @@ class Responder:
         if fork is None or generation is None:
             return self._start_generation(heard, batch, since=heard)
         return self._start_generation(
-            heard, batch, generation.sent, join_heard([generation.since, heard])
+            heard, batch, "\n".join(generation.since_anchor), join_heard([generation.since, heard])
         )
 
     def _rewinds(self, generation: Reply) -> bool:
@@ -909,6 +938,8 @@ class Responder:
                 self._fork.retire(fork)
                 return False
             self._handover.attach(fork, job_id)
+            self._anchored = (None, [])
+            self._ledger.drop([line.id for line in self._lines(generation)])
             self._due = False
             if self._prompt is not None:
                 self._prompt.said.difference_update(generation.said_ids)
@@ -1009,7 +1040,6 @@ class Responder:
                     generation.conversation_id or "",
                     time.time(),
                     self._prompt,
-                    self._fact is None,
                 )
                 context = self._hearing.annotate(context, generation.utterance_id)
                 generation.said_ids = list(context.said_ids)
@@ -1106,20 +1136,14 @@ class Responder:
             await asyncio.gather(task, return_exceptions=True)
 
     def _supersede(self, generation: Reply, framed: bool = True):
-        """Drops the sentences waiting in `generation`, logs their text and settles it.
+        """Drops the sentences waiting in `generation`, holds its queued lines and settles it.
 
         With `framed`, dropped speech makes the next message open with the `[Listening]` line.
         """
-        unheard = generation.waiting_text()
-        logger.debug(
-            "Listening reply superseded: gen={} framed={} characters={}",
-            generation.gen,
-            framed,
-            len(unheard),
-        )
+        logger.debug("Listening reply superseded: gen={} framed={}", generation.gen, framed)
+        self._ledger.held([line.id for line in self._lines(generation)])
         if generation.supersede() and framed:
             self._due = True
-            self._unheard = unheard.strip() or None
         generation.settled = True
         self._settle(generation)
         if self._generation is generation:
@@ -1153,38 +1177,63 @@ class Responder:
         if not said.strip():
             return
         exchange = generation.exchange
-        line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said)])
+        line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said.rstrip())])
         at = len(self._handover.lines)
         self._handover.lines.append(line)
         exchange.said.append(line)
         self._last_said = SaidLine(exchange, len(exchange.said) - 1, at, line)
 
     def _played(self, generation: Reply, played: str):
-        """Sets the `[Said aloud]` line of the released reply to the words that played.
-
-        The line also becomes the fact the next message states after `[Listening]`.
-        """
+        """Sets the `[Said aloud]` line of the released reply to the words that played."""
         last = self._last_said
         if last is not None and last.exchange is generation.exchange:
             last.set_heard(played, self._handover.lines)
         else:
             self._say(generation, played)
         self._last_said = None
-        self._fact = (
-            RENDERER.render([SignalLine(tag="Said aloud", label=None, text=played)])
-            if played.strip()
-            else None
-        )
 
-    def _framed(self, text: str) -> str:
-        """Returns `text` with the `[Listening]` line due and the catch-up lines before it."""
+    def lines_played(self, speech_ids: list[str]):
+        """Records that the lines `speech_ids` played in full."""
+        self._ledger.played(speech_ids)
+
+    def _lines(self, generation: Reply) -> list[SpeechLine]:
+        """Returns the ledger lines the query of `generation` opened."""
+        return self._ledger.between(generation.speech_from, generation.speech_to)
+
+    def _stopped(self, cut: PlaybackCut | None):
+        """Marks the lines a playback stop left, by where `cut` fell.
+
+        The lines before the cut line played, the cut line is cut after its played words, and
+        every later line is held; without a cut every line not yet played is held. A cut between
+        two clauses names the lines that played in full and holds the rest.
+        """
+        ids = [line.id for line in self._ledger.between(0)]
+        target = None if cut is None else cut.speech_id
+        if cut is not None:
+            self._ledger.played(cut.played_ids)
+        if cut is not None and target in ids:
+            at = ids.index(target)
+            self._ledger.played(ids[:at])
+            self._ledger.cut(target, cut.speech_prefix)
+            self._ledger.held(ids[at + 1 :])
+        else:
+            self._ledger.held(ids)
+
+    def _framed(self, text: str, heard: bool) -> str:
+        """Returns `text` with the `[Listening]` line due and the catch-up lines before it.
+
+        A message that carries the owner's words, `heard`, also holds the notice of every cut
+        and held line not yet reported, after `[Listening]`.
+        """
+        lines = []
         if self._due:
-            unheard = f'The words "{self._unheard}" stayed unspoken.' if self._unheard else None
-            lines = [LISTENING, unheard, self._fact or HEARD_NOTHING]
-            text = "\n".join([line for line in lines if line is not None] + [text])
-            self._fact = None
+            lines.append(LISTENING)
             self._due = False
-            self._unheard = None
+        if heard:
+            notice = self._notice.render(self._ledger.deviations())
+            if notice:
+                lines.append(notice)
+        text = "\n".join([*lines, text])
         if self._catch_up:
             text = "Before this message, the conversation went on:\n{}\n\n{}".format(
                 "\n".join(self._catch_up), text
@@ -1217,7 +1266,7 @@ class Responder:
             lines = self._context.speakers(turn)
             text = "\n".join([*lines, *speech])
             context = await self._context.for_turn(
-                turn.conversation_id, turn.t_start, self._prompt, self._fact is None
+                turn.conversation_id, turn.t_start, self._prompt
             )
             context = self._hearing.annotate(context, turn.utterance_id)
             if self._prompt is not None:
@@ -1267,11 +1316,13 @@ class Responder:
         ref: str,
         reply: Reply,
         record: bool = True,
+        heard: bool = True,
     ) -> AsyncIterator[AnswerUnit]:
         """Streams the query `text` of `reply`.
 
         With `record` true the run adds its `[Said aloud]` line to the reply's exchange and ends
-        the exchange; a run with `record` false leaves those to its consumer.
+        the exchange; a run with `record` false leaves those to its consumer. With `heard` true
+        the query carries the owner's words and the notices of the speech lines.
         """
         exchange = reply.exchange
         self._running = reply
@@ -1279,7 +1330,7 @@ class Responder:
         reply.generating = True
         self._signal()
         try:
-            async for unit in self._query(session, text, context, ref, reply, record):
+            async for unit in self._query(session, text, context, ref, reply, record, heard):
                 yield unit
         finally:
             reply.generating = False
@@ -1298,9 +1349,12 @@ class Responder:
         ref: str,
         reply: Reply,
         record: bool,
+        heard: bool,
     ) -> AsyncIterator[AnswerUnit]:
-        text = self._framed(text)
+        text = self._framed(text, heard)
         reply.sent, reply.anchor = text, session.point
+        reply.since_anchor = self._since(reply.anchor, text)
+        reply.speech_from = self._ledger.mark()
         logger.debug(
             "Query sent: gen={} ref={} session={} anchor={} chars={}",
             reply.gen,
@@ -1319,6 +1373,7 @@ class Responder:
                 chunks.append(unit.text)
                 yield unit
         finally:
+            reply.speech_to = self._ledger.mark()
             if record:
                 self._said(chunks, reply)
         answer = "".join(chunks)
@@ -1331,11 +1386,21 @@ class Responder:
             self._trouble = False
             self._handover.watch(session.result.context_tokens)
 
+    def _since(self, anchor: tuple[str, str] | None, text: str) -> list[str]:
+        """Returns the message texts sent after `anchor`, `text` last, and keeps them as the latest.
+
+        The texts of the query before continue the list while the anchor stays the same.
+        """
+        before, texts = self._anchored
+        since = [*texts, text] if before == anchor and anchor is not None else [text]
+        self._anchored = (anchor, since)
+        return since
+
     def _said(self, chunks: list[str], reply: Reply):
         said = "".join(chunk for chunk in chunks if NOTHING not in chunk)
         if said and said.strip():
             exchange = reply.exchange
-            line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said)])
+            line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said.rstrip())])
             at = None
             if not reply.deferred:
                 at = len(self._handover.lines)
@@ -1445,6 +1510,7 @@ class Responder:
     ):
         self._prompt = prompt
         self._catch_up = caught_up
+        self._ledger.reset()
         self._bus.publish(SessionHandedOver(ts=time.time()))
 
     async def _connected(self) -> ResponderSession:
@@ -1487,6 +1553,7 @@ class Responder:
                 )
                 self._handover.attach(session, job_id)
                 self._prompt = prompt
+                self._ledger.reset()
 
     async def _connect(
         self, summary: str | None, carried: list[str]
@@ -1499,6 +1566,8 @@ class Responder:
         session = ResponderSession(
             self._gateway,
             self._tools,
+            self._ledger,
+            self._room,
             self._config,
             self._read_roots,
             self._deny,

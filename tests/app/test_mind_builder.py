@@ -23,6 +23,7 @@ async def test_a_text_mode_mind_holds_self_and_intention_tools_and_no_mute(
 ):
     names = await mind_tools(config, monkeypatch)
     assert {
+        "speak",
         "reload",
         "shut_down",
         "hold_intention",

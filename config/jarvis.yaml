@@ -141,6 +141,11 @@ speech:
   # clause that played. The Pocket value is measured; the Qwen value is an estimate.
   pocket_chars_per_s: 15.5
   qwen_chars_per_s: 14.0
+  # The most unplayed audio, in seconds estimated from characters, that queued speak lines hold.
+  # A speak call that would exceed it returns once playback has made room. 30 s covers the up to
+  # about 10 s System 1 thinks between two calls, with margin; the value is an assumption the
+  # owner tunes.
+  speak_queue_s: 30.0
 
 turns:
   # System 1 starts its reply once the speaker has been silent this long.
@@ -166,9 +171,10 @@ responder:
   read_files: true
   # System 1's tool schemas load on demand through ToolSearch.
   tool_search: true
-  # The jarvis tools whose schemas load with every session, not behind ToolSearch: the mute,
-  # chime and reload tools and every Safari tool.
+  # The jarvis tools whose schemas load with every session: the speak,
+  # mute, chime and reload tools and every Safari tool.
   always_loaded:
+    - speak
     - mute
     - chime
     - reload

@@ -381,3 +381,29 @@ def test_a_silence_segment_belongs_to_no_clause():
     pull(stream, 8)
     started = [event for event in bus.clauses() if event.clause_id == "b"]
     assert [(event.text, event.seconds) for event in started] == [("Second.", 8 / SAMPLE_RATE)]
+
+
+def test_idle_since_is_zero_while_a_lane_holds_audio_and_counts_up_once_it_drains(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr("jarvis.speech.audio_player.time.monotonic", lambda: now[0])
+    audio_player, stream = player()
+    audio_player.enqueue("answer", "a", "u", tone(0.5, 2 * BLOCK), final=True)
+    pull(stream, BLOCK)
+    assert audio_player.idle_since("answer") == 0.0
+    pull(stream, 2 * BLOCK)
+    now[0] = 100.4
+    assert audio_player.idle_since("answer") == pytest.approx(0.4)
+    audio_player.enqueue("answer", "b", "u", tone(0.5, 2 * BLOCK), final=True)
+    pull(stream, BLOCK)
+    assert audio_player.idle_since("answer") == 0.0
+
+
+def test_a_queued_silence_segment_keeps_its_lane_busy(monkeypatch):
+    now = [10.0]
+    monkeypatch.setattr("jarvis.speech.audio_player.time.monotonic", lambda: now[0])
+    audio_player, stream = player()
+    audio_player.enqueue_silence("answer", np.zeros(3 * BLOCK, np.float32))
+    pull(stream, BLOCK)
+    now[0] = 12.0
+    pull(stream, BLOCK)
+    assert audio_player.idle_since("answer") == 0.0

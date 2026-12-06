@@ -37,6 +37,7 @@ def tui():
         clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
+        chars_per_s=15.5,
         systems=lambda: {},
     )
     return JarvisTui(EventBus(asyncio.get_running_loop()), CONFIG, sources, "truecolor")

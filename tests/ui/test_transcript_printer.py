@@ -32,14 +32,31 @@ def test_segments_mark_each_corrected_span():
     ]
 
 
+RATE = 4.0
+
+
 def test_the_reply_reveals_each_clause_across_its_seconds():
     reply = [("one two three four", 10.0, 2.0)]
-    assert PRINTER.revealed(reply, 10.0) == ""
-    assert PRINTER.revealed(reply, 11.0) == "one two"
-    assert PRINTER.revealed(reply, 12.0) == "one two three four"
-    reply += [("five six", 12.0, None), ("seven eight", 12.5, 1.0)]
-    assert PRINTER.revealed(reply, 12.5) == "one two three four five six"
-    assert PRINTER.revealed(reply, 13.0) == "one two three four five six seven"
+    assert PRINTER.revealed(reply, 10.0, RATE) == ""
+    assert PRINTER.revealed(reply, 11.0, RATE) == "one two"
+    assert PRINTER.revealed(reply, 12.0, RATE) == "one two three four"
+    reply += [("seven eight", 12.5, 1.0)]
+    assert PRINTER.revealed(reply, 13.0, RATE) == "one two three four seven"
+
+
+def test_a_clause_of_unknown_seconds_reveals_word_by_word_at_the_speaking_rate():
+    reply = [("one two three four", 10.0, None)]
+    assert PRINTER.revealed(reply, 10.0, 9.0) == ""
+    assert PRINTER.revealed(reply, 11.0, 9.0) == "one two"
+    assert PRINTER.revealed(reply, 12.0, 9.0) == "one two three four"
+
+
+def test_a_paragraph_break_ending_a_clause_shows_with_its_last_word():
+    reply = [("one two.\n\n", 10.0, 1.0), ("three", 11.0, 1.0)]
+    assert PRINTER.revealed(reply[:1], 10.5, RATE) == "one"
+    assert PRINTER.revealed(reply, 11.0, RATE) == "one two."
+    assert PRINTER.revealed(reply, 11.5, RATE) == "one two.\n\nthree"
+    assert PRINTER.revealed(reply, 12.0, RATE) == "one two.\n\nthree"
 
 
 def test_the_live_partial_drops_the_sentence_mark_at_its_end():
@@ -65,3 +82,13 @@ def test_a_voice_final_keeps_its_marks():
 
 def test_the_owner_label_is_the_printers_argument():
     assert TranscriptPrinter("You").live_label(None) == "You"
+
+
+def test_every_reveal_prefix_of_a_reply_is_a_prefix_of_its_recorded_layout():
+    recorded = "one two.\n\nthree four.\n\nfive"
+    reply = [("one two.\n\n", 0.0, 1.0), ("three four.\n\n", 1.0, 1.0), ("five", 2.0, 1.0)]
+    for now in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0):
+        started = [clause for clause in reply if clause[1] <= now]
+        assert recorded.startswith(PRINTER.revealed(started, now, RATE))
+    assert PRINTER.revealed(reply[:2], 1.5, RATE) == "one two.\n\nthree"
+    assert PRINTER.revealed(reply, 3.0, RATE) == recorded

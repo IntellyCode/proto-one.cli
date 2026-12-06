@@ -15,6 +15,13 @@ explains what Jarvis may read, write and do.
 Jarvis answers in place, acts through his tools, and hands longer work to Claude Code. Every voice
 he hears is the owner's, yours, and a typed line is yours too. Every turn is kept in his turn log.
 
+Jarvis speaks through one tool, `speak`, one paragraph per call: each sentence plays as he writes
+it, and his transcript entry grows with the words as they sound. Text he writes outside `speak`
+stays his own. When you start talking while he writes a paragraph, he holds it and listens; when
+you stop him mid-paragraph, he learns which paragraph stopped after which words and which ones he
+held, in the message that carries your next words, and says a held paragraph again when it still
+fits.
+
 While he speaks, any voice above the room's sound stops him, from the first moment of a reply:
 he removes his own voice from what the microphone hears, and your music and calls keep their
 volume.

@@ -11,8 +11,10 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
+    ClauseStarted,
     ExchangeRecorded,
     MindActivity,
+    PlaybackChanged,
     StopRequested,
     SystemStatus,
     ToolAnswered,
@@ -91,6 +93,7 @@ async def running(
         clause=clause,
         connection_trouble=lambda: False,
         playing=lambda: False,
+        chars_per_s=15.5,
         systems=lambda: systems or {},
     )
     app = JarvisTui(bus, CONFIG, sources, "truecolor", mute)
@@ -187,7 +190,7 @@ async def test_ctrl_c_requests_the_quit_and_the_closing_state_shows_the_brain():
         assert app.return_code is None
 
 
-async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transcript_only():
+async def test_the_live_text_shows_the_partial_and_in_text_mode_the_clause():
     clauses: list[str | None] = [None]
     async with running(lambda: clauses[-1], IDLE) as (bus, app, pilot, _):
         live = app.query_one("#live", Static)
@@ -201,6 +204,10 @@ async def test_the_live_text_shows_the_partial_and_then_the_clause_on_the_transc
         bus.publish(TurnStateChanged(ts=TS, old="user_paused", new="answer_speaking"))
         await settle(pilot)
         app._poll()
+        await settle(pilot)
+        assert app.state.clause == "Knight calls it uncertainty."
+        assert "Jarvis" not in str(live.render())
+        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-9", typed=True))
         await settle(pilot)
         assert str(live.render()) == "Jarvis      Knight calls it uncertainty."
 
@@ -455,3 +462,99 @@ async def test_a_pending_jarvis_block_fills_under_the_owner_turn_that_precedes_i
         bus.publish(spoken("assistant", "Done.", "t1"))
         await settle(pilot)
         assert app.transcript.printed[1:] == ["Jarvis:", "▸ note({})", "Done."]
+
+
+def clause(utterance_id: str, index: int, text: str) -> ClauseStarted:
+    return ClauseStarted(
+        ts=TS, utterance_id=utterance_id, clause_id=f"{utterance_id}-{index}", text=text,
+        seconds=1e-9,
+    )
+
+
+async def test_the_first_clause_adds_a_jarvis_entry_that_each_clause_extends():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(spoken("user", "Hi.", "t0"))
+        bus.publish(clause("U-9", 0, "Hello there."))
+        await settle(pilot)
+        assert app.transcript.printed == ["You: Hi.", "Jarvis: Hello there."]
+        bus.publish(clause("U-9", 1, "How are you?"))
+        await settle(pilot)
+        assert app.transcript.printed == ["You: Hi.", "Jarvis: Hello there. How are you?"]
+
+
+async def test_the_recorded_assistant_turn_replaces_the_entry_in_place():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(spoken("user", "Hi.", "t0"))
+        bus.publish(clause("U-9", 0, "Hello there."))
+        await settle(pilot)
+        bus.publish(spoken("assistant", "Hello there. How are you?", "t1"))
+        await settle(pilot)
+        assert app.transcript.printed == ["You: Hi.", "Jarvis: Hello there. How are you?"]
+        bus.publish(clause("U-10", 0, "Fine."))
+        await settle(pilot)
+        assert app.transcript.printed[-1] == "Jarvis: Fine."
+
+
+async def test_one_assistant_turn_over_two_utterances_replaces_both_reply_entries():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(spoken("user", "Hi.", "t0"))
+        bus.publish(clause("U-9", 0, "Hello there."))
+        await settle(pilot)
+        bus.publish(clause("U-10", 0, "Sorry."))
+        await settle(pilot)
+        bus.publish(spoken("assistant", "Hello there. Sorry.", "t1"))
+        await settle(pilot)
+        assert app.transcript.printed[-1] == "Jarvis: Hello there. Sorry."
+        assert [p for p in app.transcript.printed if "Hello there" in p] == [
+            "Jarvis: Hello there. Sorry."
+        ]
+
+
+async def test_a_user_turn_recorded_while_jarvis_speaks_leaves_his_entry_in_place():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(clause("U-9", 0, "Hello there."))
+        bus.publish(spoken("user", "Wait.", "t0"))
+        await settle(pilot)
+        assert app.transcript.printed == ["Jarvis: Hello there.", "You: Wait."]
+
+
+async def test_the_live_text_holds_the_owner_s_partial_while_jarvis_speaks():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        live = app.query_one("#live", Static)
+        bus.publish(clause("U-9", 0, "Hello there."))
+        await settle(pilot)
+        assert not live.display
+        bus.publish(TurnStateChanged(ts=TS, old="answer_speaking", new="user_speaking"))
+        bus.publish(partial("U-10", "wait a"))
+        await settle(pilot)
+        assert str(live.render()) == "You         wait a"
+        assert app.transcript.printed == ["Jarvis: Hello there."]
+
+
+async def test_a_typed_reply_keeps_the_written_entry_and_adds_no_provisional_one():
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-9", typed=True))
+        bus.publish(clause("U-9", 0, "Hello there."))
+        await settle(pilot)
+        assert app.transcript.printed == []
+
+
+async def test_the_live_reply_lays_out_its_paragraphs_as_the_recorded_turn_does():
+    recorded = "Long ago.\n\nThere lived a keeper.\n\nHe was careful."
+    async with running(first="transcript") as (bus, app, pilot, _):
+        bus.publish(spoken("user", "Hi.", "t0"))
+        bus.publish(clause("U-9", 0, "Long ago.\n\n"))
+        await settle(pilot)
+        live = [line.text.rstrip() for line in app.transcript.lines]
+        assert app.transcript.printed[-1] == "Jarvis: Long ago."
+        bus.publish(clause("U-9", 1, "There lived a keeper.\n\n"))
+        bus.publish(clause("U-9", 2, "He was careful."))
+        await settle(pilot)
+        await until(lambda: app.transcript.printed[-1].endswith("He was careful."))
+        assert app.transcript.printed[-1] == f"Jarvis: {recorded}"
+        live = [line.text.rstrip() for line in app.transcript.lines]
+        bus.publish(spoken("assistant", recorded, "t1"))
+        await settle(pilot)
+        assert app.transcript.printed[-1] == f"Jarvis: {recorded}"
+        assert [line.text.rstrip() for line in app.transcript.lines][-len(live):] == live
+        assert "" in live[-4:-1]

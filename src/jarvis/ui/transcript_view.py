@@ -37,7 +37,10 @@ class TranscriptView(FollowingLog):
     seconds before the new turn starts; the entry then shows the words joined with a space.
     A provisional turn, the words of an utterance System 1 has started a reply on, draws dim under
     its label, in full colour once System 1 has received them, and gives way in place to the
-    recorded turn of the same utterance or leaves on a withdrawal.
+    recorded turn of the same utterance or leaves on a withdrawal. Jarvis's reply in progress
+    shows as an entry of its own under his label (`show_reply`): it grows with each clause,
+    stays through a withdrawal of provisional turns, and gives way in place to the recorded turn
+    that names its utterance.
     A tool call is a block under the turns: one line holding a glyph, the tool's name and its
     arguments cut to the pane width, and `toggle_tool` opens it to show the result below. The
     selected block, the latest at first, draws its glyph in brass; Tab and Shift+Tab move the
@@ -290,6 +293,9 @@ class TranscriptView(FollowingLog):
                 elif entry[0] == "provisional":
                     self._entries.append(entry)
                     self._show_turn(entry[2], _provisional_text(entry))
+                elif entry[0] == "reply":
+                    self._entries.append(entry)
+                    self._show_turn(entry[2], Text(clean(entry[3]), style=INK), entry[4])
                 else:
                     _, label, words, turn_ids, t_end, stamp = entry
                     label = relabeled(label, turn_ids)
@@ -311,6 +317,30 @@ class TranscriptView(FollowingLog):
             return
         self._entries[index] = entry
         self._replay(lambda shown, _: shown)
+
+    def show_reply(self, utterance_id: str, label: str, words: str) -> None:
+        """Shows `words` under `label` as Jarvis's reply in progress for `utterance_id`.
+
+        A later call for the same utterance replaces its words in place.
+        """
+        index = self._provisional_index(utterance_id)
+        if index is None:
+            entry = ("reply", utterance_id, label, words, datetime.now().strftime("%H:%M"))
+            self._entries.append(entry)
+            self._show_turn(label, Text(clean(words), style=INK), entry[4])
+        elif self._entries[index][3] != words:
+            held = self._entries[index]
+            self._entries[index] = (*held[:3], words, held[4])
+            self._replay(lambda shown, _: shown)
+
+    def remove_reply(self, utterance_id: str) -> None:
+        """Removes the reply in progress of `utterance_id`."""
+        kept = [
+            entry for entry in self._entries if entry[0] != "reply" or entry[1] != utterance_id
+        ]
+        if len(kept) != len(self._entries):
+            self._entries = kept
+            self._replay(lambda shown, _: shown)
 
     def mark_received(self, utterance_id: str) -> None:
         """Draws the provisional turn of `utterance_id` in full colour, as System 1 received it."""
@@ -334,7 +364,7 @@ class TranscriptView(FollowingLog):
 
     def _provisional_index(self, utterance_id: str) -> int | None:
         for index, entry in enumerate(self._entries):
-            if entry[0] == "provisional" and entry[1] == utterance_id:
+            if entry[0] in ("provisional", "reply") and entry[1] == utterance_id:
                 return index
         return None
 

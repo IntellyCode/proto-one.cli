@@ -23,6 +23,7 @@ async def test_systems_reported_between_construction_and_mount_leave_loading():
         clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
+        chars_per_s=15.5,
         systems=lambda: systems,
     )
     app = JarvisTui(EventBus(asyncio.get_running_loop()), CONFIG, sources, "truecolor")

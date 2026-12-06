@@ -4,8 +4,9 @@ import pytest
 from loguru import logger
 
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.responder_session import ResponderSession
+from jarvis.brain.responder_session import SPEAK_TOOL, ResponderSession
 from jarvis.brain.session_prompt import SessionPrompt
+from jarvis.brain.speech_ledger import SpeechLedger
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
 from jarvis.contracts import AnswerUnit
@@ -14,10 +15,13 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from tests.fakes import FakeClaudeGateway
+from tests.fakes.fake_room import FakeRoom
 from tests.fakes.fake_sdk_session import Hold
+from tests.fakes.speak_call import repeat, speak
 
 RESULT = RunResult(
     session_id="s-1", num_turns=1, cost_usd=0.001, stop_reason="end_turn", is_error=False, result=""
@@ -40,10 +44,14 @@ async def opened(
     on_call=lambda call: None,
     on_outcome=lambda outcome: None,
     on_received=lambda: None,
+    ledger: SpeechLedger | None = None,
+    room: FakeRoom | None = None,
 ):
     session = ResponderSession(
         gateway,
         tools,
+        ledger or SpeechLedger(),
+        room or FakeRoom(),
         config.responder.model_copy(update={"read_files": read_files}),
         read_roots=[tmp_path],
         deny=["**/.env"],
@@ -70,16 +78,27 @@ async def session(gateway: FakeClaudeGateway, tools: JarvisTools, config: Jarvis
         [
             ThinkingStarted(),
             ThinkingDelta(text="Checking the calendar.\n\n"),
-            TextDelta(text="I'll look. "),
-            TextDelta(text="Checking"),
+            *speak("I'll look. ", "Checking"),
             ToolStarted(name="mcp__jarvis__calendar_events"),
             ToolCall(name="mcp__jarvis__calendar_events", input={}),
-            TextDelta(text="All "),
-            TextDelta(text="quiet."),
+            *speak("All ", "quiet."),
             RESULT,
         ],
     )
     return await opened(gateway, tools, config, tmp_path)
+
+
+def fragment(partial_json: str) -> ToolInputDelta:
+    """Returns an input fragment of the `speak` call `opening()` starts."""
+    return ToolInputDelta(name=SPEAK_TOOL, tool_use_id="toolu-open", partial_json=partial_json)
+
+
+def opening(call_id: str = "toolu-open") -> list:
+    """Returns the start of a `speak` call whose text begins in the next fragment."""
+    return [
+        ToolStarted(name=SPEAK_TOOL, tool_use_id=call_id),
+        fragment('{"text": "'),
+    ]
 
 
 async def test_open_passes_the_responder_options(session, gateway, tools, tmp_path, config):
@@ -118,9 +137,9 @@ async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_too
     context = TurnContext(text="<jarvis-context>\n[time] Now\n</jarvis-context>", injected_ids=[])
     events = [event async for event in session.stream("Anything running?", context)]
     assert events == [
-        AnswerUnit(text="I'll look. "),
-        AnswerUnit(text="Checking "),
-        AnswerUnit(text="All quiet."),
+        AnswerUnit(text="I'll look. ", speech_id="S1"),
+        AnswerUnit(text="Checking\n\n", speech_id="S1"),
+        AnswerUnit(text="All quiet.\n\n", speech_id="S2"),
     ]
     assert session.result == RESULT
     assert gateway.sessions[0].prompts == ["Anything running?"]
@@ -153,8 +172,12 @@ async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
 ):
     gateway.script(
         "responder",
-        [TextDelta(text="First sentence. "), TextDelta(text="Second"), Hold()],
-        [TextDelta(text="Again."), RESULT],
+        [
+            *opening(),
+            fragment("First sentence. Second"),
+            Hold(),
+        ],
+        [*speak("Again."), RESULT],
     )
     session = await opened(gateway, tools, config, tmp_path)
     events = []
@@ -166,10 +189,10 @@ async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
                 await session.interrupt()
 
     await asyncio.wait_for(run(), 2.0)
-    assert events == [AnswerUnit(text="First sentence. ")]
+    assert events == [AnswerUnit(text="First sentence. ", speech_id="S1")]
     empty = TurnContext(text="", injected_ids=[])
     again = [event async for event in session.stream("Next.", empty)]
-    assert again == [AnswerUnit(text="Again.")]
+    assert again == [AnswerUnit(text="Again.\n\n", speech_id="S2")]
 
 
 async def test_on_text_fires_at_the_first_text_of_each_assistant_step(
@@ -180,14 +203,12 @@ async def test_on_text_fires_at_the_first_text_of_each_assistant_step(
         [
             ThinkingStarted(),
             TextDelta(text=""),
-            TextDelta(text="I'll look. "),
-            TextDelta(text="Checking"),
+            *speak("I'll look. ", "Checking"),
             ToolStarted(name="mcp__jarvis__calendar_events"),
             TextDelta(text=""),
             ToolCall(name="mcp__jarvis__calendar_events", input={}),
             ToolOutcome(tool_use_id="t", text="done", is_error=False),
-            TextDelta(text="All "),
-            TextDelta(text="quiet."),
+            *speak("All ", "quiet."),
             RESULT,
         ],
     )
@@ -197,7 +218,7 @@ async def test_on_text_fires_at_the_first_text_of_each_assistant_step(
     async for unit in session.stream("Go.", TurnContext(text="", injected_ids=[])):
         heard.append(unit.text)
         units.append(unit)
-    assert heard == ["text", "I'll look. ", "Checking ", "text", "All quiet."]
+    assert heard == ["text", "I'll look. ", "Checking\n\n", "text", "All quiet.\n\n"]
 
 
 async def test_on_received_fires_once_at_the_first_model_event_of_a_query(
@@ -205,7 +226,7 @@ async def test_on_received_fires_once_at_the_first_model_event_of_a_query(
 ):
     gateway.script(
         "responder",
-        [ThinkingStarted(), ThinkingDelta(text="Thinking."), TextDelta(text="Fine. "), RESULT],
+        [ThinkingStarted(), ThinkingDelta(text="Thinking."), *speak("Fine. "), RESULT],
     )
     heard: list[str] = []
     session = await opened(
@@ -225,7 +246,10 @@ async def test_on_received_fires_once_at_the_first_model_event_of_a_query(
 async def test_append_sends_text_into_the_running_query_with_no_extra_context(
     gateway, tools, config, tmp_path
 ):
-    gateway.script("responder", [TextDelta(text="One. "), Hold()])
+    gateway.script(
+        "responder",
+        [*opening(), fragment("One. Two"), Hold()],
+    )
     session = await opened(gateway, tools, config, tmp_path)
     context = TurnContext(text="<jarvis-context>x</jarvis-context>", injected_ids=[])
     stream = session.stream("Go.", context)
@@ -356,3 +380,158 @@ async def test_a_call_open_when_the_stream_ends_is_answered_as_interrupted(
     [_ async for _ in session.stream("run", TurnContext(text="ctx", injected_ids=[]))]
     assert [(o.tool_use_id, o.text, o.is_error) for o in seen] == [("t-1", "Interrupted", True)]
 
+
+
+EMPTY_CONTEXT = TurnContext(text="", injected_ids=[])
+
+
+async def test_speak_deltas_yield_id_tagged_units_before_the_call_completes(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
+        [
+            *opening(),
+            fragment("One. Two. Thr"),
+            Hold(),
+        ],
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    stream = session.stream("Go.", EMPTY_CONTEXT)
+    first = await anext(stream)
+    second = await anext(stream)
+    assert [first, second] == [
+        AnswerUnit(text="One. ", speech_id="S1"),
+        AnswerUnit(text="Two. ", speech_id="S1"),
+    ]
+    await session.interrupt()
+    assert [unit async for unit in stream] == []
+
+
+async def test_a_speak_call_ends_its_last_sentence_in_a_paragraph_break(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [*speak("One. ", "Two. "), RESULT])
+    session = await opened(gateway, tools, config, tmp_path)
+    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
+    assert [unit.text for unit in units] == ["One. ", "Two.\n\n"]
+
+
+async def test_text_outside_speak_yields_no_unit(gateway, tools, config, tmp_path):
+    gateway.script(
+        "responder", [TextDelta(text="Thinking out "), TextDelta(text="loud. Done."), RESULT]
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    assert [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)] == []
+
+
+async def test_nothing_as_plain_text_yields_its_unit(gateway, tools, config, tmp_path):
+    gateway.script("responder", [TextDelta(text="<|nothing|>"), RESULT])
+    session = await opened(gateway, tools, config, tmp_path)
+    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
+    assert units == [AnswerUnit(text="<|nothing|>")]
+
+
+async def test_a_call_made_while_someone_speaks_holds_its_line_and_yields_no_unit(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [*speak("Hello there. "), RESULT])
+    ledger, room = SpeechLedger(), FakeRoom()
+    room.loud = True
+    session = await opened(gateway, tools, config, tmp_path, ledger=ledger, room=room)
+    assert [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)] == []
+    assert [(line.id, line.status) for line in ledger.between(0)] == [("S1", "held")]
+
+
+async def test_a_repeat_yields_the_stored_text_under_a_new_id(gateway, tools, config, tmp_path):
+    gateway.script("responder", [*speak("Say it again. "), *repeat("S1"), RESULT])
+    ledger = SpeechLedger()
+    session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
+    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
+    assert units == [
+        AnswerUnit(text="Say it again.\n\n", speech_id="S1"),
+        AnswerUnit(text="Say it again.\n\n", speech_id="S2"),
+    ]
+
+
+async def test_a_repeat_of_an_unknown_id_yields_nothing_and_leaves_no_line(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [*repeat("S9"), RESULT])
+    ledger = SpeechLedger()
+    session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
+    assert [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)] == []
+    assert ledger.between(0) == []
+
+
+async def test_a_speak_call_reaches_none_of_the_tool_callbacks(gateway, tools, config, tmp_path):
+    seen = []
+    gateway.script("responder", [*speak("Fine. "), RESULT])
+    session = await opened(
+        gateway,
+        tools,
+        config,
+        tmp_path,
+        on_call=lambda call: seen.append("call"),
+        on_outcome=lambda outcome: seen.append("outcome"),
+    )
+    session._on_tool = lambda name: seen.append("tool")
+    session._on_tool_done = lambda: seen.append("done")
+    [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
+    assert seen == []
+    assert not session.tool_running
+
+
+async def test_a_query_that_ends_before_its_call_completes_drops_the_line(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
+        [*opening(), fragment("One. Tw"), Hold()],
+    )
+    ledger = SpeechLedger()
+    session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
+    stream = session.stream("Go.", EMPTY_CONTEXT)
+    await anext(stream)
+    await session.interrupt()
+    [unit async for unit in stream]
+    assert ledger.between(0) == []
+
+
+async def test_the_last_sentence_leaves_when_the_text_closes_before_the_call_completes(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder", [*opening(), fragment("One. Two."), fragment('"}'), Hold()]
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    stream = session.stream("Go.", EMPTY_CONTEXT)
+    assert [await anext(stream), await anext(stream)] == [
+        AnswerUnit(text="One. ", speech_id="S1"),
+        AnswerUnit(text="Two.\n\n", speech_id="S1"),
+    ]
+    await session.interrupt()
+    assert [unit async for unit in stream] == []
+
+
+async def test_two_speak_calls_in_one_message_keep_their_own_text(gateway, tools, config, tmp_path):
+    first, second = speak("Alpha one. Alpha two."), speak("Beta one.")
+    gateway.script("responder", [*first[:-2], *second[:-2], first[-2], second[-2], RESULT])
+    session = await opened(gateway, tools, config, tmp_path)
+    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
+    assert [(unit.speech_id, unit.text) for unit in units] == [
+        ("S1", "Alpha one. "),
+        ("S1", "Alpha two.\n\n"),
+        ("S2", "Beta one.\n\n"),
+    ]
+
+
+async def test_plain_text_beside_nothing_yields_the_bare_token_alone(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder", [TextDelta(text="He is talking to Laya. <|nothing|>"), RESULT]
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
+    assert units == [AnswerUnit(text="<|nothing|>")]

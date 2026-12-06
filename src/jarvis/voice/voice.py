@@ -52,7 +52,9 @@ class Voice:
                 if first is None:
                     first = self._now() - started
                 written = self._reader.strip(unit.text)
-                yield SpokenClause(text=reply.text, lane="answer", written=written)
+                yield SpokenClause(
+                    text=reply.text, lane="answer", written=written, speech_id=unit.speech_id
+                )
         finally:
             logger.debug(
                 "Voice turn: first_word_took_s={} silent={}",

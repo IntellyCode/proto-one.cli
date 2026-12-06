@@ -90,17 +90,16 @@ async def spoken(
     return current
 
 
-async def test_turn_context_reads_said_aloud_then_time_then_the_interruption(config, memory):
+async def test_turn_context_reads_said_aloud_then_the_time(config, memory):
     current = await seed_conversation(memory, time.time())
     context = await answer(assembler(config, memory), current)
-    assert tags(context.text) == ["Said aloud", "Said aloud", "Context", "Context"]
-    assert (
-        '[Context]: Your previous answer was interrupted; what was heard: "There are two urns."'
-    ) in context.text
+    assert tags(context.text) == ["Said aloud", "Said aloud", "Context"]
     assert context.said_ids == ["T-2", "T-3"]
 
 
-async def test_an_answer_cut_mid_reply_shows_what_was_heard_and_what_stayed_unsaid(config, memory):
+async def test_an_interrupted_answer_is_a_said_aloud_line_with_its_cut_mark_and_no_note(
+    config, memory
+):
     now = time.time()
     await memory.conversations.open("C-1", now - 60)
     await memory.turns.append(
@@ -112,32 +111,8 @@ async def test_an_answer_cut_mid_reply_shows_what_was_heard_and_what_stayed_unsa
     )
     current = turn("T-3", "C-1", now - 2, "Wait.", speaker="user", was_interrupted=False)
     context = await answer(assembler(config, memory), current)
-    assert (
-        '[Context]: Your previous answer was interrupted; what was heard: "Urns hold balls.…"; '
-        'still unsaid: "Some are red. Some are black."'
-    ) in context.text
-
-
-async def test_an_interrupted_turn_without_words_adds_no_note(config, memory):
-    now = time.time()
-    await memory.conversations.open("C-1", now - 60)
-    await memory.turns.append(
-        turn("T-1", "C-1", now - 50, "Find the train times.", speaker="user", was_interrupted=False)
-    )
-    await memory.turns.append(turn("T-2", "C-1", now - 40, "", was_interrupted=True))
-    current = turn("T-3", "C-1", now - 2, "Never mind the date.", speaker="user")
-    context = await answer(assembler(config, memory), current)
+    assert "Urns hold balls.…" in context.text
     assert "interrupted" not in context.text
-
-
-async def test_the_interruption_note_leaves_the_context_when_the_message_states_what_played(
-    config, memory
-):
-    current = await seed_conversation(memory, time.time())
-    context = await assembler(config, memory).for_turn(
-        current.conversation_id, current.t_start, None, False
-    )
-    assert "Your previous answer was interrupted" not in context.text
 
 
 async def test_said_aloud_lines_follow_each_earlier_assistant_turn_with_its_bridge_text(

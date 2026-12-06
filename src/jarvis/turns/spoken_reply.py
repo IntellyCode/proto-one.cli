@@ -48,6 +48,11 @@ class SpokenReply:
         return "".join(self._units)
 
     @property
+    def played_ids(self) -> list[str]:
+        """The speech ids whose clauses played in full, in spoken order."""
+        return [i for result in self.results for i in result.played_ids]
+
+    @property
     def said(self) -> bool:
         """Whether the utterance spoke words."""
         return any(result.text_spoken for result in self.results)

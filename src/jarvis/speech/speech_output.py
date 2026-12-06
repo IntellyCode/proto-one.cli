@@ -47,12 +47,14 @@ class SpeechOutput:
     `say()` queues each clause, and the poll of `say()` hands the queue to the tts thread whenever
     no synthesis runs: one engine call per group, the first clause of an utterance alone, then
     the queued clauses of its lane up to the next paragraph break, a blank line in the written
-    text. The engine is named by `tts.engine`, Pocket TTS or Qwen3-TTS, in the voice `tts.voice`,
-    and feeds the chunks of a group into its clause of the player; a group's clause text joins
-    its clauses with spaces. Before a group that follows a paragraph break, the player plays a
-    silence drawn from a normal distribution with `speech.paragraph_pause_s` and
-    `speech.paragraph_pause_sd_s`, clipped to two standard deviations around the mean; the
-    silence belongs to no clause.
+    text, and of one `speak` call. The engine is named by `tts.engine`, Pocket TTS or Qwen3-TTS,
+    in the voice `tts.voice`, and feeds the chunks of a group into its clause of the player; a
+    group's clause text joins its clauses with spaces. Before a group that follows a paragraph
+    break, the player plays a silence drawn from a normal distribution with
+    `speech.paragraph_pause_s` and `speech.paragraph_pause_sd_s`, clipped to two standard
+    deviations around the mean, less the time the lane has already been idle; the silence belongs
+    to no clause. `unplayed_s()` is the audio still to play, estimated from the characters of
+    every clause not yet played.
     Every chunk the engine yields is scaled by the engine's volume,
     `tts.pocket_volume_db` or `tts.qwen_volume_db` decibels, and clipped to [-1, 1] on the tts
     thread before it enters its lane. Every clause in flight shares one stop event; `stop()` sets
@@ -85,6 +87,7 @@ class SpeechOutput:
         self._stop_event = threading.Event()
         self._texts: dict[str, list[str]] = {}
         self._written: dict[str, list[str]] = {}
+        self._speech_ids: dict[str, list[str | None]] = {}
         self._clauses: dict[str, tuple[str, int]] = {}
         self._jobs: dict[str, list[Future[None]]] = {}
         self._cuts: dict[str, PlaybackCut] = {}
@@ -186,6 +189,7 @@ class SpeechOutput:
                 played,
                 (feed is None or feed.done()) and not self._pending.get(utterance_id),
                 self._chars_per_s,
+                self._speech_ids[utterance_id],
             )
             if cut is not None:
                 self._cuts[utterance_id] = cut
@@ -216,6 +220,24 @@ class SpeechOutput:
     def audio_started(self) -> bool:
         """Returns whether an open utterance has played its first sample."""
         return bool(self._sounded)
+
+    def unplayed_s(self) -> float:
+        """Returns the seconds of audio still to play, from the characters of unplayed clauses.
+
+        A clause counts its characters not yet played, and a clause waiting for synthesis all of
+        them, at the engine's speaking rate.
+        """
+        if self._player is None:
+            return 0.0
+        states = self._player.states()
+        chars = 0.0
+        for utterance_id, texts in self._texts.items():
+            for index, text in enumerate(texts):
+                state = states.get(_clause_id(utterance_id, index), UNPLAYED)
+                if not state.finished:
+                    chars += len(text) * (1.0 - state.fraction)
+            chars += sum(len(clause.text) for clause in self._pending[utterance_id])
+        return chars / self._chars_per_s
 
     def current_clause_text(self) -> str | None:
         """Returns the text of the clause being played, or None between clauses.
@@ -248,17 +270,19 @@ class SpeechOutput:
     def _open(self, utterance_id: str) -> None:
         self._texts[utterance_id] = []
         self._written[utterance_id] = []
+        self._speech_ids[utterance_id] = []
         self._jobs[utterance_id] = []
         self._pending[utterance_id] = []
         self._after_break[utterance_id] = False
 
-    def _register(self, utterance_id: str, text: str, written: str) -> str:
+    def _register(self, utterance_id: str, text: str, written: str, speech_id: str | None) -> str:
         texts = self._texts[utterance_id]
         clause_id = _clause_id(utterance_id, len(texts))
         self._clauses[clause_id] = (utterance_id, len(texts))
         texts.append(text)
         self._written[utterance_id].append(written)
-        self._player.label(clause_id, text)
+        self._speech_ids[utterance_id].append(speech_id)
+        self._player.label(clause_id, text + written[len(written.rstrip()) :])
         return clause_id
 
     async def _feed(
@@ -284,14 +308,17 @@ class SpeechOutput:
             while (
                 pending
                 and pending[0].lane == group[-1].lane
+                and pending[0].speech_id == group[-1].speech_id
                 and not _paragraph_break(_written(group[-1]))
             ):
                 group.append(pending.pop(0))
         text = joined_text([clause.text.strip() for clause in group])
         written = _group_written([_written(clause) for clause in group])
-        pause = self._pause_s() if self._after_break[utterance_id] else 0.0
+        pause = 0.0
+        if self._after_break[utterance_id]:
+            pause = max(0.0, self._pause_s() - self._player.idle_since(group[0].lane))
         self._after_break[utterance_id] = _paragraph_break(_written(group[-1]))
-        clause_id = self._register(utterance_id, text, written)
+        clause_id = self._register(utterance_id, text, written, group[0].speech_id)
         logger.debug("TTS request: utterance={} chars={}", utterance_id, len(text))
         job = self._executor.submit(self._synthesize, group[0].lane, clause_id, text, stop, pause)
         self._jobs[utterance_id].append(job)
@@ -377,6 +404,7 @@ class SpeechOutput:
             spoken = joined_text(
                 [w for c, w in zip(ids, written, strict=True) if c in self._finished]
             )
+        played = [c for c in ids if not stop.is_set() or c in self._finished]
         return SpokenResult(
             utterance_id=utterance_id,
             text_spoken=spoken,
@@ -384,11 +412,24 @@ class SpeechOutput:
             finished_ts=time.time(),
             was_stopped=stop.is_set(),
             cut=cut,
+            played_ids=self._played_ids(utterance_id, played),
         )
+
+    def _played_ids(self, utterance_id: str, played: list[str]) -> list[str]:
+        """Returns the speech ids whose clauses are all among the `played` clause ids."""
+        ids = self._speech_ids[utterance_id]
+        clauses = [_clause_id(utterance_id, index) for index in range(len(ids))]
+        whole = [
+            speech_id
+            for speech_id in dict.fromkeys(i for i in ids if i is not None)
+            if all(c in played for c, i in zip(clauses, ids, strict=True) if i == speech_id)
+        ]
+        return whole
 
     def _close(self, utterance_id: str) -> None:
         texts = self._texts.pop(utterance_id)
         del self._written[utterance_id]
+        del self._speech_ids[utterance_id]
         del self._jobs[utterance_id]
         del self._pending[utterance_id]
         del self._after_break[utterance_id]

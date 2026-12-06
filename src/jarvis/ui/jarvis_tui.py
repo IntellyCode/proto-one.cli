@@ -137,9 +137,9 @@ class JarvisTui(App[None]):
     The header carries the name, the view tabs and the date and time; under it the `StatusBar`
     shows the state and the muted indicator on every view. Clicking the voice or ear block opens
     the transcript view. The transcript view ends in the live text: the owner's words as the
-    speech-to-text transcribes them and Jarvis's words as it speaks, wrapped over at most three
-    rows, the newest at the bottom, with the transcript scrolling up as the rows grow. No other
-    view shows spoken or transcribed text.
+    speech-to-text transcribes them, and in text mode Jarvis's reply as it is written, wrapped over
+    at most three rows, the newest at the bottom, with the transcript scrolling up as the rows
+    grow. No other view shows spoken or transcribed text.
     The brain view opens first, to the left of the transcript view. Turns draw under `You` and
     `Jarvis`; each tool call of System 1 draws as a one-line block that a click, Enter in the
     view or Ctrl-O (every block) opens and collapses.
@@ -251,6 +251,8 @@ class JarvisTui(App[None]):
         self._calls: dict[str, tuple[int, str, str]] = {}
         self._current = False
         self._pending = False
+        self._reply: str | None = None
+        self._earlier: list[str] = []
         self._outcomes: dict[str, str] = {}
         self._agents = sources.agents
         self._open: str | None = None
@@ -654,7 +656,21 @@ class JarvisTui(App[None]):
                 case TurnRecorded(record=record) if record.channel == "voice":
                     self._voice_turns[record.turn_id] = record
                     self._turn_labels[record.turn_id] = self._printer.speaker(record)
-                    if record.speaker == "assistant" and self._pending:
+                    if record.speaker == "assistant" and self._reply is not None:
+                        for earlier in self._earlier:
+                            self.transcript.remove_reply(earlier)
+                        self._earlier.clear()
+                        self.transcript.add_turn(
+                            "" if self._pending else self._turn_labels[record.turn_id],
+                            self._marked(record),
+                            record.turn_id,
+                            None if self._pending else (record.t_start, record.t_end),
+                            self._reply,
+                            "" if self._pending else None,
+                        )
+                        self._reply = None
+                        self._pending = False
+                    elif record.speaker == "assistant" and self._pending:
                         self.transcript.add_turn(
                             "", self._marked(record), record.turn_id, None, None, ""
                         )
@@ -670,6 +686,11 @@ class JarvisTui(App[None]):
                     if record.speaker == "assistant":
                         self._current = True
                     self.transcript.remove_provisional()
+                case ClauseStarted() if not self.state.typing:
+                    if self._reply not in (None, event.utterance_id):
+                        self._earlier.append(self._reply)
+                    self._reply = event.utterance_id
+                    self._show_reply()
                 case TurnProvisional(utterance_id=utterance_id) if (
                     utterance_id in self.state.dictated
                 ):
@@ -732,7 +753,17 @@ class JarvisTui(App[None]):
         if self._copier is not None and self.screen_stack:
             self._copier.shade(self.screen)
         if self.state.reply:
-            self._show_live()
+            self._show_reply()
+
+    def _show_reply(self) -> None:
+        """Shows the words of Jarvis's reply spoken so far as its entry in the transcript."""
+        if self._reply is not None:
+            words = self._printer.revealed(
+                self.state.reply, time.monotonic(), self._sources.chars_per_s
+            )
+            if words:
+                label = "" if self._pending else ASSISTANT_LABEL
+                self.transcript.show_reply(self._reply, label, words)
 
     def _show_status(self) -> None:
         self.bar.show(time.monotonic())
@@ -796,10 +827,7 @@ class JarvisTui(App[None]):
         state = self.state
         left, column = self.transcript.column()
         width = column - LABEL_WIDTH - GAP
-        if state.reply:
-            label, color, ink = ASSISTANT_LABEL, STEEL, STEEL
-            segments = [("", self._printer.revealed(state.reply, time.monotonic()))]
-        elif state.clause:
+        if state.clause and state.typing:
             label, color, ink = ASSISTANT_LABEL, STEEL, STEEL
             segments = [("", state.clause)]
         else:

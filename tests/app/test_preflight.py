@@ -16,8 +16,8 @@ from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import TurnRecorded
 from jarvis.lexicon.ordinary_words import VOCABULARY
-from jarvis.sdk.text_delta import TextDelta
 from tests.app.test_jarvis_app import RESULT, of_type, rig, until
+from tests.fakes.speak_call import speak
 
 __all__ = ["rig"]
 
@@ -181,7 +181,7 @@ async def test_every_path_a_fake_run_creates_is_a_write_location(
     config: JarvisConfig, rig: SimpleNamespace
 ):
     (config.paths.models_dir / VOCABULARY).write_text(json.dumps({"joint": {"vocabulary": []}}))
-    rig.gateway.script("responder", [TextDelta(text="Hello."), RESULT])
+    rig.gateway.script("responder", [*speak("Hello."), RESULT])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "text").run())

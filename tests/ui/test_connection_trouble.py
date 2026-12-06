@@ -25,6 +25,7 @@ def sources(trouble: list[bool]) -> UiSources:
         clause=lambda: None,
         connection_trouble=lambda: trouble[0],
         playing=lambda: False,
+        chars_per_s=15.5,
         systems=lambda: {},
     )
 

@@ -74,7 +74,7 @@ class ReplyRunner:
         self._reply = None
         cut = self._speech_out.stop()
         try:
-            await self._responder.interrupt("" if cut is None else cut.spoken_prefix)
+            await self._responder.interrupt("" if cut is None else cut.spoken_prefix, cut)
         except Exception as error:
             logger.warning("Responder interrupt failed: {}", error)
 
@@ -84,6 +84,6 @@ class ReplyRunner:
         self._reply = None
         cut = self._speech_out.stop()
         try:
-            await self._responder.yield_floor("" if cut is None else cut.spoken_prefix)
+            await self._responder.yield_floor("" if cut is None else cut.spoken_prefix, cut)
         except Exception as error:
             logger.warning("Responder yield failed: {}", error)

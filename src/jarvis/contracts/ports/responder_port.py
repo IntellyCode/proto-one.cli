@@ -7,6 +7,7 @@ from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
 from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.heard import Heard
 from jarvis.contracts.records.injection import Injection
+from jarvis.contracts.records.playback_cut import PlaybackCut
 from jarvis.contracts.records.turn_record import TurnRecord
 
 if TYPE_CHECKING:
@@ -34,11 +35,15 @@ class ResponderPort(Protocol):
         """Returns whether a tool call of the running query is in flight."""
         ...
 
-    async def yield_floor(self, played: str = "") -> None:
+    async def yield_floor(self, played: str = "", cut: PlaybackCut | None = None) -> None:
         """Returns a released reply to listening; interrupts any other running reply.
 
-        `played` holds the words the room heard of the reply.
+        `played` holds the words the room heard of the reply and `cut` where playback stopped.
         """
+        ...
+
+    def lines_played(self, speech_ids: list[str]) -> None:
+        """Records that the lines `speech_ids` played in full."""
         ...
 
     def mind(
@@ -55,10 +60,11 @@ class ResponderPort(Protocol):
         """Streams the reply to `injection` in `conversation_id`, which carries no speech."""
         ...
 
-    async def interrupt(self, played: str | None = None) -> None:
+    async def interrupt(self, played: str | None = None, cut: PlaybackCut | None = None) -> None:
         """Interrupts the running reply and drains its stream.
 
-        `played`, when given, holds the words the room heard of a released reply.
+        `played`, when given, holds the words the room heard of a released reply and `cut` where
+        playback stopped.
         """
         ...
 

@@ -45,7 +45,8 @@ class BrainReducer:
     utterances heard while it holds join `dictated`, and their partials and provisional turns stay
     off the screen, those that arrive after it ends included. An event that enters a function stamps
     its pulse: a user turn the responder, a tool call the hands and a delivered proposal the voice.
-    A `ClauseStarted` appends the clause to `reply` and an idle `PlaybackChanged` empties it. A
+    A `ClauseStarted` appends the clause to `reply`, giving each earlier clause of unknown seconds
+    the seconds it has played, and an idle `PlaybackChanged` empties it. A
     `MindActivity` sets `generating` and `tool_running`, a `PlaybackChanged` sets `playing`,
     an `AgentChanged` sets `agents` and keeps `running_agents`, `SpeechStarted` and `SpeechStopped`
     set `speech_active` and a
@@ -127,6 +128,10 @@ class BrainReducer:
                 if utterance_id != state.reply_utterance:
                     state.reply = []
                     state.reply_utterance = utterance_id
+                state.reply = [
+                    (text, started, now - started if seconds is None else seconds)
+                    for text, started, seconds in state.reply
+                ]
                 state.reply.append((event.text, now, event.seconds))
             case SpeechStarted():
                 state.speech_active = True

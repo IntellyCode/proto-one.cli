@@ -331,3 +331,30 @@ async def test_a_blank_line_separates_speakers_and_the_first_tool_block_after_a_
         "",
         "Jarvis really",
     ]
+
+
+async def test_a_reply_entry_grows_in_place_and_gives_way_to_the_recorded_turn():
+    app = Host()
+    async with app.run_test(size=(60, 20)) as pilot:
+        view = app.query_one(TranscriptView)
+        view.add_turn("You", "hello", "t0")
+        view.show_reply("U-9", "Jarvis", "Hello")
+        view.show_reply("U-9", "Jarvis", "Hello there.")
+        await pilot.pause()
+        assert view.printed == ["You: hello", "Jarvis: Hello there."]
+        view.remove_provisional()
+        assert view.printed == ["You: hello", "Jarvis: Hello there."]
+        view.add_turn("Jarvis", "Hello there. Fine?", "t1", None, "U-9")
+        await pilot.pause()
+        assert view.printed == ["You: hello", "Jarvis: Hello there. Fine?"]
+
+
+async def test_the_pane_follows_a_reply_entry_that_grows_while_following():
+    app = Stacked()
+    async with app.run_test(size=(60, 12)) as pilot:
+        view = await fill(app, pilot)
+        for k in range(1, 6):
+            view.show_reply("U-9", "Jarvis", " ".join(["a long spoken line"] * k * 3))
+            await relayout(pilot)
+            assert view.following
+            assert view.max_scroll_y - view.scroll_y <= 1

@@ -39,6 +39,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_gate import UsageGate
@@ -129,6 +130,7 @@ class SdkSession:
         self._bus = bus
         self._gate = gate
         self._tool_calls: dict[str, tuple[str, float]] = {}
+        self._blocks: dict[int, tuple[str, str]] = {}
         self._messages = client.receive_messages()
         self._pending: asyncio.Future[Message | None] | None = None
         self._ended = False
@@ -151,7 +153,8 @@ class SdkSession:
         Text arrives as `TextDelta`s when partial messages are on and as `AssistantText`s
         otherwise. With partial messages on, a thinking block's start arrives as
         `ThinkingStarted` and its streamed text as `ThinkingDelta`s, and a tool-use block's start
-        as `ToolStarted` ahead of the `ToolCall` that carries its input. The stream ends with the
+        as `ToolStarted` with the call's id, its input fragments as `ToolInputDelta`s, ahead of
+        the `ToolCall` that carries its whole input. The stream ends with the
         `RunResult`, or ends early when `interrupt()` drains the query.
         """
         try:
@@ -345,7 +348,19 @@ class SdkSession:
                 event={"type": "content_block_start", "content_block": {"type": "tool_use"}},
                 parent_tool_use_id=None,
             ):
-                yield ToolStarted(name=message.event["content_block"]["name"])
+                block = message.event["content_block"]
+                self._blocks[message.event.get("index", 0)] = (block["name"], block.get("id", ""))
+                yield ToolStarted(name=block["name"], tool_use_id=block.get("id", ""))
+            case StreamEvent(
+                event={"type": "content_block_delta", "delta": {"type": "input_json_delta"}},
+                parent_tool_use_id=None,
+            ) if message.event.get("index", 0) in self._blocks:
+                name, tool_use_id = self._blocks[message.event.get("index", 0)]
+                yield ToolInputDelta(
+                    name=name,
+                    tool_use_id=tool_use_id,
+                    partial_json=message.event["delta"].get("partial_json", ""),
+                )
             case AssistantMessage(content=blocks):
                 for block in blocks:
                     if isinstance(block, ToolUseBlock):

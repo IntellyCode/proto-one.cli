@@ -4,7 +4,10 @@ from jarvis.contracts.records.playback_cut import PlaybackCut
 
 
 class SpokenResult(BaseModel):
-    """The outcome of one utterance sent to the speaker."""
+    """The outcome of one utterance sent to the speaker.
+
+    `played_ids` lists the speech ids whose clauses all played in full, in spoken order.
+    """
 
     utterance_id: str
     text_spoken: str
@@ -12,3 +15,4 @@ class SpokenResult(BaseModel):
     finished_ts: float
     was_stopped: bool
     cut: PlaybackCut | None
+    played_ids: list[str] = []

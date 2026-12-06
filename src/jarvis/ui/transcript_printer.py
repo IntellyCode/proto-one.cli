@@ -43,20 +43,30 @@ class TranscriptPrinter:
         """Returns the line of one clause of Jarvis's speech."""
         return f"{ASSISTANT_LABEL}: {text}"
 
-    def revealed(self, reply: list[tuple[str, float, float | None]], now: float) -> str:
-        """Returns the words of `reply` spoken by `now`.
+    def revealed(
+        self, reply: list[tuple[str, float, float | None]], now: float, chars_per_s: float
+    ) -> str:
+        """Returns the words of `reply` spoken by `now`, paragraph breaks included.
 
         Each clause is a text, the time its playback started and its seconds when known. A clause
-        with known seconds shows its words in proportion to the time elapsed; a clause without
-        shows whole from its start.
+        shows its words in proportion to the time elapsed over its seconds; a clause whose seconds
+        are unknown takes `len(text) / chars_per_s`. A paragraph break that ends a clause's text
+        shows once all its words show.
         """
-        shown: list[str] = []
+        shown = ""
         for text, started, seconds in reply:
             words = text.split()
-            if seconds:
-                words = words[: math.ceil(len(words) * min(1.0, (now - started) / seconds))]
-            shown.extend(words)
-        return " ".join(shown)
+            span = len(text.strip()) / chars_per_s if seconds is None else seconds
+            if span:
+                words = words[: math.ceil(len(words) * min(1.0, (now - started) / span))]
+            if not words:
+                continue
+            if shown and not shown[-1].isspace():
+                shown += " "
+            shown += " ".join(words)
+            if len(words) == len(text.split()):
+                shown += text[len(text.rstrip()) :]
+        return shown.rstrip()
 
     def partial_rows(
         self, segments: list[tuple[str, str]], width: int, rows: int = ROWS

@@ -13,6 +13,7 @@ from jarvis.contracts import TypedMode
 from jarvis.mac.clipboard import Clipboard
 from jarvis.speech import SpeechOutput
 from jarvis.speech.cues import Cues
+from jarvis.speech.speech_output import CHARS_PER_S
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
 from jarvis.turns import TurnController
@@ -126,6 +127,7 @@ class VoiceBuilder:
                 clause=lambda: parts.speech_out.current_clause_text(),
                 connection_trouble=lambda: parts.brain.responder.connection_trouble,
                 playing=lambda: parts.speech_out.is_playing(),
+                chars_per_s=CHARS_PER_S[config.tts.engine](config.speech),
                 systems=lambda: {**parts.startup.systems, **parts.shutdown.systems},
                 agents=parts.agents,
                 clipboard=_clipboard(),

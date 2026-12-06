@@ -23,7 +23,9 @@ class TextSpeechOutput:
     it, and when the reply ends or is stopped writes the reply's clauses through `write` as one
     entry. `stop()` ends the reply after the clause last shown; a shown clause counts as fully
     played. A reply publishes `PlaybackChanged` with `typed` set, playing at its first clause
-    and idle when `say()` ends, after the entry is written.
+    and idle when `say()` ends, after the entry is written. Each clause carries the speech id of
+    its `speak` call; a stop cuts the call of the last written clause, and the result lists the
+    calls written whole. `unplayed_s()` is 0.0: a clause appears whole.
     """
 
     def __init__(self, write: Callable[[str], None], config: TtsConfig, bus: EventBus):
@@ -31,6 +33,7 @@ class TextSpeechOutput:
         self._bus = bus
         self._stop_event = asyncio.Event()
         self._written: dict[str, list[str]] = {}
+        self._speech: dict[str, list[str | None]] = {}
         self._last: str | None = None
         self._cuts: dict[str, PlaybackCut] = {}
         self._feeds: set[asyncio.Task[None]] = set()
@@ -53,6 +56,7 @@ class TextSpeechOutput:
         """
         stop = self._stop_event
         written = self._written[utterance_id] = []
+        speech = self._speech[utterance_id] = []
         feed = asyncio.create_task(self._feed(clauses, utterance_id, written, stop))
         self._feeds.add(feed)
         feed.add_done_callback(self._feeds.discard)
@@ -65,10 +69,13 @@ class TextSpeechOutput:
         finally:
             stopped.cancel()
             del self._written[utterance_id]
+            del self._speech[utterance_id]
         if not stop.is_set():
             feed.result()
         cut = self._cuts.pop(utterance_id, None)
-        return _result(utterance_id, joined_text(written), stop.is_set(), cut)
+        ids = [i for i in speech if cut is None or i != cut.speech_id] if stop.is_set() else speech
+        played = list(dict.fromkeys(i for i in ids if i is not None))
+        return _result(utterance_id, joined_text(written), stop.is_set(), cut, played)
 
     def stop(self) -> PlaybackCut | None:
         """Ends every reply in progress after its last written clause.
@@ -83,12 +90,16 @@ class TextSpeechOutput:
         written = self._written.get(self._last) if self._last is not None else None
         if not written:
             return None
+        ids = self._speech[self._last]
+        own = [w for w, i in zip(written, ids, strict=True) if i == ids[-1]]
         cut = PlaybackCut(
             utterance_id=self._last,
             clause_index=len(written) - 1,
             clause_text=written[-1].strip(),
             fraction_played=1.0,
             spoken_prefix=joined_text(written),
+            speech_id=ids[-1],
+            speech_prefix="" if ids[-1] is None else joined_text(own),
         )
         self._cuts[self._last] = cut
         return cut
@@ -104,6 +115,10 @@ class TextSpeechOutput:
     def audio_started(self) -> bool:
         """Returns whether a reply is being written."""
         return bool(self._written)
+
+    def unplayed_s(self) -> float:
+        """Returns 0.0: a written clause appears whole."""
+        return 0.0
 
     def current_clause_text(self) -> str | None:
         """Returns the last written clause of the reply in progress, or None between replies."""
@@ -123,9 +138,11 @@ class TextSpeechOutput:
     ) -> None:
         async for clause in clauses:
             if not stop.is_set() and (text := clause.text.strip()):
-                self._emit(utterance_id, written, text, clause.written or text)
+                self._emit(utterance_id, written, text, clause.written or text, clause.speech_id)
 
-    def _emit(self, utterance_id: str, written: list[str], text: str, raw: str) -> None:
+    def _emit(
+        self, utterance_id: str, written: list[str], text: str, raw: str, speech_id: str | None
+    ) -> None:
         if not written:
             self._publish(True, utterance_id)
         self._bus.publish(
@@ -138,6 +155,7 @@ class TextSpeechOutput:
             )
         )
         written.append(raw)
+        self._speech[utterance_id].append(speech_id)
         self._last = utterance_id
 
     def _publish(self, playing: bool, utterance_id: str):
@@ -154,7 +172,7 @@ class TextSpeechOutput:
 
 
 def _result(
-    utterance_id: str, text: str, was_stopped: bool, cut: PlaybackCut | None
+    utterance_id: str, text: str, was_stopped: bool, cut: PlaybackCut | None, played: list[str]
 ) -> SpokenResult:
     return SpokenResult(
         utterance_id=utterance_id,
@@ -163,4 +181,5 @@ def _result(
         finished_ts=time.time(),
         was_stopped=was_stopped,
         cut=cut,
+        played_ids=played,
     )

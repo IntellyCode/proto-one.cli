@@ -159,3 +159,36 @@ async def test_a_cancelled_say_closes_the_reply():
     queue.put_nowait(None)
     await until(queue.empty)
     await drain()
+
+
+def line(text: str, speech_id: str) -> SpokenClause:
+    return SpokenClause(text=text, lane="answer", speech_id=speech_id)
+
+
+async def test_the_result_lists_the_speak_calls_written_whole():
+    port: SpeechOutputPort = TextSpeechOutput([].append, TTS, RecordingBus())
+    queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
+    say = asyncio.create_task(port.say(queued(queue), "U-1"))
+    for clause in (line("One.", "S1"), line("Two.", "S1"), line("Three.", "S2")):
+        queue.put_nowait(clause)
+    queue.put_nowait(None)
+    result = await asyncio.wait_for(say, 1.0)
+    assert result.played_ids == ["S1", "S2"]
+
+
+async def test_a_stop_cuts_the_speak_call_of_the_last_written_clause():
+    port: SpeechOutputPort = TextSpeechOutput([].append, TTS, RecordingBus())
+    queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
+    say = asyncio.create_task(port.say(queued(queue), "U-1"))
+    for clause in (line("One.", "S1"), line("Two.", "S2"), line("Three.", "S2")):
+        queue.put_nowait(clause)
+    await until(lambda: port.current_clause_text() == "Three.")
+    cut = port.stop()
+    assert cut is not None
+    assert (cut.speech_id, cut.speech_prefix) == ("S2", "Two. Three.")
+    result = await asyncio.wait_for(say, 1.0)
+    assert result.played_ids == ["S1"]
+
+
+def test_unplayed_s_is_zero_for_a_written_reply():
+    assert TextSpeechOutput([].append, TTS, RecordingBus()).unplayed_s() == 0.0

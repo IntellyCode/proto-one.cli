@@ -66,6 +66,10 @@ class Reply:
     session's transcript point when that query started, `said_ids` the assistant turn ids whose
     `[Said aloud]` lines its turn context carried, `acted` marks a tool call of the reply and
     `call_ids` name its tool calls.
+    `since_anchor` holds every message text sent to the session after the reply's anchor, the
+    reply's own `sent` last; the reply's query continues the list of the query before it while the
+    anchor stays the same. `speech_from` and `speech_to` are the speech ledger's marks around the
+    lines the reply's query opened, `speech_to` set when the query ends.
     `prefix` is the text of a superseded reply's query that this reply's query repeats ahead of
     its own lines, on a session rewound past that reply.
     `since` is the owner's speech since the anchor that the reply's query carries and `tail` its
@@ -104,6 +108,9 @@ class Reply:
         self.listened = state == "listening"
         self.sent = ""
         self.anchor: tuple[str, str] | None = None
+        self.since_anchor: list[str] = []
+        self.speech_from = 0
+        self.speech_to: int | None = None
         self.said_ids: list[str] = []
         self.acted = False
         self.call_ids: list[str] = []
@@ -129,14 +136,6 @@ class Reply:
         return any(
             isinstance(item, AnswerUnit) and NOTHING not in item.text
             for item in list(self.queue._queue)  # type: ignore[attr-defined]
-        )
-
-    def waiting_text(self) -> str:
-        """Returns the speech sentences waiting in `queue`, joined in order."""
-        return "".join(
-            item.text
-            for item in list(self.queue._queue)  # type: ignore[attr-defined]
-            if isinstance(item, AnswerUnit) and NOTHING not in item.text
         )
 
     def mark_ready(self, outcome: ReplyOutcome):

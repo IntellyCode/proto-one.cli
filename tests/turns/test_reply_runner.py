@@ -81,6 +81,8 @@ def cut_of(prefix: str) -> PlaybackCut:
         clause_text="One two three four.",
         fraction_played=0.5,
         spoken_prefix=prefix,
+        speech_id="S2",
+        speech_prefix=prefix,
     )
 
 
@@ -91,6 +93,7 @@ async def test_a_cut_hands_the_responder_the_words_that_played():
     speech_out.stop = lambda: None
     await runner.cut()
     assert responder.played == ["One two", ""]
+    assert [cut and cut.speech_id for cut in responder.cuts] == ["S2", None]
 
 
 async def test_yielding_the_floor_hands_the_responder_the_words_that_played():
@@ -100,4 +103,5 @@ async def test_yielding_the_floor_hands_the_responder_the_words_that_played():
     speech_out.stop = lambda: None
     await runner.yield_floor()
     assert responder.played == ["One two", ""]
+    assert [cut and cut.speech_id for cut in responder.cuts] == ["S2", None]
     assert (responder.yields, responder.interrupts) == (2, 0)

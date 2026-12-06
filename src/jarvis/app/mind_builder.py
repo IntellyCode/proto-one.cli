@@ -146,6 +146,7 @@ class MindBuilder:
             memory,
             parts.bus,
             parts.owner,
+            lambda: parts.speech_out.unplayed_s(),
             policy=parts.policy,
             tool_summary="\n".join(
                 [

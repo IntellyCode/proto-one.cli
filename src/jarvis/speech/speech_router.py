@@ -48,6 +48,10 @@ class SpeechRouter:
         """Returns whether an open utterance of the speech output has played its first sample."""
         return self._speech.audio_started()
 
+    def unplayed_s(self) -> float:
+        """Returns the seconds of audio the speech output still has to play."""
+        return self._speech.unplayed_s()
+
     def current_clause_text(self) -> str | None:
         """Returns the clause in progress of either output, or None between clauses."""
         return self._speech.current_clause_text() or self._text.current_clause_text()

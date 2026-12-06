@@ -123,6 +123,7 @@ EXPECTED = {
         "paragraph_pause_sd_s": 0.15,
         "pocket_chars_per_s": 15.5,
         "qwen_chars_per_s": 14.0,
+        "speak_queue_s": 30.0,
     },
     "turns": {
         "start_silence_s": 0.4,
@@ -146,6 +147,7 @@ EXPECTED = {
         "read_files": True,
         "tool_search": True,
         "always_loaded": [
+            "speak",
             "mute",
             "chime",
             "reload",

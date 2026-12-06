@@ -72,6 +72,7 @@ class Interjection:
                 return completed
             reply.start(self._responder.inject(injection, conversation_id))
             await reply.speak()
+            self._responder.lines_played(reply.played_ids)
             completed = not reply.failed
             if completed and reply.said:
                 humour_types = reply.humour_types

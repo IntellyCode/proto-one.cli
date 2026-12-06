@@ -1359,7 +1359,7 @@ piece that supersedes the reply while the fork is open switches the conversation
 the old session, and sends the reply's own query text followed by the piece's speech, with no
 `[Listening]` line for that reply. A fork still opening at the piece is discarded and the piece takes
 the `[Listening]` path; the reply's release and a query of another kind discard the fork.
-A released reply keeps the `[Said aloud]` fact path.
+A released reply keeps the `[Said aloud]` record: its line holds the words that played. The next message names each cut and held `speak` line by a `<task-notification>` block (D-558).
 
 A tool call of a listening reply runs the moment System 1 makes it, while the owner keeps
 speaking or after (D-491). The first call marks the reply ready with outcome `tool`, which
@@ -3111,7 +3111,6 @@ this order:
 [Said aloud]: every earlier assistant turn's spoken words, one line per turn
 [Context]: the time block (TimeSense), then the human state of a camera stage
 [Task]: one line per queued or running task of System 1, or "nothing running"; its tasks of this conversation finished in the last 24 h; "delivered: ..." lines; "still to tell <owner>: ..." for expired undelivered proposals that pass the relevance floor
-[Context]: Your previous answer was interrupted; what was heard: "<text>"
 [Second thought]: one line per queued second thought of the conversation, oldest first
 [Background thought]: the queued side notes of the conversation as one line, oldest first
 [Memory]: recalled items above the relevance floor (ref, kind, age, confidence, text), at most memory.recall_guard_items within the token budget; at most 2 gist lines; principle lines of SelfModel.for_scope

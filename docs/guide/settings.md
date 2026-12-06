@@ -99,6 +99,7 @@ to `ask` when a session should check with you first.
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
 | `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
+| `speech.speak_queue_s` | `30.0` | the most audio, in seconds estimated from characters, that his queued spoken paragraphs hold; his next paragraph waits until playback has made room |
 | `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so any voice above the room's sound can stop him while he speaks; other sound, such as music, keeps its volume. `false` runs the same audio helper with the canceller off: the microphone reaches Jarvis as heard, through the high-pass filter, and he stops listening while he speaks |
 | `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest `audio.echo_dump_keep` kept |
 | `audio.echo_dump_keep` | `100` | the echo dump folders kept: diagnostic recordings, about 1 MB per span |

@@ -1,10 +1,15 @@
 from jarvis.speech.clause_state import UNPLAYED, ClauseState
-from jarvis.speech.utterance_cut import utterance_cut
+from jarvis.speech.utterance_cut import utterance_cut as cut_of
 
 DONE = ClauseState(1.0, True, True)
 TEXTS = ["One two three four.", "Five six seven eight."]
 POCKET = 15.5
 GROUP = "One two three. Four five six. Seven eight nine. Ten eleven twelve."
+
+
+def utterance_cut(utterance_id, texts, states, fed, chars_per_s, speech_ids=None):
+    """Returns `cut_of` with every clause outside a speak call unless `speech_ids` names them."""
+    return cut_of(utterance_id, texts, states, fed, chars_per_s, speech_ids or [None] * len(texts))
 
 
 def test_an_utterance_without_clauses_has_no_cut():
@@ -93,3 +98,28 @@ def test_a_cut_during_a_paragraph_silence_credits_none_of_the_next_group():
     assert cut is not None
     assert cut.clause_index == 1
     assert cut.spoken_prefix == "One two."
+
+
+def test_a_cut_names_the_speech_id_of_its_clause_and_the_played_words_of_that_id_alone():
+    texts = ["One two.", "Three four five.", "Six seven eight nine."]
+    states = [DONE, DONE, ClauseState(0.5, True, False)]
+    cut = utterance_cut("U-1", texts, states, True, POCKET, ["S1", "S2", "S2"])
+    assert cut is not None
+    assert cut.speech_id == "S2"
+    assert cut.speech_prefix == "Three four five. Six seven"
+    assert cut.spoken_prefix == "One two. Three four five. Six seven"
+
+
+def test_a_cut_in_a_clause_without_a_speech_id_has_no_speech_prefix():
+    cut = utterance_cut("U-1", TEXTS, [DONE, ClauseState(0.5, True, False)], False, POCKET)
+    assert cut is not None
+    assert (cut.speech_id, cut.speech_prefix) == (None, "")
+
+
+def test_a_stop_between_two_calls_names_the_finished_lines_as_played():
+    cut = utterance_cut(
+        "U-1", TEXTS, [DONE, DONE], False, POCKET, ["S1", "S2"]
+    )
+    assert cut is not None
+    assert (cut.speech_id, cut.speech_prefix) == (None, "")
+    assert cut.played_ids == ["S1", "S2"]

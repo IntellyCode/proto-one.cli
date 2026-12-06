@@ -78,22 +78,18 @@ class ContextAssembler:
         conversation_id: str,
         before: float,
         session: SessionPrompt | None,
-        interruption_note: bool = True,
     ) -> TurnContext:
         """Returns the paradigm lines of context of the responder turn that starts at `before`.
 
         The lines come in this order. `[Said aloud]`: the spoken words of each earlier assistant
         turn the session lacks, one line per turn: a turn that started after the session's
         `opened_ts` and stays outside its `said` ids; a turn without `session` sends every
-        earlier assistant turn. `[Context]`: the time block, then the previous assistant turn's
-        words when it was interrupted, unless `interruption_note` is false because the message
-        states them as `[Said aloud]`.
+        earlier assistant turn. `[Context]`: the time block.
 
         Args:
             conversation_id: The conversation of the turn.
             before: The turn's start; the turns of the conversation before it are its past.
             session: The prompt of the session the turn goes to.
-            interruption_note: Whether the interrupted answer joins the context as a note.
 
         Returns:
             The context lines and the assistant turn ids of their `[Said aloud]` lines.
@@ -123,9 +119,6 @@ class ContextAssembler:
         ]
         lines = self._said_aloud(conversation_id, lacking)
         lines.append(_line("Context", await self._personality.time.block(now, conversation)))
-        replies = [record for record in earlier if record.speaker == "assistant"]
-        if interruption_note and replies and replies[-1].was_interrupted and replies[-1].text:
-            lines.append(_line("Context", _interruption(replies[-1])))
         return TurnContext(
             text=RENDERER.render(lines), said_ids=[record.turn_id for record in lacking]
         )
@@ -235,13 +228,6 @@ class ContextAssembler:
 
 def _line(tag: SignalTag, text: str) -> SignalLine:
     return SignalLine(tag=tag, label=None, text=text)
-
-
-def _interruption(reply: TurnRecord) -> str:
-    """Returns the note on the interrupted `reply`: what was heard and what stayed unsaid."""
-    note = f'Your previous answer was interrupted; what was heard: "{reply.text}"'
-    unsaid = " ".join((reply.raw_text or "").split()[len(reply.text.split()) :])
-    return f'{note}; still unsaid: "{unsaid}"' if unsaid else note
 
 
 def _conversation(summary: str | None, carried: list[str]) -> str:

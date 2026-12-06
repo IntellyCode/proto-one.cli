@@ -203,6 +203,7 @@ class FakeSpeechOutput:
         self._stop = asyncio.Event()
         self._playing: dict[str, str] = {}
         self._texts: dict[str, list[str]] = {}
+        self._speech_ids: dict[str, list[str]] = {}
         self._sounded: set[str] = set()
         self._cuts: dict[str, PlaybackCut] = {}
         self.progress: list[tuple[str, float] | None] = []
@@ -211,6 +212,7 @@ class FakeSpeechOutput:
         self.stops = 0
         self.gap = False
         self.lead_s = 0.0
+        self._played: list[str] = []
 
     async def say(
         self, clauses: AsyncIterator[SpokenClause], utterance_id: str
@@ -218,6 +220,7 @@ class FakeSpeechOutput:
         """Plays each clause as it arrives, recording it by lane."""
         stop = self._stop
         texts = self._texts[utterance_id] = []
+        ids = self._speech_ids[utterance_id] = []
         first_audio: list[float] = []
 
         async def play():
@@ -227,6 +230,8 @@ class FakeSpeechOutput:
                     continue
                 self.said.append((clause.lane, text))
                 texts.append(text)
+                if clause.speech_id is not None:
+                    ids.append(clause.speech_id)
                 if not first_audio:
                     if self.lead_s:
                         await first(self._clock.sleep(self.lead_s), stop.wait())
@@ -243,6 +248,7 @@ class FakeSpeechOutput:
         cut = self._cuts.pop(utterance_id, None) if stop.is_set() else None
         del self._texts[utterance_id]
         self._sounded.discard(utterance_id)
+        self._played = self._speech_ids.pop(utterance_id)
         if stop.is_set():
             return self._result(
                 utterance_id,
@@ -316,7 +322,12 @@ class FakeSpeechOutput:
             finished_ts=self._clock.now(),
             was_stopped=stopped,
             cut=cut,
+            played_ids=[] if stopped else list(dict.fromkeys(self._played)),
         )
+
+    def unplayed_s(self) -> float:
+        """Returns 0.0: the fake plays each clause at once."""
+        return 0.0
 
 
 class EchoVoice:
@@ -330,7 +341,7 @@ class EchoVoice:
         self.last_humour_types = []
         async for unit in units:
             self.last_humour_types.append("understatement")
-            yield SpokenClause(text=unit.text, lane="answer")
+            yield SpokenClause(text=unit.text, lane="answer", speech_id=unit.speech_id)
 
 
 class FakeVoice(EchoVoice):
@@ -382,12 +393,15 @@ class FakeResponder:
         self.yields = 0
         self.tool_running = False
         self.played: list[str] = []
+        self.cuts: list[PlaybackCut | None] = []
+        self.lines: list[str] = []
         self.started: list[FakeReply] = []
         self.start_outcome: str | None = "words"
         self.error: Exception | None = None
         self.injected: list[Injection] = []
         self.conversations: list[str] = []
         self.inject_reply = reply
+        self.speech_id: str | None = None
         self.more: list[str] = []
         self.interrupts = 0
         self.generating = False
@@ -417,10 +431,15 @@ class FakeResponder:
         future.set_result(reply)
         return future
 
-    async def yield_floor(self, played: str = ""):
-        """Counts the call and records the words that played."""
+    async def yield_floor(self, played: str = "", cut: PlaybackCut | None = None):
+        """Counts the call and records the words that played and the cut."""
         self.yields += 1
         self.played.append(played)
+        self.cuts.append(cut)
+
+    def lines_played(self, speech_ids: list[str]):
+        """Records the speech ids of the lines that played in full."""
+        self.lines.extend(speech_ids)
 
     def connection_line(self) -> str:
         """Returns the connection-trouble line."""
@@ -456,11 +475,12 @@ class FakeResponder:
             source_ref=source_ref,
         )
 
-    async def interrupt(self, played: str | None = None):
+    async def interrupt(self, played: str | None = None, cut: PlaybackCut | None = None):
         """Ends the running stream."""
         self.interrupts += 1
         if played is not None:
             self.played.append(played)
+            self.cuts.append(cut)
         self._interrupted.set()
 
     async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:
@@ -470,9 +490,9 @@ class FakeResponder:
             if self.delay_s:
                 await first(self._clock.sleep(self.delay_s), interrupted.wait())
             if not interrupted.is_set() and reply:
-                yield AnswerUnit(text=reply)
+                yield AnswerUnit(text=reply, speech_id=self.speech_id)
                 for text in self.more:
-                    yield AnswerUnit(text=text)
+                    yield AnswerUnit(text=text, speech_id=self.speech_id)
             if self.error is not None:
                 raise self.error
         finally:

@@ -29,6 +29,7 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_gate import UsageGate
@@ -231,12 +232,45 @@ async def test_partial_stream_yields_deltas_tool_calls_and_result():
         ThinkingStarted(),
         ThinkingDelta(text="I'm weighing the kink.\n\n"),
         TextDelta(text="Hello "),
-        ToolStarted(name="Read"),
+        ToolStarted(name="Read", tool_use_id="t-1"),
         ToolCall(name="Read", input={"file_path": "/wiki/a.md"}, id="t-1"),
         TextDelta(text="there."),
         RUN_RESULT,
     ]
     assert client.prompts == ["hi"]
+
+
+def input_delta(index: int, fragment: str) -> StreamEvent:
+    event = {
+        "type": "content_block_delta",
+        "index": index,
+        "delta": {"type": "input_json_delta", "partial_json": fragment},
+    }
+    return StreamEvent(uuid="u", session_id="s-1", event=event)
+
+
+async def test_a_tool_block_streams_its_input_fragments_under_the_blocks_name():
+    client = StubClient(
+        True,
+        [
+            TOOL_START,
+            input_delta(2, '{"file_'),
+            input_delta(2, 'path": "/a.md"}'),
+            TOOL_USE,
+            RESULT,
+        ],
+    )
+    messages = [m async for m in session(client).ask("hi")]
+    assert messages[:3] == [
+        ToolStarted(name="Read", tool_use_id="t-1"),
+        ToolInputDelta(name="Read", tool_use_id="t-1", partial_json='{"file_'),
+        ToolInputDelta(name="Read", tool_use_id="t-1", partial_json='path": "/a.md"}'),
+    ]
+
+
+async def test_an_input_fragment_of_an_unannounced_block_yields_nothing():
+    client = StubClient(True, [input_delta(7, '{"x": 1}'), RESULT])
+    assert [m async for m in session(client).ask("hi")] == [RUN_RESULT]
 
 
 async def test_the_result_reports_the_context_of_the_last_model_call():

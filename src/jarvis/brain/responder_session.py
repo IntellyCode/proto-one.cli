@@ -7,8 +7,12 @@ from typing import Any
 from loguru import logger
 
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.sentences import Sentences
+from jarvis.brain.room import Room
 from jarvis.brain.session_prompt import SessionPrompt
+from jarvis.brain.speak_call import SpeakCall
+from jarvis.brain.speak_tools import SPEAK
+from jarvis.brain.speech_ledger import SpeechLedger
+from jarvis.brain.speech_line import SpeechLine
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.contracts import AnswerUnit
@@ -21,10 +25,13 @@ from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
+from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
+from jarvis.signals.reply_reader import NOTHING
 
 JARVIS_PREFIX = "mcp__jarvis__"
+SPEAK_TOOL = f"{JARVIS_PREFIX}{SPEAK}"
 
 
 class ResponderSession:
@@ -40,8 +47,14 @@ class ResponderSession:
     `chrome` opens the session with the Claude in Chrome integration. The session runs as role
     `responder` at the configured effort and thinking mode, with the CLI's auto-compaction off.
     Each query's `UserPromptSubmit` hook returns the context set by the latest `stream()` call.
-    `stream()` yields the answer as complete sentences; the start of a tool call releases the
-    sentence written before it. The first text logs its time since the query started, and each tool
+    `stream()` yields the words of the room as complete sentences: the `text` of each `speak`
+    call, decoded as the call is written, one sentence at a time, each tagged with the call's
+    speech id, and the stored text of a `repeat`. A call opens its line in the `ledger`, `queued`
+    when the `room` is quiet at the call's first token and `held` otherwise, and yields sentences
+    while the line is `queued`; the call's last sentence ends in a paragraph break. Text outside
+    `speak` yields a sentence only when it holds `<|nothing|>`. A `speak` call reaches none of
+    `on_tool`, `on_call`, `on_outcome` and `on_tool_done`, and the start of one counts as the text
+    of its step for `on_text`. The first text logs its time since the query started, and each tool
     outcome its time since the tool call started. `on_tool` receives the name of each tool call
     as it starts, after the sentence written before it, and `on_tool_done` hears each tool
     outcome. `on_action` receives the name, input and result of each built-in tool call System 1
@@ -71,6 +84,8 @@ class ResponderSession:
         self,
         gateway: ClaudeGateway,
         tools: JarvisTools,
+        ledger: SpeechLedger,
+        room: Room,
         config: ResponderConfig,
         read_roots: list[Path],
         deny: list[str],
@@ -93,6 +108,8 @@ class ResponderSession:
         self.session_id = str(uuid.uuid4())
         self._gateway = gateway
         self._tools = tools
+        self._ledger = ledger
+        self._room = room
         self._config = config
         self._read_roots = read_roots
         self._deny = deny
@@ -114,6 +131,7 @@ class ResponderSession:
         self._tools_running = 0
         self._pending = ""
         self._cut = False
+        self._speaking: dict[str, SpeakCall] = {}
         self._session: SdkSession
         self._prompt: SessionPrompt
         self._rewind: tuple[str, str] | None = None
@@ -169,6 +187,8 @@ class ResponderSession:
         session = ResponderSession(
             self._gateway,
             self._tools,
+            self._ledger,
+            self._room,
             self._config,
             self._read_roots,
             self._deny,
@@ -213,7 +233,8 @@ class ResponderSession:
         self._tools_running = 0
         self._released = 0
         self._calls.clear()
-        answer = Sentences()
+        self._speaking.clear()
+        plain = ""
         started_ts = asked_ts = time.monotonic()
         first = True
         first_event = True
@@ -251,19 +272,32 @@ class ResponderSession:
                             self._on_text()
                         if first:
                             first = False
-                            logger.debug(
-                                "Responder first token: session={} took_s={:.2f}",
-                                self.session_id,
-                                time.monotonic() - asked_ts,
-                            )
-                        for unit in answer.feed(message.text):
-                            yield self._unit(unit)
+                            self._log_first_token(asked_ts)
+                        plain += message.text
+                    case ToolStarted() if message.name == SPEAK_TOOL:
+                        for unit in self._silent(plain):
+                            yield unit
+                        plain = ""
+                        if stepping:
+                            stepping = False
+                            self._on_text()
+                        self._speak_started(message)
+                    case ToolInputDelta() if message.name == SPEAK_TOOL:
+                        for unit in self._speak_fed(message):
+                            if first:
+                                first = False
+                                self._log_first_token(asked_ts)
+                            yield unit
                     case ToolStarted():
-                        for unit in answer.flush():
-                            yield self._unit(unit + " ")
+                        for unit in self._silent(plain):
+                            yield unit
+                        plain = ""
                         self._tools_running += 1
                         self._on_tool(message.name)
                         started_ts = time.monotonic()
+                    case ToolCall(agent=None) if message.name == SPEAK_TOOL:
+                        for unit in self._speak_done(message):
+                            yield unit
                     case ToolCall(agent=None):
                         self._open[message.id] = message
                         self._on_call(message)
@@ -280,9 +314,10 @@ class ResponderSession:
                             message.is_error,
                             time.monotonic() - started_ts,
                         )
-                        self._tools_running = max(0, self._tools_running - 1)
                         stepping = True
-                        self._on_tool_done()
+                        if message.tool_use_id not in self._speaking:
+                            self._tools_running = max(0, self._tools_running - 1)
+                            self._on_tool_done()
                     case RunResult():
                         self.result = message
                         logger.debug(
@@ -297,6 +332,7 @@ class ResponderSession:
                             message.cost_usd,
                         )
         finally:
+            self._ledger.abandon()
             for call in list(self._open.values()):
                 self._answered(
                     ToolOutcome(tool_use_id=call.id, text="Interrupted", is_error=True)
@@ -305,10 +341,51 @@ class ResponderSession:
             self._tools_running = 0
             self._on_tool_done()
         if not self._cut:
-            for unit in answer.flush():
-                yield self._unit(unit)
+            for unit in self._silent(plain):
+                yield unit
 
-    def _unit(self, text: str) -> AnswerUnit:
+    def _log_first_token(self, asked_ts: float):
+        logger.debug(
+            "Responder first token: session={} took_s={:.2f}",
+            self.session_id,
+            time.monotonic() - asked_ts,
+        )
+
+    def _silent(self, plain: str) -> list[AnswerUnit]:
+        """Returns the unit of the text outside `speak`: the bare `<|nothing|>` or none."""
+        return [self._unit(NOTHING)] if NOTHING in plain else []
+
+    def _speak_started(self, message: ToolStarted):
+        """Opens the ledger line of the `speak` call that starts."""
+        line = self._ledger.open(message.tool_use_id, self._room.quiet())
+        self._speaking[message.tool_use_id] = SpeakCall(line)
+        logger.debug(
+            "Speech opened: session={} line={} status={}", self.session_id, line.id, line.status
+        )
+
+    def _speak_fed(self, message: ToolInputDelta) -> list[AnswerUnit]:
+        """Returns the units the input fragment completes."""
+        call = self._speaking[message.tool_use_id]
+        return self._speak_units(call.line, call.feed(message.partial_json))
+
+    def _speak_units(self, line: SpeechLine, sentences: list[str]) -> list[AnswerUnit]:
+        """Returns the units of `sentences` while `line` is `queued`."""
+        if line.status != "queued":
+            return []
+        return [self._unit(sentence, line.id) for sentence in sentences]
+
+    def _speak_done(self, call: ToolCall) -> list[AnswerUnit]:
+        """Completes the line of `call` and returns the rest of its sentences.
+
+        A `repeat` returns the stored text.
+        """
+        speaking = self._speaking[call.id]
+        line = self._ledger.complete(call.id, call.input)
+        if call.input.get("repeat") is not None:
+            return self._speak_units(line, speaking.repeat(line.text or ""))
+        return self._speak_units(line, speaking.finish(call.input))
+
+    def _unit(self, text: str, speech_id: str | None = None) -> AnswerUnit:
         """Returns the next answer sentence of the running query, logging its release."""
         index = self._released
         self._released += 1
@@ -318,7 +395,7 @@ class ResponderSession:
             index,
             len(text),
         )
-        return AnswerUnit(text=text)
+        return AnswerUnit(text=text, speech_id=speech_id)
 
     async def append(self, text: str):
         """Sends `text` into the running query."""

@@ -118,3 +118,10 @@ async def test_a_retell_speaks_and_writes_its_turn_outside_the_queue():
     assert rig.speech_out.said == [("answer", "Told.")]
     assert len(rig.log.records) == 1
     assert rig.bus.of(ProposalResolved) == []
+
+
+async def test_the_lines_an_interjection_played_in_full_reach_the_responder():
+    rig = Rig()
+    rig.responder.speech_id = "S1"
+    await rig.deliver()
+    assert rig.responder.lines == ["S1"]

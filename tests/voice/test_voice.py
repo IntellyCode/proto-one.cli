@@ -40,3 +40,14 @@ async def test_a_clause_carries_the_unit_as_written_without_tags_and_markup():
     clauses = await spoken(Voice(READER), "Hi **Morgan**,\n", "Dry as toast. ⟨h: understatement⟩")
     assert [clause.written for clause in clauses] == ["Hi Morgan,\n", "Dry as toast. "]
     assert [clause.text for clause in clauses] == ["Hi Morgan,.", "Dry as toast."]
+
+
+async def test_a_clause_carries_the_speech_id_of_its_unit():
+    async def tagged() -> AsyncIterator[AnswerUnit]:
+        yield AnswerUnit(text="One. ", speech_id="S1")
+        yield AnswerUnit(text="Two.\n\n", speech_id="S1")
+        yield AnswerUnit(text="Three.")
+
+    clauses = [clause async for clause in Voice(READER).speak(tagged())]
+    assert [clause.speech_id for clause in clauses] == ["S1", "S1", None]
+    assert clauses[1].written == "Two.\n\n"

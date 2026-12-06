@@ -29,12 +29,12 @@ from jarvis.contracts import (
 from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.memory import MemoryStore
 from jarvis.sdk.run_result import RunResult
-from jarvis.sdk.text_delta import TextDelta
 from jarvis.ui import TerminalUI, terminal_ui
 from jarvis.ui.jarvis_tui import JarvisTui
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.fake_sdk_session import Hold
+from tests.fakes.speak_call import speak
 from tests.turns.fakes import drain
 
 RESULT = RunResult(
@@ -103,7 +103,7 @@ def of_type[T: Event](events: list[Event], kind: type[T]) -> list[T]:
 async def test_text_mode_answers_and_ends_the_conversation_on_exit(
     config: JarvisConfig, rig: SimpleNamespace
 ):
-    rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Alex."), RESULT])
+    rig.gateway.script("responder", [*speak("Hello ", "Alex."), RESULT])
     out = io.StringIO()
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=PlainTextOutput(out)):
         run = asyncio.create_task(JarvisApp(config, "text").run())
@@ -140,7 +140,7 @@ async def test_ctrl_d_during_speech_leaves_only_the_final_line(
             uis.append(self)
 
     monkeypatch.setattr(voice_builder, "TerminalUI", RecordingUI)
-    rig.gateway.script("responder", [TextDelta(text="It shows the pattern. "), Hold()])
+    rig.gateway.script("responder", [*speak("It shows the pattern. "), Hold()])
     run = asyncio.create_task(JarvisApp(config, "text").run())
     await until(lambda: rig.brains and rig.gateway.opens and uis, app=run)
     tui = uis[0]._view
@@ -353,7 +353,7 @@ def systems(events: list[Event], phase: str) -> list[str]:
 async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_for_it(
     config: JarvisConfig, rig: SimpleNamespace
 ):
-    rig.gateway.script("responder", [TextDelta(text="Hello Alex."), RESULT])
+    rig.gateway.script("responder", [*speak("Hello Alex."), RESULT])
     release = asyncio.Event()
     open_session = rig.gateway.open
 
@@ -411,7 +411,7 @@ def reloads(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 def script_reload_roles(rig: SimpleNamespace):
-    rig.gateway.script("responder", [TextDelta(text="Hello "), TextDelta(text="Alex."), RESULT])
+    rig.gateway.script("responder", [*speak("Hello ", "Alex."), RESULT])
 
 
 async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversation(

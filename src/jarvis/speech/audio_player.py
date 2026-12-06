@@ -48,7 +48,8 @@ class AudioPlayer:
     after a fade-out, and `states()` reports each tracked clause's fraction played, its seconds
     played, whether its final marker arrived and whether it has played every sample.
     `enqueue_silence()` adds a segment that belongs to no clause: it plays zeros and appears in
-    no clause's samples, progress, states or events.
+    no clause's samples, progress, states or events. `idle_since()` reports the seconds a lane
+    has held nothing to play: no clause, no silence segment.
 
     The callback hands one batch of notices per block to the loop thread, which logs the start
     and end of each clause with its utterance id and publishes `PlaybackChanged`: `playing` when
@@ -88,6 +89,7 @@ class AudioPlayer:
         self._progress: dict[str, float] = {}
         self._queued: dict[str, int] = {}
         self._fading: dict[str, int] = {}
+        self._idle_from: dict[Lane, float | None] = {lane: None for lane in LANE_ORDER}
         self._cue = np.zeros(0, np.float32)
         self._cue_at = 0
         self._stream = stream_factory(
@@ -227,6 +229,12 @@ class AudioPlayer:
                 self._announce([("idle", None, self._playing, time.time(), None)])
                 self._playing = None
             return states
+
+    def idle_since(self, lane: Lane) -> float:
+        """Returns the seconds `lane` has held nothing to play, 0.0 while it holds audio."""
+        with self._lock:
+            idle_from = self._idle_from[lane]
+            return 0.0 if idle_from is None else time.monotonic() - idle_from
 
     def active(self) -> bool:
         """Returns whether a clause is playing or waiting in either lane."""
@@ -368,6 +376,14 @@ class AudioPlayer:
                 self._cue_at += len(cue)
                 if hasattr(time_info, "cue"):
                     time_info.cue = True
+            now = time.monotonic()
+            for lane in LANE_ORDER:
+                busy = bool(self._lanes[lane]) or (
+                    self._current is not None and self._current[0] == lane
+                )
+                self._idle_from[lane] = (
+                    None if busy else (self._idle_from[lane] or now)
+                )
             drained = filled == 0 and self._current is None and not self._open
             if drained and self._playing is not None and not any(self._lanes.values()):
                 notices.append(("idle", None, self._playing, time.time(), None))

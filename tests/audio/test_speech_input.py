@@ -18,6 +18,7 @@ from jarvis.contracts import (
     Event,
     FinalTranscript,
     PartialTranscript,
+    SpeechAbandoned,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
@@ -481,7 +482,7 @@ async def test_user_mute_routes_blocks_to_vad_and_unmute_listens_at_once(setup, 
     feed = Feeder()
     mute(speech, gate, True)
     await feed(tone(0.9), tone(0.9), tone(0.9))
-    queued = await events.drain()
+    queued = [e for e in await events.drain() if isinstance(e, VadFrame)]
     assert [(round(e.prob, 2), e.muted) for e in queued] == [(0.9, True)] * 3
     assert len(FakeTranscriber.last.began) == 1
     mute(speech, gate, False)
@@ -496,11 +497,19 @@ async def test_half_duplex_mute_holds_after_user_unmute(setup, gate):
     mute(speech, gate, True)
     mute(speech, gate, False)
     await feed(tone(0.9), tone(0.9))
-    queued = await events.drain()
+    queued = [e for e in await events.drain() if isinstance(e, VadFrame)]
     assert [(e.prob, e.muted) for e in queued] == [(0.0, True)] * 2
     speech.set_muted(False)
     await feed(tone(0.9), tone(0.9))
     assert len(edges(await events.drain())) == 1
+
+
+async def test_abandoning_an_utterance_publishes_speech_abandoned(setup):
+    speech, events = setup
+    await Feeder()(tone(0.9), tone(0.9))
+    await events.drain()
+    speech.abandon()
+    assert [type(e) for e in await events.drain()] == [SpeechAbandoned]
 
 
 async def test_echo_listening_activation_abandons_the_open_utterance(setup):

@@ -115,6 +115,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
         memory,
         bus,
         owner,
+        lambda: 0.0,
         policy=policy,
         tool_summary="",
         listening=listening,
