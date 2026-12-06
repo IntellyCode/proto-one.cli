@@ -133,15 +133,15 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `responder.tool_search` | `true` | his tools load on demand through `ToolSearch`, each when he first reaches for it |
-| `responder.always_loaded` | `mute`, `chime`, `reload`, `lexicon_correct`, `hold_intention`, `drop_intention` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
-| `claude.roles.memory` | `sonnet` | the model of the memory pass |
+| `responder.always_loaded` | `mute`, `chime`, `reload`, `lexicon_correct`, `hold_intention`, `drop_intention`, `recall_thread` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
+| `claude.roles.memory` | `sonnet` | the model of the reflector |
 | `claude.roles.exchange` | `haiku` | the model that summarises the tool calls of each exchange |
 
 ## Memory
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `memory_file.enabled` | `true` | the memory pass runs at each quit, at each handover, and at a normal start in the background; a reload runs none |
+| `memory_file.enabled` | `true` | the reflector runs at each quit, at each handover, and at a normal start in the background; a reload runs none |
 | `memory_file.shutdown_timeout_s` | `300` | seconds the quit waits for the last pass, a guard against a hung connection |
 | `memory_file.max_chars` | `160000` | the size guard of `data/memory/MEMORY.md` (about 40k tokens); a pass result over it is refused |
 | `memory_file.max_turns` | `400` | the most recent turns one pass reads |
@@ -178,7 +178,7 @@ responder:
 | `agents.read_count` | `5` | the entries Jarvis reads from an agent by default |
 | `agents.read_max` | `30` | the most entries he reads from an agent at once |
 | `agents.read_chars` | `2000` | the characters of one agent entry he reads |
-| `skills.owner_plugin_dir` | `null` | the plugin folder that holds your skills in its `skills` folder, every session loads it and the memory pass writes the skills it learns into it; `null` selects `data/plugin` (created by `jarvis init`), a full path points at your own plugin root; a git repository around it keeps the history of the pass's writes; see [Skills](features.md#skills) |
+| `skills.owner_plugin_dir` | `null` | the plugin folder that holds your skills in its `skills` folder, every session loads it and the reflector writes the skills it learns into it; `null` selects `data/plugin` (created by `jarvis init`), a full path points at your own plugin root; a git repository around it keeps the history of the pass's writes; see [Skills](features.md#skills) |
 | `logging.debug` | `false` | `true` adds `debug.log` beside `jarvis.log`, with every DEBUG line of the run |
 | `logging.keep_days` | `14` | a log file whose last write is older is deleted, at rotation and at start |
 | `logging.max_total_mb` | `2048` | `data/logs/` is trimmed oldest first to this size |

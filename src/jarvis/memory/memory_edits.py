@@ -9,7 +9,7 @@ EMPTY = "none"
 
 
 class MemoryEdits:
-    """The edit operations of a memory pass reply, parsed from one file block and applied once.
+    """The edit operations of a reflector reply, parsed from one file block and applied once.
 
     A block of edits is a run of operations, each opened by a marker line:
 

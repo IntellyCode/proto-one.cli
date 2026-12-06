@@ -5,20 +5,19 @@ from typing import Any
 
 from claude_agent_sdk import SdkMcpTool
 
-from jarvis.contracts import Intention, SignalLine, SpeechProposal
+from jarvis.contracts import Intention, SpeechProposal
 from jarvis.intentions.intention_clock import IntentionClock
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.intentions.intention_tools import IntentionTools
 from jarvis.memory.database import Database
-from jarvis.signals.signal_renderer import SignalRenderer
 
 
 class Intentions:
     """What Jarvis holds to do or say later, its clock and its tools.
 
     `run` proposes the clock's due intentions and closes the delivered ones until cancelled,
-    `lines` gives System 2 the open cue intentions of a pass, and `tools` returns the three tools
-    System 1 calls.
+    `held` gives the session prompt the open clock intentions, and `tools` returns the three
+    tools System 1 calls.
     """
 
     def __init__(
@@ -34,6 +33,7 @@ class Intentions:
         tick_s: float = 15.0,
     ) -> None:
         self._store = IntentionStore(database)
+        self._time_text = time_text
         self._clock = IntentionClock(
             self._store,
             propose,
@@ -53,21 +53,12 @@ class Intentions:
         """Returns the open intentions, oldest first."""
         return await self._store.open()
 
-    async def lines(self, now: float) -> list[str]:
-        """Returns the room lines of the open cue intentions at `now`."""
+    async def held(self) -> list[str]:
+        """Returns one `<local time> | <text>` line per open clock intention, oldest first."""
         return [
-            SignalRenderer().render(
-                [
-                    SignalLine(
-                        tag="Tasks",
-                        label=None,
-                        text=f"intention {intention.intention_id} waits for: {intention.cue} | "
-                        f"{intention.text}",
-                    )
-                ]
-            )
+            f"{self._time_text(intention.due_ts)} | {intention.text}"
             for intention in await self._store.open()
-            if intention.cue is not None
+            if intention.trigger in ("clock", "both") and intention.due_ts is not None
         ]
 
     async def run(self) -> None:

@@ -10,7 +10,8 @@ from jarvis.contracts import ExchangeSummary, TurnRecord
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.memory_edits import MemoryEdits
-from jarvis.memory.memory_folder import MEMORY, PROBLEMS, SKILL, MemoryFolder
+from jarvis.memory.memory_folder import MEMORY, SKILL, MemoryFolder
+from jarvis.memory.thread_folder import THREADS, Thread, ThreadFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.owner_name import OwnerName
@@ -20,7 +21,7 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.usage_paused_error import UsagePausedError
 
 ROLE = "memory"
-JOB = "memory-pass"
+JOB = "reflector"
 LAST_TS = "memory_pass.last_ts"
 EXCHANGE_CURSOR = "memory_pass.exchange_id"
 NOTHING_NEW = "NOTHING NEW"
@@ -36,34 +37,38 @@ FIXED = (
 FILE = re.compile(r"^=== (\S+)(?: summary: (.+?))?(?: instructed: (.+?))?[ \t]*$", re.MULTILINE)
 
 
-class MemoryPass:
-    """Keeps the memory folder current from the turns since the pass last ran, one Sonnet query.
+class Reflector:
+    """Keeps the memory folder and the threads current from the turns since the last run.
 
-    `start` runs the pass in the background, at each handover and at a normal start; `close`
-    waits for the running passes and runs a last one, within `shutdown_timeout_s` seconds, a
+    `start` runs the reflector in the background, at each handover and at a normal start; `close`
+    waits for the running runs and runs a last one, within `shutdown_timeout_s` seconds, a
     guard against a hung connection. Runs take turns one at a time. Each run is one query in a
     fresh session with no tools, effort medium and a cap of `budget_usd`, in
-    `<run_dir>/memory/`. Its system prompt holds `memory_pass.md` followed by the whole text of
+    `<run_dir>/memory/`. Its system prompt holds `reflector.md` followed by the whole text of
     the bundled `landau-thinking` and `skill-template` skills. Its message holds today's date,
-    the fixed texts the pass only reads (the character essay, the responder brief rendered as
-    System 1 renders it, with the `{tool_summary}` line dropped, and the default preferences),
-    the memory file, the skills the pass owns, the names of the owner's other skills with the
-    whole text of each one a user turn names, and the earliest
+    the fixed texts the reflector only reads (the character essay, the responder brief rendered
+    as System 1 renders it, with the `{tool_summary}` line dropped, and the default preferences),
+    the memory file, the skills the reflector owns, every thread whole, the names of the owner's
+    other skills with the whole text of each one a user turn names, and the earliest
     `max_turns` kept turns after the stored `memory_pass.last_ts`, one speaker line each led by
     its time, each followed by the exchange summaries stamped before the next turn. The exchange
     summaries are those stored after the row id `memory_pass.exchange_id`; the message holds each
     once, and a stored result moves that row id to the last summary it read.
 
     The reply is `NOTHING NEW` or one `=== <path>` block per changed file. A block of
-    `MemoryEdits` operations edits `MEMORY.md` or an existing skill, and a block of plain text is
-    the whole file, as a new skill is. A skill's path line carries `summary: <one line>`, the
-    message of the skill's git commit. An edit to a skill the pass does not own carries
-    `instructed: <the owner's words>` on its path line, and counts as instructed when those words
-    name the skill and stand in a user turn of the run, letter case aside. A memory file over
-    `max_chars` is refused with a warning and its turns wait for the next run.
-    A `=== problems.md` block is appended to `problems.md` after the write. `MemoryFolder.write`
-    stores the result, and a stored result moves `memory_pass.last_ts` to the last turn it read;
-    a failed run logs and leaves its turns for the next.
+    `MemoryEdits` operations edits `MEMORY.md`, an existing skill or an existing thread, and a
+    block of plain text is the whole file, as a new skill is. A thread path is
+    `threads/<folder>/<slug>.md`: a plain-text block is the whole thread, which it creates or
+    revises and stores in `<folder>`, and an operations block edits the thread of that slug
+    wherever it is and stores it in `<folder>`. An operations block on an absent thread is skipped
+    with a warning. A skill's path line carries `summary: <one line>`, the message of the skill's
+    git commit. An edit to a skill the reflector does not own carries `instructed: <the owner's
+    words>` on its path line, and counts as instructed when those words name the skill and stand
+    in a user turn of the run, letter case aside. A memory file over `max_chars` is refused with
+    a warning and its turns wait for the next run. `MemoryFolder.write` stores the memory and
+    skill files, `ThreadFolder` stores the threads, and a stored result moves
+    `memory_pass.last_ts` to the last turn it read; a failed run logs and leaves its turns for
+    the next.
 
     Args:
         gateway: The Claude gateway.
@@ -72,6 +77,7 @@ class MemoryPass:
         exchanges: The exchange log of the tool-call summaries.
         kv: The key-value store that holds `memory_pass.last_ts`.
         folder: The memory folder.
+        threads: The threads folder.
         config: The `memory_file` section.
         owner: The owner's name, the label of user turns.
         name: The assistant's name, the label of assistant turns.
@@ -88,6 +94,7 @@ class MemoryPass:
         exchanges: ExchangeLog,
         kv: KvStore,
         folder: MemoryFolder,
+        threads: ThreadFolder,
         config: MemoryFileConfig,
         owner: OwnerName,
         name: str,
@@ -101,6 +108,7 @@ class MemoryPass:
         self._exchanges = exchanges
         self._kv = kv
         self._folder = folder
+        self._threads = threads
         self._config = config
         self._owner = owner
         self._name = name
@@ -130,7 +138,7 @@ class MemoryPass:
             await asyncio.wait_for(self._last(), self._config.shutdown_timeout_s)
         except TimeoutError:
             logger.warning(
-                "Memory pass cut short after {} s; the next start catches up",
+                "Reflector cut short after {} s; the next start catches up",
                 self._config.shutdown_timeout_s,
             )
 
@@ -144,9 +152,9 @@ class MemoryPass:
             try:
                 await self._fold()
             except UsagePausedError:
-                logger.warning("Memory pass waits: usage paused")
+                logger.warning("Reflector waits: usage paused")
             except Exception:
-                logger.exception("Memory pass failed; its turns wait for the next run")
+                logger.exception("Reflector failed; its turns wait for the next run")
 
     async def _fold(self):
         since = float(await self._kv.get(LAST_TS) or 0.0)
@@ -158,10 +166,12 @@ class MemoryPass:
         files, quotes, summaries = await self._ask(
             await self._message(turns, [summary for _, summary in rows])
         )
-        problems = files.pop(PROBLEMS, "")
-        files = self._applied(files)
+        blocks = {path: text for path, text in files.items() if path.startswith(THREADS)}
+        for path in blocks:
+            ThreadFolder.address(path)
+        files = self._applied({path: text for path, text in files.items() if path not in blocks})
         if (excess := self._folder.excess(files.get(MEMORY, ""))) is not None:
-            logger.warning("Memory pass result refused: the memory file {}; its turns wait", excess)
+            logger.warning("Reflector result refused: the memory file {}; its turns wait", excess)
             return
         said = [turn.text.lower() for turn in turns if turn.speaker == "user"]
         instructed = {
@@ -172,22 +182,46 @@ class MemoryPass:
             and any(quote.lower() in text for text in said)
         }
         refused = self._folder.write(files, instructed, summaries)
-        if problems:
-            self._folder.append_problems(problems)
+        threads = self._write_threads(blocks)
         await self._kv.set(LAST_TS, repr(turns[-1].t_start))
         if rows:
             await self._kv.set(EXCHANGE_CURSOR, str(rows[-1][0]))
-        written = [path for path in files if path not in refused]
+        written = [path for path in files if path not in refused] + threads
         logger.info(
-            "Memory pass read {} turns and wrote {}", len(turns), ", ".join(written) or "nothing"
+            "Reflector read {} turns and wrote {}", len(turns), ", ".join(written) or "nothing"
         )
+        chars = {**files, **blocks}
         logger.debug(
-            "Memory pass sections: turns={} sections={!r} chars={}",
+            "Reflector sections: turns={} sections={!r} chars={}",
             len(turns),
             written,
-            sum(len(files[path]) for path in written),
+            sum(len(chars[path]) for path in written),
         )
-        logger.debug("Memory pass overrides={}", self._folder.memory().count(OVERRIDES))
+        logger.debug("Reflector overrides={}", self._folder.memory().count(OVERRIDES))
+
+    def _write_threads(self, blocks: dict[str, str]) -> list[str]:
+        """Writes each thread block and returns the paths written.
+
+        A block of plain text is the whole thread: it creates the thread, or replaces the thread
+        of its slug in the block's folder. A block of operations applies to the thread's current
+        text, and the result replaces the thread in the block's folder; an absent thread logs a
+        warning.
+        """
+        written = []
+        for path, block in blocks.items():
+            folder, slug = ThreadFolder.address(path)
+            if not MemoryEdits.holds(block):
+                if not self._threads.create(folder, slug, block):
+                    self._threads.replace(slug, folder, block)
+                written.append(path)
+                continue
+            current = self._threads.thread(slug)
+            if current is None:
+                logger.warning("Reflector skips edits to thread {}: it is absent", slug)
+                continue
+            self._threads.replace(slug, folder, MemoryEdits.apply(current.text, block, path))
+            written.append(path)
+        return written
 
     def _applied(self, files: dict[str, str]) -> dict[str, str]:
         """Returns `files` with each block of edits applied to its file's current text.
@@ -211,7 +245,7 @@ class MemoryPass:
         return applied
 
     def _system_prompt(self) -> Path:
-        path = self._prompts.file("memory_pass")
+        path = self._prompts.file("reflector")
         skills = [
             f"# The skill {slug}\n\n{text}"
             for slug in SYSTEM_SKILLS
@@ -234,7 +268,7 @@ class MemoryPass:
             job_id=JOB,
         )
         if result.is_error:
-            raise ValueError(f"Memory pass reply is an error: {len(text)} characters")
+            raise ValueError(f"Reflector reply is an error: {len(text)} characters")
         return reply_files(text)
 
     def _lines(self, turns: list[TurnRecord], exchanges: list[ExchangeSummary]) -> list[str]:
@@ -263,6 +297,12 @@ class MemoryPass:
     async def _message(self, turns: list[TurnRecord], exchanges: list[ExchangeSummary]) -> str:
         folder = self._folder
         defaults = self._defaults.read_text().strip() if self._defaults.is_file() else ""
+        threads = self._threads.threads()
+        logger.debug(
+            "Reflector threads: count={} chars={}",
+            len(threads),
+            sum(len(thread.text) for thread in threads),
+        )
         owned = [slug for slug in folder.owned() if folder.skill(slug)]
         said = " ".join(turn.text for turn in turns if turn.speaker == "user").lower()
         conversations = ", ".join(dict.fromkeys(turn.conversation_id for turn in turns))
@@ -280,6 +320,8 @@ class MemoryPass:
                 f"{DEFAULTS_HEADING}\n" + (defaults or "none"),
                 "# The memory file\n" + (folder.memory() or "empty"),
                 "# Your skills\n" + (_blocks(folder, owned) or "none"),
+                "# The threads\n"
+                + ("\n".join(_thread_block(thread) for thread in threads) or "none"),
                 "# The owner's skills\n" + (", ".join(others) or "none"),
                 "# The owner's skills named in the conversation\n"
                 + (_blocks(folder, named) or "none"),
@@ -311,6 +353,10 @@ def _blocks(folder: MemoryFolder, slugs: list[str]) -> str:
     return "\n".join(f"=== skills/{slug}/SKILL.md\n{folder.skill(slug)}" for slug in slugs)
 
 
+def _thread_block(thread: Thread) -> str:
+    return f"=== threads/{thread.folder}/{thread.slug}.md\n{thread.text.strip()}"
+
+
 def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     """Returns the files of a pass reply by path, the instruction quoted and the summary of each.
 
@@ -322,7 +368,7 @@ def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str], dict[str, s
         return {}, {}, {}
     marks = list(FILE.finditer(text))
     if not marks or text[: marks[0].start()].strip():
-        raise ValueError(f"Memory pass reply is unusable: {len(text)} characters")
+        raise ValueError(f"Reflector reply is unusable: {len(text)} characters")
     ends = [mark.start() for mark in marks[1:]] + [len(text)]
     files = {
         mark[1]: text[mark.end() : end].strip() + "\n"

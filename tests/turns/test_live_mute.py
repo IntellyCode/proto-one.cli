@@ -18,6 +18,7 @@ from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
+from tests.brain.conftest import no_held
 from tests.fakes.fake_embedder import FakeEmbedder
 
 
@@ -117,6 +118,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
         owner,
         policy=policy,
         tool_summary="",
+        held=no_held,
         listening=listening,
         speakers=speakers,
     )

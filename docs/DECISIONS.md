@@ -8327,3 +8327,15 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 **Decision:** At a VAD stop edge, `SpeechInput` skips `drain()` when `turn_text_only()` holds and its own state is listening: not muted, no muted name search pending, no barge-in candidate, no dictation. `turn_text_only` is `TurnController.final_carries_stop()`, true in `user_speaking` with no backchannel verdict pending. The pending sub-chunk stays in the stream and the batch final covers it. Every other state runs the drain as before.
 
 **Why:** the drain's streaming partial queues on the single `stt` thread ahead of the batch final, and the final waits behind it. Measured 2026-12-05: "Transcript started" to "Transcript read" 0.58 s median, against 0.06 to 0.17 s for a bare final. The target is the bare final's time at the pause. The backchannel verdict reads the partial's words, and the name gate, wake and barge decisions read the streamed text, so those states keep the drain.
+
+## D-557 The reflector keeps threads, and intentions hold by time
+
+**Status:** accepted, 2026-12-06; the acceptance replay of the 2026-12-05 evening and Denis's text-mode test are pending.
+
+**Decision:** The memory pass is the reflector (`Reflector`, `config/prompts/reflector.md`). Each subject of a conversation is a thread, one file under `data/memory/threads/open/` or `closed/`, whose first line is its summary. Wishes and defects are threads marked `Kind: wish` or `Kind: defect`; Problems live as threads, and `problems.md` stays on disk as it was. System 1 receives the thread index and the open clock intentions in its session prompt, under `## Threads` and `## Held for later`, and loads a thread whole with `recall_thread`. The reflector's message holds every thread and neither the index nor the intentions. `hold_intention` takes `text` and `at`; cue intentions reach no model.
+
+**Chosen option:** The reflector's reply carries thread blocks beside the `MEMORY.md` and skill blocks. A plain-text block creates a thread and a block of `MemoryEdits` operations edits the thread of its slug and stores it in the folder of its path, so a path in the other folder moves it. `ThreadFolder` validates each thread path and slug before any write, refuses a new thread whose slug exists in either folder, and writes each file atomically. `Intentions.held` formats the open clock intentions as `<time> | <text>`.
+
+**Why:** A cue intention reached no model: its one consumer, System 2, is absent from the lean Jarvis, and `problems.md` was written and never read. A subject that comes back revises one thread in place, and the wishes and defects sit beside the discussions they came from. One store with one edit path keeps the moving parts few.
+
+**Assumptions:** Sonnet follows the thread block format as reliably as the `MEMORY.md` operations (unmeasured; the acceptance replay tests it). The whole thread texts fit the reflector's message for now; the run logs their count and total characters at DEBUG. The 11 open cue intentions and the 5 `problems.md` entries are converted by hand at deploy, on Denis's word for each.

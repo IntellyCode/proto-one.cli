@@ -14,11 +14,13 @@ from jarvis.brain import Brain
 from jarvis.brain.lexicon_tools import LexiconTools
 from jarvis.brain.owner_tools import OwnerTools
 from jarvis.brain.record_tools import RecordTools
+from jarvis.brain.thread_tools import ThreadTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
 from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.text_typer import TextTyper
 from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.standing_sections import StandingSections
 from jarvis.sessions import Sessions
@@ -35,8 +37,8 @@ class MindBuilder:
     binds `transcribe`, transcription with its badge (over the Mac part's typer, or one of its
     own), the riders, and the brain, whose tools are the Mac tools,
     the send gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`,
-    `lexicon_correct`, the intention tools, the agent tools of `Agents` and the Claude Code
-    session tools, and whose plugins are the owner's skills root
+    `lexicon_correct`, the intention tools, `recall_thread`, the agent tools of `Agents` and the
+    Claude Code session tools, and whose plugins are the owner's skills root
     `owner_plugin_dir`, and whose `judged` set is `MacTools.judged()` with `SessionTools.JUDGED`
     when the `Sessions` bridge is on; then it restores the brain from the saved state. It reads the
     parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn
@@ -158,6 +160,7 @@ class MindBuilder:
                     ),
                 ]
             ),
+            held=parts.intentions.held,
             listening=parts.listening,
             speakers=parts.runs,
             riders=parts.riders,
@@ -168,6 +171,9 @@ class MindBuilder:
                 *LexiconTools(parts.lexicon).tools,
                 *OwnerTools(parts.owner).tools,
                 *parts.intentions.tools(),
+                *ThreadTools(
+                    ThreadFolder(config.paths.data_dir / "memory" / "threads")
+                ).tools,
                 *parts.agents.tools,
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],
