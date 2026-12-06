@@ -6,6 +6,16 @@ from jarvis.config import JarvisConfig
 from jarvis.memory.embedder import CLASSIFICATION, EMBED_MODEL, EMBED_SNAPSHOT, Embedder
 
 
+class StubTokenizer:
+    def __call__(self, texts, **_):
+        return {"input_ids": None, "attention_mask": None}
+
+
+class StubModel:
+    def __call__(self, input_ids, attention_mask):
+        return type("Output", (), {"text_embeds": [[0.0] * 768]})()
+
+
 def test_the_pinned_snapshot_is_preferred_when_present(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ):
@@ -15,7 +25,7 @@ def test_the_pinned_snapshot_is_preferred_when_present(
 
     def load(source):
         loaded.append(source)
-        return object(), object()
+        return StubModel(), StubTokenizer()
 
     monkeypatch.setattr(mlx_embeddings, "load", load)
     Embedder(EMBED_MODEL, tmp_path).load()
