@@ -91,7 +91,8 @@ Kind: wish | defect          (problem threads only)
 ```
 
 The summary line is what the thread index shows, so it names the subject and where it stands in
-a few words. The `Kind:` line is the second line of a problem thread: `wish` for a capability
+a few words. A revision that changes where the thread stands rewrites the summary line with it, so
+the index always shows the thread's current state. The `Kind:` line is the second line of a problem thread: `wish` for a capability
 {name} lacks, `defect` for a shipped mistake that any owner's {name} would repeat. A preference of
 {owner}'s stays in the memory file.
 
