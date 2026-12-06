@@ -9,6 +9,7 @@ from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.time_config import TimeConfig
 from jarvis.memory import MemoryStore
+from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality import Personality
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.preset import preset_path
@@ -79,8 +80,20 @@ def character(config: JarvisConfig) -> CoreCharacter:
     return CoreCharacter(preset_path(config.paths.config_dir, "jarvis"), owner(), "Jarvis")
 
 
+async def no_held() -> list[str]:
+    """Returns no held intentions."""
+    return []
+
+
 @pytest.fixture
 def context(config: JarvisConfig, memory: MemoryStore, prompts: PromptLibrary) -> ContextAssembler:
     return ContextAssembler(
-        Personality(config, memory, owner()), memory.turns, prompts, owner(), config, ""
+        Personality(config, memory, owner()),
+        memory.turns,
+        prompts,
+        owner(),
+        config,
+        "",
+        ThreadFolder(config.paths.data_dir / "memory" / "threads"),
+        no_held,
     )

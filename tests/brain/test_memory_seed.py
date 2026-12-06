@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.brain.memory_pass import LAST_TS
 from jarvis.brain.memory_seed import MemorySeed
+from jarvis.brain.reflector import LAST_TS
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
@@ -78,7 +78,7 @@ async def test_the_seed_writes_the_file_from_the_active_old_memories_and_the_tur
     assert (options["role"], options["effort"], options["job_id"]) == (
         "memory",
         "medium",
-        "memory-pass-seed",
+        "reflector-seed",
     )
 
 

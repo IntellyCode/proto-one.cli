@@ -25,15 +25,8 @@ HOLD_INTENTION_SCHEMA = {
                 "The local time to do it, ISO 8601, for example 2026-11-14T09:30."
             ),
         },
-        "cue": {
-            "type": "string",
-            "description": (
-                "The topic or event that brings it back, in words, for example 'when the grant "
-                "comes up'."
-            ),
-        },
     },
-    "required": ["text"],
+    "required": ["text", "at"],
 }
 
 DROP_INTENTION_SCHEMA = {
@@ -46,8 +39,8 @@ DROP_INTENTION_SCHEMA = {
 class IntentionTools:
     """The in-process MCP server `jarvis` with System 1's tools for what it holds to do later.
 
-    `hold_intention` stores an intention at a clock time, on a cue, or both; `list_intentions`
-    returns the open ones; `drop_intention` closes one as dropped.
+    `hold_intention` stores an intention at a clock time; `list_intentions` returns the open
+    ones; `drop_intention` closes one as dropped.
     """
 
     def __init__(
@@ -66,8 +59,8 @@ class IntentionTools:
         self.tools: list[SdkMcpTool[Any]] = [
             tool(
                 "hold_intention",
-                "Holds something you will do or say yourself later, while you run: at a clock "
-                "time, when a topic or event comes up, or both; at its time you say it aloud.",
+                "Holds something you will do or say yourself later, while you run, at a clock "
+                "time; at that time you say it aloud.",
                 HOLD_INTENTION_SCHEMA,
             )(self._hold),
             tool(
@@ -86,27 +79,20 @@ class IntentionTools:
     async def _hold(self, args: dict[str, Any]) -> dict[str, Any]:
         words = args["text"]
         at = args.get("at") or None
-        cue = args.get("cue") or None
-        if at is None and cue is None:
-            return text("Say when: a time, a topic, or both.")
-        due_ts = None
-        if at is not None:
-            try:
-                due_ts = self._parse(at)
-            except ValueError:
-                return text(f"{at} is not a time I can read; give it as 2026-11-14T09:30.")
-            if due_ts <= self._clock():
-                return text(f"{at} has passed; give a time still to come.")
-        if at is not None and cue is not None:
-            trigger = "both"
-        else:
-            trigger = "clock" if at is not None else "cue"
+        if at is None:
+            return text("Say when: a time.")
+        try:
+            due_ts = self._parse(at)
+        except ValueError:
+            return text(f"{at} is not a time I can read; give it as 2026-11-14T09:30.")
+        if due_ts <= self._clock():
+            return text(f"{at} has passed; give a time still to come.")
         intention = Intention(
             intention_id=new_id("I"),
             text=words,
-            trigger=trigger,
+            trigger="clock",
             due_ts=due_ts,
-            cue=cue,
+            cue=None,
             status="open",
             created_ts=self._clock(),
             turn_id=self._conversation()[1],

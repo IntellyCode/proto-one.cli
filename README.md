@@ -47,7 +47,7 @@ elsewhere; a different program already at that path stays untouched and the comm
 Skills load from two plugin folders. The built-in `plugin/` in the repository holds Jarvis's own
 skills. Your plugin folder, `data/plugin/` by default, holds your skills in its `skills/` folder.
 To use skills you already have, set `skills.owner_plugin_dir` in `config/local.yaml` to the plugin
-root of your skills folder, a folder that holds `skills/`. The memory pass creates and edits
+root of your skills folder, a folder that holds `skills/`. The reflector creates and edits
 skills in that folder: it changes only skills Jarvis created, your own skills change on your
 explicit instruction, and a git repository around the folder keeps the history of every change.
 `fetch-models` downloads the default voice, hearing and memory models; `uv run jarvis fetch-models

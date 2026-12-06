@@ -30,7 +30,7 @@ INFO_CALLS = {
     ("jarvis.audio.duplex_audio", "Duplex audio on input {} and output {}"),
     ("jarvis.audio.duplex_audio", "Separate audio streams: their clocks differ by {:.1f} ms"),
     ("jarvis.audio.streaming_transcriber", "Parakeet loaded from {}"),
-    ("jarvis.brain.memory_pass", "Memory pass read {} turns and wrote {}"),
+    ("jarvis.brain.reflector", "Reflector read {} turns and wrote {}"),
     ("jarvis.brain.responder", "Responder session stays closed: usage paused"),
     ("jarvis.brain.responder_session", "Responder session open: session={} effort={} judged={}"),
     ("jarvis.cli", "Reloading: {}"),

@@ -62,7 +62,7 @@ start with a pointer to `personality.preset`. A fresh install writes a small
 
 Pull `main` in the clone, then run `uv sync`, `uv run jarvis init`, `uv run jarvis fetch-models`
 and `uv run jarvis`. Your `data/` folder stays in place, and your name and conversations stay in the database. Skills
-Jarvis learns go to `data/plugin/skills/`; the two skills the memory pass reads,
+Jarvis learns go to `data/plugin/skills/`; the two skills the reflector reads,
 `landau-thinking` and `skill-template`, come with Jarvis in the built-in `plugin/`. To keep
 using your own skills folder, set `skills.owner_plugin_dir` to its plugin root (a folder holding
 `skills/`).

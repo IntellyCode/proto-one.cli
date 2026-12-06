@@ -73,7 +73,7 @@ class JarvisConfig(BaseModel):
 
     @property
     def owner_skills_dir(self) -> Path:
-        """The `skills` folder of the owner's plugin, where the memory pass writes skills."""
+        """The `skills` folder of the owner's plugin, where the reflector writes skills."""
         return self.owner_plugin_dir / "skills"
 
     @classmethod

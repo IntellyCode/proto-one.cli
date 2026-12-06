@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
-from jarvis.brain.memory_pass import LAST_TS, MemoryPass
+from jarvis.brain.reflector import LAST_TS, Reflector
 from jarvis.contracts import ExchangeSummary
 from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from tests.brain.conftest import REPO_CONFIG
@@ -79,8 +80,8 @@ def plugin(tmp_path):
 @pytest.fixture
 async def learner(
     config, memory, gateway, prompts, folder, settings, character, plugin, defaults
-) -> MemoryPass:
-    shutil.copy(REPO_CONFIG / "prompts" / "memory_pass.md", config.paths.config_dir / "prompts")
+) -> Reflector:
+    shutil.copy(REPO_CONFIG / "prompts" / "reflector.md", config.paths.config_dir / "prompts")
     await memory.conversations.open("C-1", 1_000.0)
     await memory.turns.append(
         turn("T-1", "C-1", 1_000.0, "Draft the Mouser email.", speaker="user")
@@ -91,13 +92,14 @@ async def learner(
     await memory.turns.append(
         turn("T-3", "C-1", 1_004.0, "No, open with Ben's first name.", speaker="user")
     )
-    return MemoryPass(
+    return Reflector(
         gateway,
         prompts,
         memory.turns,
         memory.exchanges,
         memory.kv,
         folder,
+        ThreadFolder(folder.root / "threads"),
         settings,
         owner(),
         "Jarvis",
@@ -122,7 +124,7 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert (options["role"], options["effort"], options["job_id"]) == (
         "memory",
         "medium",
-        "memory-pass",
+        "reflector",
     )
     assert options["max_budget_usd"] == settings.budget_usd
     assert options["cwd"] == config.paths.data_dir / "run" / "memory"
@@ -140,7 +142,7 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     )
     assert "# The skill template" not in message
     system = (config.paths.data_dir / "run" / "memory" / "system_prompt.md").read_text()
-    assert system.index("# Memory pass") < system.index(THINKING) < system.index(TEMPLATE)
+    assert system.index("# Reflector") < system.index(THINKING) < system.index(TEMPLATE)
     assert "# The skill landau-thinking" in system
     assert "Owner's method" not in system and "Owner's template" not in system
     assert "# Your skills\nnone" in message
@@ -195,13 +197,14 @@ async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_w
     config, memory, gateway, prompts, settings, learner, character, plugin, defaults
 ):
     guarded = MemoryFolder(config.paths.data_dir / "memory", config.owner_skills_dir, 500)
-    guard = MemoryPass(
+    guard = Reflector(
         gateway,
         prompts,
         memory.turns,
         memory.exchanges,
         memory.kv,
         guarded,
+        ThreadFolder(guarded.root / "threads"),
         settings,
         owner(),
         "Jarvis",
@@ -253,13 +256,14 @@ async def test_a_switched_off_pass_runs_never(
     memory, gateway, prompts, folder, settings, character, plugin, defaults
 ):
     off = settings.model_copy(update={"enabled": False})
-    learner = MemoryPass(
+    learner = Reflector(
         gateway,
         prompts,
         memory.turns,
         memory.exchanges,
         memory.kv,
         folder,
+        ThreadFolder(folder.root / "threads"),
         off,
         owner(),
         "Jarvis",
@@ -333,13 +337,14 @@ async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
     memory, gateway, prompts, folder, settings, learner, character, plugin, defaults
 ):
     short = settings.model_copy(update={"shutdown_timeout_s": 0.1})
-    cut = MemoryPass(
+    cut = Reflector(
         gateway,
         prompts,
         memory.turns,
         memory.exchanges,
         memory.kv,
         folder,
+        ThreadFolder(folder.root / "threads"),
         short,
         owner(),
         "Jarvis",
@@ -489,16 +494,89 @@ async def test_each_exchange_summary_is_read_once(learner, gateway, memory):
     assert "searched the mail" not in second
 
 
-async def test_a_problem_block_appends_to_the_problem_file_on_each_run(
-    learner, gateway, folder, memory
-):
+async def test_a_problems_block_is_refused_and_its_turns_wait(learner, gateway, folder, memory):
     first = '=== problems.md\n## 2026-12-02 19:49 | wish | Read handwriting\nsaid: "Read this."\n'
     gateway.script("memory", [TextDelta(text=first), RESULT])
     await learner.run()
-    await memory.turns.append(turn("T-9", "C-1", 1_009.0, "Thanks.", speaker="user"))
-    second = "=== problems.md\n## 2026-12-03 08:00 | defect | Two\n"
-    gateway.script("memory", [TextDelta(text=second), RESULT])
+    assert not (folder.root / "problems.md").exists()
+    assert await memory.kv.get(LAST_TS) is None
+
+
+async def test_a_thread_block_creates_the_thread_in_its_folder(learner, gateway, folder):
+    reply = "=== threads/open/speak-tool.md\nSpeak tool: spoken or held.\nKind: wish\n"
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
     await learner.run()
-    text = (folder.root / "problems.md").read_text()
-    assert text == first.split("\n", 1)[1] + "## 2026-12-03 08:00 | defect | Two\n"
-    assert folder.owned() == [] and folder.memory() == ""
+    assert (folder.root / "threads" / "open" / "speak-tool.md").read_text() == (
+        "Speak tool: spoken or held.\nKind: wish\n"
+    )
+
+
+async def test_an_operations_block_moves_the_thread_and_keeps_one_copy(
+    learner, gateway, folder, memory
+):
+    open_thread = folder.root / "threads" / "open" / "speak-tool.md"
+    open_thread.parent.mkdir(parents=True)
+    open_thread.write_text(
+        "Speak tool: spoken or held.\n\n## Said\n- 2026-12-05 19:59 Alex: \"a\"\n"
+    )
+    reply = (
+        "=== threads/closed/speak-tool.md\n--- append ## Said\n"
+        '- 2026-12-06 10:00 Alex: "b"\n'
+    )
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    assert not open_thread.exists()
+    closed = folder.root / "threads" / "closed" / "speak-tool.md"
+    assert closed.read_text().endswith('- 2026-12-06 10:00 Alex: "b"\n')
+
+
+async def test_the_message_holds_every_thread_and_no_index_or_held_intentions(
+    learner, gateway, folder, memory
+):
+    threads = folder.root / "threads" / "open"
+    threads.mkdir(parents=True)
+    (threads / "speak-tool.md").write_text("Speak tool: spoken or held.\n")
+    gateway.script("memory", [RESULT])
+    await learner.run()
+    [message] = gateway.sessions[0].prompts
+    assert "# The threads\n=== threads/open/speak-tool.md\nSpeak tool: spoken or held." in message
+    assert "Held for later" not in message and "- speak-tool:" not in message
+
+
+async def test_a_reply_writes_a_thread_a_memory_block_and_a_skill(learner, gateway, folder, memory):
+    reply = "=== threads/open/speak-tool.md\nSpeak tool: spoken or held.\n" + REPLY
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    thread = folder.root / "threads" / "open" / "speak-tool.md"
+    assert thread.read_text() == "Speak tool: spoken or held.\n"
+    assert folder.memory() == memory_file()
+    assert folder.skill("supplier-emails") == SKILL + "\n"
+    assert await memory.kv.get(LAST_TS) == "1004.0"
+
+
+async def test_a_whole_text_block_revises_an_open_thread_in_the_closed_folder(
+    learner, gateway, folder
+):
+    open_thread = folder.root / "threads" / "open" / "speak-tool.md"
+    open_thread.parent.mkdir(parents=True)
+    open_thread.write_text("Speak tool: old.\n")
+    reply = "=== threads/closed/speak-tool.md\nSpeak tool: settled on held speech.\n"
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    closed = folder.root / "threads" / "closed" / "speak-tool.md"
+    assert not open_thread.exists()
+    assert closed.read_text() == "Speak tool: settled on held speech.\n"
+    assert list((folder.root / "threads").glob("*/speak-tool.md")) == [closed]
+
+
+async def test_a_thread_operation_on_an_absent_slug_is_skipped_and_logged(
+    learner, gateway, folder
+):
+    reply = '=== threads/open/speak-tool.md\n--- append ## Said\n- 2026-12-06 10:00 Alex: "b"\n'
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    messages = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    await learner.run()
+    logger.remove(sink)
+    assert not (folder.root / "threads" / "open" / "speak-tool.md").exists()
+    assert "Reflector skips edits to thread speak-tool: it is absent" in messages

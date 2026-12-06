@@ -189,7 +189,7 @@ class Responder:
     is logged and retried with a doubling backoff; the live session stays. A normal handover runs
     once per session, and a forced one runs again on a later reply at or above `force_at`. A
     session opened after a usage pause carries the summary and the most recent lines. `learn`
-    runs as each handover summarises, and starts the memory pass.
+    runs as each handover summarises, and starts the reflector.
     `context_tokens` is the context size the latest reply reported.
     """
 
