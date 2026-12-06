@@ -123,6 +123,18 @@ H19. **System 1 thinks between tool steps (between_tools).** The API accepts
     42 of 49 under adaptive. Trigger: a CLI release whose `--thinking` accepts `between_tools`;
     then the responder alone gets it. Denis (2026-12-05).
 
+H20. **Acknowledgements and backchannels from a classifier (Denis, 2026-12-05).** While Denis
+    speaks, and at the start of a turn that needs reasoning, a classifier draws what to say from
+    a probability distribution over short phrases: a hum, "yes", "on it", and the empty phrase,
+    with some randomness, as a friend nods while listening. The phrase sounds within a second;
+    System 1 receives it with the turn and continues from it, and its brief then leaves the
+    acknowledgement to the classifier. Measured 2026-12-05: System 1's first token comes 0.67 to
+    0.81 s after the query on short turns, first audio 0.87 to 1.79 s, so the gain lies in
+    turns where System 1 thinks or calls tools first, and in backchannels during his speech.
+    Open: what the classifier is (the model policy keeps local models to hearing and speech, so a
+    learned head like `AddressClassifier` fits the policy, a local LLM needs Denis's word),
+    and how the model tunes its distribution. Belongs to the self-improvement stage.
+
 ### Maintenance
 
 M1. **Retire the migration-only code** once every existing install reports the
