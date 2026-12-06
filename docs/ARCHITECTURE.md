@@ -2500,10 +2500,10 @@ class IntentionClock:                  # intention_clock.py
                  clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, tick_s: float = 15.0): ...
     async def run(self) -> None: ...
-class IntentionTools: ...              # intention_tools.py; hold_intention, list_intentions, drop_intention
+class IntentionTools: ...              # intention_tools.py; hold_intention (text, at), list_intentions, drop_intention
 class Intentions:                      # intentions.py
     def tools(self) -> list[SdkMcpTool[Any]]: ...
-    async def lines(self, now: float) -> list[str]: ...
+    async def held(self) -> list[str]: ...
     async def run(self) -> None: ...
 ```
 
@@ -2513,10 +2513,9 @@ reads `[Task]: a reminder you held is due: <text>`. A reminder due before the ru
 `(it was due at <time>, before you last started)`. A proposal lives 30 minutes; an unheard one is
 proposed again with its due time added, and the intention closes as `done` once `delivered`
 returns its id (D-128).
-`lines` gives System 2 one `[Tasks]: intention <id> waits for: <cue> | <text>` line per open
-intention with a cue; the reflector's `lines` hook carries them, and System 2 judges the cue.
-`hold_intention` parses `at` through `TimeSense.parse`, sets the trigger (`clock`, `cue`,
-`both`), reads the choice back, and refuses a time already past.
+`held` gives the session prompt one `<time> | <text>` line per open clock intention under
+`## Held for later`. `hold_intention` takes `text` and `at`, parses `at` through
+`TimeSense.parse`, holds a clock intention, reads the choice back, and refuses a time already past.
 `list_intentions` lists the open ones; `drop_intention` closes one as `dropped`.
 
 A night question is an intention with `kind="night"` and `trigger="night"`. `night` returns the

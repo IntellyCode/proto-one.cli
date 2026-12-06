@@ -25,7 +25,7 @@ def test_plugins_skips_a_missing_or_absent_root(tmp_path: Path):
     assert Skills(tmp_path / "absent", None).plugins() == []
 
 
-def test_the_repository_bundles_both_skills_of_the_memory_pass():
+def test_the_repository_bundles_both_skills_of_the_reflector():
     names = {path.parent.name for path in (BUNDLED_PLUGIN / "skills").glob("*/SKILL.md")}
     assert {"landau-thinking", "skill-template"} <= names
     assert (BUNDLED_PLUGIN / ".claude-plugin" / "plugin.json").is_file()

@@ -52,11 +52,11 @@ async def test_hold_with_a_time_reads_back_the_time(database: Database):
     )
 
 
-async def test_hold_without_time_or_cue_asks_when(database: Database):
+async def test_hold_without_a_time_asks_when(database: Database):
     store = IntentionStore(database)
     tools = make_tools(store)
     result = await by_name(tools, "hold_intention").handler({"text": "call Alex"})
-    assert text_of(result) == "Say when: a time, a topic, or both."
+    assert text_of(result) == "Say when: a time."
     assert await store.open() == []
 
 
@@ -66,13 +66,11 @@ async def test_list_and_drop(database: Database):
     listed = await by_name(tools, "list_intentions").handler({})
     assert text_of(listed) == "You hold nothing for later."
     await by_name(tools, "hold_intention").handler(
-        {"text": "ask about the draft", "cue": "the grant comes up"}
+        {"text": "ask about the draft", "at": "2026-11-14T09:30"}
     )
     [held] = await store.open()
     listed = await by_name(tools, "list_intentions").handler({})
-    assert text_of(listed) == (
-        f"{held.intention_id} | ask about the draft | when the grant comes up"
-    )
+    assert text_of(listed) == f"{held.intention_id} | ask about the draft | at <{DUE:.0f}>"
     dropped = await by_name(tools, "drop_intention").handler(
         {"intention_id": held.intention_id}
     )

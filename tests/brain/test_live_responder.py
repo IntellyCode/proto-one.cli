@@ -22,6 +22,7 @@ from jarvis.contracts import (
 from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
+from tests.brain.conftest import no_held
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
@@ -53,7 +54,15 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
         tmp_path,
     )
     brain = Brain(
-        config, gateway, memory, bus, owner(), lambda: 0.0, policy=policy, tool_summary=""
+        config,
+        gateway,
+        memory,
+        bus,
+        owner(),
+        lambda: 0.0,
+        policy=policy,
+        tool_summary="",
+        held=no_held,
     )
     await brain.start()
     now = time.time()
@@ -130,6 +139,7 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
         lambda: 0.0,
         policy=policy,
         tool_summary="",
+        held=no_held,
         extra=extra,
     )
     await brain.start()

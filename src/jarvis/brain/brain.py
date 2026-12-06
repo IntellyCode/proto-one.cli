@@ -10,8 +10,8 @@ from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.exchange_summarizer import ExchangeSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.memory_pass import MemoryPass
 from jarvis.brain.memory_seed import MemorySeed
+from jarvis.brain.reflector import Reflector
 from jarvis.brain.responder import Responder
 from jarvis.brain.room import Room
 from jarvis.brain.speak_tools import SpeakTools
@@ -22,6 +22,7 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import HandoverState, ListeningPort, SystemPhase
 from jarvis.memory import MemoryStore
 from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.preset import default_preferences_path
@@ -55,9 +56,9 @@ class Brain:
     the tools the permission classifier judges under `claude.permissions: auto`. `chrome` opens
     the session with the Claude in Chrome integration, and `write_roots` are the folders it writes
     in under `claude.permissions: auto`. `plugins` are the plugin roots System 1 and its subagents
-    load their skills from. `memory_pass` keeps the
-    owner's memory file and skills; it runs at `close`, at each handover, and at `start` to catch
-    up turns a cut-short pass left.
+    load their skills from. `reflector` keeps the owner's memory file, skills and threads; it runs
+    at `close`, at each handover, and at `start` to catch up turns a cut-short run left. `held`
+    gives the session prompt the clock intentions Jarvis holds.
     """
 
     def __init__(
@@ -71,6 +72,7 @@ class Brain:
         *,
         policy: WorkerPolicy,
         tool_summary: str,
+        held: Callable[[], Awaitable[list[str]]],
         listening: ListeningPort | None = None,
         speakers: SpeakerRuns | None = None,
         riders: "Riders | None" = None,
@@ -85,8 +87,17 @@ class Brain:
             config.paths.config_dir / "prompts", run_dir, owner, config.listen.name
         )
         self.personality = Personality(config, memory, owner)
+        threads = ThreadFolder(config.paths.data_dir / "memory" / "threads")
         self.context = ContextAssembler(
-            self.personality, memory.turns, prompts, owner, config, tool_summary, listening
+            self.personality,
+            memory.turns,
+            prompts,
+            owner,
+            config,
+            tool_summary,
+            threads,
+            held,
+            listening,
         )
         self.ledger = SpeechLedger()
         self.room = Room(bus)
@@ -125,13 +136,14 @@ class Brain:
             config.listen.name,
             config.paths.data_dir / "jarvis.db",
         )
-        self.memory_pass = MemoryPass(
+        self.reflector = Reflector(
             gateway,
             prompts,
             memory.turns,
             memory.exchanges,
             memory.kv,
             folder,
+            threads,
             config.memory_file,
             owner,
             config.listen.name,
@@ -162,7 +174,7 @@ class Brain:
             riders=riders,
             chrome=chrome,
             write_roots=write_roots,
-            learn=self.memory_pass.start,
+            learn=self.reflector.start,
         )
         self._seed = config.memory_file.enabled
         self._restored = False
@@ -172,7 +184,7 @@ class Brain:
     async def start(self) -> SystemPhase:
         """Starts hearing notes and exchange summaries, seeds a missing memory file, opens System 1.
 
-        A start that restored no reload state also runs the memory pass's catch-up in the
+        A start that restored no reload state also runs the reflector's catch-up in the
         background.
 
         Returns:
@@ -184,7 +196,7 @@ class Brain:
         if self._seed:
             await self.memory_seed.run()
         if not self._restored:
-            self.memory_pass.start()
+            self.reflector.start()
         return await self.responder.start()
 
     def snapshot(self) -> HandoverState:
@@ -199,7 +211,8 @@ class Brain:
     async def close(self, reloading: bool):
         """Stops hearing and the summary intake, closes the responder and runs the pass.
 
-        The running summaries finish first, up to their guard. The pass runs unless `reloading`.
+        The running summaries finish first, up to their guard. The reflector runs unless
+        `reloading`.
         """
         tasks = [task for task in (self._listening, self._summaries) if task is not None]
         for task in tasks:
@@ -209,4 +222,4 @@ class Brain:
         await self.room.close()
         await self.exchanges.drain()
         if not reloading:
-            await self.memory_pass.close()
+            await self.reflector.close()

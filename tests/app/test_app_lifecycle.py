@@ -245,7 +245,7 @@ async def test_a_reload_close_keeps_the_transcripts_and_tells_the_brain_it_reloa
     assert (brain.deleted, brain.closed) == (0, [True])
 
 
-async def test_a_normal_close_deletes_the_transcripts_and_runs_the_memory_pass(
+async def test_a_normal_close_deletes_the_transcripts_and_runs_the_reflector(
     config: JarvisConfig,
 ):
     brain, store = ClosingBrain(), SavingStore()

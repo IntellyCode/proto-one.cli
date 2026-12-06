@@ -46,7 +46,8 @@ case, and the cases stay as its evidence until the preference has held.
 
 **Recent** holds what is going on lately and how {owner} feels about it, at most fifteen dated
 lines. When it fills, the oldest line folds into Facts when it became standing, or merges with
-its neighbours into one line.
+its neighbours into one line. A line whose subject a thread holds ends with the thread's slug,
+as `[thread: <slug>]`.
 
 A one-off event and a request for the moment ("think it through with me first", said once) end
 with their conversation and stay out of the file. Every line states what is true in the present

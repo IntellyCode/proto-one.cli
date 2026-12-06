@@ -69,7 +69,7 @@ def test_a_folder_without_a_repository_still_writes(tmp_path: Path):
 
 
 def test_a_reply_path_line_carries_a_summary_and_a_quote():
-    from jarvis.brain.memory_pass import reply_files
+    from jarvis.brain.reflector import reply_files
 
     reply = (
         "=== skills/a-b/SKILL.md summary: a-b: new entry instructed: \"change a b\"\nbody\n"

@@ -154,6 +154,7 @@ EXPECTED = {
             "lexicon_correct",
             "hold_intention",
             "drop_intention",
+            "recall_thread",
             "safari_tabs",
             "safari_read",
             "safari_find",

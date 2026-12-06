@@ -4,7 +4,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from jarvis.brain.memory_pass import JOB, LAST_TS, ROLE, reply_files, turn_line
+from jarvis.brain.reflector import JOB, LAST_TS, ROLE, reply_files, turn_line
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.memory_folder import MEMORY, MemoryFolder

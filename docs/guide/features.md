@@ -231,7 +231,7 @@ Jarvis and the agents he starts load skills from two plugin folders, each a fold
 `skills` folder:
 
 - The built-in `plugin/` in the repository holds Jarvis's own skills, `landau-thinking` and
-  `skill-template`. The memory pass never writes there.
+  `skill-template`. The reflector never writes there.
 - Your plugin folder, `skills.owner_plugin_dir`, defaults to `data/plugin` (`jarvis init` creates
   it with `skills/` and a manifest named `owner`; `--data-dir` moves it).
 
@@ -243,7 +243,7 @@ nothing else from `~/.claude`, make a folder that holds one link, `skills`, to i
 mkdir -p ~/JarvisPlugin && ln -s ~/.claude/skills ~/JarvisPlugin/skills
 ```
 
-Then set `skills.owner_plugin_dir` to `/Users/your-name/JarvisPlugin`. The memory pass creates and
+Then set `skills.owner_plugin_dir` to `/Users/your-name/JarvisPlugin`. The reflector creates and
 edits skills in this folder: it changes only skills Jarvis created, your own skills change on
 your explicit instruction, and a git repository around the folder keeps the history. At each
 session open the log holds one line, `Skills loaded: ...`, with the plugin roots and the skills.
@@ -302,10 +302,10 @@ reworked on 2026-11-28; the turns logged after that date are the baseline for ju
 he gets you.
 
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
-of every session and after each handover. His memory pass, a Sonnet session beside him that
+of every session and after each handover. His reflector, a Sonnet session beside him that
 holds the bundled plugin's `landau-thinking` and `skill-template` skills, reads the conversation at each quit, each
 handover and each normal start, and replies with edits: it replaces, appends to a section,
-deletes or rewrites a section of the file. A reload runs no pass; its turns wait for the next
+deletes or rewrites a section of the file, and writes its threads and skills in the same reply. A reload runs no pass; its turns wait for the next
 quit, handover or start. The file has five sections (`config/prompts/memory_shape.md` is the
 source): Facts (what stays true until it changes), Standing preferences (each with its scope,
 recorded when you say "from now on", "always" or "I prefer", or when it recurs), Recent (at most
@@ -314,6 +314,13 @@ standing, or merge with their neighbours), Mistakes (corrections outside every s
 its context), and Proposed rules (skill rules waiting for your confirmation). A request for the moment ends with its
 conversation, and Jarvis acts first unless a standing preference says otherwise. The first start
 without the file writes it from his old memories.
+
+Each subject you discuss keeps its own thread: a file under `data/memory/threads/open/` while the
+subject stands unsettled, or under `closed/` once it ended clear with its next step known. A
+thread holds your words verbatim with their date and time, what Jarvis said you may hold him to,
+where the subject stands and what is still open. Jarvis sees the thread index in every session and
+loads a thread whole with `recall_thread` when you return to its subject. A wish or a defect you
+raise is a thread too, marked `Kind: wish` or `Kind: defect`.
 
 The manner of speech lives in the Standing preferences section as well.
 `config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads
@@ -326,11 +333,11 @@ he hears or pushes on the weakest point. When you correct how he read a turn, th
 joins your Standing preferences and refines the reading.
 
 The same pass forms a skill, in your skill template in your plugin folder's `skills/` folder
-(see [Skills](#skills)), when a kind of task recurs across conversations (`config/prompts/memory_pass.md`
+(see [Skills](#skills)), when a kind of task recurs across conversations (`config/prompts/reflector.md`
 holds the rule). Corrections of that kind enter the skill as mistake entries; a pattern across
 entries becomes a rule marked *(proposed)* and listed in the memory file until you confirm or
 drop it.
-The pass reads each preference and mistake against three fixed texts sent in its message: the
+The reflector reads each preference and mistake against three fixed texts sent in its message: the
 character preset `config/presets/<preset>.md` under `# The character`, the responder prompt
 `config/prompts/responder.md` under `# The responder brief`, and the default preferences
 `config/presets/<preset>.preferences.md` under `# How you speak and act by default`. A lesson those texts

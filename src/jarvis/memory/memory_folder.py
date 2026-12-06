@@ -9,7 +9,6 @@ from jarvis.memory.skills_history import SkillsHistory
 
 MEMORY = "MEMORY.md"
 OWNED = "skills.json"
-PROBLEMS = "problems.md"
 SKILL = re.compile(r"^skills/([a-z0-9]+(?:-[a-z0-9]+)*)/SKILL\.md$")
 FACTS = "## Facts"
 PREFERENCES = "## Standing preferences"
@@ -21,7 +20,7 @@ HEADINGS = (FACTS, PREFERENCES, RECENT, MISTAKES)
 
 
 class MemoryFolder:
-    """The owner's memory file and the skills the memory pass keeps.
+    """The owner's memory file and the skills the reflector keeps.
 
     `root` holds `MEMORY.md`, at most `max_chars` characters, with the sections `## Facts`,
     `## Standing preferences`, `## Recent`, `## Mistakes` and an optional
@@ -64,12 +63,6 @@ class MemoryFolder:
         """Returns the text of skill `slug`, empty while the skill is absent."""
         return _text(self.skills_dir / slug / "SKILL.md")
 
-    def append_problems(self, text: str):
-        """Appends `text` to the end of `problems.md`, which holds the wishes and defects found."""
-        self.root.mkdir(parents=True, exist_ok=True)
-        with (self.root / PROBLEMS).open("a") as file:
-            file.write(text if text.endswith("\n") else text + "\n")
-
     def record_owner_edits(self):
         """Commits the owner's uncommitted changes in the skills folder as `Owner edits`."""
         self._history.commit_owner_edits()
@@ -108,7 +101,7 @@ class MemoryFolder:
                 continue
             slug = SKILL.match(name)[1]
             if slug in existing and slug not in owned and slug not in instructed:
-                logger.warning("Memory pass leaves skill {} as it is: it is the owner's", slug)
+                logger.warning("Reflector leaves skill {} as it is: it is the owner's", slug)
                 refused.append(name)
                 continue
             _replace(self.skills_dir / slug / "SKILL.md", text)

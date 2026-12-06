@@ -25,7 +25,7 @@ claude:
     responder: sonnet
     # The rolling summary of a long conversation at the handover.
     summary: sonnet
-    # The memory pass that keeps the owner's memory file and the learned skills.
+    # The reflector that keeps the owner's memory file, the threads and the learned skills.
     memory: sonnet
     # The summary of the tool calls of each exchange, one short query per exchange.
     exchange: haiku
@@ -181,6 +181,7 @@ responder:
     - lexicon_correct
     - hold_intention
     - drop_intention
+    - recall_thread
     - safari_tabs
     - safari_read
     - safari_find
@@ -262,9 +263,10 @@ memory:
   embed_model: nomic-ai/nomic-embed-text-v1.5
 
 memory_file:
-  # data/memory/MEMORY.md, read whole into every System 1 session prompt. The pass runs at
-  # shutdown, at each handover and at a normal start over the turns since its last run, and writes the
-  # skills it learns into <owner_plugin_dir>/skills (see `skills` below).
+  # data/memory/MEMORY.md, read whole into every System 1 session prompt. The reflector runs at
+  # shutdown, at each handover and at a normal start over the turns since its last run, and writes
+  # the skills it learns into <owner_plugin_dir>/skills (see `skills` below) and its threads into
+  # data/memory/threads.
   enabled: true
   # Seconds shutdown waits for the last pass: a guard against a hung connection (a full pass
   # over 100 turns takes about 104 s).
@@ -290,7 +292,7 @@ lexicon:
 skills:
   # The plugin bundled with Jarvis (plugin/: landau-thinking, skill-template) always loads;
   # owner_plugin_dir is the owner's plugin root: a folder holding `skills`, which every session
-  # loads and the memory pass writes learned skills into. null selects data/plugin (under
+  # loads and the reflector writes learned skills into. null selects data/plugin (under
   # paths.data_dir, created by `jarvis init`); a path points at your own plugin root.
   owner_plugin_dir: null
 

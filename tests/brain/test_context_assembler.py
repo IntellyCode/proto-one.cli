@@ -10,9 +10,13 @@ from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Heard, HeardRun, TurnRecord
 from jarvis.memory import MemoryStore
+from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
+from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.personality.standing_sections import StandingSections
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
 
@@ -29,9 +33,14 @@ def assembler(
     memory: MemoryStore,
     named: OwnerName | None = None,
     listening: object | None = None,
+    held: list[str] | None = None,
 ) -> ContextAssembler:
     named = owner() if named is None else named
     paths = config.paths
+
+    async def held_lines() -> list[str]:
+        return list(held or [])
+
     return ContextAssembler(
         Personality(config, memory, named),
         memory.turns,
@@ -39,6 +48,8 @@ def assembler(
         named,
         config,
         "- Reminders: lists and reminders.",
+        ThreadFolder(paths.data_dir / "memory" / "threads"),
+        held_lines,
         listening,
     )
 
@@ -261,6 +272,57 @@ async def test_the_session_prompt_holds_the_defaults_then_the_memory_file_after_
     assert text.index("# What you remember about Alex") < text.index("## My body")
     assert "- when called by name: answer first.\n\n# What you remember about Alex" in text
     assert "- Alex sources parts from Mouser." in text
+
+
+async def test_the_session_prompt_holds_the_thread_index_and_the_held_intentions(config, memory):
+    threads = config.paths.data_dir / "memory" / "threads"
+    (threads / "open").mkdir(parents=True)
+    (threads / "closed").mkdir(parents=True)
+    (threads / "open" / "speak-tool.md").write_text("Speak tool: spoken or held.\nKind: wish\n")
+    (threads / "closed" / "cad-units.md").write_text("CAD units: settled on millimetres.\n")
+    text = (
+        await assembler(config, memory, held=["Sun 14 Nov 09:30 | call Alex"]).session_prompt(
+            "r-1", None, []
+        )
+    ).path.read_text()
+    assert "- speak-tool: Speak tool: spoken or held.\n- cad-units: CAD units" in text
+    assert text.index("## Threads") < text.index("## Held for later") < text.index("## My body")
+    assert "## Held for later\n\nSun 14 Nov 09:30 | call Alex\n" in text
+
+
+async def test_the_thread_and_held_sections_are_left_out_while_empty(config, memory):
+    text = (await assembler(config, memory).session_prompt("r-1", None, [])).path.read_text()
+    assert "## Threads" not in text
+    assert "## Held for later" not in text
+
+
+async def test_the_standing_text_is_the_same_with_threads_and_held_intentions(config, memory):
+    paths = config.paths
+    standing = StandingSections(
+        MemoryFolder(
+            paths.data_dir / "memory", config.owner_skills_dir, config.memory_file.max_chars
+        ),
+        default_preferences_path(paths.config_dir, config.personality.preset),
+        owner(),
+    )
+    preset = default_preferences_path(paths.config_dir, config.personality.preset)
+    preset.parent.mkdir(parents=True, exist_ok=True)
+    preset.write_text("- when called by name: answer first.\n")
+    memory_path = paths.data_dir / "memory" / "MEMORY.md"
+    memory_path.parent.mkdir(parents=True)
+    memory_path.write_text("# What I know about Alex\n\n- Alex sources parts from Mouser.\n")
+    before = standing.text()
+    threads = paths.data_dir / "memory" / "threads" / "open"
+    threads.mkdir(parents=True)
+    (threads / "speak-tool.md").write_text("Speak tool: spoken or held.\n")
+    text = (
+        await assembler(config, memory, held=["Sun 14 Nov 09:30 | call Alex"]).session_prompt(
+            "r-1", None, []
+        )
+    ).path.read_text()
+    assert standing.text() == before
+    assert before is not None and before in text
+    assert text.index(before) < text.index("## Threads") < text.index("## Held for later")
 
 
 async def test_the_session_prompt_names_the_owner_skills_after_the_memory(config, memory, tmp_path):

@@ -1,4 +1,5 @@
 import time
+from collections.abc import Awaitable, Callable
 
 from jarvis.brain.body_facts import BodyFacts
 from jarvis.brain.core_layers import CoreLayers
@@ -14,6 +15,7 @@ from jarvis.contracts import (
     TurnRecord,
 )
 from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
@@ -46,6 +48,8 @@ class ContextAssembler:
         owner: OwnerName,
         config: JarvisConfig,
         tool_summary: str,
+        threads: ThreadFolder,
+        held: Callable[[], Awaitable[list[str]]],
         listening: ListeningPort | None = None,
     ):
         self._personality = personality
@@ -53,6 +57,8 @@ class ContextAssembler:
         self._prompts = prompts
         self._owner = owner
         self._tool_summary = tool_summary
+        self._threads = threads
+        self._held = held
         self._listening = listening
         self._typed_as_spoken = config.ui.typed_as_spoken
         self._body = BodyFacts(config)
@@ -184,11 +190,12 @@ class ContextAssembler:
         The file holds, in order: `# Your brief` with `responder.md` (and the screen paragraph
         of `responder_screen.md` with `automation.screen` on), `# Your character` with the whole
         character essay, `# How you speak and act by default` with the shipped defaults file
-        whole, `# What you remember about <owner>` with `MEMORY.md` whole, "## My body" and
+        whole, `# What you remember about <owner>` with `MEMORY.md` whole, "## Threads" with the
+        thread index and "## Held for later" with the open clock intentions, "## My body" and
         "## Where I live" from the running config, "## Your skills" with one line per skill of the
         owner, and, for a session that continues a conversation, "## This conversation so far"
-        with `summary` and the `carried` lines word for word. Each section is left out while its
-        file is empty.
+        with `summary` and the `carried` lines word for word. Each section is left out while it is
+        empty.
 
         Args:
             job_id: The job id of the session, the name of the file.
@@ -207,6 +214,15 @@ class ContextAssembler:
         standing = self._layers.standing()
         if standing is not None:
             parts.append(standing)
+        index = self._threads.index()
+        if index:
+            parts.append(
+                "## Threads\n\nEach thread loads whole with `recall_thread`, by its name.\n\n"
+                + index
+            )
+        held = await self._held()
+        if held:
+            parts.append("## Held for later\n\n" + "\n".join(held))
         parts += [self._body.body(), self._body.home()]
         skills = self._layers.skills()
         if skills is not None:
