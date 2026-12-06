@@ -11,6 +11,8 @@ EMBED_SNAPSHOT = (
 )
 CLASSIFICATION = "task: classification | query: "
 MAX_TOKENS = 512
+# One short text the load embeds once, so the first real call runs on compiled kernels.
+WARM_UP = CLASSIFICATION + "Hello there."
 
 
 class Embedder:
@@ -45,6 +47,7 @@ class Embedder:
                 else:
                     logger.info("Embedding model loads from the hub's current revision")
                     self._model, self._tokenizer = load(self._model_name)
+                self._embed([WARM_UP])
 
     def embed_texts(self, texts: list[str]) -> np.ndarray:
         """Returns the embeddings of `texts` as given, shape `(len(texts), 768)`.
@@ -52,6 +55,10 @@ class Embedder:
         The computation runs on the calling thread.
         """
         self.load()
+        return self._embed(texts)
+
+    def _embed(self, texts: list[str]) -> np.ndarray:
+        """Runs the model on `texts` and returns their float32 embeddings."""
         encoded = self._tokenizer(
             texts, return_tensors="mlx", padding=True, truncation=True, max_length=MAX_TOKENS
         )
