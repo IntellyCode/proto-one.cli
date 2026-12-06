@@ -7,12 +7,18 @@ from jarvis.memory.embedder import CLASSIFICATION, EMBED_MODEL, EMBED_SNAPSHOT, 
 
 
 class StubTokenizer:
+    """Tokenizes any texts into empty inputs."""
+
     def __call__(self, texts, **_):
+        """Returns empty model inputs."""
         return {"input_ids": None, "attention_mask": None}
 
 
 class StubModel:
+    """Embeds any input as one zero vector."""
+
     def __call__(self, input_ids, attention_mask):
+        """Returns one 768-d zero embedding."""
         return type("Output", (), {"text_embeds": [[0.0] * 768]})()
 
 
