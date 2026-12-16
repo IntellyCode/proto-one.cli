@@ -1876,7 +1876,7 @@ class FakeReflex:
         self.words: list[str] = []
         self.utterances: list[str] = []
 
-    def opener(self, text: str, utterance_id: str) -> Opener | None:
+    def opener(self, text: str, previous_line: str | None, utterance_id: str) -> Opener | None:
         """Records `text` and `utterance_id` and returns the next scripted opener."""
         self.words.append(text)
         self.utterances.append(utterance_id)

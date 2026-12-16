@@ -168,6 +168,24 @@ async def test_the_session_reads_each_spoken_line_once_after_its_prompt(config, 
     assert block.said_ids == ["T-a3"]
 
 
+async def test_the_previous_line_is_the_stored_text_of_the_last_assistant_turn_or_none(
+    config, memory
+):
+    now = time.time()
+    current = await spoken(
+        memory,
+        "C-1",
+        now,
+        ("T-a1", "The urn holds more.", "Right, two urns."),
+        ("T-a2", "The second urn is ambiguous.", None),
+    )
+    context = await answer(assembler(config, memory), current)
+    assert context.previous_line == "The second urn is ambiguous."
+    alone = await spoken(memory, "C-2", now)
+    context = await answer(assembler(config, memory), alone)
+    assert context.previous_line is None
+
+
 def heard(*runs: tuple[str, bool]) -> Heard:
     return Heard(
         runs=[

@@ -98,7 +98,8 @@ class ContextAssembler:
             session: The prompt of the session the turn goes to.
 
         Returns:
-            The context lines and the assistant turn ids of their `[Said aloud]` lines.
+            The context lines, the assistant turn ids of their `[Said aloud]` lines, and the stored
+            text of the last assistant turn before `before`, or None when there is none.
         """
         now = time.time()
         earlier = [
@@ -125,8 +126,13 @@ class ContextAssembler:
         ]
         lines = self._said_aloud(conversation_id, lacking)
         lines.append(_line("Context", await self._personality.time.block(now, conversation)))
+        previous = next(
+            (record.text for record in reversed(earlier) if record.speaker == "assistant"), None
+        )
         return TurnContext(
-            text=RENDERER.render(lines), said_ids=[record.turn_id for record in lacking]
+            text=RENDERER.render(lines),
+            said_ids=[record.turn_id for record in lacking],
+            previous_line=previous,
         )
 
     def speakers(self, turn: TurnRecord) -> list[str]:

@@ -20,15 +20,15 @@ SPEAK = 1
 class Reflex:
     """Picks the content-free opener of a reply from the owner's words, in two stages.
 
-    `opener(text, utterance_id)` embeds `CLASSIFICATION` and the window of `text` through the
-    `Embedder` on the calling thread. The gate head returns the probability that the utterance
-    speaks; below `gate_threshold` the reflex is silent. Otherwise the class head's probabilities
-    over the speaking classes are renormalised, and the top class plays a phrase of the preset for
-    the hour `clock()` reads and for the word count of `text` when its probability reaches
-    `class_threshold`. Below it, the fallback phrase of the speaking family with the highest summed
-    probability plays. Each call logs one DEBUG line with the utterance id and the judged text,
-    gate probability, class, class probability, outcome and duration. `texts()` returns every
-    phrase and fallback.
+    `opener(text, previous_line, utterance_id)` embeds `CLASSIFICATION` and the window of `text`
+    through the `Embedder` on the calling thread. The gate head returns the probability that the
+    utterance speaks; below `gate_threshold` the reflex is silent. Otherwise the class head's
+    probabilities over the speaking classes are renormalised, and the top class plays a phrase of
+    the preset for the hour `clock()` reads and for the word count of `text` when its probability
+    reaches `class_threshold`. Below it, the fallback phrase of the speaking family with the highest
+    summed probability plays. Each call logs one DEBUG line with the utterance id, the judged text,
+    the previous line of the assistant, gate probability, class, class probability, outcome and
+    duration. `texts()` returns every phrase and fallback.
     """
 
     def __init__(
@@ -60,8 +60,12 @@ class Reflex:
         self._speaking = [label for label in head.labels if label not in phrases.silent]
         self._speaking_index = [head.labels.index(label) for label in self._speaking]
 
-    def opener(self, text: str, utterance_id: str) -> Opener | None:
-        """Returns the opener for the owner's words `text` of `utterance_id`, or None."""
+    def opener(self, text: str, previous_line: str | None, utterance_id: str) -> Opener | None:
+        """Returns the opener for the owner's words `text` of `utterance_id`, or None.
+
+        `previous_line` is the assistant's previous line of the conversation, or None. It is
+        logged with each judgement.
+        """
         started = time.perf_counter()
         words = len(text.split())
         vector = self._embedder.embed_texts([CLASSIFICATION + self._window.cut(text)])[0]
@@ -70,9 +74,11 @@ class Reflex:
         if speak >= self._gate_threshold:
             label, probability, phrase = self._class_phrase(vector, words)
         logger.debug(
-            "Reflex: utt={} text={!r} speak={:.3f} class={} p={} phrase={!r} took_s={:.3f}",
+            "Reflex: utt={} text={!r} prev={!r} speak={:.3f} class={} p={} "
+            "phrase={!r} took_s={:.3f}",
             utterance_id,
             text,
+            previous_line,
             speak,
             label,
             None if probability is None else f"{probability:.3f}",

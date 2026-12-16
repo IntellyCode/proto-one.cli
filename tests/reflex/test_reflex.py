@@ -66,16 +66,16 @@ def reflex(
 
 def test_a_gate_below_its_threshold_gives_none_without_consulting_the_class_head():
     subject = reflex(0.59, {"greeting": 1.0})
-    assert subject.opener("Good morning.", "U-1") is None
+    assert subject.opener("Good morning.", None, "U-1") is None
 
 
 def test_a_gate_at_its_threshold_passes_to_the_class_head():
-    opener = reflex(0.6, {"greeting": 0.9}).opener("Good morning, Jarvis.", "U-1")
+    opener = reflex(0.6, {"greeting": 0.9}).opener("Good morning, Jarvis.", None, "U-1")
     assert opener is not None and opener.text in {"Good morning, sir.", "Hello, sir."}
 
 
 def test_a_class_at_or_above_the_class_threshold_plays_its_phrase_for_the_hour():
-    opener = reflex(0.9, {"greeting": 0.9}, hour=21).opener("Good evening.", "U-1")
+    opener = reflex(0.9, {"greeting": 0.9}, hour=21).opener("Good evening.", None, "U-1")
     assert opener is not None
     assert opener.label == "greeting"
     assert opener.probability == pytest.approx(1.0)
@@ -84,7 +84,7 @@ def test_a_class_at_or_above_the_class_threshold_plays_its_phrase_for_the_hour()
 
 def test_a_class_below_the_class_threshold_plays_the_family_fallback_of_the_leading_family():
     classes = {"task_action": 0.2, "task_lookup": 0.2, "greeting": 0.3, "statement": 0.3}
-    opener = reflex(0.9, classes).opener("Open my calendar and", "U-1")
+    opener = reflex(0.9, classes).opener("Open my calendar and", None, "U-1")
     assert opener is not None
     assert opener.text == "One moment, sir."
     assert opener.label == "greeting"
@@ -93,13 +93,13 @@ def test_a_class_below_the_class_threshold_plays_the_family_fallback_of_the_lead
 
 def test_the_fallback_of_the_now_family_plays_when_it_leads():
     classes = {"statement": 0.35, "praise": 0.3, "greeting": 0.35}
-    opener = reflex(0.9, classes).opener("I think that", "U-1")
+    opener = reflex(0.9, classes).opener("I think that", None, "U-1")
     assert opener is not None and opener.text == "Mm, I see, sir."
 
 
 def test_the_class_probability_is_renormalised_over_the_speaking_classes():
     classes = {"silence_unfinished": 0.5, "greeting": 0.25, "reminder": 0.25}
-    opener = reflex(0.9, classes).opener("Good morning, and", "U-1")
+    opener = reflex(0.9, classes).opener("Good morning, and", None, "U-1")
     assert opener is not None
     assert opener.label == "greeting"
     assert opener.probability == pytest.approx(0.5)
@@ -108,20 +108,20 @@ def test_the_class_probability_is_renormalised_over_the_speaking_classes():
 
 def test_a_silent_top_class_gives_a_speaking_class_on_the_renormalised_weights():
     classes = {"silence_unfinished": 0.9, "greeting": 0.1}
-    opener = reflex(0.9, classes).opener("Hello", "U-1")
+    opener = reflex(0.9, classes).opener("Hello", None, "U-1")
     assert opener is not None and opener.label == "greeting"
 
 
 def test_an_utterance_at_the_long_word_count_draws_the_long_phrase():
     text = " ".join(["word"] * LONG_WORDS)
-    opener = reflex(0.9, {"deep_question": 0.9}).opener(text, "U-1")
+    opener = reflex(0.9, {"deep_question": 0.9}).opener(text, None, "U-1")
     assert opener is not None
     assert opener.text == "That's a lot to think through, sir. Give me a moment."
 
 
 def test_an_utterance_below_the_long_word_count_draws_the_short_phrase():
     text = " ".join(["word"] * (LONG_WORDS - 1))
-    opener = reflex(0.9, {"deep_question": 0.9}).opener(text, "U-1")
+    opener = reflex(0.9, {"deep_question": 0.9}).opener(text, None, "U-1")
     assert opener is not None and opener.text == "Hmm, let me think, sir."
 
 
@@ -138,7 +138,7 @@ def test_the_gate_and_the_class_head_read_the_window_with_the_classification_pre
         0.4,
         random.Random(3),
     )
-    subject.opener("one two three four five", "U-1")
+    subject.opener("one two three four five", None, "U-1")
     assert embedder.texts == ["task: classification | query: four five"]
 
 
@@ -181,14 +181,15 @@ def test_texts_lists_every_phrase_and_fallback_once_with_sir_and_no_placeholder(
     assert not any("{owner}" in text for text in texts)
 
 
-def test_each_call_logs_the_utterance_id_and_the_judged_text():
+def test_each_call_logs_the_utterance_id_the_judged_text_and_the_previous_line():
     lines: list[str] = []
     sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
     try:
-        reflex(0.9, {"greeting": 0.9}).opener("Good morning, Jarvis.", "U-7")
+        reflex(0.9, {"greeting": 0.9}).opener("Good morning, Jarvis.", "Hello, sir.", "U-7")
     finally:
         logger.remove(sink)
     [line] = [line for line in lines if line.startswith("Reflex:")]
     assert "utt=U-7" in line
     assert "text='Good morning, Jarvis.'" in line
+    assert "prev='Hello, sir.'" in line
     assert "class=greeting" in line
