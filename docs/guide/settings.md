@@ -97,7 +97,9 @@ to `ask` when a session should check with you first.
 | `turns.queue_sentences` | `6` | while a final submission's reply runs, the sentences that gather and reach him together; a whole unit joins a running tool call, the reply's first text cuts it, and the gathered sentences go when the reply ends, at this count or when you finish |
 | `turns.commit_silence_s` | `1.0` | the silence after your last word at which your turn commits and his reply starts to play; speech inside it takes the reply back; raise it to give a slow speaker more room before his reply starts, lower it for a quicker reply |
 | `reflex.enabled` | `false` | a short fitting first line ("Good morning, Denis.", "On it.") chosen from your words at the first pause, played first when the turn commits |
-| `reflex.long_words` | `40` | an utterance of more words than this draws the long phrase of its class ("That's a lot to think through, sir. Give me a moment.") where the class has one |
+| `reflex.long_words` | `40` | an utterance of at least this many words draws the long phrase of its class ("That's a lot to think through, sir. Give me a moment.") where the class has one |
+| `reflex.window_words` | `null` | the number of words of an utterance the model reads; `null` reads the whole utterance; the experiment sets the value |
+| `reflex.window` | `tail` | which words the model reads when `window_words` cuts an utterance: `tail` the last words, `head_tail` the first and the last halves |
 | `reflex.threshold` | `0.94` | how sure the model must be of the kind of your words before the first line plays; `0.94` keeps false first lines on held-out silence under 5%. Raise it for fewer first lines, lower it for more (`0.8` fires about every third fitting request, with more wrong ones); `uv run python tools/train_reflex.py` prints the lowest value that holds the 5% limit for new weights |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |

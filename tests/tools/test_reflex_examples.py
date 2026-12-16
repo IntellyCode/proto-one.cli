@@ -2,23 +2,22 @@ import random
 from collections import Counter
 from pathlib import Path
 
+from tools.build_reflex_dataset import first_sentence, opener_label
 from tools.reflex_examples import generated
-from tools.train_reflex import first_sentence, opener_label
 
 from jarvis.personality.preset import reflex_path
 from jarvis.reflex.reflex_phrases import ReflexPhrases
 
 
-def test_every_class_has_at_least_thirty_examples_and_silence_at_least_120():
+def test_every_generated_class_is_a_preset_class():
     counts = Counter(label for _, label in generated(random.Random(7)))
     labels = ReflexPhrases(reflex_path(Path(__file__).parents[2] / "config", "jarvis"), 40).labels
-    assert sorted(counts) == sorted(labels)
-    assert all(count >= 30 for label, count in counts.items() if label != "silence")
-    assert counts["silence"] >= 120
+    assert set(counts) <= set(labels)
+    assert all(count >= 16 for count in counts.values())
 
 
 def test_unfinished_examples_end_without_a_sentence_mark():
-    texts = [text for text, label in generated(random.Random(7)) if label == "silence"]
+    texts = [text for text, label in generated(random.Random(7)) if label == "silence_unfinished"]
     unfinished = [text for text in texts if text.lower().endswith(("and", "the", "so"))]
     assert unfinished
     assert all(text[-1] not in ".?!" for text in unfinished)

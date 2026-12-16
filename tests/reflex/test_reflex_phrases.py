@@ -10,14 +10,30 @@ PRESET = reflex_path(Path(__file__).parents[2] / "config", "jarvis")
 LONG_WORDS = 40
 CLASSES = [
     "greeting",
-    "presence",
-    "task_ack",
+    "how_are_you",
+    "presence_check",
+    "vocative",
+    "task_action",
+    "task_lookup",
+    "task_delegate",
+    "reminder",
+    "go_ahead",
     "understood",
-    "thinking",
-    "thanks_received",
-    "goodbye",
+    "correction",
+    "stop_enough",
+    "thanks",
+    "praise",
+    "quick_question",
+    "deep_question",
+    "opinion_request",
+    "status_question",
+    "pushback",
+    "statement",
+    "clarify",
     "good_night",
-    "silence",
+    "goodbye",
+    "silence_unfinished",
+    "silence_not_for_me",
 ]
 
 
@@ -54,11 +70,15 @@ def test_the_windows_split_the_day_at_five_twelve_and_eighteen():
 
 
 def test_a_class_without_phrases_draws_none(phrases):
-    assert phrases.draw("silence", 10, "en", 3, random.Random(1)) is None
+    assert phrases.draw("silence_unfinished", 10, "en", 3, random.Random(1)) is None
+
+
+def test_the_silent_classes_are_the_classes_without_phrases(phrases):
+    assert phrases.silent == ["silence_unfinished", "silence_not_for_me"]
 
 
 def test_a_language_without_phrases_draws_none(phrases):
-    assert phrases.draw("presence", 10, "de", 3, random.Random(1)) is None
+    assert phrases.draw("presence_check", 10, "de", 3, random.Random(1)) is None
 
 
 def test_an_any_phrase_fits_every_hour(phrases):
@@ -69,23 +89,29 @@ def test_an_any_phrase_fits_every_hour(phrases):
     assert drawn == {"Good night, sir.", "Sleep well, sir."}
 
 
-def test_an_utterance_over_the_long_word_count_draws_the_long_phrase(phrases):
-    drawn = phrases.draw("thinking", 10, "en", LONG_WORDS + 1, random.Random(1))
+def test_an_utterance_at_the_long_word_count_draws_the_long_phrase(phrases):
+    drawn = phrases.draw("deep_question", 10, "en", LONG_WORDS, random.Random(1))
     assert drawn == "That's a lot to think through, sir. Give me a moment."
 
 
-def test_an_utterance_at_the_long_word_count_draws_a_short_phrase(phrases):
-    drawn = phrases.draw("thinking", 10, "en", LONG_WORDS, random.Random(1))
-    assert drawn == "Hmm, let me think, sir."
+def test_an_utterance_above_the_long_word_count_draws_the_long_phrase(phrases):
+    drawn = phrases.draw("opinion_request", 10, "en", LONG_WORDS + 1, random.Random(1))
+    assert drawn == "That deserves a proper answer, sir. Allow me a moment to think it through."
+
+
+def test_an_utterance_below_the_long_word_count_draws_a_short_phrase(phrases):
+    rng = random.Random(1)
+    drawn = {phrases.draw("statement", 10, "en", LONG_WORDS - 1, rng) for _ in range(60)}
+    assert drawn == {"I see, sir.", "Mm, I see."}
 
 
 def test_a_class_without_a_long_phrase_draws_its_short_phrases_when_long(phrases):
     rng = random.Random(4)
-    drawn = {phrases.draw("presence", 10, "en", 99, rng) for _ in range(60)}
+    drawn = {phrases.draw("presence_check", 10, "en", 99, rng) for _ in range(60)}
     assert drawn == {"Yes, sir.", "Here, sir.", "At your service, sir."}
 
 
-def test_the_preset_names_the_nine_classes_in_order(phrases):
+def test_the_preset_names_the_speaking_and_silent_classes_in_order(phrases):
     assert phrases.labels == CLASSES
 
 
@@ -93,5 +119,6 @@ def test_every_template_is_listed(phrases):
     templates = phrases.templates()
     assert "On it, sir." in templates
     assert "Good evening, sir." in templates
-    assert len(templates) == 22
+    assert "Let me see, sir." in templates
+    assert len(templates) == 55
     assert not any("{owner}" in template for template in templates)

@@ -176,9 +176,14 @@ reflex:
   # keeps false openers on held-out silence under 5% for the shipped weights
   # (tools/train_reflex.py prints it). Raise it for fewer openers, lower it for more.
   threshold: 0.94
-  # An utterance of more words than this draws a phrase of the preset's long variants, where its
-  # class has them.
+  # An utterance of at least this many words draws a phrase of the preset's long variants, where
+  # its class has them. The experiment sets the value from the logs.
   long_words: 40
+  # The embedding reads this many words of an utterance, null for the whole utterance. `tail`
+  # keeps the last words; `head_tail` keeps the first and the last halves. The experiment sets
+  # both from real turns.
+  window_words: null
+  window: tail
 
 responder:
   effort: medium

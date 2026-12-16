@@ -35,7 +35,7 @@ class ReflexPhrases:
 
     `draw()` returns the template of one phrase of the class `label` whose language is `language`
     and whose time window is `any` or holds `hour`, or None when the class has no such phrase. An
-    utterance of more than `long_words` words draws from the class's `long` phrases when it has
+    utterance of at least `long_words` words draws from the class's `long` phrases when it has
     any, and otherwise from its short ones. `templates()` returns every phrase template.
     """
 
@@ -52,6 +52,11 @@ class ReflexPhrases:
         """The class labels, in file order."""
         return list(self._phrases)
 
+    @property
+    def silent(self) -> list[str]:
+        """The classes without phrases, which open no reply."""
+        return [label for label, phrases in self._phrases.items() if not phrases]
+
     def draw(
         self, label: str, hour: int, language: str, words: int, rng: random.Random
     ) -> str | None:
@@ -62,7 +67,7 @@ class ReflexPhrases:
             if phrase.language == language and phrase.time in ("any", window(hour))
         ]
         longer = [phrase for phrase in fitting if phrase.length == "long"]
-        if words > self._long_words and longer:
+        if words >= self._long_words and longer:
             fitting = longer
         else:
             fitting = [phrase for phrase in fitting if phrase.length == "short"]

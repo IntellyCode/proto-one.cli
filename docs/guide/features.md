@@ -34,9 +34,10 @@ as one piece, and they also go when his reply ends or the waiting sentences reac
 Your turn commits after `turns.commit_silence_s` (one second) of silence; his reply starts to play
 then, and speech inside that second takes it back. With `reflex.enabled`, a small model on your
 Mac reads your words at the first pause and picks a short first line when one fits: a greeting for
-the time of day ("Good morning, Denis."), "Here." when you call him, "On it." after a request,
-"Understood." after an instruction, "Let me think." after a hard question, "You're welcome." after
-thanks, "Goodbye." and "Good night, Denis." when you leave. The line plays from a clip rendered at
+the time of day ("Good morning, sir."), "Yes, sir." when you call him, "On it, sir." after a
+request, "Understood, sir." after an instruction, "Good question, sir." before a quick answer,
+"That's a lot to think through, sir. Give me a moment." before a long question, "You're welcome,
+sir." after thanks, "Goodbye, sir." and "Good night, sir." when you leave. The line plays from a clip rendered at
 startup, and he continues behind it without saying it again. The model works from your own
 words only; a typed line gets no first line. `reflex.threshold` sets how sure it must be
 (`docs/guide/settings.md`), and `turns.commit_silence_s` sets the silence before any reply starts. Words that need his own answer, and

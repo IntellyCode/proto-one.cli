@@ -26,6 +26,7 @@ from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality.preset import default_preferences_path, reflex_path
 from jarvis.personality.standing_sections import StandingSections
 from jarvis.reflex import Reflex
+from jarvis.reflex.embed_window import EmbedWindow
 from jarvis.reflex.reflex_head import WEIGHTS, ReflexHead
 from jarvis.reflex.reflex_phrases import ReflexPhrases
 from jarvis.sessions import Sessions
@@ -152,6 +153,7 @@ class MindBuilder:
             Reflex(
                 parts.embedder,
                 ReflexHead(WEIGHTS),
+                EmbedWindow(config.reflex.window_words, config.reflex.window),
                 ReflexPhrases(
                     reflex_path(config.paths.config_dir, config.personality.preset),
                     config.reflex.long_words,

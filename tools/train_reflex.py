@@ -1,302 +1,239 @@
 """Trains the reflex head that chooses the opener class of a reply from the owner's words.
 
-The head is a multinomial logistic regression (balanced classes) on the EmbeddingGemma vector
-(`CLASSIFICATION` prefix) of an utterance, over the nine classes of config/presets/
-jarvis.reflex.yaml. Training data:
+The head reads the EmbeddingGemma vector of an utterance's window (`CLASSIFICATION` prefix), and
+optionally `log(1 + words)`, and returns a class of config/presets/jarvis.reflex.yaml. Its shape
+is a softmax over the vector (`--hidden 0`) or one hidden layer of `--hidden` units (linear, layer
+norm, ReLU, dropout 0.2, softmax). Inputs under `<data>/reflex/`:
 
-- the generated utterances of tools/reflex_examples.py;
-- the owner's turns since 2026-11-26 in `<data>/jarvis.db`, each labelled by the first sentence
-  of the assistant turn that answered it (greetings -> greeting; presence checks -> presence;
-  acknowledgements, action narrations and completions -> task_ack; "Understood" -> understood;
-  thinking openers -> thinking; thanks received -> thanks_received; farewells -> good_night when
-  the owner said "night" and goodbye otherwise; every other first sentence and an unanswered turn
-  -> silence);
-- the unfinished drafts of `<data>/logs/debug*.log`: the transcripts a pause read that the same
-  utterance later extended, kept when they end without a sentence mark, labelled silence.
+- `synthetic/*.jsonl`: rows `{"text": ..., "label": <class>}`; every class of the preset needs rows.
+  The round-1 generated examples of tools/reflex_examples.py join these rows.
+- `real_val.jsonl` and `real_test.jsonl` from tools/build_reflex_dataset.py. The labels come from
+  `--labels`, a JSON object of turn id -> class covering every turn row of both files; the draft
+  rows are `silence_unfinished`.
 
-The database and the logs open read-only and their text stays in memory. The script holds out
-the owner's data in `FOLDS` folds of 20% each, split by conversation (every row is held out once;
-generated utterances train every fold), picks C by the held-out macro F1 of the opener classes,
-prints per-class precision and recall, the confusion matrix, the share of held-out unfinished
-drafts that fire no opener and the threshold that keeps false openers on held-out silence under
-`FALSE_OPENER_LIMIT`, then fits on everything and writes `WEIGHTS`
-(src/jarvis/reflex/reflex_head.npz).
+The threshold is the lowest value at which false sounds on `real_val` silence rows stay under
+`FALSE_SOUND_LIMIT`. The report on `real_test` gives per-class precision and recall of the head's
+class, the confusion matrix, the share of speaking-class turns that fire, and the share of silence
+rows that fire. The weights go to `--out` (default `<data>/reflex/reflex_head.npz`); the script
+prints the `reflex` settings the chosen head needs in config/jarvis.yaml. The embedding window
+(`--window-words`, `--window-mode`) must equal `reflex.window_words` and `reflex.window`.
 
-`--labels <path>` reads a JSON object of turn_id -> class and labels each owner turn from it
-(a turn missing from the file is `silence`); without the option the first-sentence mapping above
-applies.
-
-`--out <path>` names the weights file (default `WEIGHTS`).
-
-Run: uv run python tools/train_reflex.py [--data <data folder>] [--labels <labels.json>]
-[--out <weights.npz>]
+Run: uv run python tools/train_reflex.py --labels <labels.json> [--hidden 256] [--words]
+[--window-words 160 --window-mode tail] [--data <data folder>] [--out <weights.npz>]
 """
 
 import argparse
-import ast
 import json
 import random
-import re
-import sqlite3
 import sys
-from collections import defaultdict
-from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
+import torch
 from sklearn.metrics import precision_recall_fscore_support
+from torch import nn
 
 from jarvis.memory.embedder import CLASSIFICATION, EMBED_MODEL, Embedder
-from jarvis.reflex.reflex_head import WEIGHTS
+from jarvis.personality.preset import reflex_path
+from jarvis.reflex.embed_window import EmbedWindow
+from jarvis.reflex.reflex_phrases import ReflexPhrases
 
 sys.path.insert(0, str(Path(__file__).parent))
 from reflex_examples import generated  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-SINCE = datetime(2026, 11, 26).timestamp()
-LABELS = [
-    "greeting", "presence", "task_ack", "understood", "thinking", "thanks_received",
-    "goodbye", "good_night", "silence",
-]  # fmt: skip
-SILENCE = "silence"
-FALSE_OPENER_LIMIT = 0.05
-FOLDS = 5
-SEED = 3
-GRID = (1.0, 4.0, 16.0, 64.0)
+PRESET = reflex_path(ROOT / "config", "jarvis")
+DROPOUT = 0.2
+LEARNING_RATE = 1e-2
+WEIGHT_DECAY = 1e-4
+EPOCHS = 500
+FALSE_SOUND_LIMIT = 0.05
 THRESHOLDS = np.round(np.arange(0.30, 0.96, 0.01), 2)
-FIRST_SENTENCE = re.compile(r"^(.{1,160}?[.?!…:])(\s|$)", re.S)
-TRANSCRIPT = re.compile(r"Transcript read: utt=(\S+) words=\d+ at=\S+ text=(.*)$")
-RULES = [
-    ("greeting", r"^(good (morning|afternoon|evening)|hi|hello|hey|welcome back|morning"
-     r"|evening)\b"),
-    ("farewell", r"^(good night|goodnight|bye|goodbye|see you|sleep well|take care)\b"),
-    ("thanks_received", r"^(you're welcome|you are welcome|any ?time|happy to|my pleasure|glad to"
-     r"|pleasure|no problem|gladly|always a pleasure)\b"),
-    ("presence", r"^(here\b|yes, i'm here|i'm here|i hear|i can hear|yes, i hear|yes, loud"
-     r"|go ahead|i'm listening|listening|ready\b|yes, here|yes, i can hear|yes, you're clear"
-     r"|loud and clear|yes, ready)"),
-    ("thinking", r"^(hm+|let me (think|see|look|check|find|read|pull|try|trace|get|run|open|go"
-     r"|take|work)|one moment|one sec|just a moment|give me|let's see|good question"
-     r"|interesting|well\b)"),
-    ("task_ack", r"^(on it|will do|of course|sure|okay|ok|alright|right away|certainly"
-     r"|absolutely|consider it|got it|noted|roger)\b"),
-    ("understood", r"^(understood|i understand|i see|i'll (hold|keep|remember|note|treat|take))\b"),
-    ("task_ack", r"^(checking|muting|playing|opening|reloading|reading|searching|looking|setting"
-     r"|starting|stopping|writing|sending|pausing|launching|pulling|running|listing|saving|adding"
-     r"|reminding|turning|switching|taking|drafting|updating|fetching|loading|finding|calling"
-     r"|creating|closing|resuming|skipping|unmuting|waking|rewinding|asking|fixing|testing"
-     r"|scheduling|deleting|removing)\b"),
-    ("task_ack", r"^(done|saved|stopped|reloaded|sent|muted|paused|played|opened|set|added"
-     r"|started|created|deleted|removed|finished|all set|it's done|updated|written)\b"),
-    ("task_ack", r"^(trying (it )?again|trying the|one more try)\b"),
-]  # fmt: skip
+SEED = 3
+DRAFT_CLASS = "silence_unfinished"
+BATCH = 64
 
 
-def first_sentence(text: str) -> str:
-    """The text up to its first sentence mark, at most 160 characters."""
-    text = text.strip()
-    found = FIRST_SENTENCE.match(text)
-    return found.group(1) if found else text[:160]
+def read_rows(path: Path) -> list[dict]:
+    """Returns the JSON rows of `path`."""
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def opener_label(opener: str, owner: str) -> str:
-    """The class of an assistant turn's first sentence, given what the owner said."""
-    head = re.sub(r"[.,!?…:;]+$", "", opener.lower().lstrip(" \"“"))
-    for label, pattern in RULES:
-        if re.match(pattern, head):
-            if label == "farewell":
-                return "good_night" if "night" in owner.lower() else "goodbye"
-            return label
-    return SILENCE
+def network(width: int, hidden: int, classes: int) -> nn.Module:
+    """The linear head when `hidden` is 0, else one hidden layer over the vector."""
+    if hidden == 0:
+        return nn.Linear(width, classes)
+    return nn.Sequential(
+        nn.Linear(width, hidden),
+        nn.LayerNorm(hidden),
+        nn.ReLU(),
+        nn.Dropout(DROPOUT),
+        nn.Linear(hidden, classes),
+    )
 
 
-def owner_turns(
-    data: Path, labels: dict[str, str] | None = None
-) -> list[tuple[str, str, str]]:
-    """The owner's turns since `SINCE` as (conversation, text, label), read-only.
-
-    `labels` maps turn ids to classes; without it the first sentence of the answer decides.
-    """
-    database = sqlite3.connect(f"file:{data / 'jarvis.db'}?mode=ro", uri=True)
-    rows = database.execute(
-        "SELECT conversation_id, speaker, text, turn_id FROM turns WHERE t_start >= ? "
-        "AND off_record = 0 ORDER BY conversation_id, t_start",
-        (SINCE,),
-    ).fetchall()
-    database.close()
-    turns = []
-    for index, (conversation, speaker, text, turn_id) in enumerate(rows):
-        if speaker != "user" or not text.strip():
-            continue
-        following = rows[index + 1] if index + 1 < len(rows) else None
-        answered = (
-            following is not None and following[0] == conversation and following[1] == "assistant"
-        )
-        if labels is not None:
-            label = labels.get(turn_id, SILENCE)
-        else:
-            label = opener_label(first_sentence(following[2]), text) if answered else SILENCE
-        turns.append((conversation, text.strip(), label))
-    return turns
+def train(features: np.ndarray, labels: list[str], classes: list[str], hidden: int) -> nn.Module:
+    """Fits the head on `features` with class-balanced cross entropy, full batch."""
+    torch.manual_seed(SEED)
+    index = {label: position for position, label in enumerate(classes)}
+    target = torch.tensor([index[label] for label in labels])
+    counts = torch.bincount(target, minlength=len(classes)).float()
+    weight = len(labels) / (len(classes) * counts)
+    model = network(features.shape[1], hidden, len(classes))
+    optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+    inputs = torch.tensor(features, dtype=torch.float32)
+    loss_fn = nn.CrossEntropyLoss(weight=weight)
+    model.train()
+    for _ in range(EPOCHS):
+        optimizer.zero_grad()
+        loss_fn(model(inputs), target).backward()
+        optimizer.step()
+    model.eval()
+    return model
 
 
-def utterance_conversations(data: Path) -> dict[str, str]:
-    """The conversation of each utterance id the turns table knows, read-only."""
-    database = sqlite3.connect(f"file:{data / 'jarvis.db'}?mode=ro", uri=True)
-    rows = database.execute(
-        "SELECT utterance_id, conversation_id FROM turns WHERE utterance_id IS NOT NULL"
-    ).fetchall()
-    database.close()
-    return dict(rows)
+def probabilities(model: nn.Module, features: np.ndarray) -> np.ndarray:
+    """The class probabilities of every row of `features`."""
+    with torch.no_grad():
+        return torch.softmax(model(torch.tensor(features, dtype=torch.float32)), dim=1).numpy()
 
 
-def unfinished_drafts(data: Path, conversations: dict[str, str]) -> list[tuple[str, str]]:
-    """The drafts a pause read that the utterance later extended, as (conversation, text).
-
-    A draft counts when it ends without a sentence mark.
-    """
-    reads: dict[str, list[str]] = defaultdict(list)
-    for log in sorted((data / "logs").glob("debug*.log")):
-        for line in log.read_text(errors="replace").splitlines():
-            found = TRANSCRIPT.search(line)
-            if found is None:
-                continue
-            text = ast.literal_eval(found.group(2)).strip()
-            if text and (not reads[found.group(1)] or reads[found.group(1)][-1] != text):
-                reads[found.group(1)].append(text)
-    drafts = []
-    for utterance, texts in reads.items():
-        for earlier, later in zip(texts, texts[1:], strict=False):
-            if later != earlier and later.startswith(earlier[:20]) and earlier[-1] not in ".?!":
-                drafts.append((conversations.get(utterance, utterance), earlier))
-    return list(dict.fromkeys(drafts))
+def export(model: nn.Module, hidden: int, classes: list[str], words: bool, path: Path) -> None:
+    """Writes the head in the layout `ReflexHead` reads."""
+    arrays: dict[str, np.ndarray] = {"labels": np.array(classes), "words_input": np.array(words)}
+    last = model
+    if hidden:
+        first, norm, _, _, last = model
+        arrays["hidden_weight"] = first.weight.detach().numpy()
+        arrays["hidden_bias"] = first.bias.detach().numpy()
+        arrays["norm_gain"] = norm.weight.detach().numpy()
+        arrays["norm_bias"] = norm.bias.detach().numpy()
+    arrays["coef"] = last.weight.detach().numpy()
+    arrays["intercept"] = last.bias.detach().numpy()
+    np.savez(path, **arrays)
 
 
-def embed(embedder: Embedder, texts: list[str]) -> np.ndarray:
-    """The embeddings of `texts` with the classification prefix, 64 at a time."""
-    parts = [
-        embedder.embed_texts([CLASSIFICATION + text for text in texts[start : start + 64]])
-        for start in range(0, len(texts), 64)
-    ]
-    return np.vstack(parts)
+def fires(
+    probs: np.ndarray, classes: list[str], speaking: set[str], threshold: float
+) -> np.ndarray:
+    """Whether each row fires an opener: its top class speaks and reaches `threshold`."""
+    best = probs.argmax(axis=1)
+    speaks = np.array([classes[index] in speaking for index in best])
+    return speaks & (probs.max(axis=1) >= threshold)
 
 
-def head(c: float) -> LogisticRegression:
-    """The softmax head."""
-    return LogisticRegression(C=c, class_weight="balanced", max_iter=4000)
-
-
-def held_out(
-    x: np.ndarray, y: np.ndarray, synth_x: np.ndarray, synth_y: np.ndarray,
-    groups: list[str], c: float,
-) -> tuple[np.ndarray, list[str]]:  # fmt: skip
-    """Held-out class probabilities of every owner row, and the class order of the columns."""
-    unique = sorted(set(groups))
-    random.Random(SEED).shuffle(unique)
-    fold = {group: index % FOLDS for index, group in enumerate(unique)}
-    folds = np.array([fold[group] for group in groups])
-    probabilities = np.zeros((len(y), len(LABELS)))
-    classes: list[str] = []
-    for held in range(FOLDS):
-        test = folds == held
-        model = head(c).fit(np.vstack([synth_x, x[~test]]), np.concatenate([synth_y, y[~test]]))
-        classes = [str(label) for label in model.classes_]
-        probabilities[test] = model.predict_proba(x[test])
-    return probabilities, classes
-
-
-def fires(probabilities: np.ndarray, classes: list[str], threshold: float) -> np.ndarray:
-    """Whether each row fires an opener: a non-silence class at or above `threshold`."""
-    best = probabilities.argmax(axis=1)
-    names = np.array(classes)[best]
-    return (names != SILENCE) & (probabilities.max(axis=1) >= threshold)
-
-
-def pick_threshold(probabilities: np.ndarray, classes: list[str], silent: np.ndarray) -> float:
-    """The lowest threshold that keeps false openers on silence rows under the limit."""
+def pick_threshold(
+    probs: np.ndarray, classes: list[str], speaking: set[str], silent: np.ndarray
+) -> float:
+    """The lowest threshold at which false sounds on the silence rows stay under the limit."""
     for threshold in THRESHOLDS:
-        if fires(probabilities[silent], classes, threshold).mean() < FALSE_OPENER_LIMIT:
+        if fires(probs[silent], classes, speaking, threshold).mean() < FALSE_SOUND_LIMIT:
             return float(threshold)
     return float(THRESHOLDS[-1])
 
 
-def opener_recall(truth: np.ndarray, guess: np.ndarray) -> float:
-    """Macro recall over the eight opener classes."""
-    return float(
-        precision_recall_fscore_support(
-            truth, guess, labels=LABELS[:-1], average="macro", zero_division=0
-        )[1]
+def embed(embedder: Embedder, window: EmbedWindow, texts: list[str]) -> np.ndarray:
+    """The embeddings of the windows of `texts` with the classification prefix, in batches."""
+    windows = [CLASSIFICATION + window.cut(text) for text in texts]
+    return np.vstack(
+        [
+            embedder.embed_texts(windows[start : start + BATCH])
+            for start in range(0, len(windows), BATCH)
+        ]
     )
+
+
+def features_of(vectors: np.ndarray, texts: list[str], words: bool) -> np.ndarray:
+    """The head's input: each vector, then `log(1 + words)` when the head reads the length."""
+    if not words:
+        return vectors
+    counts = np.log1p([len(text.split()) for text in texts]).astype(np.float32)
+    return np.hstack([vectors, counts[:, None]])
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, default=ROOT / "data")
-    parser.add_argument("--labels", type=Path, default=None)
-    parser.add_argument("--out", type=Path, default=WEIGHTS)
+    parser.add_argument("--labels", type=Path, required=True)
+    parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--hidden", type=int, default=0)
+    parser.add_argument("--words", action="store_true")
+    parser.add_argument("--window-words", type=int, default=None)
+    parser.add_argument("--window-mode", choices=["tail", "head_tail"], default="tail")
     args = parser.parse_args()
-    data = args.data
-    labels_by_turn = json.loads(args.labels.read_text()) if args.labels else None
-    turns = owner_turns(data, labels_by_turn)
-    drafts = unfinished_drafts(data, utterance_conversations(data))
-    synthetic = generated(random.Random(7))
-    texts = [text for _, text, _ in turns] + [text for _, text in drafts]
-    labels = [label for _, _, label in turns] + [SILENCE] * len(drafts)
-    groups = [group for group, _, _ in turns] + [group for group, _ in drafts]
-    finished = np.array([True] * len(turns) + [False] * len(drafts))
-    counts = {label: labels.count(label) for label in LABELS}
-    print(f"{len(turns)} owner turns, {len(drafts)} unfinished drafts, {len(set(groups))} "
-          f"conversations, {len(synthetic)} generated; real labels {counts}")  # fmt: skip
+    folder = args.data / "reflex"
+    out = args.out or folder / "reflex_head.npz"
+
+    # The length selector does not apply here: only the classes and their silence are read.
+    phrases = ReflexPhrases(PRESET, long_words=1)
+    classes = phrases.labels
+    speaking = set(classes) - set(phrases.silent)
+    silence = set(phrases.silent)
+    if DRAFT_CLASS not in silence:
+        raise SystemExit(f"The preset must hold {DRAFT_CLASS} as a silent class")
+
+    synthetic = [
+        row for path in sorted((folder / "synthetic").glob("*.jsonl")) for row in read_rows(path)
+    ]
+    synthetic += [{"text": text, "label": label} for text, label in generated(random.Random(7))]
+    unknown = {row["label"] for row in synthetic} - set(classes)
+    missing = set(classes) - {row["label"] for row in synthetic}
+    if unknown or missing:
+        raise SystemExit(
+            f"Synthetic classes unknown to the preset: {unknown}; without rows: {missing}"
+        )
+    labels_by_turn = json.loads(args.labels.read_text())
+    val = read_rows(folder / "real_val.jsonl")
+    test = read_rows(folder / "real_test.jsonl")
+    for row in val + test:
+        if row["kind"] == "turn" and row["id"] not in labels_by_turn:
+            raise SystemExit(f"Turn {row['id']} has no label in {args.labels}")
+    label_of = {
+        row["id"]: labels_by_turn[row["id"]] if row["kind"] == "turn" else DRAFT_CLASS
+        for row in val + test
+    }
+    bad = set(label_of.values()) - set(classes)
+    if bad:
+        raise SystemExit(f"Labels unknown to the preset: {bad}")
+
     embedder = Embedder(EMBED_MODEL, ROOT / "models")
-    real_x = embed(embedder, texts)
-    synth_x = embed(embedder, [text for text, _ in synthetic])
-    real_y, synth_y = np.array(labels), np.array([label for _, label in synthetic])
+    window = EmbedWindow(args.window_words, args.window_mode)
+    synth_texts = [row["text"] for row in synthetic]
+    synth_x = features_of(embed(embedder, window, synth_texts), synth_texts, args.words)
+    synth_y = [row["label"] for row in synthetic]
+    model = train(synth_x, synth_y, classes, args.hidden)
 
-    best = (-1.0, GRID[0], np.zeros(0), [])
-    for c in GRID:
-        probabilities, classes = held_out(real_x, real_y, synth_x, synth_y, groups, c)
-        guess = np.array(classes)[probabilities.argmax(axis=1)]
-        score = precision_recall_fscore_support(
-            real_y, guess, labels=LABELS[:-1], average="macro", zero_division=0
-        )[2]
-        print(f"C={c:<5} held-out macro F1 over the opener classes: {score:.3f}")
-        if score > best[0]:
-            best = (float(score), c, probabilities, classes)
-    _, best_c, probabilities, classes = best
-    print(f"chosen C={best_c}")
-    truth = real_y
-    threshold = pick_threshold(probabilities, classes, truth == SILENCE)
-    fired = fires(probabilities, classes, threshold)
-    guess = np.where(fired, np.array(classes)[probabilities.argmax(axis=1)], SILENCE)
-    print(f"held-out {FOLDS} folds: {len(truth)} rows; threshold {threshold:.2f}")
-    p, r, _, n = precision_recall_fscore_support(truth, guess, labels=LABELS, zero_division=0)
-    print(f"{'class':16s} {'precision':>9s} {'recall':>7s} {'support':>8s}")
-    for label, pi, ri, ni in zip(LABELS, p, r, n, strict=True):
-        print(f"{label:16s} {pi:9.2f} {ri:7.2f} {ni:8d}")
-    print("confusion matrix (rows truth, columns guess):")
-    print(" " * 16 + " ".join(f"{label[:6]:>6s}" for label in LABELS))
-    for label in LABELS:
-        row = [int(((truth == label) & (guess == other)).sum()) for other in LABELS]
-        print(f"{label:16s}" + " ".join(f"{count:6d}" for count in row))
-    print(f"macro recall over the opener classes: {opener_recall(truth, guess):.3f}")
-    silent = truth == SILENCE
-    unfinished = ~finished
-    print(f"false openers on held-out silence: {fired[silent].mean():.3f} of {int(silent.sum())}")
-    print(f"unfinished drafts judged silence: {(~fired[unfinished]).mean():.3f} of "
-          f"{int(unfinished.sum())}")  # fmt: skip
-    for at in (0.5, 0.6, 0.7):
-        rate = fires(probabilities[silent], classes, at).mean()
-        print(f"threshold {at}: false openers {rate:.3f}")
+    val_texts = [row["text"] for row in val]
+    test_texts = [row["text"] for row in test]
+    val_x = features_of(embed(embedder, window, val_texts), val_texts, args.words)
+    test_x = features_of(embed(embedder, window, test_texts), test_texts, args.words)
+    val_probs = probabilities(model, val_x)
+    val_silent = np.array([label_of[row["id"]] in silence for row in val])
+    threshold = pick_threshold(val_probs, classes, speaking, val_silent)
 
-    final = head(best_c).fit(np.vstack([synth_x, real_x]), np.concatenate([synth_y, real_y]))
-    np.savez(
-        args.out,
-        coef=final.coef_.astype(np.float32),
-        intercept=final.intercept_.astype(np.float32),
-        labels=np.array(list(final.classes_)),
+    test_probs = probabilities(model, test_x)
+    test_truth = np.array([label_of[row["id"]] for row in test])
+    test_silent = np.array([label in silence for label in test_truth])
+    fired = fires(test_probs, classes, speaking, threshold)
+    guess = np.array(classes)[test_probs.argmax(axis=1)]
+    print(f"{len(synthetic)} synthetic rows; real_val {len(val)}, real_test {len(test)}")
+    print(f"hidden {args.hidden}, words input {args.words}, window {args.window_words} "
+          f"{args.window_mode}; threshold {threshold:.2f} chosen on real_val")  # fmt: skip
+    precision, recall, _, support = precision_recall_fscore_support(
+        test_truth, guess, labels=classes, zero_division=0
     )
-    print(f"wrote {args.out} (classes {list(final.classes_)})")
+    print(f"{'class':22s} {'precision':>9s} {'recall':>7s} {'support':>8s}")
+    for label, p, r, n in zip(classes, precision, recall, support, strict=True):
+        print(f"{label:22s} {p:9.2f} {r:7.2f} {n:8d}")
+    speaking_rows = np.array([label in speaking for label in test_truth])
+    print(f"coverage on real_test speaking-class turns: {fired[speaking_rows].mean():.3f} "
+          f"of {int(speaking_rows.sum())}")  # fmt: skip
+    print(f"false sounds on real_test silence rows: {fired[test_silent].mean():.3f} "
+          f"of {int(test_silent.sum())}")  # fmt: skip
+    export(model, args.hidden, classes, args.words, out)
+    print(f"wrote {out}")
+    print(f"config: reflex.threshold {threshold:.2f}, reflex.window_words {args.window_words}, "
+          f"reflex.window {args.window_mode}")  # fmt: skip
 
 
 if __name__ == "__main__":

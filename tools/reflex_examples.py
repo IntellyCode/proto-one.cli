@@ -1,10 +1,10 @@
 """Generated owner utterances for the reflex head, one (text, label) pair each.
 
-`generated(rng)` returns the pairs of the nine classes of config/presets/jarvis.reflex.yaml:
+`generated(rng)` returns (text, class) pairs of the classes of config/presets/jarvis.reflex.yaml:
 greetings, calls and presence checks, requests that need work, instructions and preferences,
-open questions that need thought, thanks, farewells and good nights, and `silence` (short
-questions, statements, opinions, reports, thinking aloud and unfinished thoughts), each class
-with spoken variants (fillers, the assistant's name before or after, missing punctuation).
+open questions that need thought, thanks, farewells and good nights, short questions, statements,
+opinions, and unfinished thoughts (`silence_unfinished`), each class with spoken variants (fillers,
+the assistant's name before or after, missing punctuation).
 """
 
 import random
@@ -220,19 +220,19 @@ def generated(rng: random.Random) -> list[tuple[str, str]]:
                 pairs.append((_variant(text, rng, mark), label))
 
     add("greeting", [_fill(form, rng) for form in GREETING_FORMS for _ in range(2)])
-    add("presence", [_fill(form, rng) for form in PRESENCE_FORMS], 2, "?")
+    add("presence_check", [_fill(form, rng) for form in PRESENCE_FORMS], 2, "?")
     requests = [
         _fill(rng.choice(REQUEST_FORMS), rng, v=rng.choice(VERBS), o=rng.choice(OBJECTS))
         for _ in range(60)
     ]
-    add("task_ack", requests)
+    add("task_action", requests)
     add("understood", INSTRUCTIONS, 2)
-    add("thinking", THINKING, 2, "?")
-    add("thanks_received", [_fill(form, rng) for form in THANKS], 2)
+    add("deep_question", THINKING, 2, "?")
+    add("thanks", [_fill(form, rng) for form in THANKS], 2)
     add("goodbye", [_fill(form, rng) for form in GOODBYES], 2)
     add("good_night", [_fill(form, rng) for form in NIGHTS], 2)
-    add("silence", SHORT_QUESTIONS, 2, "?")
-    add("silence", STATEMENTS, 2)
-    add("silence", OPINIONS, 2)
-    add("silence", UNFINISHED, 3, "")
+    add("quick_question", SHORT_QUESTIONS, 2, "?")
+    add("statement", STATEMENTS, 2)
+    add("opinion_request", OPINIONS, 2)
+    add("silence_unfinished", UNFINISHED, 3, "")
     return pairs
