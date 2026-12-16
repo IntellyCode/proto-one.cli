@@ -163,21 +163,23 @@ turns:
   loop_stall_s: 5.0
 
 reflex:
-  # A short content-free opener ("Good morning, Denis.", "On it.") chosen from your words at the
+  # A short content-free opener ("Good morning, sir.", "Yes, sir.") chosen from your words at the
   # first pause; it plays first when the turn commits. false switches the reflex off.
   enabled: false
-  # The opener fires when its class reaches this probability; 0.94 is the lowest value that
-  # keeps false openers on held-out silence under 5% for the shipped weights
-  # (tools/train_reflex.py prints it). Raise it for fewer openers, lower it for more.
-  threshold: 0.94
+  # The gate opens the reflex when its speak probability reaches this value. The value is the
+  # lowest that keeps false openers on the real silence turns at or under 10% in cross-validation
+  # by conversation (tools/train_reflex.py prints the table). Raise it for fewer openers.
+  gate_threshold: 0.675
+  # The class head's top speaking class plays its phrase at this probability; below it, the
+  # fallback phrase of the leading promise family plays (config/presets/jarvis.reflex.yaml).
+  class_threshold: 0.4
   # An utterance of at least this many words draws a phrase of the preset's long variants, where
-  # its class has them. The experiment sets the value from the logs.
-  long_words: 40
-  # The embedding reads this many words of an utterance, null for the whole utterance. `tail`
-  # keeps the last words; `head_tail` keeps the first and the last halves. The experiment sets
-  # both from real turns.
-  window_words: null
-  window: tail
+  # its class has them.
+  long_words: 30
+  # The embedding reads the first 175 and the last 175 words of an utterance; an utterance of 350
+  # words or fewer is embedded whole. The shipped weights are trained on this window.
+  window_words: 350
+  window: head_tail
 
 responder:
   effort: medium

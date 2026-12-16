@@ -1,114 +1,140 @@
-# The reflex's phrases, per head class. `time` is morning (05:00-12:00), afternoon (12:00-18:00),
-# evening (18:00-05:00) or any. `length: long` marks a variant that an utterance of at least
-# reflex.long_words words draws; a class without a long phrase draws its short ones. A class with
-# no phrases is silent: the head's silence_unfinished and silence_not_for_me. The phrases address
-# the owner as "sir".
-#
-# Promise notes, for writing phrases: done (nothing follows unless needed), now (the assistant's
-# line follows at once), wait (silence until the result).
-#
-# greeting: done
-greeting:
-  - {text: "Good morning, sir.", language: en, time: morning}
-  - {text: "Good afternoon, sir.", language: en, time: afternoon}
-  - {text: "Good evening, sir.", language: en, time: evening}
-  - {text: "Hello, sir.", language: en, time: any}
-# how_are_you: now
-how_are_you:
-  - {text: "Very well, thank you, sir.", language: en, time: any}
-  - {text: "All well, sir, thank you.", language: en, time: any}
-# presence_check: done
-presence_check:
-  - {text: "Yes, sir.", language: en, time: any}
-  - {text: "Here, sir.", language: en, time: any}
-  - {text: "At your service, sir.", language: en, time: any}
-# vocative: now
-vocative:
-  - {text: "Yes, sir?", language: en, time: any}
-  - {text: "Sir?", language: en, time: any}
-# task_action: wait
-task_action:
-  - {text: "On it, sir.", language: en, time: any}
-  - {text: "Right away, sir.", language: en, time: any}
-  - {text: "Very good, sir.", language: en, time: any}
-# task_lookup: wait
-task_lookup:
-  - {text: "Let me check, sir.", language: en, time: any}
-  - {text: "One moment, sir.", language: en, time: any}
-  - {text: "Let me look, sir.", language: en, time: any}
-# task_delegate: wait
-task_delegate:
-  - {text: "Right away, sir. I'll let you know when it's done.", language: en, time: any}
-  - {text: "I'll set that going, sir.", language: en, time: any}
-# reminder: wait
-reminder:
-  - {text: "Of course, sir.", language: en, time: any}
-  - {text: "Certainly, sir.", language: en, time: any}
-# go_ahead: wait
-go_ahead:
-  - {text: "Very good, sir.", language: en, time: any}
-  - {text: "Proceeding, sir.", language: en, time: any}
-# understood: done
-understood:
-  - {text: "Understood, sir.", language: en, time: any}
-  - {text: "Noted, sir.", language: en, time: any}
-  - {text: "I'll keep that in mind, sir.", language: en, time: any}
-# correction: now
-correction:
-  - {text: "My apologies, sir. Let me look at that again.", language: en, time: any}
-  - {text: "My apologies, sir. Let me see where I went wrong.", language: en, time: any}
-# stop_enough: done
-stop_enough:
-  - {text: "Very well, sir.", language: en, time: any}
-  - {text: "Of course, sir.", language: en, time: any}
-# thanks: done
-thanks:
-  - {text: "You're welcome, sir.", language: en, time: any}
-  - {text: "My pleasure, sir.", language: en, time: any}
-  - {text: "Any time, sir.", language: en, time: any}
-# praise: now
-praise:
-  - {text: "Thank you, sir.", language: en, time: any}
-  - {text: "Kind of you, sir.", language: en, time: any}
-  - {text: "I'm glad, sir.", language: en, time: any}
-# quick_question: now
-quick_question:
-  - {text: "Let me see, sir.", language: en, time: any}
-  - {text: "Good question, sir.", language: en, time: any}
-# deep_question: now
-deep_question:
-  - {text: "Hmm, let me think, sir.", language: en, time: any}
-  - {text: "That's a lot to think through, sir. Give me a moment.", language: en, time: any, length: long}
-# opinion_request: now
-opinion_request:
-  - {text: "Let me consider that, sir.", language: en, time: any}
-  - {text: "That deserves a proper answer, sir. Allow me a moment to think it through.", language: en, time: any, length: long}
-# status_question: wait
-status_question:
-  - {text: "Let me see, sir.", language: en, time: any}
-  - {text: "One moment, sir.", language: en, time: any}
-# pushback: now
-pushback:
-  - {text: "Let me look at that again, sir.", language: en, time: any}
-  - {text: "Let me think about that, sir.", language: en, time: any}
-# statement: now
-statement:
-  - {text: "I see, sir.", language: en, time: any}
-  - {text: "Mm, I see.", language: en, time: any}
-  - {text: "I see, sir. Let me think about that for a moment.", language: en, time: any, length: long}
-# clarify: now
-clarify:
-  - {text: "Of course, sir. Here are the details.", language: en, time: any}
-  - {text: "Certainly, sir. Here are the details.", language: en, time: any}
-# good_night: done
-good_night:
-  - {text: "Good night, sir.", language: en, time: any}
-  - {text: "Sleep well, sir.", language: en, time: any}
-# goodbye: done
-goodbye:
-  - {text: "Goodbye, sir.", language: en, time: any}
-  - {text: "Until later, sir.", language: en, time: any}
-# silence_unfinished: silent
-silence_unfinished: []
-# silence_not_for_me: silent
-silence_not_for_me: []
+# The reflex's phrases and fallbacks. `classes` lists the head's classes in file order; each
+# class has a `family` and its `phrases`. `family` is the promise the class makes: done (nothing
+# follows unless needed), now (the assistant's line follows at once), wait (silence until the
+# result), or silence (no phrases: the class opens no reply). `time` is morning (05:00-12:00),
+# afternoon (12:00-18:00), evening (18:00-05:00) or any. `length: long` marks a variant that an
+# utterance of at least reflex.long_words words draws; a class without a long phrase draws its
+# short ones. The `fallbacks` hold one phrase per family, drawn when the class head's top
+# probability is below reflex.class_threshold. The phrases address the owner as "sir".
+
+fallbacks:
+  done: "Very well, sir."
+  wait: "One moment, sir."
+  now: "Mm, I see, sir."
+
+classes:
+  greeting:
+    family: done
+    phrases:
+      - {text: "Good morning, sir.", language: en, time: morning}
+      - {text: "Good afternoon, sir.", language: en, time: afternoon}
+      - {text: "Good evening, sir.", language: en, time: evening}
+      - {text: "Hello, sir.", language: en, time: any}
+  how_are_you:
+    family: now
+    phrases:
+      - {text: "Very well, thank you, sir.", language: en, time: any}
+      - {text: "All well, sir, thank you.", language: en, time: any}
+  presence_check:
+    family: done
+    phrases:
+      - {text: "Yes, sir.", language: en, time: any}
+      - {text: "Here, sir.", language: en, time: any}
+      - {text: "At your service, sir.", language: en, time: any}
+  task_action:
+    family: wait
+    phrases:
+      - {text: "On it, sir.", language: en, time: any}
+      - {text: "Right away, sir.", language: en, time: any}
+      - {text: "Very good, sir.", language: en, time: any}
+  task_lookup:
+    family: wait
+    phrases:
+      - {text: "Let me check, sir.", language: en, time: any}
+      - {text: "One moment, sir.", language: en, time: any}
+      - {text: "Let me look, sir.", language: en, time: any}
+  task_delegate:
+    family: wait
+    phrases:
+      - {text: "Right away, sir. I'll let you know when it's done.", language: en, time: any}
+      - {text: "I'll set that going, sir.", language: en, time: any}
+  reminder:
+    family: wait
+    phrases:
+      - {text: "Of course, sir.", language: en, time: any}
+      - {text: "Certainly, sir.", language: en, time: any}
+  go_ahead:
+    family: wait
+    phrases:
+      - {text: "Very good, sir.", language: en, time: any}
+      - {text: "Proceeding, sir.", language: en, time: any}
+  understood:
+    family: done
+    phrases:
+      - {text: "Understood, sir.", language: en, time: any}
+      - {text: "Noted, sir.", language: en, time: any}
+      - {text: "I'll keep that in mind, sir.", language: en, time: any}
+  correction:
+    family: now
+    phrases:
+      - {text: "My apologies, sir. Let me look at that again.", language: en, time: any}
+      - {text: "My apologies, sir. Let me see where I went wrong.", language: en, time: any}
+  stop_enough:
+    family: done
+    phrases:
+      - {text: "Very well, sir.", language: en, time: any}
+      - {text: "Of course, sir.", language: en, time: any}
+  thanks:
+    family: done
+    phrases:
+      - {text: "You're welcome, sir.", language: en, time: any}
+      - {text: "My pleasure, sir.", language: en, time: any}
+      - {text: "Any time, sir.", language: en, time: any}
+  praise:
+    family: now
+    phrases:
+      - {text: "Thank you, sir.", language: en, time: any}
+      - {text: "Kind of you, sir.", language: en, time: any}
+      - {text: "I'm glad, sir.", language: en, time: any}
+  quick_question:
+    family: now
+    phrases:
+      - {text: "Let me see, sir.", language: en, time: any}
+      - {text: "Good question, sir.", language: en, time: any}
+  deep_question:
+    family: now
+    phrases:
+      - {text: "Hmm, let me think, sir.", language: en, time: any}
+      - {text: "That's a lot to think through, sir. Give me a moment.", language: en, time: any, length: long}
+  opinion_request:
+    family: now
+    phrases:
+      - {text: "Let me consider that, sir.", language: en, time: any}
+      - {text: "That deserves a proper answer, sir. Allow me a moment to think it through.", language: en, time: any, length: long}
+  status_question:
+    family: wait
+    phrases:
+      - {text: "Let me see, sir.", language: en, time: any}
+      - {text: "One moment, sir.", language: en, time: any}
+  pushback:
+    family: now
+    phrases:
+      - {text: "Let me look at that again, sir.", language: en, time: any}
+      - {text: "Let me think about that, sir.", language: en, time: any}
+  statement:
+    family: now
+    phrases:
+      - {text: "I see, sir.", language: en, time: any}
+      - {text: "Mm, I see.", language: en, time: any}
+      - {text: "I see, sir. Let me think about that for a moment.", language: en, time: any, length: long}
+  clarify:
+    family: now
+    phrases:
+      - {text: "Of course, sir. Here are the details.", language: en, time: any}
+      - {text: "Certainly, sir. Here are the details.", language: en, time: any}
+  good_night:
+    family: done
+    phrases:
+      - {text: "Good night, sir.", language: en, time: any}
+      - {text: "Sleep well, sir.", language: en, time: any}
+  goodbye:
+    family: done
+    phrases:
+      - {text: "Goodbye, sir.", language: en, time: any}
+      - {text: "Until later, sir.", language: en, time: any}
+  silence_unfinished:
+    family: silence
+    phrases: []
+  silence_not_for_me:
+    family: silence
+    phrases: []

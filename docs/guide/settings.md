@@ -95,10 +95,11 @@ to `ask` when a session should check with you first.
 | `listen.off_sound` | `derived` | the off sound: the mute key mutes him, or the transcription key ends transcription. `derived` is the on sound a minor third lower, made at every start; a full path plays that file instead |
 | `turns.commit_silence_s` | `1.0` | the silence after your last word at which your turn commits and his reply starts to play; speech inside it takes the reply back; raise it to give a slow speaker more room before his reply starts, lower it for a quicker reply |
 | `reflex.enabled` | `false` | a short fitting first line ("Good morning, Denis.", "On it.") chosen from your words at the first pause, played first when the turn commits |
-| `reflex.long_words` | `40` | an utterance of at least this many words draws the long phrase of its class ("That's a lot to think through, sir. Give me a moment.") where the class has one |
-| `reflex.window_words` | `null` | the number of words of an utterance the model reads; `null` reads the whole utterance; the experiment sets the value |
-| `reflex.window` | `tail` | which words the model reads when `window_words` cuts an utterance: `tail` the last words, `head_tail` the first and the last halves |
-| `reflex.threshold` | `0.94` | how sure the model must be of the kind of your words before the first line plays; `0.94` keeps false first lines on held-out silence under 5%. Raise it for fewer first lines, lower it for more (`0.8` fires about every third fitting request, with more wrong ones); `uv run python tools/train_reflex.py` prints the lowest value that holds the 5% limit for new weights |
+| `reflex.gate_threshold` | `0.675` | how sure the gate must be that your words want a reply before a first line plays; `0.675` is the lowest value at which the gate fires on at most 10% of the real silence turns in cross-validation by conversation (`uv run python tools/train_reflex.py` prints the table). Raise it for fewer first lines, lower it for more |
+| `reflex.class_threshold` | `0.4` | how sure the class head must be of the kind of your words before its phrase plays; below it, the fallback of the most likely family plays ("Mm, I see, sir.", "One moment, sir.", "Very well, sir.") |
+| `reflex.long_words` | `30` | an utterance of at least this many words draws the long phrase of its class ("That's a lot to think through, sir. Give me a moment.") where the class has one |
+| `reflex.window_words` | `350` | the number of words of an utterance the model reads: its first 175 and last 175 words, or the whole utterance at 350 words or fewer; `null` reads the whole utterance |
+| `reflex.window` | `head_tail` | which words the model reads when `window_words` cuts an utterance: `tail` the last words, `head_tail` the first and the last halves |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
 | `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
 | `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |

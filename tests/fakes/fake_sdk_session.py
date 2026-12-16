@@ -87,7 +87,6 @@ class FakeSdkSession:
         self._feeder: asyncio.Task | None = None
         self._error: Exception | None = None
         self.prompts: list[str] = []
-        self.appended: list[str] = []
         self.injected: list[list[dict] | None] = []
         self.interrupts = 0
         self.closed = False
@@ -127,10 +126,6 @@ class FakeSdkSession:
             if isinstance(message, RunResult):
                 self.point = (message.session_id, f"query-{len(self.prompts)}")
             yield message
-
-    async def append(self, prompt: str) -> None:
-        """Records `prompt` as appended to the running `ask()`."""
-        self.appended.append(prompt)
 
     async def text(self, prompt: str) -> tuple[str, RunResult]:
         """Returns the joined text of the next script and its `RunResult`."""

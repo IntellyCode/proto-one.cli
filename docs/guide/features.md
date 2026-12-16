@@ -36,9 +36,10 @@ request, "Understood, sir." after an instruction, "Good question, sir." before a
 "That's a lot to think through, sir. Give me a moment." before a long question, "You're welcome,
 sir." after thanks, "Goodbye, sir." and "Good night, sir." when you leave. The line plays from a clip rendered at
 startup, and he continues behind it without saying it again. The model works from your own
-words only; a typed line gets no first line. `reflex.threshold` sets how sure it must be
-(`docs/guide/settings.md`), and `turns.commit_silence_s` sets the silence before any reply starts. Words that need his own answer, and
-a thought you have not finished, get no first line. The phrases live in
+words only; a typed line gets no first line. `reflex.gate_threshold` sets how sure the
+gate must be (`docs/guide/settings.md`), and `turns.commit_silence_s` sets the silence before any reply starts. Words that need his own answer, and
+a thought you have not finished, get no first line. When the model is unsure which kind of words these are, the most likely
+family plays a general line ("Mm, I see, sir.", "One moment, sir." or "Very well, sir."). The phrases live in
 `config/presets/jarvis.reflex.yaml`.
 
 While he is muted, his name wakes him when the sentence around it speaks to him ("Jarvis, what
