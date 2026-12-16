@@ -30,7 +30,7 @@ class Rings:
         self.play = SampleRing.create(24_000, np.float32)
         self.frames = SampleRing.create(512, FRAME_RECORD)
         self.anomalies = SampleRing.create(64, ANOMALY_RECORD)
-        self.cue = SampleRing.create(24_000, np.uint8)
+        self.cue = SampleRing.create(24_000, np.float32)
         self.ticks = 0
         self.echo = EchoReset(lambda: EchoCanceller(False, True), PLAY_RATE, self._swapped)
         self.child = DuplexChild(
@@ -86,16 +86,29 @@ def test_a_played_block_reaches_the_output_and_the_frame_reference(rings: Rings)
     assert rings.ticks == 20
 
 
-def test_a_cue_block_reaches_the_canceller_with_a_zero_far_signal(rings: Rings):
+def test_a_cue_only_block_gives_a_zero_reference(rings: Rings):
     played = np.full(4 * BLOCK, 0.3, np.float32)
     rings.play.write(played)
-    rings.cue.write(np.ones(4 * BLOCK, np.uint8))
+    rings.cue.write(played)
     silence = np.zeros((BLOCK, 1), np.float32)
     out = [rings.call(silence)[:, 0] for _ in range(4)]
     assert np.array_equal(np.concatenate(out), played)
     records = rings.frames.read(512)
     assert len(records) > 0
     assert not records["far"].any()
+
+
+def test_a_block_with_a_cue_and_speech_gives_the_speech_as_the_reference(rings: Rings):
+    speech = np.full(20 * BLOCK, 0.1, np.float32)
+    cue = np.full(20 * BLOCK, 0.3, np.float32)
+    rings.play.write(speech + cue)
+    rings.cue.write(cue)
+    silence = np.zeros((BLOCK, 1), np.float32)
+    out = [rings.call(silence)[:, 0] for _ in range(20)]
+    assert np.allclose(np.concatenate(out), speech + cue, atol=1e-6)
+    records = rings.frames.read(512)
+    assert len(records) > 0
+    assert np.allclose(records["far"][-1], 0.1, atol=1e-3)
 
 
 def test_a_short_play_ring_plays_zeros_and_records_a_gap(rings: Rings):

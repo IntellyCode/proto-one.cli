@@ -88,14 +88,6 @@ class SdkSession:
     tool result goes to the debug log with its tool's name, its outcome and the seconds from its
     call.
 
-    `append(prompt)` puts a prompt on the live client during an `ask()` of a session opened with
-    replay. The CLI takes it up inside the running turn after a tool result, or as a turn of its
-    own after the running one; either way it echoes the prompt. The `ask()` owes one echo per
-    appended prompt, an echo that holds several prompts settles them all, and an echo of an
-    appended prompt yields no `PromptEcho`. The `ask()` ends at the first `ResultMessage` once it
-    owes none. An `interrupt()` while prompts are owed drains to their echo, interrupts again and
-    drains the turn that runs them.
-
     `send()` puts a query on the live client and leaves every query in flight running;
     `receive()` yields the whole stream, one `RunResult` per query sent, in send order; and
     `abort()` interrupts the query in flight and leaves its aborted result to the reader.
@@ -139,9 +131,7 @@ class SdkSession:
         self._in_flight = False
         self._paused = False
         self._cut = False
-        self._owed: list[str] = []
         self._injected_ids: set[str] = set()
-        self._replay = "replay-user-messages" in client.options.extra_args
         self._started_ts = 0.0
         self._total_usd = 0.0
         self._run_usd: float | None = None
@@ -174,7 +164,6 @@ class SdkSession:
             self._started_ts = time.time()
             self._in_flight = True
             self._cut = False
-            self._owed = []
             self._injected_ids = _tool_use_ids(injected or [])
             failed = False
             logger.debug(
@@ -196,7 +185,7 @@ class SdkSession:
                     failed = message.is_error and message.subtype == "success"
                 async for item in self._translated(message):
                     yield item
-                if isinstance(message, ResultMessage) and not self._owed:
+                if isinstance(message, ResultMessage):
                     break
         except CONNECTION_ERRORS as error:
             self._in_flight = False
@@ -213,21 +202,6 @@ class SdkSession:
             raise UsagePausedError(self._gate.refusal())
         if failed and not self._cut:
             raise ConnectionTroubleError("The Claude query ended in an error result")
-
-    async def append(self, prompt: str) -> None:
-        """Puts `prompt` on the live client while an `ask()` runs; the `ask()` owes its echo.
-
-        Raises:
-            RuntimeError: When no `ask()` runs or the session was opened without replay.
-        """
-        if not self._in_flight or not self._replay:
-            raise RuntimeError("append needs a running ask() on a session opened with replay")
-        self._owed.append(prompt)
-        try:
-            await self._client.query(prompt)
-        except BaseException:
-            self._owed.remove(prompt)
-            raise
 
     async def send(self, prompt: str | list[dict[str, Any]]) -> None:
         """Sends `prompt` on the live client and leaves every query in flight running.
@@ -311,25 +285,10 @@ class SdkSession:
                     self._in_flight = False
                     self._ended = True
                     return None
-                if self._settles(message):
-                    if self._cut:
-                        await self._client.interrupt()
-                    continue
                 if isinstance(message, ResultMessage):
-                    self._in_flight = bool(self._owed)
+                    self._in_flight = False
                     await self._meter(message)
                 return message
-
-    def _settles(self, message: Message) -> bool:
-        """Returns whether `message` echoes owed prompts, and settles the ones it holds."""
-        echo = _echo_text(message)
-        if echo is None or not self._owed:
-            return False
-        left = [prompt for prompt in self._owed if not holds(echo, prompt)]
-        if len(left) == len(self._owed):
-            return False
-        self._owed = left
-        return True
 
     async def _receive_any(self) -> Message | None:
         async with self._lock:
@@ -570,18 +529,6 @@ def _limit_payload(data: dict[str, Any] | None) -> str | None:
 def holds(echo: str, prompt: str) -> bool:
     """Returns whether the echoed text holds `prompt`, whitespace folded."""
     return " ".join(prompt.split()) in " ".join(echo.split())
-
-
-def _echo_text(message: Message) -> str | None:
-    """Returns the prompt text of a replayed user message, or None for any other message."""
-    if not isinstance(message, UserMessage) or message.parent_tool_use_id is not None:
-        return None
-    content = message.content
-    if isinstance(content, str):
-        return content
-    if content and not any(isinstance(block, ToolResultBlock) for block in content):
-        return "\n".join(block.text for block in content if isinstance(block, TextBlock))
-    return None
 
 
 def _owner_line(prompt: str) -> dict[str, Any]:

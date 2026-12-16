@@ -30,12 +30,13 @@ INPUT_OVERFLOW, INPUT_UNDERFLOW = 1, 2
 class DuplexChild:
     """The per-callback work of the duplex stream, run in the audio helper.
 
-    `cue` is a ring of one byte per played sample, non-zero in a block that holds a cue; the
-    canceller receives a zero reference for such a block and the frame records carry it. `callback`
-    has the signature of a `sounddevice.Stream` callback at 24 kHz, one channel each way. It fills
-    `outdata` from `play`, with zeros where the ring is short, resamples the microphone block and
-    the played block to 16 kHz with two identical `soxr` streams, runs the canceller that `echo`
-    returns for the played block on whole 10 ms frames and writes one `FRAME_RECORD` per frame to
+    `cue` is a ring of the float32 cue samples mixed into each played sample; the reference is the
+    played block less those samples, so a block with only a cue gives a zero reference and speech
+    keeps its reference. `callback` has the signature of a `sounddevice.Stream` callback at 24 kHz,
+    one channel each way. It fills `outdata` from `play`, with zeros where the ring is short,
+    resamples the microphone block and the reference block to 16 kHz with two identical `soxr`
+    streams, runs the canceller that `echo` returns for the reference block on whole 10 ms frames
+    and writes one `FRAME_RECORD` per frame to
     `frames`: the microphone, the reference, the cleaned samples, the wall-clock time of the frame's
     first sample (the callback's `inputBufferAdcTime` moved onto the wall clock by `wall() -
     currentTime`, with the resampler's held-back samples added to the sample index), the running
@@ -114,16 +115,15 @@ class DuplexChild:
             self._anomaly(UNDERFLOW, 0.0)
         first = self._resampled + round(self._near.delay())
         near16 = self._near.resample_chunk(indata[:, 0].astype(np.float32))
-        far16 = self._far.resample_chunk(outdata[:, 0].copy())
-        if self._cued(frames):
-            far16 = np.zeros_like(far16)
+        reference = outdata[:, 0] - self._cue_block(frames)
+        far16 = self._far.resample_chunk(reference)
         self._markers.append((first, _adc_wall(time_info, frames, self._wall())))
         self._resampled += len(near16)
         self._pending_near = np.concatenate((self._pending_near, near16))
         self._pending_far = np.concatenate((self._pending_far, far16))
         whole = min(len(self._pending_near), len(self._pending_far)) // FRAME * FRAME
         if whole:
-            canceller = self._echo.canceller(outdata[:, 0])
+            canceller = self._echo.canceller(reference)
             clean = canceller.process(self._pending_near[:whole], self._pending_far[:whole])
             for start in range(0, whole, FRAME):
                 self._write_frame(start, clean, flags)
@@ -131,10 +131,10 @@ class DuplexChild:
             self._pending_far = self._pending_far[whole:]
         self._tick()
 
-    def _cued(self, frames: int) -> bool:
-        flags = np.zeros(frames, np.uint8)
-        self._cue.read_into(flags)
-        return bool(flags.any())
+    def _cue_block(self, frames: int) -> np.ndarray:
+        cue = np.zeros(frames, np.float32)
+        self._cue.read_into(cue)
+        return cue
 
     def _write_frame(self, start: int, clean: np.ndarray, flags: int) -> None:
         span = slice(start, start + FRAME)

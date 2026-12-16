@@ -6,7 +6,9 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.config.memory_file_config import MemoryFileConfig
-from jarvis.contracts import ExchangeSummary, TurnRecord
+from jarvis.contracts import ExchangeSummary, Intention, TurnRecord
+from jarvis.ids import new_id
+from jarvis.intentions.intention_store import IntentionStore
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.memory_edits import MemoryEdits
@@ -29,12 +31,21 @@ TEMPLATE = "skill-template"
 THINKING = "landau-thinking"
 SYSTEM_SKILLS = (THINKING, TEMPLATE)
 OVERRIDES = "[Overrides:"
+INTENTIONS = "intentions/"
+HELD_INTENTION = "memory_pass.intention."
+DUE = re.compile(r"due: (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
 TOOL_SUMMARY = "{tool_summary}"
 FIXED = (
     "The character, the responder brief and the default preferences below are fixed: "
     "you only read them."
 )
-FILE = re.compile(r"^=== (\S+)(?: summary: (.+?))?(?: instructed: (.+?))?[ \t]*$", re.MULTILINE)
+CLOSE = "close "
+OPEN_QUESTIONS = re.compile(r"^## Open questions\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+FILE = re.compile(
+    r"^=== (?P<close>close )?(?P<path>\S+)(?: summary: (?P<summary>.+?))?"
+    r"(?: instructed: (?P<instructed>.+?))?[ \t]*$",
+    re.MULTILINE,
+)
 
 
 class Reflector:
@@ -55,7 +66,13 @@ class Reflector:
     summaries are those stored after the row id `memory_pass.exchange_id`; the message holds each
     once, and a stored result moves that row id to the last summary it read.
 
-    The reply is `NOTHING NEW` or one `=== <path>` block per changed file. A block of
+    The message also holds a `# Review today` section: each open thread's slug, the date its
+    file last changed and its Open questions, which every run reviews whatever its turns hold.
+
+    The reply is `NOTHING NEW` or one `=== <path>` block per changed file. A block
+    `=== close threads/open/<slug>.md` holds one sentence, the reason an open thread closes; code
+    appends it, led by today's date, to the thread's Where it stands and moves the thread to
+    `closed/`, leaving the rest of the thread as it is. A block of
     `MemoryEdits` operations edits `MEMORY.md`, an existing skill or an existing thread, and a
     block of plain text is the whole file, as a new skill is. A thread path is
     `threads/<folder>/<slug>.md`: a plain-text block is the whole thread, which it creates or
@@ -78,6 +95,7 @@ class Reflector:
         kv: The key-value store that holds `memory_pass.last_ts`.
         folder: The memory folder.
         threads: The threads folder.
+        intentions: The store of the timed intentions a reply holds.
         config: The `memory_file` section.
         owner: The owner's name, the label of user turns.
         name: The assistant's name, the label of assistant turns.
@@ -95,6 +113,7 @@ class Reflector:
         kv: KvStore,
         folder: MemoryFolder,
         threads: ThreadFolder,
+        intentions: IntentionStore,
         config: MemoryFileConfig,
         owner: OwnerName,
         name: str,
@@ -109,6 +128,7 @@ class Reflector:
         self._kv = kv
         self._folder = folder
         self._threads = threads
+        self._intentions = intentions
         self._config = config
         self._owner = owner
         self._name = name
@@ -166,10 +186,17 @@ class Reflector:
         files, quotes, summaries = await self._ask(
             await self._message(turns, [summary for _, summary in rows])
         )
+        closes = {
+            path.removeprefix(CLOSE): text for path, text in files.items() if path.startswith(CLOSE)
+        }
+        files = {path: text for path, text in files.items() if not path.startswith(CLOSE)}
         blocks = {path: text for path, text in files.items() if path.startswith(THREADS)}
-        for path in blocks:
+        for path in blocks | closes:
             ThreadFolder.address(path)
-        files = self._applied({path: text for path, text in files.items() if path not in blocks})
+        holds = {path: text for path, text in files.items() if path.startswith(INTENTIONS)}
+        files = self._applied(
+            {path: text for path, text in files.items() if path not in blocks | holds}
+        )
         if (excess := self._folder.excess(files.get(MEMORY, ""))) is not None:
             logger.warning("Reflector result refused: the memory file {}; its turns wait", excess)
             return
@@ -182,7 +209,9 @@ class Reflector:
             and any(quote.lower() in text for text in said)
         }
         refused = self._folder.write(files, instructed, summaries)
-        threads = self._write_threads(blocks)
+        threads = (
+            self._write_threads(blocks) + self._close_threads(closes) + await self._hold(holds)
+        )
         await self._kv.set(LAST_TS, repr(turns[-1].t_start))
         if rows:
             await self._kv.set(EXCHANGE_CURSOR, str(rows[-1][0]))
@@ -190,7 +219,8 @@ class Reflector:
         logger.info(
             "Reflector read {} turns and wrote {}", len(turns), ", ".join(written) or "nothing"
         )
-        chars = {**files, **blocks}
+        shut = {path.replace("/open/", "/closed/"): reason for path, reason in closes.items()}
+        chars = {**files, **blocks, **holds, **shut}
         logger.debug(
             "Reflector sections: turns={} sections={!r} chars={}",
             len(turns),
@@ -198,6 +228,42 @@ class Reflector:
             sum(len(chars[path]) for path in written),
         )
         logger.debug("Reflector overrides={}", self._folder.memory().count(OVERRIDES))
+
+    async def _hold(self, blocks: dict[str, str]) -> list[str]:
+        """Stores each timed intention block as an open clock intention; returns the paths stored.
+
+        A block holds `due: <local time>` on its first line, as `YYYY-MM-DD HH:MM`, and the words
+        Jarvis says at that time after it. A block whose first line does not parse is skipped
+        with a warning. A thread slug holds one open intention: a block for a slug closes the
+        open intention the slug held before as dropped.
+        """
+        written = []
+        for path, block in blocks.items():
+            due, _, text = block.partition("\n")
+            moment = DUE.fullmatch(due.strip())
+            if moment is None:
+                logger.warning("Reflector skips intention {}: its due line is not a time", path)
+                continue
+            slug = path.removeprefix(INTENTIONS).removesuffix(".md")
+            if previous := await self._kv.get(HELD_INTENTION + slug):
+                await self._intentions.close(
+                    previous, "dropped", datetime.datetime.now().timestamp()
+                )
+            intention_id = new_id("I")
+            await self._kv.set(HELD_INTENTION + slug, intention_id)
+            await self._intentions.add(
+                Intention(
+                    intention_id=intention_id,
+                    text=text.strip(),
+                    trigger="clock",
+                    due_ts=datetime.datetime.strptime(moment[1], "%Y-%m-%d %H:%M").timestamp(),
+                    cue=None,
+                    status="open",
+                    created_ts=datetime.datetime.now().timestamp(),
+                )
+            )
+            written.append(path)
+        return written
 
     def _write_threads(self, blocks: dict[str, str]) -> list[str]:
         """Writes each thread block and returns the paths written.
@@ -221,6 +287,31 @@ class Reflector:
                 continue
             self._threads.replace(slug, folder, MemoryEdits.apply(current.text, block, path))
             written.append(path)
+        return written
+
+    def _close_threads(self, closes: dict[str, str]) -> list[str]:
+        """Closes each open thread of `closes` with its reason and returns the paths written.
+
+        The reason, led by today's date, is appended to the thread's Where it stands, and the
+        thread moves to `closed/`. A thread that is absent, already closed or without a Where it
+        stands section logs a warning and stays as it is.
+        """
+        written = []
+        for path, reason in closes.items():
+            _, slug = ThreadFolder.address(path)
+            thread = self._threads.thread(slug)
+            if thread is None or thread.folder != "open":
+                logger.warning("Reflector skips closing thread {}: it is not open", slug)
+                continue
+            today = datetime.date.today().isoformat()
+            line = f"Closed in review on {today}: {' '.join(reason.split())}"
+            edit = f"--- append ## Where it stands\n{line}"
+            text = MemoryEdits.apply(thread.text, edit, path)
+            if text == thread.text:
+                logger.warning("Reflector skips closing thread {}: no Where it stands", slug)
+                continue
+            self._threads.replace(slug, "closed", text)
+            written.append(f"threads/closed/{slug}.md")
         return written
 
     def _applied(self, files: dict[str, str]) -> dict[str, str]:
@@ -322,6 +413,11 @@ class Reflector:
                 "# Your skills\n" + (_blocks(folder, owned) or "none"),
                 "# The threads\n"
                 + ("\n".join(_thread_block(thread) for thread in threads) or "none"),
+                "# Review today\n"
+                + (
+                    "\n".join(_review_line(thread) for thread in threads if thread.folder == "open")
+                    or "none"
+                ),
                 "# The owner's skills\n" + (", ".join(others) or "none"),
                 "# The owner's skills named in the conversation\n"
                 + (_blocks(folder, named) or "none"),
@@ -357,6 +453,12 @@ def _thread_block(thread: Thread) -> str:
     return f"=== threads/{thread.folder}/{thread.slug}.md\n{thread.text.strip()}"
 
 
+def _review_line(thread: Thread) -> str:
+    match = OPEN_QUESTIONS.search(thread.text)
+    questions = " ".join(match[1].split()) if match else "none"
+    return f"- {thread.slug} (last changed {thread.changed.isoformat()}): {questions}"
+
+
 def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     """Returns the files of a pass reply by path, the instruction quoted and the summary of each.
 
@@ -371,8 +473,14 @@ def reply_files(reply: str) -> tuple[dict[str, str], dict[str, str], dict[str, s
         raise ValueError(f"Reflector reply is unusable: {len(text)} characters")
     ends = [mark.start() for mark in marks[1:]] + [len(text)]
     files = {
-        mark[1]: text[mark.end() : end].strip() + "\n"
+        (mark["close"] or "") + mark["path"]: text[mark.end() : end].strip() + "\n"
         for mark, end in zip(marks, ends, strict=True)
     }
-    quotes = {mark[1]: mark[3].strip().strip('"') for mark in marks if mark[3]}
-    return files, quotes, {mark[1]: mark[2].strip() for mark in marks if mark[2]}
+    quotes = {
+        mark["path"]: mark["instructed"].strip().strip('"') for mark in marks if mark["instructed"]
+    }
+    return (
+        files,
+        quotes,
+        {mark["path"]: mark["summary"].strip() for mark in marks if mark["summary"]},
+    )

@@ -26,7 +26,8 @@ from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality.preset import default_preferences_path, reflex_path
 from jarvis.personality.standing_sections import StandingSections
 from jarvis.reflex import Reflex
-from jarvis.reflex.reflex_head import WEIGHTS, ReflexHead
+from jarvis.reflex.embed_window import EmbedWindow
+from jarvis.reflex.reflex_head import GATE_WEIGHTS, WEIGHTS, ReflexHead
 from jarvis.reflex.reflex_phrases import ReflexPhrases
 from jarvis.sessions import Sessions
 from jarvis.sessions.session_tools import SessionTools
@@ -151,11 +152,16 @@ class MindBuilder:
         parts.reflex = (
             Reflex(
                 parts.embedder,
+                ReflexHead(GATE_WEIGHTS),
                 ReflexHead(WEIGHTS),
-                ReflexPhrases(reflex_path(config.paths.config_dir, config.personality.preset)),
-                parts.owner,
+                EmbedWindow(config.reflex.window_words, config.reflex.window),
+                ReflexPhrases(
+                    reflex_path(config.paths.config_dir, config.personality.preset),
+                    config.reflex.long_words,
+                ),
                 lambda: parts.time_sense.local(time.time()),
-                config.reflex.threshold,
+                config.reflex.gate_threshold,
+                config.reflex.class_threshold,
                 random.Random(),
             )
             if config.reflex.enabled

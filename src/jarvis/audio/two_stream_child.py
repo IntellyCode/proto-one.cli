@@ -35,7 +35,8 @@ class TwoStreamChild:
     a `sounddevice.OutputStream` callback at 24 kHz, one channel: it fills `outdata` from `play`,
     with zeros and a `GAP` anomaly where the ring is short, counts an output underflow as a dropout
     with an `UNDERFLOW` anomaly, records `LATE` and `DAC` anomalies as `DuplexChild` does, and
-    writes the played block to a `PlaybackReference` at its `outputBufferDacTime`. `hear_callback`
+    writes the played block less its cue samples to a `PlaybackReference` at its
+    `outputBufferDacTime`. `hear_callback`
     has the signature of a `sounddevice.InputStream` callback at 16 kHz, one channel: it counts a
     callback with input overflow or underflow as a dropout, places each callback's first sample at
     its `inputBufferAdcTime` and later samples by their offset from it, reads the reference at each
@@ -99,10 +100,9 @@ class TwoStreamChild:
         if getattr(status, "output_underflow", False):
             self._play_dropouts += 1
             self._anomaly(UNDERFLOW, 0.0)
-        flags = np.zeros(frames, np.uint8)
-        self._cue.read_into(flags)
-        played = np.zeros(frames, np.float32) if flags.any() else outdata[:, 0].copy()
-        self._reference.write(played, _dac_time(time_info))
+        cue = np.zeros(frames, np.float32)
+        self._cue.read_into(cue)
+        self._reference.write(outdata[:, 0] - cue, _dac_time(time_info))
         self._tick()
 
     def hear_callback(self, indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:

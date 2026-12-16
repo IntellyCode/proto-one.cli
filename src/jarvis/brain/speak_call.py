@@ -23,6 +23,11 @@ class SpeakCall:
         self._sentences = Sentences()
         self._ended = False
 
+    @property
+    def written(self) -> str:
+        """Returns the text of the call that has arrived so far."""
+        return self._stream.written
+
     def feed(self, partial_json: str) -> list[str]:
         """Returns the sentences the input fragment `partial_json` completes."""
         sentences = self._sentences.feed(self._stream.feed(partial_json))

@@ -1,3 +1,4 @@
+import datetime
 import os
 import re
 from pathlib import Path
@@ -12,11 +13,15 @@ ADDRESS = re.compile(r"^threads/(open|closed)/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 
 
 class Thread(BaseModel):
-    """One thread of the memory folder: a subject the owner discussed, with its folder and text."""
+    """One thread of the memory folder: a subject the owner discussed, with its folder and text.
+
+    `changed` is the local date its file last changed.
+    """
 
     slug: str
     folder: Literal["open", "closed"]
     text: str
+    changed: datetime.date
 
 
 class ThreadFolder:
@@ -37,7 +42,7 @@ class ThreadFolder:
     def threads(self) -> list[Thread]:
         """Returns every thread, open threads first, each folder in slug order."""
         return [
-            Thread(slug=path.stem, folder=folder, text=path.read_text())
+            _thread(path, folder)
             for folder in FOLDERS
             for path in sorted((self.root / folder).glob("*.md"))
         ]
@@ -52,7 +57,7 @@ class ThreadFolder:
         for folder in FOLDERS:
             path = self._path(folder, slug)
             if path.is_file():
-                return Thread(slug=slug, folder=folder, text=path.read_text())
+                return _thread(path, folder)
         return None
 
     def index(self) -> str:
@@ -112,6 +117,15 @@ class ThreadFolder:
             raise ValueError(f"{folder!r} is not a thread folder")
         if SLUG.match(slug) is None:
             raise ValueError(f"{slug!r} is not a thread slug")
+
+
+def _thread(path: Path, folder: Literal["open", "closed"]) -> Thread:
+    return Thread(
+        slug=path.stem,
+        folder=folder,
+        text=path.read_text(),
+        changed=datetime.date.fromtimestamp(path.stat().st_mtime),
+    )
 
 
 def _replace(path: Path, text: str):

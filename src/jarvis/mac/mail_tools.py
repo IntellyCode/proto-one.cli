@@ -107,7 +107,9 @@ MAIL_LIST = (
     "`mail_mailboxes` lists the mailboxes and their names.\n"
     "- `n` is how many to list: 20 by default, at most 200. `offset` skips that many of the "
     "newest messages.\n"
-    "- `unread_only` and `flagged_only` keep only those messages.",
+    "- `unread_only` and `flagged_only` keep only those messages.\n"
+    "- To find an email, list the Sent mailbox, or the mailbox it would be filed in: that is the "
+    "default way to find one. `mail_search` is for when the box is unknown.",
     {
         "type": "object",
         "properties": {
@@ -169,6 +171,7 @@ def mail_search(window_days: int) -> tuple:
         "- Newest first, one per line: `id:<message id>`, then the mailbox and arrival time, the "
         "sender and the subject.\n"
         "- `n` caps the result: 10 by default, at most 200.\n"
+        "- Search is for when the box is unknown; a known box is listed with `mail_list`.\n"
         "- A rare word, such as a sender's name or a word of the subject, answers fastest.\n"
         "- A named `account` and `mailbox` answer in seconds; a search of every inbox takes far "
         "longer.\n"

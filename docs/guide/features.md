@@ -26,21 +26,20 @@ While he speaks, any voice above the room's sound stops him, from the first mome
 he removes his own voice from what the microphone hears, and your music and calls keep their
 volume.
 
-Jarvis waits for you as long as you keep speaking. Each pause sends your words to him afresh, from the last point he has taken as final, until they
-reach three sentences; that submission stays. Sentences after it wait while his reply runs: a whole
-unit of three joins a tool that runs, his first text cuts the reply and the waiting sentences go in
-as one piece, and they also go when his reply ends or the waiting sentences reach six. Abbreviations such as "e.g." and "Dr." and numbers such as "3.5" end no sentence.
+Jarvis waits for you as long as you keep speaking. Each pause sends him everything you have said since his last committed turn, as one message, and what he started to write for the earlier pause is taken back. His tools wait: a tool he calls before your turn commits runs once it commits and never runs when you go on. When a line he held or one that stopped is reported back to him, the notice carries the line's first words, so he can say it again.
 
 Your turn commits after `turns.commit_silence_s` (one second) of silence; his reply starts to play
 then, and speech inside that second takes it back. With `reflex.enabled`, a small model on your
-Mac reads your words at the first pause and picks a short first line when one fits: a greeting for
-the time of day ("Good morning, Denis."), "Here." when you call him, "On it." after a request,
-"Understood." after an instruction, "Let me think." after a hard question, "You're welcome." after
-thanks, "Goodbye." and "Good night, Denis." when you leave. The line plays from a clip rendered at
+Mac reads your whole utterance at every pause and picks a short first line when one fits: a greeting for
+the time of day ("Good morning, sir."), "Yes, sir." when you call him, "On it, sir." after a
+request, "Understood, sir." after an instruction, "Good question, sir." before a quick answer,
+"That's a lot to think through, sir. Give me a moment." before a long question, "You're welcome,
+sir." after thanks, "Goodbye, sir." and "Good night, sir." when you leave. The line plays from a clip rendered at
 startup, and he continues behind it without saying it again. The model works from your own
-words only; a typed line gets no first line. `reflex.threshold` sets how sure it must be
-(`docs/guide/settings.md`), and `turns.commit_silence_s` sets the silence before any reply starts. Words that need his own answer, and
-a thought you have not finished, get no first line. The phrases live in
+words only; a typed line gets no first line. `reflex.gate_threshold` sets how sure the
+gate must be (`docs/guide/settings.md`), and `turns.commit_silence_s` sets the silence before any reply starts. Words that need his own answer, and
+a thought you have not finished, get no first line. When the model is unsure which kind of words these are, the most likely
+family plays a general line ("Mm, I see, sir.", "One moment, sir." or "Very well, sir."). The phrases live in
 `config/presets/jarvis.reflex.yaml`.
 
 While he is muted, his name wakes him when the sentence around it speaks to him ("Jarvis, what
@@ -332,7 +331,7 @@ subject stands unsettled, or under `closed/` once it ended clear with its next s
 thread holds your words verbatim with their date and time, what Jarvis said you may hold him to,
 where the subject stands and what is still open. Jarvis sees the thread index in every session and
 loads a thread whole with `recall_thread` when you return to its subject. A wish or a defect you
-raise is a thread too, marked `Kind: wish` or `Kind: defect`.
+raise is a thread too, marked `Kind: wish` or `Kind: defect`. A thread closes when its discussion ends with the next step known, when its action is done, or when the next step is yours alone. A reply you expect by a date keeps its thread open until that date; when silence should prompt Jarvis, it holds a timed intention for that date. Each thread keeps the last wording, figure or date you approved under `Agreed text`.
 
 The manner of speech lives in the Standing preferences section as well.
 `config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads

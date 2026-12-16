@@ -18,6 +18,19 @@ from jarvis.helpers.sample_ring import SampleRing
 MIC_BLOCK = 512
 
 
+def attach_rings(spec: dict[str, Any]) -> tuple[SampleRing, ...]:
+    """Attaches the `play`, `frames`, `anomalies` and `cue` rings the spec names, in that order."""
+    return tuple(
+        SampleRing.attach(spec[key]["name"], spec[key]["capacity"], dtype)
+        for key, dtype in (
+            ("play", np.float32),
+            ("frames", FRAME_RECORD),
+            ("anomalies", ANOMALY_RECORD),
+            ("cue", np.float32),
+        )
+    )
+
+
 def main() -> None:
     """Runs the audio helper: Jarvis's speaker and microphone until Jarvis closes it.
 
@@ -37,15 +50,7 @@ def main() -> None:
     channel = HelperChannel()
     try:
         spec = channel.read_spec()
-        play, frames, anomalies, cue = (
-            SampleRing.attach(spec[key]["name"], spec[key]["capacity"], dtype)
-            for key, dtype in (
-                ("play", np.float32),
-                ("frames", FRAME_RECORD),
-                ("anomalies", ANOMALY_RECORD),
-                ("cue", np.uint8),
-            )
-        )
+        play, frames, anomalies, cue = attach_rings(spec)
         try:
             guards, streams = _open_duplex(spec, play, frames, anomalies, cue, channel)
             channel.ready(mode="duplex")

@@ -9,6 +9,7 @@ from loguru import logger
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.contracts.literals import Effort, Role, Thinking
 from jarvis.sdk.chrome_hook import ChromeHook
+from jarvis.sdk.commit_gate_hook import CommitGateHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.tool_fence import ToolFence
 
@@ -46,6 +47,7 @@ PERSISTENT_ROLES: tuple[Role, ...] = (MIND_ROLE, AGENT_ROLE)
 WORKING_ROLES: tuple[Role, ...] = (MIND_ROLE, AGENT_ROLE)
 CHROME_TOOLS = "mcp__claude-in-chrome"
 ENTRYPOINT = "sdk-py-jarvis"
+COMMIT_WAIT_S = 600.0
 
 
 class ClientFactory:
@@ -106,6 +108,9 @@ class ClientFactory:
     and, in `safe` mode, allows the server rule `mcp__claude-in-chrome`; in `auto` mode the
     permission classifier judges each browser call and the rule stays out of `allowed_tools`.
     Chrome opens through `ChromeHook` on the first browser call.
+
+    `gate` adds the `CommitGateHook`: every tool call of the session other than `speak` and
+    `ToolSearch` waits for `gate()`, up to `COMMIT_WAIT_S` seconds, and a False answer denies it.
     """
 
     def __init__(self, config: ClaudeConfig):
@@ -131,6 +136,7 @@ class ClientFactory:
         settings: Path | None = None,
         writes: bool = False,
         chrome: Callable[[], Awaitable[bool]] | None = None,
+        gate: Callable[[], Awaitable[bool]] | None = None,
         replay: bool = False,
         max_budget_usd: float | None = None,
         partial: bool = False,
@@ -185,6 +191,8 @@ class ClientFactory:
             resume: The id of a persisted session the client continues under that id.
             session_id: The UUID the session (a rewind's fork included) takes as its own id.
             fenced_tools: The tool names a `PreToolUse` hook denies.
+            gate: The verdict each tool call waits for; None opens the session without the
+                commit gate.
 
         Returns:
             The client options.
@@ -272,10 +280,19 @@ class ClientFactory:
                 )
             )
         if chrome is not None:
+            held = None if gate is None else CommitGateHook(gate)
             hooks.setdefault("PreToolUse", []).append(
                 HookMatcher(
                     matcher="mcp__claude-in-chrome__.*",
-                    hooks=[ChromeHook(chrome)],
+                    hooks=[ChromeHook(chrome, held)],
+                    on_failure="block",
+                )
+            )
+        if gate is not None:
+            hooks.setdefault("PreToolUse", []).append(
+                HookMatcher(
+                    hooks=[CommitGateHook(gate)],
+                    timeout=COMMIT_WAIT_S,
                     on_failure="block",
                 )
             )

@@ -111,8 +111,8 @@ class AudioPlayer:
 
         A cue stays outside the lanes: it leaves `active()`, the progress of clauses and the
         events of playback untouched, and a cue that is still sounding gives way to a new one.
-        A callback whose `time_info` has a `cue` attribute sets it to True for a block that holds
-        cue samples.
+        A callback whose `time_info` has a `cue` attribute sets it to the cue samples it mixed into
+        the block, zeros elsewhere, for a block that holds cue samples.
         """
         with self._lock:
             self._cue = samples
@@ -375,7 +375,9 @@ class AudioPlayer:
                 outdata[: len(cue), 0] = np.clip(outdata[: len(cue), 0] + cue, -1.0, 1.0)
                 self._cue_at += len(cue)
                 if hasattr(time_info, "cue"):
-                    time_info.cue = True
+                    mixed = np.zeros(frames, np.float32)
+                    mixed[: len(cue)] = cue
+                    time_info.cue = mixed
             now = time.monotonic()
             for lane in LANE_ORDER:
                 busy = bool(self._lanes[lane]) or (
