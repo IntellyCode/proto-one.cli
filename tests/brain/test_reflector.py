@@ -617,3 +617,59 @@ async def test_a_new_intention_block_for_a_slug_replaces_the_open_one_it_held(
     await learner.run()
     (held,) = await IntentionStore(memory.database).open()
     assert held.text == "Ask again about the quote."
+
+
+CLOSABLE = (
+    "Quote to Maya: sent.\n\n## Said\n- 2026-12-04 10:00 Alex: \"Send it.\"\n\n"
+    "## Where it stands\nSent on 2026-12-04.\n\n## Open questions\nWhether she answers by Friday.\n"
+)
+
+
+async def test_the_message_reviews_each_open_thread_with_its_date_and_open_questions(
+    learner, gateway, folder
+):
+    root = folder.root / "threads"
+    (root / "open").mkdir(parents=True)
+    (root / "closed").mkdir()
+    (root / "open" / "maya-quote.md").write_text(CLOSABLE)
+    (root / "closed" / "old.md").write_text("Old.\n\n## Open questions\nnone\n")
+    today = datetime.date.today().isoformat()
+    gateway.script("memory", [RESULT])
+    await learner.run()
+    [message] = gateway.sessions[0].prompts
+    review = message.split("# Review today\n")[1].split("\n\n# ")[0]
+    assert review == f"- maya-quote (last changed {today}): Whether she answers by Friday."
+
+
+async def test_a_close_block_moves_the_thread_and_appends_its_reason_to_where_it_stands(
+    learner, gateway, folder, memory
+):
+    root = folder.root / "threads"
+    (root / "open").mkdir(parents=True)
+    (root / "open" / "maya-quote.md").write_text(CLOSABLE)
+    reply = "=== close threads/open/maya-quote.md\nThe email went out; chasing is Alex's alone.\n"
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    assert not (root / "open" / "maya-quote.md").exists()
+    today = datetime.date.today().isoformat()
+    expected = CLOSABLE.replace(
+        "Sent on 2026-12-04.\n",
+        "Sent on 2026-12-04.\n"
+        f"Closed in review on {today}: The email went out; chasing is Alex's alone.\n",
+    )
+    assert (root / "closed" / "maya-quote.md").read_text() == expected
+    assert await memory.kv.get(LAST_TS) == "1004.0"
+
+
+async def test_a_close_block_for_a_closed_or_absent_thread_changes_nothing(
+    learner, gateway, folder, memory
+):
+    root = folder.root / "threads"
+    (root / "closed").mkdir(parents=True)
+    (root / "closed" / "old.md").write_text(CLOSABLE)
+    reply = "=== close threads/open/old.md\nDone.\n=== close threads/open/ghost.md\nDone.\n"
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    assert (root / "closed" / "old.md").read_text() == CLOSABLE
+    assert not (root / "closed" / "ghost.md").exists()
+    assert await memory.kv.get(LAST_TS) == "1004.0"

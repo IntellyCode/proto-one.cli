@@ -124,10 +124,16 @@ open until that date and closes by default on the day after, unless a turn about
 otherwise. When silence itself calls for an action, such as a follow-up, an order elsewhere or a
 deadline, the reflector also holds a timed intention for that date, as the Reply section gives.
 
-Every run reviews every open thread against today's date, which the message gives. A thread changes
-only through turns about its own subject or a change in its own state; the passing of a waiting-on
-date is such a change. A thread that no turn of the run touches keeps its block as it is and is left
-out of the reply.
+Every run reviews every open thread, whatever its turns hold. The message's `# Review today`
+section lists each open thread with its slug, the date it last changed and its Open questions.
+For each one, ask three things against today's date: whether its action is done in the world,
+whether its waiting-on date has passed, and whether its next step is {owner}'s alone. A thread whose
+Open questions hold only {name}'s own checks and views, a third party's answer, or a step {owner}
+takes himself, such as editing and sending a draft, is a thread whose next step is his or whose
+action is done, and it closes; its closing rests on {owner}'s words and on what happened. A thread for which any of the three holds closes in the
+reply with a close block, one sentence naming which it is and what shows it. A thread that no turn
+touches and that stands open keeps its block as it is and is left out of the reply; the passing of
+a waiting-on date is a change in its own state.
 
 Worked examples follow, invented, with {owner} for the owner.
 
@@ -189,6 +195,17 @@ Sent on 2026-03-06 with the agreed text. Mira's confirmation is expected by 2026
 
 ## Open questions
 none
+```
+
+The fourth example is a review close. Today is 2026-03-12. The review lists
+`maya-supplier-reply (last changed 2026-03-04): {name}'s check that the sent email reached her;
+whether she answers before Friday 2026-03-06`. The thread records that {owner} said "send it" on
+2026-03-04 and {name} sent it, and no turn of the run mentions Maya. The action is done in the
+world and the waiting date has passed, so the reply closes the thread:
+
+```
+=== close threads/open/maya-supplier-reply.md
+The email went out on 2026-03-04 and the reply date of 2026-03-06 has passed; whether to chase is {owner}'s alone.
 ```
 
 ## Writing
@@ -303,6 +320,10 @@ Kind: wish
 An operations block edits the thread of that slug in place, wherever it sits. Its path names the
 folder the thread ends in: a path in the other folder moves the thread. A thread's operations use
 the same markers as the memory file.
+
+A close block is `=== close threads/open/<slug>.md` followed by one sentence, the reason the thread
+closes. Code appends the sentence, led by today's date, to the thread's Where it stands and moves
+the thread to `closed/`; every other part of the thread stays as it is.
 
 A timed intention is a block whose path is `intentions/<thread-slug>.md`. Its first line is
 `due: <local time>` as `YYYY-MM-DD HH:MM`, and the rest is what {name} says at that time. Code stores
