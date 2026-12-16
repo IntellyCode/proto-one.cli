@@ -130,8 +130,6 @@ EXPECTED = {
         "transcript_lead_s": 0.15,
         "silent_close_s": 8.0,
         "commit_silence_s": 1.0,
-        "unit_sentences": 3,
-        "queue_sentences": 6,
         "tick_ms": 100,
         "backchannel_ms": 800,
         "backchannel_settle_ms": 500,

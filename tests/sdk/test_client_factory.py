@@ -7,10 +7,12 @@ from jarvis.config import JarvisConfig
 from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.client_factory import (
     CHROME_TOOLS,
+    COMMIT_WAIT_S,
     DEFAULT_TOOLS,
     LONG_WORK_TOOLS,
     ClientFactory,
 )
+from jarvis.sdk.commit_gate_hook import CommitGateHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.tool_fence import ToolFence
 from jarvis.skills.skills import Skills
@@ -186,6 +188,20 @@ def test_chrome_carries_the_flag_the_hook_and_in_safe_mode_the_allow_rule():
     assert CHROME_TOOLS not in auto.allowed_tools
     hooks = [m for m in safe.hooks["PreToolUse"] if isinstance(m.hooks[0], ChromeHook)]
     assert [m.matcher for m in hooks] == ["mcp__claude-in-chrome__.*"]
+
+
+def test_a_gate_adds_the_commit_gate_hook_with_its_wait_and_no_gate_adds_none():
+    async def gate() -> bool:
+        return True
+
+    gated = responder("safe", gate=gate)
+    matchers = [m for m in gated.hooks["PreToolUse"] if isinstance(m.hooks[0], CommitGateHook)]
+    assert len(matchers) == 1
+    assert matchers[0].on_failure == "block" and matchers[0].timeout == COMMIT_WAIT_S
+    assert not any(
+        isinstance(m.hooks[0], CommitGateHook)
+        for m in (responder("safe").hooks or {}).get("PreToolUse", [])
+    )
 
 
 def test_tool_search_adds_the_tool_and_the_env_variable():

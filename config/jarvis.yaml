@@ -156,12 +156,6 @@ turns:
   commit_silence_s: 1.0
   # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
   silent_close_s: 8.0
-  # Your words are a draft until they reach unit_sentences sentences since the anchor; each
-  # pause sends them and a draft is rewound and regrown. A kept submission queues what follows
-  # while its reply runs: a whole unit joins a tool call, the reply's text cuts it, and the queue
-  # goes when the reply ends, at queue_sentences, or at the commit.
-  unit_sentences: 3
-  queue_sentences: 6
   tick_ms: 100
   backchannel_ms: 800
   backchannel_settle_ms: 500

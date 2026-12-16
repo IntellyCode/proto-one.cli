@@ -46,12 +46,23 @@ def test_a_cut_line_renders_in_the_shape_of_the_cli_notice():
     }
 
 
-def test_a_held_line_renders_its_repeat_hint():
+def test_a_held_line_renders_its_first_words_and_its_repeat_hint():
     fields = dict(parse(SpeechNotice(owner()).render([line("held")])))
     assert fields["status"] == "stopped"
     assert fields["summary"] == (
-        "Speech S3 held: you chose to hear Alex out first; repeat S3 when it still fits"
+        'Speech S3 held, it began "A line.": you chose to hear Alex out first; '
+        "repeat S3 when it still fits"
     )
+
+
+def test_a_long_held_line_names_its_first_eight_words_only():
+    text = "The old lighthouse is tall in winter and it is painted at harbour fairs."
+    held = SpeechLine(id="S4", tool_use_id="toolu_01ABC", text=text, status="held")
+    summary = dict(parse(SpeechNotice(owner()).render([held])))["summary"]
+    assert summary.startswith(
+        'Speech S4 held, it began "The old lighthouse is tall in winter and it":'
+    )
+    assert "university" not in summary
 
 
 def test_a_cut_before_a_word_played_says_so():

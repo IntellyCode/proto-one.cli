@@ -30,6 +30,10 @@ RESULT = RunResult(
 )
 
 
+async def always_cleared() -> bool:
+    return True
+
+
 @pytest.fixture
 def tools() -> JarvisTools:
     return JarvisTools(lambda name, args, result: None, tool_timeout_s=60.0)
@@ -41,7 +45,7 @@ async def opened(
     config: JarvisConfig,
     tmp_path,
     read_files: bool = True,
-    on_text=lambda: None,
+    cleared=None,
     on_action=lambda name, args, result: None,
     on_call=lambda call: None,
     on_outcome=lambda outcome: None,
@@ -62,7 +66,7 @@ async def opened(
         job_id="responder-1",
         on_tool=lambda name: None,
         on_tool_done=lambda: None,
-        on_text=on_text,
+        cleared=cleared or always_cleared,
         on_action=on_action,
         on_call=on_call,
         on_outcome=on_outcome,
@@ -169,6 +173,18 @@ async def test_a_query_logs_its_first_event_and_each_released_sentence(session):
     assert released[0].startswith(f"Sentence released: session={session.session_id} index=0 ")
 
 
+async def test_each_speak_line_logs_its_text_with_its_id(session):
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]))
+    [event async for event in session.stream("Anything running?", TurnContext(text=""))]
+    logger.remove(sink)
+    texts = [line for line in lines if line.startswith("Speech text:")]
+    assert texts == [
+        f"Speech text: session={session.session_id} line=S1 text=\"I'll look. Checking\"",
+        f"Speech text: session={session.session_id} line=S2 text='All quiet.'",
+    ]
+
+
 async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
     gateway, tools, config, tmp_path
 ):
@@ -197,32 +213,6 @@ async def test_an_interrupted_stream_ends_without_the_rest_of_its_answer(
     assert again == [AnswerUnit(text="Again.\n\n", speech_id="S2")]
 
 
-async def test_on_text_fires_at_the_first_text_of_each_assistant_step(
-    gateway, tools, config, tmp_path
-):
-    gateway.script(
-        "responder",
-        [
-            ThinkingStarted(),
-            TextDelta(text=""),
-            *speak("I'll look. ", "Checking"),
-            ToolStarted(name="mcp__jarvis__calendar_events"),
-            TextDelta(text=""),
-            ToolCall(name="mcp__jarvis__calendar_events", input={}),
-            ToolOutcome(tool_use_id="t", text="done", is_error=False),
-            *speak("All ", "quiet."),
-            RESULT,
-        ],
-    )
-    heard: list[str] = []
-    session = await opened(gateway, tools, config, tmp_path, on_text=lambda: heard.append("text"))
-    units = []
-    async for unit in session.stream("Go.", TurnContext(text="", injected_ids=[])):
-        heard.append(unit.text)
-        units.append(unit)
-    assert heard == ["text", "I'll look. ", "Checking\n\n", "text", "All quiet.\n\n"]
-
-
 async def test_on_received_fires_once_at_the_first_model_event_of_a_query(
     gateway, tools, config, tmp_path
 ):
@@ -236,31 +226,27 @@ async def test_on_received_fires_once_at_the_first_model_event_of_a_query(
         tools,
         config,
         tmp_path,
-        on_text=lambda: heard.append("text"),
         on_received=lambda: heard.append("received"),
     )
     async for unit in session.stream("Go.", TurnContext(text="", injected_ids=[])):
         heard.append(unit.text)
-    assert heard[:2] == ["received", "text"]
+    assert heard[0] == "received"
     assert heard.count("received") == 1
 
 
-async def test_append_sends_text_into_the_running_query_with_no_extra_context(
+async def test_the_session_opens_with_the_commit_gate_over_its_cleared_callback(
     gateway, tools, config, tmp_path
 ):
-    gateway.script(
-        "responder",
-        [*opening(), fragment("One. Two"), Hold()],
-    )
-    session = await opened(gateway, tools, config, tmp_path)
-    context = TurnContext(text="<jarvis-context>x</jarvis-context>", injected_ids=[])
-    stream = session.stream("Go.", context)
-    await anext(stream)
-    await session.append("More.")
-    assert gateway.sessions[0].appended == ["More."]
-    assert await gateway.opens[0]["prompt_context"]() == ""
-    await session.interrupt()
-    assert [unit async for unit in stream] == []
+    gateway.script("responder", [*speak("Fine. "), RESULT])
+    verdicts = []
+
+    async def cleared() -> bool:
+        verdicts.append("asked")
+        return True
+
+    await opened(gateway, tools, config, tmp_path, cleared=cleared)
+    assert await gateway.opens[0]["gate"]() is True
+    assert verdicts == ["asked"]
 
 
 async def test_discard_closes_the_session_and_deletes_its_transcript(

@@ -26,10 +26,7 @@ While he speaks, any voice above the room's sound stops him, from the first mome
 he removes his own voice from what the microphone hears, and your music and calls keep their
 volume.
 
-Jarvis waits for you as long as you keep speaking. Each pause sends your words to him afresh, from the last point he has taken as final, until they
-reach three sentences; that submission stays. Sentences after it wait while his reply runs: a whole
-unit of three joins a tool that runs, his first text cuts the reply and the waiting sentences go in
-as one piece, and they also go when his reply ends or the waiting sentences reach six. Abbreviations such as "e.g." and "Dr." and numbers such as "3.5" end no sentence.
+Jarvis waits for you as long as you keep speaking. Each pause sends him everything you have said since his last committed turn, as one message, and what he started to write for the earlier pause is taken back. His tools wait: a tool he calls before your turn commits runs once it commits and never runs when you go on. When a line he held or one that stopped is reported back to him, the notice carries the line's first words, so he can say it again.
 
 Your turn commits after `turns.commit_silence_s` (one second) of silence; his reply starts to play
 then, and speech inside that second takes it back. With `reflex.enabled`, a small model on your

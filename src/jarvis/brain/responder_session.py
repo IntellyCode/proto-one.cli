@@ -51,24 +51,25 @@ class ResponderSession:
     call, decoded as the call is written, one sentence at a time, each tagged with the call's
     speech id, and the stored text of a `repeat`. A call opens its line in the `ledger`, `queued`
     when the `room` is quiet at the call's first token and `held` otherwise, and yields sentences
-    while the line is `queued`; the call's last sentence ends in a paragraph break. Text outside
+    while the line is `queued`; the call's last sentence ends in a paragraph break. Each line's
+    text is logged with its id at DEBUG when its call completes. Text outside
     `speak` yields a sentence only when it holds `<|nothing|>`. A `speak` call reaches none of
-    `on_tool`, `on_call`, `on_outcome` and `on_tool_done`, and the start of one counts as the text
-    of its step for `on_text`. The first text logs its time since the query started, and each tool
-    outcome its time since the tool call started. `on_tool` receives the name of each tool call
+    `on_tool`, `on_call`, `on_outcome` and `on_tool_done`. The first text logs its time since
+    the query started, and each tool outcome its time since the tool call started. `cleared`
+    answers each tool call other than `speak` and `ToolSearch` before it runs: True lets it run
+    and False denies it; the session's
+    `PreToolUse` hook (`CommitGateHook`) awaits it. `on_tool` receives the name of each tool call
     as it starts, after the sentence written before it, and `on_tool_done` hears each tool
     outcome. `on_action` receives the name, input and result of each built-in tool call System 1
     makes (the `jarvis` tools report through `JarvisTools`). `on_call` receives each tool call of
     the main thread as it is issued, and `on_outcome` its outcome, also after `interrupt()`; a
     call still open when the stream ends reaches `on_outcome` as an `Interrupted` error.
-    `on_text` hears the first text of each assistant step, at the start of a query and after each
-    tool outcome, before the sentence that text forms leaves `stream()`. `on_received` fires once
+    `on_received` fires once
     per query, at its first thinking, text or tool event, before any sentence of that query leaves
     `stream()`. The session opens with replay, and `tool_running` reads whether a tool call of
     the current query sits between its start and its outcome. `interrupt()` interrupts the running
     query and drains it to its result; the cut query's stream yields no further sentence and
-    ends early. `append(text)` sends `text` into the running query, where it joins the turn at
-    the next tool result or runs as the turn after it. `result` holds the `RunResult` of the
+    ends early. `result` holds the `RunResult` of the
     latest completed query.
 
     `point` is the latest transcript point of the session, a session id and a message uuid, and
@@ -94,7 +95,7 @@ class ResponderSession:
         job_id: str,
         on_tool: Callable[[str], None],
         on_tool_done: Callable[[], None],
-        on_text: Callable[[], None],
+        cleared: Callable[[], Awaitable[bool]],
         on_action: Callable[[str, dict[str, Any], str], None],
         on_call: Callable[[ToolCall], None],
         on_outcome: Callable[[ToolOutcome], None],
@@ -118,7 +119,7 @@ class ResponderSession:
         self._job_id = job_id
         self._on_tool = on_tool
         self._on_tool_done = on_tool_done
-        self._on_text = on_text
+        self._cleared = cleared
         self._on_action = on_action
         self._on_call = on_call
         self._on_outcome = on_outcome
@@ -172,6 +173,7 @@ class ResponderSession:
             deny=self._deny,
             settings=self._settings,
             prompt_context=self._context,
+            gate=self._cleared,
             partial=True,
             thinking=self._config.thinking,
             auto_compact=False,
@@ -197,7 +199,7 @@ class ResponderSession:
             self._job_id,
             self._on_tool,
             self._on_tool_done,
-            self._on_text,
+            self._cleared,
             self._on_action,
             self._on_call,
             self._on_outcome,
@@ -247,7 +249,6 @@ class ResponderSession:
         first = True
         first_event = True
         first_thinking = True
-        stepping = True
         received = False
         injected = None
         injected_id = ""
@@ -255,6 +256,9 @@ class ResponderSession:
         if opener is not None:
             injected_id = f"toolu_{uuid.uuid4().hex[:24]}"
             line = self._ledger.inject(injected_id, opener)
+            logger.debug(
+                "Speech text: session={} line={} text={!r}", self.session_id, line.id, opener
+            )
             injected = injected_call(injected_id, opener, line.id)
             opening = list(self._speak_units(line, SpeakCall(line).repeat(opener)))
         try:
@@ -288,9 +292,6 @@ class ResponderSession:
                                 time.monotonic() - asked_ts,
                             )
                     case TextDelta():
-                        if stepping and message.text:
-                            stepping = False
-                            self._on_text()
                         if first:
                             first = False
                             self._log_first_token(asked_ts)
@@ -299,9 +300,6 @@ class ResponderSession:
                         for unit in self._silent(plain):
                             yield unit
                         plain = ""
-                        if stepping:
-                            stepping = False
-                            self._on_text()
                         self._speak_started(message)
                     case ToolInputDelta() if message.name == SPEAK_TOOL:
                         for unit in self._speak_fed(message):
@@ -335,7 +333,6 @@ class ResponderSession:
                             message.is_error,
                             time.monotonic() - started_ts,
                         )
-                        stepping = True
                         if message.tool_use_id not in self._speaking:
                             self._tools_running = max(0, self._tools_running - 1)
                             self._on_tool_done()
@@ -402,6 +399,9 @@ class ResponderSession:
         """
         speaking = self._speaking[call.id]
         line = self._ledger.complete(call.id, call.input)
+        logger.debug(
+            "Speech text: session={} line={} text={!r}", self.session_id, line.id, line.text
+        )
         if call.input.get("repeat") is not None:
             return self._speak_units(line, speaking.repeat(line.text or ""))
         return self._speak_units(line, speaking.finish(call.input))
@@ -417,11 +417,6 @@ class ResponderSession:
             len(text),
         )
         return AnswerUnit(text=text, speech_id=speech_id)
-
-    async def append(self, text: str):
-        """Sends `text` into the running query."""
-        self._pending = ""
-        await self._session.append(text)
 
     async def interrupt(self):
         """Interrupts the running query and drains it."""

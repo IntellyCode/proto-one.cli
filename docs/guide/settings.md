@@ -93,8 +93,6 @@ to `ask` when a session should check with you first.
 | `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
 | `listen.transcription_sound` | `true` | `true` plays the on sound when a recording starts and the off sound when the key ends it; `false` plays no sound there, and his listening sounds stay as set |
 | `listen.off_sound` | `derived` | the off sound: the mute key mutes him, or the transcription key ends transcription. `derived` is the on sound a minor third lower, made at every start; a full path plays that file instead |
-| `turns.unit_sentences` | `3` | the sentences of what you say that make a submission final; until then each pause sends your words afresh from the last final point |
-| `turns.queue_sentences` | `6` | while a final submission's reply runs, the sentences that gather and reach him together; a whole unit joins a running tool call, the reply's first text cuts it, and the gathered sentences go when the reply ends, at this count or when you finish |
 | `turns.commit_silence_s` | `1.0` | the silence after your last word at which your turn commits and his reply starts to play; speech inside it takes the reply back; raise it to give a slow speaker more room before his reply starts, lower it for a quicker reply |
 | `reflex.enabled` | `false` | a short fitting first line ("Good morning, Denis.", "On it.") chosen from your words at the first pause, played first when the turn commits |
 | `reflex.long_words` | `40` | an utterance of at least this many words draws the long phrase of its class ("That's a lot to think through, sir. Give me a moment.") where the class has one |

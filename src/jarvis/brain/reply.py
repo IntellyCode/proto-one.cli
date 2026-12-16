@@ -2,7 +2,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Literal
 
-from jarvis.audio.sentence_count import count_sentences, ends_in_stop
+from jarvis.audio.sentence_count import ends_in_stop
 from jarvis.brain.exchange import Exchange
 from jarvis.contracts import AnswerUnit, Heard
 from jarvis.ids import new_id
@@ -61,19 +61,21 @@ class Reply:
     units were released or superseded, `closed` that its exchange ended, `carried_riders` that
     its opening query carried riders, and `listened` that it began as a listening reply. `played`
     marks that its audio started playing, and `opened` that its query carries a reflex opener.
+    `decide(committed)` settles once whether the reply's turn commits: True when `mind()` releases
+    it and from the start for a `live` reply, False when a later piece or a cut replaces it.
+    `cleared()` waits for that verdict; a tool call of the reply runs on True and is denied on
+    False.
 
     `sent` is the text of the reply's latest query as the session received it, `anchor` the
     session's transcript point when that query started, `said_ids` the assistant turn ids whose
-    `[Said aloud]` lines its turn context carried, `acted` marks a tool call of the reply and
-    `call_ids` name its tool calls.
+    `[Said aloud]` lines its turn context carried and `call_ids` name its tool calls.
     `since_anchor` holds every message text sent to the session after the reply's anchor, the
     reply's own `sent` last; the reply's query continues the list of the query before it while the
     anchor stays the same. `speech_from` and `speech_to` are the speech ledger's marks around the
     lines the reply's query opened, `speech_to` set when the query ends.
     `prefix` is the text of a superseded reply's query that this reply's query repeats ahead of
     its own lines, on a session rewound past that reply.
-    `since` is the owner's speech since the anchor that the reply's query carries and `tail` its
-    complete sentences, counted on the joined text.
+    `since` is the owner's whole utterance so far, every piece since the anchor.
     """
 
     def __init__(
@@ -112,7 +114,6 @@ class Reply:
         self.speech_from = 0
         self.speech_to: int | None = None
         self.said_ids: list[str] = []
-        self.acted = False
         self.call_ids: list[str] = []
         self.prefix = ""
         self.since = Heard(runs=[])
@@ -120,11 +121,21 @@ class Reply:
         self.opened = False
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None
+        self.decided = asyncio.Event()
+        self.committed = False
+        if state == "live":
+            self.decide(True)
 
-    @property
-    def tail(self) -> int:
-        """Returns the complete sentences of `since`."""
-        return count_sentences(words(self.since))
+    def decide(self, committed: bool):
+        """Settles whether the reply's turn commits; the first verdict stands."""
+        if not self.decided.is_set():
+            self.committed = committed
+            self.decided.set()
+
+    async def cleared(self) -> bool:
+        """Waits for the verdict and returns whether the reply's turn committed."""
+        await self.decided.wait()
+        return self.committed
 
     @property
     def deferred(self) -> bool:
