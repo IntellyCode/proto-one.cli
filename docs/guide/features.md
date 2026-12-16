@@ -30,7 +30,7 @@ Jarvis waits for you as long as you keep speaking. Each pause sends him everythi
 
 Your turn commits after `turns.commit_silence_s` (one second) of silence; his reply starts to play
 then, and speech inside that second takes it back. With `reflex.enabled`, a small model on your
-Mac reads your words at the first pause and picks a short first line when one fits: a greeting for
+Mac reads your whole utterance at every pause and picks a short first line when one fits: a greeting for
 the time of day ("Good morning, sir."), "Yes, sir." when you call him, "On it, sir." after a
 request, "Understood, sir." after an instruction, "Good question, sir." before a quick answer,
 "That's a lot to think through, sir. Give me a moment." before a long question, "You're welcome,

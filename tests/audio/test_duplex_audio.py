@@ -9,8 +9,9 @@ import pytest
 import soxr
 from loguru import logger
 
+from jarvis.audio.audio_helper import attach_rings
 from jarvis.audio.duplex_audio import DuplexAudio
-from jarvis.audio.duplex_child import ANOMALY_RECORD, FRAME_RECORD, PLAY_RATE, DuplexChild
+from jarvis.audio.duplex_child import PLAY_RATE, DuplexChild
 from jarvis.audio.echo_canceller import EchoCanceller
 from jarvis.audio.echo_reset import EchoReset
 from jarvis.audio.two_stream_child import TwoStreamChild
@@ -55,15 +56,7 @@ class FakeHelper:
 
     def run(self):
         """Attaches the rings, builds a child and reports ready."""
-        rings = [
-            SampleRing.attach(self.spec[key]["name"], self.spec[key]["capacity"], dtype)
-            for key, dtype in (
-                ("play", np.float32),
-                ("frames", FRAME_RECORD),
-                ("anomalies", ANOMALY_RECORD),
-                ("cue", np.float32),
-            )
-        ]
+        rings = list(attach_rings(self.spec))
         self.rings.extend(rings)
         noise_suppression, echo_cancel = self.spec["noise_suppression"], self.spec["echo_cancel"]
         echo = EchoReset(
@@ -373,7 +366,7 @@ def test_the_pump_writes_the_cue_samples_the_player_reports_into_the_cue_ring():
         info = SimpleNamespace(inputBufferAdcTime=1.0, currentTime=1.01)
         quiet = SimpleNamespace(input_overflow=False, output_underflow=False)
         helpers[0].callback(np.zeros((BLOCK, 1), np.float32), out, BLOCK, info, quiet)
-    cue_ring = duplex._rings[3]
+    cue_ring = helpers[0].rings[3]
     cue = cue_ring.read(cue_ring.available())
     assert len(cue) >= BLOCK
     assert (cue[-BLOCK:] == 0.25).all()

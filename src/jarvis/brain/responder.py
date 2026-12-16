@@ -750,7 +750,7 @@ class Responder:
             fork = await self._fork.ready(generation)
         if fork is not None and generation is not None:
             fork = fork if await self._switch(fork, generation) else None
-        if cut and fork is None:
+        if cut and fork is None and generation.streaming:
             self._due = True
         route = "session_fork" if fork is not None and generation is not None else "new_query"
         logger.debug(
@@ -766,7 +766,8 @@ class Responder:
         if generation is not None and generation.utterance_id == batch[-1].utterance_id:
             whole = join_heard([generation.since, heard])
         if fork is None or generation is None:
-            return self._start_generation(heard, batch, since=whole)
+            unsent = generation is not None and not generation.streaming
+            return self._start_generation(whole if unsent else heard, batch, since=whole)
         return self._start_generation(heard, batch, "\n".join(generation.since_anchor), whole)
 
     def _rewinds(self, generation: Reply) -> bool:
@@ -984,11 +985,15 @@ class Responder:
     def _supersede(self, generation: Reply, framed: bool = True):
         """Drops the sentences waiting in `generation`, holds its queued lines and settles it.
 
-        With `framed`, dropped speech makes the next message open with the `[Listening]` line.
+        With `framed`, dropped speech makes the next message open with the `[Listening]` line. The
+        reflex opener line of the reply, when it never played, leaves the session with no notice.
         """
         logger.debug("Listening reply superseded: gen={} framed={}", generation.gen, framed)
         generation.decide(False)
-        self._ledger.held([line.id for line in self._lines(generation)])
+        lines = self._lines(generation)
+        if generation.opened and not self._opener_played and lines and lines[0].status == "queued":
+            self._ledger.drop([lines.pop(0).id])
+        self._ledger.held([line.id for line in lines])
         if generation.supersede() and framed:
             self._due = True
         generation.settled = True

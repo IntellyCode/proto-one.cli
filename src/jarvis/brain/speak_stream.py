@@ -13,7 +13,8 @@ class SpeakStream:
     `feed()` takes the next fragment of the input and returns the characters of `text` it
     completes: escape sequences, `\\u` sequences and surrogate pairs decode once whole, and
     trailing whitespace is held until a later character follows it, so the text a call ends on
-    carries no trailing whitespace. `closed` reads whether the string has ended. `finish()`
+    carries no trailing whitespace. `closed` reads whether the string has ended and `written` the
+    characters decoded so far. `finish()`
     returns the characters the fragments left and the call's whole text from its complete input.
     """
 
@@ -29,6 +30,11 @@ class SpeakStream:
     def closed(self) -> bool:
         """Returns whether the closing quote of `text` has arrived."""
         return self._closed
+
+    @property
+    def written(self) -> str:
+        """Returns the decoded characters of `text` that have arrived."""
+        return self._text
 
     def feed(self, partial_json: str) -> str:
         """Returns the newly decoded characters of `text` after the fragment `partial_json`."""

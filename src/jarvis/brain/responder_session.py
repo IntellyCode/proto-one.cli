@@ -350,6 +350,14 @@ class ResponderSession:
                             message.cost_usd,
                         )
         finally:
+            for call in self._speaking.values():
+                if call.line.text is None and call.written:
+                    logger.debug(
+                        "Speech text: session={} line={} cut text={!r}",
+                        self.session_id,
+                        call.line.id,
+                        call.written,
+                    )
             self._ledger.abandon()
             for call in list(self._open.values()):
                 self._answered(

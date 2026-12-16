@@ -280,10 +280,11 @@ class ClientFactory:
                 )
             )
         if chrome is not None:
+            held = None if gate is None else CommitGateHook(gate)
             hooks.setdefault("PreToolUse", []).append(
                 HookMatcher(
                     matcher="mcp__claude-in-chrome__.*",
-                    hooks=[ChromeHook(chrome)],
+                    hooks=[ChromeHook(chrome, held)],
                     on_failure="block",
                 )
             )

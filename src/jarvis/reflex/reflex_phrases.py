@@ -1,51 +1,13 @@
 import random
 from pathlib import Path
-from typing import Literal
 
 import yaml
-from pydantic import BaseModel
 
-TimeWindow = Literal["morning", "afternoon", "evening", "any"]
-Length = Literal["short", "long"]
-Family = Literal["done", "wait", "now", "silence"]
+from jarvis.reflex.head_class import Family
+from jarvis.reflex.phrase import TimeWindow
+from jarvis.reflex.preset_file import PresetFile
+
 SPEAKING_FAMILIES = ("done", "wait", "now")
-
-
-class Phrase(BaseModel):
-    """One opener line: its `text`, `language`, `time` window and `length`.
-
-    A `long` phrase is the variant an utterance longer than the configured word count draws.
-    """
-
-    text: str
-    language: str
-    time: TimeWindow
-    length: Length = "short"
-
-
-class Fallbacks(BaseModel):
-    """The phrase of each speaking family, drawn when the class head is not sure of its class."""
-
-    done: str
-    wait: str
-    now: str
-
-
-class HeadClass(BaseModel):
-    """One head class: its promise `family` and its opener `phrases`.
-
-    A class of family `silence` has no phrases and opens no reply.
-    """
-
-    family: Family
-    phrases: list[Phrase] = []
-
-
-class PresetFile(BaseModel):
-    """The reflex file of a preset: the fallback phrases and the classes."""
-
-    fallbacks: Fallbacks
-    classes: dict[str, HeadClass]
 
 
 def window(hour: int) -> TimeWindow:

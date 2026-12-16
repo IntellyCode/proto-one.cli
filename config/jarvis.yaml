@@ -163,13 +163,13 @@ turns:
   loop_stall_s: 5.0
 
 reflex:
-  # A short content-free opener ("Good morning, sir.", "Yes, sir.") chosen from your words at the
-  # first pause; it plays first when the turn commits. false switches the reflex off.
+  # A short content-free opener ("Good morning, sir.", "Yes, sir.") chosen from your whole
+  # utterance at every pause; it plays first when the turn commits. false switches the reflex off.
   enabled: false
   # The gate opens the reflex when its speak probability reaches this value. The value is the
   # lowest that keeps false openers on the real silence turns at or under 5% in cross-validation
   # by conversation (tools/train_reflex.py prints the table). Raise it for fewer openers.
-  gate_threshold: 0.665
+  gate_threshold: 0.605
   # The class head's top speaking class plays its phrase at this probability; below it, the
   # fallback phrase of the leading promise family plays (config/presets/jarvis.reflex.yaml).
   class_threshold: 0.4

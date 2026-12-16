@@ -137,7 +137,7 @@ EXPECTED = {
     },
     "reflex": {
         "enabled": False,
-        "gate_threshold": 0.665,
+        "gate_threshold": 0.605,
         "class_threshold": 0.4,
         "long_words": 30,
         "window_words": 350,

@@ -1484,6 +1484,27 @@ async def test_five_pieces_of_one_utterance_reach_the_session_as_one_message(
     ) == ["Done."]
 
 
+async def test_a_draft_that_never_reached_the_session_leaves_its_words_in_the_next_query(
+    responder, gateway
+):
+    gateway.script("responder", reply("Done."))
+    await responder.start()
+    await responder._lock.acquire()
+    first = responder.listen(heard_run("Open my calendar"), "U-1", 10.0)
+    await until(lambda: responder._generation is not None)
+    draft = responder._generation
+    second = responder.listen(heard_run("and the mail", 1.0, 2.0), "U-1", 11.0)
+    await until(lambda: responder._generation is not draft)
+    responder._lock.release()
+    sent = await second
+    await until(lambda: sent.finished)
+    assert first is not second
+    prompt = gateway.sessions[0].prompts[0]
+    assert "Open my calendar" in prompt
+    assert prompt.index("Open my calendar") < prompt.index("and the mail")
+    assert LISTENING not in prompt
+
+
 async def test_a_tool_call_before_the_commit_waits_for_it_and_runs(responder, gateway):
     gateway.script("responder", [*speak("On it. "), Hold()])
     await responder.start()
@@ -1905,6 +1926,22 @@ async def test_a_rewound_draft_drops_its_opener_line_and_the_regrown_draft_asks_
     assert [line.id for line in responder._ledger.between(0)] == ["S3"]
     assert responder._reflex.words == ["How are", "How are you"]
     assert responder._ledger.text("S3") == "Understood."
+
+
+async def test_a_superseded_draft_drops_its_unplayed_opener_line_with_no_held_notice(
+    responder, gateway
+):
+    responder._reflex = FakeReflex("On it.", "Understood.")
+    gateway.script("responder", [*speak("Fine. "), Hold()], reply("Next."))
+    await responder.start()
+    first = await listen(responder, "Check this")
+    await until(lambda: first.speech_waiting)
+    assert responder._ledger.text("S1") == "On it."
+    second = responder.listen(heard_run("and that", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    await second
+    assert "Speech S1" not in gateway.sessions[0].prompts[1]
+    assert "S1" not in [line_id for line_id, _ in statuses(responder)]
 
 
 async def test_the_reflex_stays_off_once_an_opener_played_until_that_reply_ends(

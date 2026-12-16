@@ -306,7 +306,8 @@ the same markers as the memory file.
 
 A timed intention is a block whose path is `intentions/<thread-slug>.md`. Its first line is
 `due: <local time>` as `YYYY-MM-DD HH:MM`, and the rest is what {name} says at that time. Code stores
-it as an open clock intention, and a run holds a time only through this block:
+it as an open clock intention, and a run holds a time only through this block. A thread holds
+one open intention: a new block for a slug replaces the one it held before:
 
 ```
 === intentions/quote-mira-vance.md

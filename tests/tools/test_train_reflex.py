@@ -103,6 +103,26 @@ def test_the_gate_threshold_is_read_from_the_real_rows_out_of_fold(data, tmp_pat
     assert all(0.0 <= openers <= 1.0 for _, openers in rows)
 
 
+def test_each_fold_trains_on_four_fifths_of_the_real_rows_and_scores_the_held_out_fifth(
+    data, tmp_path, monkeypatch
+):
+    sizes: list[int] = []
+    fit = train_reflex.fit
+
+    def recording(features, targets):
+        sizes.append(len(features))
+        return fit(features, targets)
+
+    monkeypatch.setattr(train_reflex, "fit", recording)
+    train_reflex.run(data / "data", tmp_path / "out", fake_embed, data / "preset.yaml")
+    assert sizes[: train_reflex.FOLDS] == [30 + 20] * train_reflex.FOLDS
+    assert sizes[train_reflex.FOLDS :] == [30 + 25] * 2
+
+
+def test_the_false_opener_limit_is_five_percent():
+    assert train_reflex.FALSE_OPENER_LIMIT == 0.05
+
+
 def test_the_vocative_rows_are_read_as_presence_check(data, tmp_path):
     rows = train_reflex.read_rows(data / "data" / "reflex" / "real.jsonl")
     assert "vocative" not in {item["label"] for item in rows}

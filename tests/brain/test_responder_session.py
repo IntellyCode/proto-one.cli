@@ -486,6 +486,21 @@ async def test_a_query_that_ends_before_its_call_completes_drops_the_line(
     assert ledger.between(0) == []
 
 
+async def test_a_line_cut_while_its_call_is_written_logs_its_text_with_its_id(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [*opening(), fragment("One. Tw"), Hold()])
+    session = await opened(gateway, tools, config, tmp_path)
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}", level="DEBUG")
+    stream = session.stream("Go.", EMPTY_CONTEXT)
+    await anext(stream)
+    await session.interrupt()
+    [unit async for unit in stream]
+    logger.remove(sink)
+    assert any("line=S1 cut text='One. Tw'" in line for line in lines)
+
+
 async def test_the_last_sentence_leaves_when_the_text_closes_before_the_call_completes(
     gateway, tools, config, tmp_path
 ):

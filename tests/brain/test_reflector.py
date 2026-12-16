@@ -601,3 +601,19 @@ async def test_a_timed_intention_block_is_stored_as_an_open_clock_intention(
     assert held.text == "Ask Anna whether the quote came in."
     assert held.trigger == "clock"
     assert held.due_ts == datetime.datetime(2026, 3, 9, 9, 0).timestamp()
+
+
+async def test_a_new_intention_block_for_a_slug_replaces_the_open_one_it_held(
+    learner, gateway, memory
+):
+    def block(due: str, text: str) -> list:
+        reply = f"=== intentions/quote-mira-vance.md\ndue: {due}\n{text}"
+        return [TextDelta(text=reply), RESULT]
+
+    gateway.script("memory", block("2026-03-09 09:00", "Ask about the quote."))
+    gateway.script("memory", block("2026-03-10 09:00", "Ask again about the quote."))
+    await learner.run()
+    await memory.turns.append(turn("T-4", "C-1", 1_006.0, "Thanks.", speaker="user"))
+    await learner.run()
+    (held,) = await IntentionStore(memory.database).open()
+    assert held.text == "Ask again about the quote."

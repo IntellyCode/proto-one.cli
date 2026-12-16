@@ -67,7 +67,7 @@ def spec():
         SampleRing.create(24_000, np.float32),
         SampleRing.create(64, FRAME_RECORD),
         SampleRing.create(64, ANOMALY_RECORD),
-        SampleRing.create(24_000, np.uint8),
+        SampleRing.create(24_000, np.float32),
     ]
     yield {
         **{

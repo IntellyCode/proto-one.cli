@@ -21,29 +21,29 @@ CLASSES = [
 SILENT = {"silence_unfinished", "silence_not_for_me"}
 
 DEFINITIONS = """\
-greeting: a hello or time-of-day greeting to Jarvis ("Good morning, Jarvis.", "Hey Jarvis, hello.").
-how_are_you: asks how Jarvis is doing ("How are you doing?").
-presence_check: asks whether Jarvis hears or is there, or asks it to say something to test audio ("Jarvis, you there?", "Say something.", "Can you hear me?").
+greeting: a hello or time-of-day greeting to Jarvis ("Good evening, Jarvis.", "Hello there, Jarvis.").
+how_are_you: asks how Jarvis is doing ("How is your day going?").
+presence_check: asks whether Jarvis hears or is there, or asks it to say something to test audio ("Jarvis, are you listening?", "Say a few words.", "Is the microphone working?").
 vocative: only Jarvis's name, called while he is listening ("Jarvis.", "Jarvis?").
-task_action: an instruction to do something on the Mac or in a tool that changes or produces something ("Open the notes app.", "Draft the reply, but keep it unsent.", "Rewrite the email.").
-task_lookup: an instruction or question that needs Jarvis to look something up or read something on the computer, mail, calendar, files or web ("Do I have any new email?", "Find it on my computer.", "What is on my calendar today?").
-task_delegate: hands a long job to an agent or starts a research round ("Begin a research round on ...", "Have an agent go through the whole folder.").
-reminder: asks to be reminded at a time or after an interval ("Remind me in one minute to ...").
-go_ahead: confirms or releases an action Jarvis proposed or a read-back awaits ("Yes, go ahead.", "Okay, send.", "Proceed.", "Yes, do that.").
-understood: a standing rule, preference, fact to keep, or a reproach about style that Jarvis acknowledges and adopts ("From now on keep answers to one line.", "I always mean the blue folder.", "Skip the narration.", "You do not need to list every change you made."). Style reproaches belong here.
-correction: the owner says Jarvis got something wrong or misunderstood ("That is not what I asked.", "You made a mistake.").
-stop_enough: a refusal, a stop or a cancel ("No.", "That's enough.", "Don't add it to my reminders.", "Stop.").
-thanks: thanks to Jarvis ("Thank you, Jarvis.").
-praise: praise or appreciation of Jarvis's work or memory ("Exactly. You're getting it.", "I'm impressed you kept that.").
-quick_question: a short factual question answerable in a sentence or two ("What time is it?", "What is a ball bearing?").
-deep_question: a reflective, open, why/how question that needs real thought, or a long question ("What would make your answers clearer?", a long why/how).
-opinion_request: asks what Jarvis thinks or whether he agrees ("Do you agree or disagree?", "What do you think?").
-status_question: asks about the state of earlier or running work ("Did you finish the bakery search?", "Is the agent done?").
-pushback: the owner disagrees with or challenges what Jarvis or someone proposed and argues a point ("Wait a second. Hot water without a valve ...").
-statement: thinking aloud or sharing information that makes a finished thought but asks nothing and gives no rule ("I also run the dishwasher at night with the lights off ...").
-clarify: asks Jarvis to explain, elaborate or say what he meant ("What do you mean by that date?", "Explain the second option.").
+task_action: an instruction to do something on the Mac or in a tool that changes or produces something ("Open the spreadsheet.", "Write the answer to the landlord, but leave it in drafts.", "Shorten the paragraph.").
+task_lookup: an instruction or question that needs Jarvis to look something up or read something on the computer, mail, calendar, files or web ("Is there a message from the printer shop?", "Look for the invoice on my disk.", "What meetings do I have on Thursday?").
+task_delegate: hands a long job to an agent or starts a research round ("Start a survey of lightweight bicycle frames.", "Let an agent read through every file in that archive.").
+reminder: asks to be reminded at a time or after an interval ("Wake me in ten minutes so I leave for the train.").
+go_ahead: confirms or releases an action Jarvis proposed or a read-back awaits ("Right, go on.", "Fine, post it.", "Carry on.", "Yes, that works.").
+understood: a standing rule, preference, fact to keep, or a reproach about style that Jarvis acknowledges and adopts ("From now on answer in two sentences at most.", "By the report I always mean the green one.", "Leave out the preamble.", "Skip repeating each step you took."). Style reproaches belong here.
+correction: the owner says Jarvis got something wrong or misunderstood ("That was a different question.", "You got the date wrong.").
+stop_enough: a refusal, a stop or a cancel ("No.", "That will do.", "Leave it off the shopping list.", "Halt.").
+thanks: thanks to Jarvis ("Many thanks, Jarvis.").
+praise: praise or appreciation of Jarvis's work or memory ("Precisely. You have the idea now.", "Good that you remembered the figure.").
+quick_question: a short factual question answerable in a sentence or two ("What day of the week is the fifth?", "What is a gearbox ratio?").
+deep_question: a reflective, open, why/how question that needs real thought, or a long question ("Why do bridges sway in the wind?", a long why/how).
+opinion_request: asks what Jarvis thinks or whether he agrees ("Would you say that is wise?", "Where do you stand on this?").
+status_question: asks about the state of earlier or running work ("Has the invoice search come back yet?", "Is the second agent through?").
+pushback: the owner disagrees with or challenges what Jarvis or someone proposed and argues a point ("Hold on. A pump with no filter would clog ...").
+statement: thinking aloud or sharing information that makes a finished thought but asks nothing and gives no rule ("I usually water the plants on Sunday evening, once the light is gone ...").
+clarify: asks Jarvis to explain, elaborate or say what he meant ("Which year did you have in mind?", "Walk me through the first choice.").
 good_night: "Good night." and bedtime farewells.
-goodbye: leaving, other farewells ("I'm off, see you later.", "Bye.").
+goodbye: leaving, other farewells ("I am heading out, until later.", "Farewell.").
 silence_unfinished: the utterance stops mid-thought: ends in a filler or trailing word ("uh", "um", "so...", "and", "but", "I mean") or is cut mid-sentence.
 silence_not_for_me: talk addressed to someone else, text dictated for another recipient, a remark to himself, a stray noise or fragment with no addressee, or the command "mute".
 """

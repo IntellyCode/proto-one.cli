@@ -12,9 +12,10 @@ Inputs under `<data>/reflex/`:
 - `emb.npz`: the cached embeddings of the windows (`texts` and `vec`). Windows missing from it are
   embedded and written back to it.
 
-The gate threshold is the lowest value at which the gate fires on at most 10% of the real silence
-rows out of fold. The folds group the real rows by conversation, so no conversation trains the
-head that scores it. The shipped weights, `reflex_gate.npz` and `reflex_head.npz`, train on the
+The gate threshold is the lowest value at which the gate fires on at most 5% of the real silence
+rows out of fold. Each fold trains a head on the synthetic rows and four fifths of the real rows,
+grouped by conversation, and scores the held-out fifth, so no conversation trains the head that
+scores it. The shipped weights, `reflex_gate.npz` and `reflex_head.npz`, train on the
 synthetic rows and every real row.
 
 Run: uv run python tools/train_reflex.py [--data <data folder>] [--out-dir <folder>]
@@ -41,7 +42,7 @@ PRESET = reflex_path(ROOT / "config", "jarvis")
 WINDOW = EmbedWindow(350, "head_tail")
 MERGED = {"vocative": "presence_check"}
 REGULARISATION = 4.0
-FALSE_OPENER_LIMIT = 0.10
+FALSE_OPENER_LIMIT = 0.05
 FOLDS = 5
 THRESHOLDS = np.round(np.arange(0.005, 1.0, 0.005), 3)
 BATCH = 32
@@ -187,12 +188,12 @@ def run(
     groups = [row["conversation_id"] for row in real]
 
     speak = np.zeros(len(real))
-    for held_out, held_in in GroupKFold(n_splits=min(FOLDS, len(set(groups)))).split(
+    for train, test in GroupKFold(n_splits=min(FOLDS, len(set(groups)))).split(
         real_x, groups=groups
     ):
-        keep = np.concatenate([np.arange(len(synthetic)), len(synthetic) + held_in])
+        keep = np.concatenate([np.arange(len(synthetic)), len(synthetic) + train])
         coef, intercept = fit(vectors[keep], train_gate[keep])
-        speak[held_out] = softmax(real_x[held_out], coef, intercept)[:, 1]
+        speak[test] = softmax(real_x[test], coef, intercept)[:, 1]
     threshold = pick_threshold(speak, real_silent)
 
     gate_coef, gate_intercept = fit(vectors, train_gate)
@@ -219,7 +220,7 @@ def main() -> None:
         print(f"{threshold:9.2f} {false_openers:14.3f} {coverage:9.3f}")
     print(
         f"chosen {trained.gate_threshold:.3f}: false openers {trained.false_openers:.3f}, "
-        f"coverage {trained.coverage:.3f} (lowest threshold with false openers at most 10%)"
+        f"coverage {trained.coverage:.3f} (lowest threshold with false openers at most 5%)"
     )
     print(f"wrote {trained.gate}")
     print(f"wrote {trained.head}")

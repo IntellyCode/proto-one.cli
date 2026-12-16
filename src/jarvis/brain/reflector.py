@@ -32,6 +32,7 @@ THINKING = "landau-thinking"
 SYSTEM_SKILLS = (THINKING, TEMPLATE)
 OVERRIDES = "[Overrides:"
 INTENTIONS = "intentions/"
+HELD_INTENTION = "memory_pass.intention."
 DUE = re.compile(r"due: (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
 TOOL_SUMMARY = "{tool_summary}"
 FIXED = (
@@ -200,7 +201,7 @@ class Reflector:
         logger.info(
             "Reflector read {} turns and wrote {}", len(turns), ", ".join(written) or "nothing"
         )
-        chars = {**files, **blocks}
+        chars = {**files, **blocks, **holds}
         logger.debug(
             "Reflector sections: turns={} sections={!r} chars={}",
             len(turns),
@@ -214,7 +215,8 @@ class Reflector:
 
         A block holds `due: <local time>` on its first line, as `YYYY-MM-DD HH:MM`, and the words
         Jarvis says at that time after it. A block whose first line does not parse is skipped
-        with a warning.
+        with a warning. A thread slug holds one open intention: a block for a slug closes the
+        open intention the slug held before as dropped.
         """
         written = []
         for path, block in blocks.items():
@@ -223,9 +225,16 @@ class Reflector:
             if moment is None:
                 logger.warning("Reflector skips intention {}: its due line is not a time", path)
                 continue
+            slug = path.removeprefix(INTENTIONS).removesuffix(".md")
+            if previous := await self._kv.get(HELD_INTENTION + slug):
+                await self._intentions.close(
+                    previous, "dropped", datetime.datetime.now().timestamp()
+                )
+            intention_id = new_id("I")
+            await self._kv.set(HELD_INTENTION + slug, intention_id)
             await self._intentions.add(
                 Intention(
-                    intention_id=new_id("I"),
+                    intention_id=intention_id,
                     text=text.strip(),
                     trigger="clock",
                     due_ts=datetime.datetime.strptime(moment[1], "%Y-%m-%d %H:%M").timestamp(),
