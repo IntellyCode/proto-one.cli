@@ -6,7 +6,9 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.config.memory_file_config import MemoryFileConfig
-from jarvis.contracts import ExchangeSummary, TurnRecord
+from jarvis.contracts import ExchangeSummary, Intention, TurnRecord
+from jarvis.ids import new_id
+from jarvis.intentions.intention_store import IntentionStore
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.memory_edits import MemoryEdits
@@ -29,6 +31,8 @@ TEMPLATE = "skill-template"
 THINKING = "landau-thinking"
 SYSTEM_SKILLS = (THINKING, TEMPLATE)
 OVERRIDES = "[Overrides:"
+INTENTIONS = "intentions/"
+DUE = re.compile(r"due: (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
 TOOL_SUMMARY = "{tool_summary}"
 FIXED = (
     "The character, the responder brief and the default preferences below are fixed: "
@@ -78,6 +82,7 @@ class Reflector:
         kv: The key-value store that holds `memory_pass.last_ts`.
         folder: The memory folder.
         threads: The threads folder.
+        intentions: The store of the timed intentions a reply holds.
         config: The `memory_file` section.
         owner: The owner's name, the label of user turns.
         name: The assistant's name, the label of assistant turns.
@@ -95,6 +100,7 @@ class Reflector:
         kv: KvStore,
         folder: MemoryFolder,
         threads: ThreadFolder,
+        intentions: IntentionStore,
         config: MemoryFileConfig,
         owner: OwnerName,
         name: str,
@@ -109,6 +115,7 @@ class Reflector:
         self._kv = kv
         self._folder = folder
         self._threads = threads
+        self._intentions = intentions
         self._config = config
         self._owner = owner
         self._name = name
@@ -169,7 +176,10 @@ class Reflector:
         blocks = {path: text for path, text in files.items() if path.startswith(THREADS)}
         for path in blocks:
             ThreadFolder.address(path)
-        files = self._applied({path: text for path, text in files.items() if path not in blocks})
+        holds = {path: text for path, text in files.items() if path.startswith(INTENTIONS)}
+        files = self._applied(
+            {path: text for path, text in files.items() if path not in blocks | holds}
+        )
         if (excess := self._folder.excess(files.get(MEMORY, ""))) is not None:
             logger.warning("Reflector result refused: the memory file {}; its turns wait", excess)
             return
@@ -182,7 +192,7 @@ class Reflector:
             and any(quote.lower() in text for text in said)
         }
         refused = self._folder.write(files, instructed, summaries)
-        threads = self._write_threads(blocks)
+        threads = self._write_threads(blocks) + await self._hold(holds)
         await self._kv.set(LAST_TS, repr(turns[-1].t_start))
         if rows:
             await self._kv.set(EXCHANGE_CURSOR, str(rows[-1][0]))
@@ -198,6 +208,34 @@ class Reflector:
             sum(len(chars[path]) for path in written),
         )
         logger.debug("Reflector overrides={}", self._folder.memory().count(OVERRIDES))
+
+    async def _hold(self, blocks: dict[str, str]) -> list[str]:
+        """Stores each timed intention block as an open clock intention; returns the paths stored.
+
+        A block holds `due: <local time>` on its first line, as `YYYY-MM-DD HH:MM`, and the words
+        Jarvis says at that time after it. A block whose first line does not parse is skipped
+        with a warning.
+        """
+        written = []
+        for path, block in blocks.items():
+            due, _, text = block.partition("\n")
+            moment = DUE.fullmatch(due.strip())
+            if moment is None:
+                logger.warning("Reflector skips intention {}: its due line is not a time", path)
+                continue
+            await self._intentions.add(
+                Intention(
+                    intention_id=new_id("I"),
+                    text=text.strip(),
+                    trigger="clock",
+                    due_ts=datetime.datetime.strptime(moment[1], "%Y-%m-%d %H:%M").timestamp(),
+                    cue=None,
+                    status="open",
+                    created_ts=datetime.datetime.now().timestamp(),
+                )
+            )
+            written.append(path)
+        return written
 
     def _write_threads(self, blocks: dict[str, str]) -> list[str]:
         """Writes each thread block and returns the paths written.

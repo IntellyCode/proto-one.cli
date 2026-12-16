@@ -20,6 +20,7 @@ from jarvis.brain.speech_notice import SpeechNotice
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import HandoverState, ListeningPort, SystemPhase
+from jarvis.intentions.intention_store import IntentionStore
 from jarvis.memory import MemoryStore
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
@@ -147,6 +148,7 @@ class Brain:
             memory.kv,
             folder,
             threads,
+            IntentionStore(memory.database),
             config.memory_file,
             owner,
             config.listen.name,

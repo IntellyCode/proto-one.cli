@@ -331,7 +331,7 @@ subject stands unsettled, or under `closed/` once it ended clear with its next s
 thread holds your words verbatim with their date and time, what Jarvis said you may hold him to,
 where the subject stands and what is still open. Jarvis sees the thread index in every session and
 loads a thread whole with `recall_thread` when you return to its subject. A wish or a defect you
-raise is a thread too, marked `Kind: wish` or `Kind: defect`.
+raise is a thread too, marked `Kind: wish` or `Kind: defect`. A thread closes when its discussion ends with the next step known, when its action is done, or when the next step is yours alone. A reply you expect by a date keeps its thread open until that date; when silence should prompt Jarvis, it holds a timed intention for that date. Each thread keeps the last wording, figure or date you approved under `Agreed text`.
 
 The manner of speech lives in the Standing preferences section as well.
 `config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads

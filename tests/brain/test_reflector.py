@@ -7,6 +7,7 @@ from loguru import logger
 
 from jarvis.brain.reflector import LAST_TS, Reflector
 from jarvis.contracts import ExchangeSummary
+from jarvis.intentions.intention_store import IntentionStore
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.sdk.run_result import RunResult
@@ -100,6 +101,7 @@ async def learner(
         memory.kv,
         folder,
         ThreadFolder(folder.root / "threads"),
+        IntentionStore(memory.database),
         settings,
         owner(),
         "Jarvis",
@@ -205,6 +207,7 @@ async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_w
         memory.kv,
         guarded,
         ThreadFolder(guarded.root / "threads"),
+        IntentionStore(memory.database),
         settings,
         owner(),
         "Jarvis",
@@ -264,6 +267,7 @@ async def test_a_switched_off_pass_runs_never(
         memory.kv,
         folder,
         ThreadFolder(folder.root / "threads"),
+        IntentionStore(memory.database),
         off,
         owner(),
         "Jarvis",
@@ -345,6 +349,7 @@ async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
         memory.kv,
         folder,
         ThreadFolder(folder.root / "threads"),
+        IntentionStore(memory.database),
         short,
         owner(),
         "Jarvis",
@@ -580,3 +585,19 @@ async def test_a_thread_operation_on_an_absent_slug_is_skipped_and_logged(
     logger.remove(sink)
     assert not (folder.root / "threads" / "open" / "speak-tool.md").exists()
     assert "Reflector skips edits to thread speak-tool: it is absent" in messages
+
+
+async def test_a_timed_intention_block_is_stored_as_an_open_clock_intention(
+    learner, gateway, memory
+):
+    reply = (
+        "=== intentions/quote-mira-vance.md\n"
+        "due: 2026-03-09 09:00\n"
+        "Ask Anna whether the quote came in."
+    )
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    (held,) = await IntentionStore(memory.database).open()
+    assert held.text == "Ask Anna whether the quote came in."
+    assert held.trigger == "clock"
+    assert held.due_ts == datetime.datetime(2026, 3, 9, 9, 0).timestamp()
