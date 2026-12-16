@@ -176,6 +176,9 @@ reflex:
   # keeps false openers on held-out silence under 5% for the shipped weights
   # (tools/train_reflex.py prints it). Raise it for fewer openers, lower it for more.
   threshold: 0.94
+  # An utterance of more words than this draws a phrase of the preset's long variants, where its
+  # class has them.
+  long_words: 40
 
 responder:
   effort: medium

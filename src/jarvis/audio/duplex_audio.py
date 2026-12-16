@@ -88,9 +88,9 @@ class DuplexAudio:
     `Audio latency: input {a} ms, output {b} ms` logs per pump when none logged in the last
     `LATENCY_LOG_S` seconds (an unknown side prints `?`).
 
-    A fourth ring, `cue`, carries one byte per played sample, set for the blocks in which the
-    player's callback reports a cue through `time_info.cue`; the helper's canceller receives a zero
-    reference for those blocks.
+    A fourth ring, `cue`, carries the float32 cue samples the player's callback mixes into each
+    played sample (`time_info.cue`, zeros for a block without a cue); the helper's canceller
+    receives the played samples less the cue as its reference.
 
     The helper records timing anomalies in a ring and this class keeps them in a bounded buffer
     of `(kind, wall time, milliseconds, generation)` tuples: `dac` when `outputBufferDacTime`
@@ -135,6 +135,7 @@ class DuplexAudio:
         self._helper: Any = None
         self._rings: tuple[SampleRing, SampleRing, SampleRing, SampleRing] | None = None
         self._block = np.zeros((blocksize, 1), np.float32)
+        self._quiet = np.zeros(blocksize, np.float32)
         self._lead = max(round(LEAD_S * PLAY_RATE), 2 * blocksize)
         self._play_capacity = max(PLAY_RING, self._lead + blocksize)
         self._play: Callable[..., None] | None = None
@@ -211,10 +212,10 @@ class DuplexAudio:
             SampleRing.create(self._play_capacity, np.float32),
             SampleRing.create(FRAME_RING, FRAME_RECORD),
             SampleRing.create(ANOMALY_RING, ANOMALY_RECORD),
-            SampleRing.create(self._play_capacity, np.uint8),
+            SampleRing.create(self._play_capacity, np.float32),
         )
         rings[0].write(np.zeros(self._lead, np.float32))
-        rings[3].write(np.zeros(self._lead, np.uint8))
+        rings[3].write(np.zeros(self._lead, np.float32))
         self._rings = rings
         self._cleaned = np.zeros(0, np.float32)
         self._stamps.clear()
@@ -290,13 +291,13 @@ class DuplexAudio:
         lead = self._lead
         while play_ring.available() < lead and play_ring.free() >= len(self._block):
             play = self._play
-            info = SimpleNamespace(cue=False)
+            info = SimpleNamespace(cue=self._quiet)
             if play is None:
                 self._block.fill(0)
             else:
                 play(self._block, len(self._block), info, sd.CallbackFlags())
             play_ring.write(self._block[:, 0])
-            cue_ring.write(np.full(len(self._block), info.cue, np.uint8))
+            cue_ring.write(info.cue)
 
     def _log_latency(self) -> None:
         now = self._clock()

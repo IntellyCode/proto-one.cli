@@ -8,10 +8,9 @@ from loguru import logger
 from jarvis.personality.preset import reflex_path
 from jarvis.reflex import Reflex
 from jarvis.reflex.reflex_phrases import ReflexPhrases
-from tests.fakes.owner import owner
 
 PRESET = reflex_path(Path(__file__).parents[2] / "config", "jarvis")
-LABELS = ["greeting", "presence", "silence"]
+LONG_WORDS = 40
 
 
 class ScriptedEmbedder:
@@ -38,15 +37,11 @@ class ScriptedHead:
         return self.result
 
 
-def reflex(label: str, probability: float, hour: int = 8, named: bool = True) -> Reflex:
-    person = owner()
-    if not named:
-        person.name = None
+def reflex(label: str, probability: float, hour: int = 8) -> Reflex:
     return Reflex(
         ScriptedEmbedder([1.0, 0.0]),  # type: ignore[arg-type]
         ScriptedHead(label, probability),  # type: ignore[arg-type]
-        ReflexPhrases(PRESET),
-        person,
+        ReflexPhrases(PRESET, LONG_WORDS),
         lambda: datetime(2026, 12, 6, hour),
         0.6,
         random.Random(3),
@@ -58,7 +53,7 @@ def test_a_greeting_above_the_threshold_gives_a_greeting_phrase_for_the_hour():
     assert opener is not None
     assert opener.label == "greeting"
     assert opener.probability == 0.9
-    assert opener.text in {"Good morning, Alex.", "Good morning."}
+    assert opener.text in {"Good morning, sir.", "Hello, sir."}
 
 
 def test_the_evening_hour_gives_an_evening_greeting():
@@ -74,11 +69,17 @@ def test_the_silence_class_gives_none():
     assert reflex("silence", 0.99).opener("I was thinking about the battery and", "U-1") is None
 
 
-def test_an_unknown_owner_name_drops_the_name_from_the_phrase():
-    greeting = reflex("greeting", 0.9, hour=8, named=False).opener("Good morning.", "U-1")
-    assert greeting is not None and greeting.text == "Good morning."
-    night = reflex("good_night", 0.9, named=False).opener("Good night.", "U-1")
-    assert night is not None and night.text == "Good night."
+def test_an_utterance_over_the_long_word_count_draws_the_long_phrase():
+    text = " ".join(["word"] * (LONG_WORDS + 1))
+    opener = reflex("thinking", 0.9).opener(text, "U-1")
+    assert opener is not None
+    assert opener.text == "That's a lot to think through, sir. Give me a moment."
+
+
+def test_an_utterance_at_the_long_word_count_draws_the_short_phrase():
+    text = " ".join(["word"] * LONG_WORDS)
+    opener = reflex("thinking", 0.9).opener(text, "U-1")
+    assert opener is not None and opener.text == "Hmm, let me think, sir."
 
 
 def test_the_words_are_embedded_with_the_classification_prefix():
@@ -86,8 +87,7 @@ def test_the_words_are_embedded_with_the_classification_prefix():
     subject = Reflex(
         embedder,  # type: ignore[arg-type]
         ScriptedHead("presence", 0.9),  # type: ignore[arg-type]
-        ReflexPhrases(PRESET),
-        owner(),
+        ReflexPhrases(PRESET, LONG_WORDS),
         lambda: datetime(2026, 12, 6, 8),
         0.6,
         random.Random(3),
@@ -96,10 +96,11 @@ def test_the_words_are_embedded_with_the_classification_prefix():
     assert embedder.texts == ["task: classification | query: Are you there?"]
 
 
-def test_texts_lists_every_phrase_with_the_owner_filled():
+def test_texts_lists_every_phrase_once_with_sir_and_no_placeholder():
     texts = reflex("greeting", 0.9).texts()
-    assert "Good night, Alex." in texts
-    assert "On it." in texts
+    assert "Good night, sir." in texts
+    assert "On it, sir." in texts
+    assert len(texts) == len(set(texts))
     assert not any("{owner}" in text for text in texts)
 
 

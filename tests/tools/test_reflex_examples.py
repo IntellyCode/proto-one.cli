@@ -11,7 +11,7 @@ from jarvis.reflex.reflex_phrases import ReflexPhrases
 
 def test_every_class_has_at_least_thirty_examples_and_silence_at_least_120():
     counts = Counter(label for _, label in generated(random.Random(7)))
-    labels = ReflexPhrases(reflex_path(Path(__file__).parents[2] / "config", "jarvis")).labels
+    labels = ReflexPhrases(reflex_path(Path(__file__).parents[2] / "config", "jarvis"), 40).labels
     assert sorted(counts) == sorted(labels)
     assert all(count >= 30 for label, count in counts.items() if label != "silence")
     assert counts["silence"] >= 120

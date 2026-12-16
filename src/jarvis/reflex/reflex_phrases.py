@@ -6,14 +6,19 @@ import yaml
 from pydantic import BaseModel
 
 TimeWindow = Literal["morning", "afternoon", "evening", "any"]
+Length = Literal["short", "long"]
 
 
 class Phrase(BaseModel):
-    """One opener line: its `text`, its `language` and the `time` window it belongs to."""
+    """One opener line: its `text`, `language`, `time` window and `length`.
+
+    A `long` phrase is the variant an utterance longer than the configured word count draws.
+    """
 
     text: str
     language: str
     time: TimeWindow
+    length: Length = "short"
 
 
 def window(hour: int) -> TimeWindow:
@@ -29,30 +34,39 @@ class ReflexPhrases:
     """The opener phrases of a preset, per class, loaded from `path` and validated.
 
     `draw()` returns the template of one phrase of the class `label` whose language is `language`
-    and whose time window is `any` or holds `hour`, with `{owner}` as written, or None when the
-    class has no such phrase. `templates()` returns every phrase template.
+    and whose time window is `any` or holds `hour`, or None when the class has no such phrase. An
+    utterance of more than `long_words` words draws from the class's `long` phrases when it has
+    any, and otherwise from its short ones. `templates()` returns every phrase template.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, long_words: int) -> None:
         loaded = yaml.safe_load(path.read_text())
         self._phrases = {
             label: [Phrase.model_validate(phrase) for phrase in phrases]
             for label, phrases in loaded.items()
         }
+        self._long_words = long_words
 
     @property
     def labels(self) -> list[str]:
         """The class labels, in file order."""
         return list(self._phrases)
 
-    def draw(self, label: str, hour: int, language: str, rng: random.Random) -> str | None:
-        """Returns one template of class `label` for `hour` and `language`, or None."""
+    def draw(
+        self, label: str, hour: int, language: str, words: int, rng: random.Random
+    ) -> str | None:
+        """Returns one template of class `label` for `hour`, `language` and `words`, or None."""
         fitting = [
-            phrase.text
+            phrase
             for phrase in self._phrases[label]
             if phrase.language == language and phrase.time in ("any", window(hour))
         ]
-        return rng.choice(fitting) if fitting else None
+        longer = [phrase for phrase in fitting if phrase.length == "long"]
+        if words > self._long_words and longer:
+            fitting = longer
+        else:
+            fitting = [phrase for phrase in fitting if phrase.length == "short"]
+        return rng.choice(fitting).text if fitting else None
 
     def templates(self) -> list[str]:
         """Returns every phrase template of every class."""

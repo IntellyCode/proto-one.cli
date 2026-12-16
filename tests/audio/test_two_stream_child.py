@@ -35,7 +35,7 @@ class Rings:
         self.play = SampleRing.create(play_capacity, np.float32)
         self.frames = SampleRing.create(64, FRAME_RECORD)
         self.anomalies = SampleRing.create(64, ANOMALY_RECORD)
-        self.cue = SampleRing.create(play_capacity, np.uint8)
+        self.cue = SampleRing.create(play_capacity, np.float32)
         self.echo = EchoReset(lambda: EchoCanceller(False, True), ECHO_RATE, self._swapped)
         self.child = TwoStreamChild(
             self.play,

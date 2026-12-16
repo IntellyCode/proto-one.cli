@@ -8370,3 +8370,14 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 **Assumptions:** The injection plumbing relies on the CLI's `shouldQuery` field and its zero-turn acknowledgement, undocumented in CLI 2.1.337; `tests/sdk/test_live_reflex_injection.py` fails the day either changes. `reflex.threshold` 0.94 comes from the held-out report of `tools/train_reflex.py --labels` (the lowest threshold with false openers on held-out silence under 5%: 4.7% of 870 turns); the weights are fit on 1,102 owner turns labelled by Sonnet from the class definitions (`research/notes/reflex_relabel.md`) and 694 invented sentences (`tools/reflex_examples.py`, free of the owner's sentences and of names from his turns). Held-out macro recall over the eight opener classes is 0.44; `task_ack`, `understood` and `thinking` recall stays low (0.31, 0.17, 0.14), and 95% of unfinished drafts judge as silence. The clips render once at startup with the owner's name known then.
 
+## D-561 The echo reference is the played block less the cue; the reflex's phrases address the owner as "sir"
+
+**Status:** accepted, 2026-12-16; Part A of the reflex round 2 plan. Amends D-543 (a cue block reaches the canceller with a zero reference) and D-560 (the phrases and their `{owner}` placeholder).
+
+**Decision:** The cue ring of the audio helper carries the float32 samples the player mixes into each block, zeros where no cue plays. The helper's reference for a block is the played samples less those cue samples; the canceller's far end and the block `EchoReset` judges are that reference. A block that holds only a cue gives zeros, and a block with speech keeps the speech as its reference. The reflex's phrases are written with "sir" in place of `{owner}`; `Reflex` no longer takes the owner. An utterance of more than `reflex.long_words` (40) words draws the `long` phrase of its class where the class has one. The preset's keys are the nine head classes, each holding the phrases of its class in the reflex table.
+
+**Chosen option:** The cue samples travel with the played samples through the rings, so the reference is computed where the played block is. `AudioPlayer` reports the mixed samples through `time_info.cue` in the same callback that writes the block.
+
+**Why:** A cue mixed into a block that also carries speech made the canceller treat the whole block as a cue, so the speech's echo reached the canceller with no reference. Every phrase carries the owner's form of address in its text, so the placeholder has no work left.
+
+**Not in Part A:** The bare-vocative rule ("Jarvis." alone while listening, woken by name) is not built: a muted "Jarvis, you there?" gets the wake chime and its presence phrase, and speech within the commit floor rewinds the opener. The phrases of the other table classes wait for the head that emits them (Part B).

@@ -1,4 +1,5 @@
 import random
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -407,3 +408,15 @@ def test_a_queued_silence_segment_keeps_its_lane_busy(monkeypatch):
     now[0] = 12.0
     pull(stream, BLOCK)
     assert audio_player.idle_since("answer") == 0.0
+
+
+def test_a_block_reports_the_cue_samples_it_mixed_and_zeros_elsewhere():
+    audio_player, stream = player()
+    audio_player.play_cue(tone(0.25, BLOCK + 2))
+    first, second = SimpleNamespace(cue=False), SimpleNamespace(cue=False)
+    out = np.zeros((BLOCK, 1), np.float32)
+    stream.callback(out, BLOCK, first, None)
+    assert np.all(first.cue == 0.25)
+    stream.callback(out, BLOCK, second, None)
+    assert np.array_equal(second.cue, [0.25, 0.25, 0.0, 0.0])
+    assert np.array_equal(out[:, 0], [0.25, 0.25, 0.0, 0.0])

@@ -1,34 +1,36 @@
-# The reflex's phrases, per class. `time` is morning (05:00-12:00), afternoon (12:00-18:00),
-# evening (18:00-05:00) or any; `{owner}` takes the owner's name.
+# The reflex's phrases, per head class. `time` is morning (05:00-12:00), afternoon (12:00-18:00),
+# evening (18:00-05:00) or any. `length: long` marks the variant an utterance of more words than
+# reflex.long_words draws; a class without a long phrase draws its short ones. The phrases address
+# the owner as "sir". The keys are the head's classes: presence is presence_check, task_ack is
+# task_action, thinking is deep_question and thanks_received is thanks.
 greeting:
-  - {text: "Good morning, {owner}.", language: en, time: morning}
-  - {text: "Good morning.", language: en, time: morning}
-  - {text: "Good afternoon, {owner}.", language: en, time: afternoon}
-  - {text: "Good afternoon.", language: en, time: afternoon}
-  - {text: "Good evening, {owner}.", language: en, time: evening}
-  - {text: "Good evening.", language: en, time: evening}
+  - {text: "Good morning, sir.", language: en, time: morning}
+  - {text: "Good afternoon, sir.", language: en, time: afternoon}
+  - {text: "Good evening, sir.", language: en, time: evening}
+  - {text: "Hello, sir.", language: en, time: any}
 presence:
-  - {text: "Here.", language: en, time: any}
-  - {text: "Yes, I'm here.", language: en, time: any}
-  - {text: "I'm listening.", language: en, time: any}
+  - {text: "Yes, sir.", language: en, time: any}
+  - {text: "Here, sir.", language: en, time: any}
+  - {text: "At your service, sir.", language: en, time: any}
 task_ack:
-  - {text: "On it.", language: en, time: any}
-  - {text: "Checking.", language: en, time: any}
-  - {text: "Let me look.", language: en, time: any}
+  - {text: "On it, sir.", language: en, time: any}
+  - {text: "Right away, sir.", language: en, time: any}
+  - {text: "Very good, sir.", language: en, time: any}
 understood:
-  - {text: "Understood.", language: en, time: any}
-  - {text: "Got it.", language: en, time: any}
-  - {text: "Noted.", language: en, time: any}
+  - {text: "Understood, sir.", language: en, time: any}
+  - {text: "Noted, sir.", language: en, time: any}
+  - {text: "I'll keep that in mind, sir.", language: en, time: any}
 thinking:
-  - {text: "Let me think.", language: en, time: any}
-  - {text: "Hmm, let me think.", language: en, time: any}
-  - {text: "Let me check.", language: en, time: any}
+  - {text: "Hmm, let me think, sir.", language: en, time: any}
+  - {text: "That's a lot to think through, sir. Give me a moment.", language: en, time: any, length: long}
 thanks_received:
-  - {text: "You're welcome.", language: en, time: any}
-  - {text: "Any time.", language: en, time: any}
-  - {text: "Gladly.", language: en, time: any}
+  - {text: "You're welcome, sir.", language: en, time: any}
+  - {text: "My pleasure, sir.", language: en, time: any}
+  - {text: "Any time, sir.", language: en, time: any}
 goodbye:
-  - {text: "Goodbye.", language: en, time: any}
+  - {text: "Goodbye, sir.", language: en, time: any}
+  - {text: "Until later, sir.", language: en, time: any}
 good_night:
-  - {text: "Good night, {owner}.", language: en, time: any}
+  - {text: "Good night, sir.", language: en, time: any}
+  - {text: "Sleep well, sir.", language: en, time: any}
 silence: []

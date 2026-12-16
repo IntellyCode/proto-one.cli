@@ -152,8 +152,10 @@ class MindBuilder:
             Reflex(
                 parts.embedder,
                 ReflexHead(WEIGHTS),
-                ReflexPhrases(reflex_path(config.paths.config_dir, config.personality.preset)),
-                parts.owner,
+                ReflexPhrases(
+                    reflex_path(config.paths.config_dir, config.personality.preset),
+                    config.reflex.long_words,
+                ),
                 lambda: parts.time_sense.local(time.time()),
                 config.reflex.threshold,
                 random.Random(),
