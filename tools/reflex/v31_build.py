@@ -1,4 +1,7 @@
-"""Builds v31 synth.jsonl, synth_cut.jsonl and real.jsonl from the v3 rows, the votes and the top-up."""
+"""Builds v31 synth.jsonl, synth_cut.jsonl and real.jsonl from the v3 rows, the votes and the top-up.
+
+Usage: python -m tools.reflex.v31_build [--data <data folder>]
+"""
 
 import json
 import random
@@ -6,11 +9,10 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
-from tools.reflex.common import FAMILY
-from tools.reflex.v31_vote import V3, V31, load, read_jsonl
+from tools.reflex.common import FAMILY, parse_args, v3_dir, v31_dir
+from tools.reflex.v31_vote import load, read_jsonl
 from tools.reflex.validate import slug, stt_variants
 
-FAMILY["silence_backchannel"] = "silence"
 REAL_KEEP = {
     "NZHE94", "VRV920", "WXHSTT", "6YZ11B", "JAT1X0", "BCJ0A2", "MQ62TN", "6VCRYN", "8RMPSJ",
     "28JEDG", "AYHPR4", "H1PP3F", "16DP3H", "QGGZ35", "A669G0", "4DPYGW", "JRKQZ3", "W91NAB",
@@ -53,9 +55,9 @@ def stt_sources(rows: list[dict]) -> dict[str, str]:
     return pairs
 
 
-def main() -> None:
-    votes = load(V31 / "votes.jsonl")
-    synth = read_jsonl(V3 / "synth.jsonl")
+def build(v3: Path, v31: Path) -> None:
+    votes = load(v31 / "votes.jsonl")
+    synth = read_jsonl(v3 / "synth.jsonl")
     sources = stt_sources(synth)
     by_id = {r["id"]: r for r in synth}
     stats = {"synth": Counter(), "real": Counter(), "stt": Counter()}
@@ -74,7 +76,7 @@ def main() -> None:
                 r["label_v3"], r["label"], r["family"] = r["label"], src["label"], src["family"]
                 stats["stt"][(r["label_v3"], r["label"])] += 1
 
-    real = read_jsonl(V3 / "real.jsonl")
+    real = read_jsonl(v3 / "real.jsonl")
     hand = Counter()
     for r in real:
         v = votes.get(f"r:{r['id']}")
@@ -94,9 +96,9 @@ def main() -> None:
         if "label_v3" in r:
             stats["real"][(r["label_v3"], r["label"])] += 1
 
-    top = read_jsonl(V31 / "topup_dedup.jsonl")
+    top = read_jsonl(v31 / "topup_dedup.jsonl")
     tvotes: dict[int, list[str]] = {}
-    for rec in read_jsonl(V31 / "topup_votes.jsonl"):
+    for rec in read_jsonl(v31 / "topup_votes.jsonl"):
         tvotes.setdefault(rec["n"], []).append(rec["label"])
     count = max(int(r["id"].split("-")[1]) for r in synth)
     outcome, new_rows = Counter(), []
@@ -128,9 +130,9 @@ def main() -> None:
         if kind == "relabel":
             row["label_gen"] = gen
         new_rows.append(row)
-    write(V31 / "synth.jsonl", synth + new_rows)
-    write(V31 / "real.jsonl", real)
-    shutil.copy(V3 / "synth_cut.jsonl", V31 / "synth_cut.jsonl")
+    write(v31 / "synth.jsonl", synth + new_rows)
+    write(v31 / "real.jsonl", real)
+    shutil.copy(v3 / "synth_cut.jsonl", v31 / "synth_cut.jsonl")
     summary = {
         "voted_synth": sum(1 for k in votes if k.startswith("s:")),
         "voted_real": sum(1 for k in votes if k.startswith("r:")),
@@ -145,8 +147,13 @@ def main() -> None:
         "final_synth_stt": dict(Counter(r["label"] for r in synth if "stt" in r)),
         "final_real": dict(Counter(r["label"] for r in real)),
     }
-    (V31 / "build_summary.json").write_text(json.dumps(summary, indent=1))
+    (v31 / "build_summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps({k: v for k, v in summary.items() if not k.endswith("pairs")}))
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(__doc__, argv)
+    build(v3_dir(args.data), v31_dir(args.data))
 
 
 if __name__ == "__main__":

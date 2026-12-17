@@ -3,23 +3,25 @@
 A clean row changes label when its first sharp vote differs, three votes were cast and all three
 agree on a label that forms one of the eight pairs with the generator label. STT rows take the
 label of their clean source row.
+
+Usage: python -m tools.reflex.v31_sharp_synth [--data <data folder>]
 """
 
 import json
 from collections import Counter
+from pathlib import Path
 
-from tools.reflex.common import FAMILY
+from tools.reflex.common import FAMILY, parse_args, v3_dir, v31_dir
 from tools.reflex.v31_build import stt_sources
 from tools.reflex.v31_sharp import PAIRS
-from tools.reflex.v31_vote import V31, load, read_jsonl
+from tools.reflex.v31_vote import load, read_jsonl
 
-FAMILY["silence_backchannel"] = "silence"
 PAIR_SET = {frozenset(p) for p in PAIRS}
 
 
-def main() -> None:
-    votes = load(V31 / "sharp_synth_votes.jsonl")
-    rows = read_jsonl(V31 / "synth.jsonl")
+def build(v3: Path, v31: Path) -> None:
+    votes = load(v31 / "sharp_synth_votes.jsonl")
+    rows = read_jsonl(v31 / "synth.jsonl")
     by_id = {r["id"]: r for r in rows}
     changed, outside, kinds = Counter(), Counter(), Counter()
     for r in rows:
@@ -38,15 +40,20 @@ def main() -> None:
     stt_changed = Counter()
     stt_rows = [r for r in rows if "stt" in r]
     if stt_rows:
-        src = stt_sources([r for r in read_jsonl(V31.parent / "v3" / "synth.jsonl")])
+        src = stt_sources([r for r in read_jsonl(v3 / "synth.jsonl")])
         for r in stt_rows:
             s = by_id[src[r["id"]]]
             if "label_v31" in s:
                 r["label_v31"], r["label"], r["family"] = r["label"], s["label"], s["family"]
                 stt_changed[(r["label_v31"], r["label"])] += 1
-    (V31 / "synth_sharp.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    (v31 / "synth_sharp.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     print(dict(kinds), "changed", sum(changed.values()), changed.most_common())
     print("stt", sum(stt_changed.values()), "outside pairs", sum(outside.values()), outside.most_common(8))
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(__doc__, argv)
+    build(v3_dir(args.data), v31_dir(args.data))
 
 
 if __name__ == "__main__":

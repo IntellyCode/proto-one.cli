@@ -8445,7 +8445,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-567 Reflex v3.1: MLP heads, backchannel silence, sharp labels, twins and long turns
 
-**Status:** accepted, 2026-12-17; round 16, reflex v3.1. Supersedes the heads and the class set of D-566; its input (sentence segments capped at 8, the previous line's last 60 words) and thresholds stand.
+**Status:** accepted, 2026-12-17; round 16, reflex v3.1. Supersedes the heads and the class set of D-566; its input (sentence segments capped at 8, the previous line's last 60 words) stands; `reflex.gate_threshold` moves from 0.761 to 0.928.
 
 **Decision:** Denis's words: "Usually okay/yeah can be ignored. Usually it is parakeet generating words when non where said! Like that is a clear example of a thing to stay silent and at this point we added context ot be able to distingsuih that". The orchestrator decided the following.
 - The preset holds 26 classes: `silence_backchannel` (family silence, no phrases) joins `silence_unfinished` and `silence_not_for_me`. Closing backchannels ("okay", "yeah", "mm") after a result, a finished answer, an explanation or an apology, and stray one-to-three-word fragments with nothing addressable take it; after an offer, proposal or read-back the label is `go_ahead`, after a question `statement`.

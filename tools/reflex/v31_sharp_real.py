@@ -1,14 +1,16 @@
 """Writes real_sharp.jsonl: every real row, with the sharp votes and the labels set by the boundary rules.
 
+Usage: python -m tools.reflex.v31_sharp_real [--data <data folder>]
+
 SET maps the last six characters of a row id to the label the boundary rules give it after the
 majority of three sharp votes was read by hand against them.
 """
 
 import json
 from collections import Counter
+from pathlib import Path
 
-from tools.reflex.common import FAMILY
-from tools.reflex.v31_vote import V31
+from tools.reflex.common import FAMILY, parse_args, v31_dir
 
 SET = {
     "T66QZ7": "task_action", "QVQNKH": "clarify", "FQC8EB": "clarify", "6RYAVM": "task_delegate",
@@ -22,12 +24,12 @@ SET = {
 }  # fmt: skip
 
 
-def main() -> None:
+def build(v31: Path) -> None:
     votes: dict[str, list[str]] = {}
-    for line in (V31 / "sharp_real_votes.jsonl").read_text().splitlines():
+    for line in (v31 / "sharp_real_votes.jsonl").read_text().splitlines():
         d = json.loads(line)
         votes.setdefault(d["key"], []).append(d["label"])
-    rows = [json.loads(line) for line in (V31 / "real.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (v31 / "real.jsonl").read_text().splitlines()]
     seen, changed = set(), Counter()
     for r in rows:
         v = votes.get("r:" + r["id"])
@@ -40,8 +42,12 @@ def main() -> None:
             r["label_v31"], r["label"], r["family"] = r["label"], new, FAMILY[new]
     if seen != set(SET):
         raise ValueError(f"unmatched ids {set(SET) - seen}")
-    (V31 / "real_sharp.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    (v31 / "real_sharp.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     print(sum(changed.values()), changed.most_common())
+
+
+def main(argv: list[str] | None = None) -> None:
+    build(v31_dir(parse_args(__doc__, argv).data))
 
 
 if __name__ == "__main__":

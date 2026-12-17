@@ -1,6 +1,7 @@
 # Reflex data pipeline
 
-Run each command under `uv run`. Every script takes `--data <data folder>` (default `data/`) and works in `<data>/reflex/v3/`.
+Run each command under `uv run`. Every script takes `--data <data folder>` (default `data/`).
+The v3 scripts work in `<data>/reflex/v3/`.
 
 1. `python -m tools.reflex.build_real --owner <first name>` builds `real.jsonl`, the owner's turns
    and drafts with the previous line, from `jarvis.db`, `logs/debug*.log` and the three v2 files
@@ -22,14 +23,15 @@ Run each command under `uv run`. Every script takes `--data <data folder>` (defa
    long speaking row of `synth.jsonl`.
 
 `rows.py` holds the row schema and the fill of `{A}` and `{U}` that the trainer applies before
-rendering. `common.py` holds the 25 classes, their definitions and the SDK query. Steps 1, 2 and 4
+rendering. `common.py` holds the 26 classes, their definitions and the SDK query. Steps 1, 2 and 4
 call the model.
 
 ## Reflex v3.1 steps
 
-They run after step 6 of the v3 pipeline as modules of `tools/reflex/`, and read and write `data/reflex/v3/` and `data/reflex/v31/` of the repository. They add the class
+They run after step 6 of the v3 pipeline as modules of `tools/reflex/` and take `--data` like the
+v3 scripts. They read `<data>/reflex/v3/` and work in `<data>/reflex/v31/`. They add the class
 `silence_backchannel` (family silence; 26 classes in all). Each prompt of `briefs/` they use is
-copied into `data/reflex/v31/` before the query runs.
+copied into the folder they write to before the query runs.
 
 1. `v31_vote` writes `votes.jsonl`: three blind Sonnet rounds (`briefs/teacher_system.md`) on
    the synthetic rows of the backchannel and short-answer traps and on the real rows of one to six
@@ -45,10 +47,17 @@ copied into `data/reflex/v31/` before the query runs.
    confused class pairs.
 5. `v31_sharp_synth` writes `synth_sharp.jsonl`, `v31_sharp_real` writes `real_sharp.jsonl`: the
    boundary relabel.
-6. `v31_twins gen`, `dedup`, `votes`, `build` write `synth_twins.jsonl` from
+6. The independent test set, in `<data>/reflex/v31_test/`, from `briefs/test/`
+   (`manifest.json`). `v31_test_generate` writes `test_raw.jsonl` through Haiku;
+   `v31_test_validate dedup`, `votes`, `decide` write `test_dedup.jsonl`, `test_votes.jsonl` and
+   `test_valid.jsonl`; `v31_test_novelty exact`, `embed`, `cut`, `judge` drop the rows that copy
+   `v31/synth.jsonl` and `v31/synth_cut.jsonl` and write `test_novel.jsonl`; `v31_test_stt` writes
+   `test.jsonl`, the novel rows beside their speech-to-text copies, with `stats.json` collecting
+   the counts of every step.
+7. `v31_twins gen`, `dedup`, `votes`, `build` write `synth_twins.jsonl` from
    `briefs/25_twins.md` (`manifest_twins.json`): contrastive pairs of near-identical words with
-   different classes.
-7. `v31_longs gen`, `dedup`, `votes`, `build` write `synth_long.jsonl` from
+   different classes; `dedup` drops rows that match `test.jsonl`.
+8. `v31_longs gen`, `dedup`, `votes`, `build` write `synth_long.jsonl` from
    `briefs/26_long_turns.md` (`manifest_long.json`): spoken turns of 41 to 300 words, at most
    1,500 rows.
 

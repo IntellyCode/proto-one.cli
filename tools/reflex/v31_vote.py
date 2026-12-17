@@ -1,15 +1,16 @@
-"""Votes three blind Sonnet rounds on the relabel selection and writes votes.jsonl."""
+"""Votes three blind Sonnet rounds on the relabel selection and writes votes.jsonl.
+
+Usage: python -m tools.reflex.v31_vote [--data <data folder>]
+"""
 
 import asyncio
 import json
 import random
 from pathlib import Path
 
-from tools.reflex.common import CLASSES, ROOT, ask, json_in, stage_prompt
+from tools.reflex.common import CLASSES, ask, json_in, parse_args, stage_prompt, v3_dir, v31_dir
 
-V3 = ROOT / "data" / "reflex" / "v3"
-V31 = ROOT / "data" / "reflex" / "v31"
-LABELS = set(CLASSES) | {"silence_backchannel"}
+LABELS = set(CLASSES)
 BATCH, MODEL = 40, "claude-sonnet-5-5"
 A = {"backchannel", "answer_not_approval", "thanks_wrapper"}
 B = {"statement", "go_ahead", "understood", "thanks", "stop_enough", "praise"}
@@ -23,15 +24,15 @@ def show(text: str | None) -> str | None:
     return None if text is None else text.replace("{A}", "Jarvis").replace("{U}", "sir")
 
 
-def selection() -> list[dict]:
+def selection(v3: Path) -> list[dict]:
     """Returns the rows to vote on; each carries `key` (a file prefix and the row id)."""
     rows = []
-    for r in read_jsonl(V3 / "synth.jsonl"):
+    for r in read_jsonl(v3 / "synth.jsonl"):
         if "stt" in r:
             continue
         if r["trap"] in A or (r["words"] <= 4 and r["label"] in B):
             rows.append({**r, "key": f"s:{r['id']}"})
-    for r in read_jsonl(V3 / "real.jsonl"):
+    for r in read_jsonl(v3 / "real.jsonl"):
         if 1 <= r["words"] <= 6:
             rows.append({**r, "key": f"r:{r['id']}"})
     return rows
@@ -65,10 +66,10 @@ async def vote_batch(batch, system, path, sem, lock) -> None:
             fh.write("".join(line + "\n" for line in lines))
 
 
-async def main() -> None:
-    rows = selection()
-    system = stage_prompt("teacher_system.md", V31)
-    path = V31 / "votes.jsonl"
+async def run(v3: Path, v31: Path) -> None:
+    rows = selection(v3)
+    system = stage_prompt("teacher_system.md", v31)
+    path = v31 / "votes.jsonl"
     sem, lock = asyncio.Semaphore(16), asyncio.Lock()
     for rnd in (1, 2, 3):
         for attempt in range(4):
@@ -84,5 +85,10 @@ async def main() -> None:
     print("done", flush=True)
 
 
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(__doc__, argv)
+    asyncio.run(run(v3_dir(args.data), v31_dir(args.data)))
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

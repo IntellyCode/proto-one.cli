@@ -1,28 +1,34 @@
 """Contrastive twins: generation through Haiku, dedup, sharp blind votes, final rows.
 
-Usage: twins.py gen | dedup | votes | build
-Writes twins_raw.jsonl, twins_dedup.jsonl, twins_votes.jsonl and synth_twins.jsonl in data/reflex/v31.
+Usage: python -m tools.reflex.v31_twins gen | dedup | votes | build [--data <data folder>]
+Writes twins_raw.jsonl, twins_dedup.jsonl, twins_votes.jsonl and synth_twins.jsonl in <data>/reflex/v31.
 """
 
 import asyncio
 import json
 import random
-import sys
 from collections import Counter
+from pathlib import Path
 
-from tools.reflex.common import BRIEFS, FAMILY, ask, json_in, stage_prompt
+from tools.reflex.common import (
+    BRIEFS,
+    FAMILY,
+    ask,
+    json_in,
+    parse_args,
+    stage_prompt,
+    v31_dir,
+    v31_test_dir,
+)
 from tools.reflex.v31_sharp import run
-from tools.reflex.v31_vote import V31, load, read_jsonl
+from tools.reflex.v31_vote import load, read_jsonl
 
-FAMILY["silence_backchannel"] = "silence"
 GEN_MODEL = "claude-haiku-5-5"
 FIELDS = ("prev", "user", "others", "scenario", "label", "trap")
 OWN = {
     "task_action", "task_lookup", "task_delegate", "statement", "clarify", "quick_question",
     "correction", "understood", "pushback",
 }  # fmt: skip
-RAW, DEDUP, VOTES, OUT = (V31 / n for n in ("twins_raw.jsonl", "twins_dedup.jsonl", "twins_votes.jsonl", "synth_twins.jsonl"))
-TEST = V31.parent / "v31_test" / "test.jsonl"
 
 
 def valid(item: object) -> bool:
@@ -32,7 +38,7 @@ def valid(item: object) -> bool:
     )  # fmt: skip
 
 
-async def gen_call(entry: dict, call: int, sem, lock) -> None:
+async def gen_call(entry: dict, call: int, system: Path, raw: Path, sem, lock) -> None:
     rng = random.Random(250000 + call)
     persona, conversation = rng.choice(entry["persona"]), rng.choice(entry["conversation"])
     style = rng.choice(entry["assistant_style"])
@@ -41,14 +47,14 @@ async def gen_call(entry: dict, call: int, sem, lock) -> None:
         .replace("<<PERSONA>>", persona).replace("<<CONVERSATION>>", conversation)
         .replace("<<STYLE>>", style)
     )  # fmt: skip
-    text = await ask(stage_prompt("gen_system.md", V31), prompt, GEN_MODEL, "low", sem)
+    text = await ask(system, prompt, GEN_MODEL, "low", sem)
     try:
         items = json_in(text) if text else None
     except Exception:  # noqa: BLE001
         items = None
     kept = [i for i in items if valid(i)] if isinstance(items, list) else []
     async with lock:
-        with RAW.open("a") as fh:
+        with raw.open("a") as fh:
             for item in kept:
                 row = {f: item[f] for f in FIELDS}
                 row.update(brief=entry["brief"], call=call, persona=persona,
@@ -57,14 +63,18 @@ async def gen_call(entry: dict, call: int, sem, lock) -> None:
         print(f"call {call}: {len(kept)} kept", flush=True)
 
 
-async def gen() -> None:
+async def gen(v31: Path) -> None:
     entry = json.loads((BRIEFS / "manifest_twins.json").read_text())[0]
-    done = {r["call"] for r in read_jsonl(RAW)} if RAW.exists() else set()
+    raw = v31 / "twins_raw.jsonl"
+    done = {r["call"] for r in read_jsonl(raw)} if raw.exists() else set()
+    system = stage_prompt("gen_system.md", v31)
     sem, lock = asyncio.Semaphore(16), asyncio.Lock()
-    await asyncio.gather(*(gen_call(entry, c, sem, lock) for c in range(entry["calls"]) if c not in done))
+    await asyncio.gather(
+        *(gen_call(entry, c, system, raw, sem, lock) for c in range(entry["calls"]) if c not in done)
+    )
 
 
-def dedup() -> None:
+def dedup(v31: Path, test: Path) -> None:
     """Keeps the rows that are new to the training and the test rows.
 
     Assistant names are masked first; a dropped row repeats a (prev, user) pair, a training row or
@@ -72,10 +82,10 @@ def dedup() -> None:
     """
     from tools.reflex.validate import mask_names, norm
 
-    train = {(norm(r["prev"]), norm(r["user"])) for r in read_jsonl(V31 / "synth.jsonl")}
-    test_users = {norm(r["user"]) for r in read_jsonl(TEST)}
+    train = {(norm(r["prev"]), norm(r["user"])) for r in read_jsonl(v31 / "synth.jsonl")}
+    test_users = {norm(r["user"]) for r in read_jsonl(test / "test.jsonl")}
     seen, kept, stats = set(), [], Counter()
-    for row in read_jsonl(RAW):
+    for row in read_jsonl(v31 / "twins_raw.jsonl"):
         stats["raw"] += 1
         for field in ("prev", "user"):
             row[field], _ = mask_names(row[field], row["others"])
@@ -88,20 +98,20 @@ def dedup() -> None:
             continue
         seen.add(key)
         kept.append(row)
-    DEDUP.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (v31 / "twins_dedup.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
     stats["kept"] = len(kept)
     print(dict(stats))
 
 
-def rows() -> list[dict]:
-    return [{**r, "key": f"t:{n}"} for n, r in enumerate(read_jsonl(DEDUP))]
+def rows(v31: Path) -> list[dict]:
+    return [{**r, "key": f"t:{n}"} for n, r in enumerate(read_jsonl(v31 / "twins_dedup.jsonl"))]
 
 
-def build() -> None:
+def build(v31: Path) -> None:
     from tools.reflex.validate import slug
 
-    votes, outcome, out = load(VOTES), Counter(), []
-    for n, r in enumerate(read_jsonl(DEDUP)):
+    votes, outcome, out = load(v31 / "twins_votes.jsonl"), Counter(), []
+    for n, r in enumerate(read_jsonl(v31 / "twins_dedup.jsonl")):
         v, gen_label = votes.get(f"t:{n}", []), r["label"]
         if not v:
             outcome["unvoted"] += 1
@@ -128,13 +138,23 @@ def build() -> None:
         if kind == "relabel":
             row["label_gen"] = gen_label
         out.append(row)
-    OUT.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out))
+    (v31 / "synth_twins.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out))
     print(dict(outcome), {"kept": len(out)}, dict(Counter(r["label"] for r in out)))
 
 
-if __name__ == "__main__":
-    step = sys.argv[1]
-    if step == "votes":
-        asyncio.run(run(rows(), VOTES, (1, 2, 3), True))
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(__doc__, argv, ["gen", "dedup", "votes", "build"])
+    v31 = v31_dir(args.data)
+    if args.step == "gen":
+        asyncio.run(gen(v31))
+    elif args.step == "dedup":
+        dedup(v31, v31_test_dir(args.data))
+    elif args.step == "votes":
+        system = stage_prompt("teacher_sharp.md", v31)
+        asyncio.run(run(rows(v31), v31 / "twins_votes.jsonl", system, (1, 2, 3), True))
     else:
-        {"gen": lambda: asyncio.run(gen()), "dedup": dedup, "build": build}[step]()
+        build(v31)
+
+
+if __name__ == "__main__":
+    main()
