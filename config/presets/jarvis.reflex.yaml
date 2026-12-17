@@ -117,6 +117,11 @@ classes:
       - {text: "I see, sir.", language: en, time: any}
       - {text: "Mm, I see.", language: en, time: any}
       - {text: "I see, sir. Let me think about that for a moment.", language: en, time: any, length: long}
+  sympathy:
+    family: now
+    phrases:
+      - {text: "I'm sorry to hear that, sir.", language: en, time: any}
+      - {text: "That sounds rough, sir.", language: en, time: any}
   clarify:
     family: now
     phrases:

@@ -28,6 +28,7 @@ CLASSES = [
     "status_question",
     "pushback",
     "statement",
+    "sympathy",
     "clarify",
     "good_night",
     "goodbye",
