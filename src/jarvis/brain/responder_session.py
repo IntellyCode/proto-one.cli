@@ -9,7 +9,6 @@ from typing import Any
 from loguru import logger
 
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.room import Room
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.speak_call import SpeakCall
 from jarvis.brain.speak_tools import SPEAK
@@ -51,10 +50,9 @@ class ResponderSession:
     Each query's `UserPromptSubmit` hook returns the context set by the latest `stream()` call.
     `stream()` yields the words of the room as complete sentences: the `text` of each `speak`
     call, decoded as the call is written, one sentence at a time, each tagged with the call's
-    speech id, and the stored text of a `repeat`. A call opens its line in the `ledger`, `queued`
-    when the `room` is quiet at the call's first token and `held` otherwise, and yields sentences
-    while the line is `queued`; the call's last sentence ends in a paragraph break. Each line's
-    text is logged with its id at DEBUG when its call completes. Text outside
+    speech id. A call opens its `queued` line in the `ledger` at its first token and yields
+    sentences while the line is `queued`; the call's last sentence ends in a paragraph break.
+    Each line's text is logged with its id at DEBUG when its call completes. Text outside
     `speak` yields a sentence only when it holds `<|nothing|>`. A `speak` call reaches none of
     `on_tool`, `on_call`, `on_outcome` and `on_tool_done`. The first text logs its time since
     the query started, and each tool outcome its time since the tool call started. `cleared`
@@ -73,8 +71,12 @@ class ResponderSession:
     query and drains it to its result; the cut query's stream yields no further sentence and
     ends early. `interrupt_after_step(wait_s)` first waits up to `wait_s` seconds for the open
     tool calls to answer, so an executing call finishes with its result in the transcript, then
-    interrupts. `keep_turn()` keeps the latest query's message in the session's point. `result`
-    holds the `RunResult` of the latest completed query.
+    interrupts. `result` holds the `RunResult` of the latest completed query.
+
+    `kept_point(played)` returns the rewind point of a stopped query: the latest completed step
+    whose answered `speak` calls all played in full (`played` holds the speech ids that did), and
+    the query's prompt echo when no step qualifies; `kept_calls(point)` returns the tool calls
+    answered up to that point.
 
     `point` is the end of the latest completed step of the session's transcript, a session id and
     a message uuid, and
@@ -91,7 +93,6 @@ class ResponderSession:
         gateway: ClaudeGateway,
         tools: JarvisTools,
         ledger: SpeechLedger,
-        room: Room,
         config: ResponderConfig,
         read_roots: list[Path],
         deny: list[str],
@@ -115,7 +116,6 @@ class ResponderSession:
         self._gateway = gateway
         self._tools = tools
         self._ledger = ledger
-        self._room = room
         self._config = config
         self._read_roots = read_roots
         self._deny = deny
@@ -197,7 +197,6 @@ class ResponderSession:
             self._gateway,
             self._tools,
             self._ledger,
-            self._room,
             self._config,
             self._read_roots,
             self._deny,
@@ -267,7 +266,7 @@ class ResponderSession:
                 "Speech text: session={} line={} text={!r}", self.session_id, line.id, opener
             )
             injected = injected_call(injected_id, opener, line.id)
-            opening = list(self._speak_units(line, SpeakCall(line).repeat(opener)))
+            opening = list(self._speak_units(line, SpeakCall(line).units(opener)))
         try:
             async for message in self._session.ask(text, injected):
                 for unit in opening:
@@ -391,7 +390,7 @@ class ResponderSession:
 
     def _speak_started(self, message: ToolStarted):
         """Opens the ledger line of the `speak` call that starts."""
-        line = self._ledger.open(message.tool_use_id, self._room.quiet())
+        line = self._ledger.open(message.tool_use_id)
         self._speaking[message.tool_use_id] = SpeakCall(line)
         logger.debug(
             "Speech opened: session={} line={} status={}", self.session_id, line.id, line.status
@@ -409,17 +408,12 @@ class ResponderSession:
         return [self._unit(sentence, line.id) for sentence in sentences]
 
     def _speak_done(self, call: ToolCall) -> list[AnswerUnit]:
-        """Completes the line of `call` and returns the rest of its sentences.
-
-        A `repeat` returns the stored text.
-        """
+        """Completes the line of `call` and returns the rest of its sentences."""
         speaking = self._speaking[call.id]
         line = self._ledger.complete(call.id, call.input)
         logger.debug(
             "Speech text: session={} line={} text={!r}", self.session_id, line.id, line.text
         )
-        if call.input.get("repeat") is not None:
-            return self._speak_units(line, speaking.repeat(line.text or ""))
         return self._speak_units(line, speaking.finish(call.input))
 
     def _unit(self, text: str, speech_id: str | None = None) -> AnswerUnit:
@@ -445,9 +439,23 @@ class ResponderSession:
             await asyncio.wait_for(self._calls_done.wait(), wait_s)
         await self.interrupt()
 
-    def keep_turn(self):
-        """Keeps the latest query's message in the session's point."""
+    def kept_point(self, played: set[str]) -> tuple[str, str] | None:
+        """Returns the point a stopped query rewinds to, or None when the session holds no step."""
         self._session.keep_prompt()
+        steps = self._session.steps
+        if not steps:
+            return None
+        speech = self._ledger.speak_ids()
+        kept = steps[0]
+        for step in steps:
+            if all(speech[call] in played for call in step.tool_use_ids if call in speech):
+                kept = step
+        return kept.point
+
+    def kept_calls(self, point: tuple[str, str]) -> set[str]:
+        """Returns the tool calls answered up to the step that ends at `point`."""
+        step = next(step for step in self._session.steps if step.point == point)
+        return set(step.tool_use_ids)
 
     async def close(self):
         """Disconnects the session."""

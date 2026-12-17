@@ -18,7 +18,6 @@ from jarvis.contracts import (
     Event,
     FinalTranscript,
     PartialTranscript,
-    SpeechAbandoned,
     SpeechSegment,
     SpeechStarted,
     SpeechStopped,
@@ -502,14 +501,6 @@ async def test_half_duplex_mute_holds_after_user_unmute(setup, gate):
     speech.set_muted(False)
     await feed(tone(0.9), tone(0.9))
     assert len(edges(await events.drain())) == 1
-
-
-async def test_abandoning_an_utterance_publishes_speech_abandoned(setup):
-    speech, events = setup
-    await Feeder()(tone(0.9), tone(0.9))
-    await events.drain()
-    speech.abandon()
-    assert [type(e) for e in await events.drain()] == [SpeechAbandoned]
 
 
 async def test_echo_listening_activation_abandons_the_open_utterance(setup):

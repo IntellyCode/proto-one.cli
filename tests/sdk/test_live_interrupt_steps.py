@@ -19,6 +19,10 @@ PROMPT = (
     "When the person asks for the slow task, call the slow tool once with the text 'one', wait "
     "for its result, call it once with the text 'two', then reply done."
 )
+SAY_PROMPT = (
+    "When the person asks for the slow task, call the slow tool once with the text 'one', wait "
+    "for its result, call the say tool once with the text 'Finished.', then reply done."
+)
 ASK = "Run the slow task."
 MARKER = "[Request interrupted by user for tool use]"
 
@@ -37,6 +41,7 @@ class Scratch:
         self.cwd = tmp_path / "cwd"
         self.cwd.mkdir()
         self.sessions: list = []
+        self.prompt = PROMPT
 
     async def open(self, rewind: tuple[str, str] | None = None, session_id: str | None = None):
         """Opens a session, a fork of `rewind` when given."""
@@ -53,8 +58,13 @@ class Scratch:
                 raise
             return {"content": [{"type": "text", "text": f"slow done {args['text']}"}]}
 
+        @tool("say", "Says a line aloud.", {"text": str})
+        async def say(args: dict) -> dict:
+            self.runs.append(f"say {args['text']}")
+            return {"content": [{"type": "text", "text": "queued as S1"}]}
+
         prompt = self.tmp_path / "prompt.md"
-        prompt.write_text(PROMPT)
+        prompt.write_text(self.prompt)
         gateway = ClaudeGateway(
             config.claude, config.budget, FakeRunSink(), EventBus(asyncio.get_running_loop())
         )
@@ -65,8 +75,8 @@ class Scratch:
             model="haiku",
             system_prompt=prompt,
             cwd=self.cwd,
-            mcp=create_sdk_mcp_server("jarvis", tools=[slow]),
-            mcp_tools=["slow"],
+            mcp=create_sdk_mcp_server("jarvis", tools=[slow, say]),
+            mcp_tools=["slow", "say"],
             gate=self.gate,
             thinking="disabled",
             max_budget_usd=0.5,
@@ -215,3 +225,31 @@ async def test_the_prompt_echo_carries_the_transcripts_prompt_uuid_and_keep_prom
     [prompt] = [e for e in entries if e["type"] == "user" and kinds(e) == ["text"]][:1]
     assert prompt["message"]["content"] == ASK
     assert point == (scratch.session_id, prompt["uuid"])
+
+
+@pytest.mark.sdk
+async def test_a_fork_before_an_answered_call_removes_it_and_keeps_the_earlier_result(tmp_path):
+    scratch = Scratch(tmp_path, {"one": 0.0})
+    scratch.prompt = SAY_PROMPT
+    session = await scratch.open()
+    try:
+        await drain(session)
+        steps = list(session.steps)
+        await session.close()
+        assert scratch.runs == ["one", "say Finished."]
+        entries = scratch.entries()
+        slow_result = results(entries)[0]
+        before_say = next(step for step in steps if len(step.tool_use_ids) == 1)
+        assert before_say.point == (scratch.session_id, slow_result["uuid"])
+        fork = await scratch.open(rewind=before_say.point, session_id=str(uuid.uuid4()))
+        fork_id = scratch.sessions[-1]
+        try:
+            asked = await drain(fork, "In one sentence: what did the slow tool return? No tools.")
+        finally:
+            await fork.close()
+        kept = json.dumps(scratch.entries(fork_id))
+    finally:
+        scratch.clean()
+    assert "slow done one" in kept
+    assert "mcp__jarvis__say" not in kept and "queued as S1" not in kept
+    assert "done one" in "".join(m.text for m in asked if isinstance(m, TextDelta))

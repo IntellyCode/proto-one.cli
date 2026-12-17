@@ -673,6 +673,75 @@ async def test_keep_prompt_leaves_the_point_a_step_set_after_the_echo():
     assert sdk_session.point == ("s-1", "u-2")
 
 
+async def test_steps_list_each_completed_step_with_the_calls_answered_up_to_it():
+    client = StubClient(
+        False,
+        [
+            step("u-1", *calls("t-1")),
+            answer("u-2", "t-1"),
+            step("u-3", *calls("t-2", "t-3")),
+            answer("u-4", "t-2"),
+            answer("u-5", "t-3"),
+            replace(TEXT, session_id="s-1", uuid="u-6"),
+            RESULT,
+        ],
+    )
+    sdk_session = session(client)
+    [m async for m in sdk_session.ask("go")]
+    assert [(entry.point, entry.tool_use_ids) for entry in sdk_session.steps] == [
+        (("s-1", "u-2"), ("t-1",)),
+        (("s-1", "u-5"), ("t-1", "t-2", "t-3")),
+        (("s-1", "u-6"), ("t-1", "t-2", "t-3")),
+    ]
+    assert sdk_session.point == ("s-1", "u-6")
+
+
+async def test_ask_resets_the_steps():
+    client = StubClient(False, [step("u-1", *calls("t-1")), answer("u-2", "t-1"), RESULT])
+    sdk_session = session(client)
+    [m async for m in sdk_session.ask("go")]
+    client.queue.put_nowait(step("u-3", TextBlock(text="x")))
+    client.queue.put_nowait(RESULT)
+    [m async for m in sdk_session.ask("again")]
+    assert [entry.point for entry in sdk_session.steps] == [("s-1", "u-3")]
+
+
+async def test_keep_prompt_puts_the_prompt_echo_first_in_the_steps():
+    echo = UserMessage(content="hi", uuid="u-echo")
+    main = replace(TEXT, session_id="s-1", uuid="u-2")
+    sdk_session = session(StubClient(False, [echo, main, RESULT]))
+    [m async for m in sdk_session.ask("hi")]
+    sdk_session.keep_prompt()
+    sdk_session.keep_prompt()
+    assert [entry.point for entry in sdk_session.steps] == [("s-1", "u-echo"), ("s-1", "u-2")]
+    assert sdk_session.point == ("s-1", "u-2")
+
+
+async def test_the_steps_of_a_query_with_injected_calls_start_with_their_ids():
+    class ResultingClient(EchoingClient):
+        async def query(self, prompt):
+            await super().query(prompt)
+            if not isinstance(prompt, str):
+                self.queue.put_nowait(answer("u-inj", "t-inj"))
+                self.queue.put_nowait(replace(TEXT, session_id="s-1", uuid="u-2"))
+
+    injected = [
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "t-inj", "name": "speak", "input": {}}],
+            },
+        },
+        INJECTED[1],
+    ]
+    sdk_session = session(ResultingClient())
+    [m async for m in sdk_session.ask("Good morning.", injected)]
+    assert [(entry.point, entry.tool_use_ids) for entry in sdk_session.steps] == [
+        (("s-1", "u-2"), ("t-inj",))
+    ]
+
+
 async def test_tasks_hold_each_task_from_its_start_to_its_terminal_status():
     def started(task_id: str) -> TaskStartedMessage:
         return TaskStartedMessage(

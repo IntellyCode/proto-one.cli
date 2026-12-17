@@ -17,16 +17,14 @@ from jarvis.brain.exchange import Exchange
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.piece import Piece, batch_heard
-from jarvis.brain.reply import YIELDED, Reply, join_heard, words
+from jarvis.brain.reply import Reply, join_heard, words
 from jarvis.brain.responder_session import JARVIS_PREFIX, ResponderSession
-from jarvis.brain.room import Room
 from jarvis.brain.said_line import SaidLine
 from jarvis.brain.session_fork import SessionFork
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.speak_tools import SPEAK
 from jarvis.brain.speech_ledger import SpeechLedger
 from jarvis.brain.speech_line import SpeechLine
-from jarvis.brain.speech_notice import SpeechNotice
 from jarvis.brain.turn_context import TurnContext
 from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
@@ -125,17 +123,21 @@ class Responder:
     of its reply (`Reply.cleared`): the commit lets it run, and a later piece or a cut of the
     reply denies it. The first such call marks the reply ready with outcome `tool`. `mind()`
     releases the listening reply of the committed turn's utterance. The released reply's queued
-    sentences stream, then the rest as they arrive. `yield_floor()` returns a released reply to
-    `listening` and supersedes its waiting sentences. The next message
-    System 1 reads opens with a `[Listening]` line after units with speech were superseded, a
-    piece interrupted a generation, or a released reply was cut.
+    sentences stream, then the rest as they arrive. The next message System 1 reads opens with a
+    `[Listening]` line after units with speech were superseded or a piece interrupted a
+    generation that stayed in the session.
 
-    Each `speak` call of a reply has a line in the `ledger`. A superseded listening reply
-    leaves its queued lines `held`; a rewound draft drops its lines. `yield_floor()` and
-    `interrupt()` read the playback cut: the line it fell in is `cut`, the lines before it
-    `played` and the later ones `held`. `lines_played()` marks the lines a finished utterance
-    played in full. The next message that carries the owner's words opens with `[Listening]`
-    when due and then the `SpeechNotice` of every cut and held line not yet reported.
+    System 1's session holds exactly what happened in the world: the owner's words, the actions
+    that completed and the speech he heard. Each `speak` call of a reply has a line in the
+    `ledger`; `lines_played()` marks the lines a finished utterance played in full. A draft
+    that is superseded or stopped drops its lines. `stop(cut)` is the one stop of a committed
+    reply, called at a barge-in: it marks the lines the playback `cut` shows as played, lets
+    the executing tool call finish (up to `turns.step_wait_s`), interrupts the reply and
+    rewinds the session to `ResponderSession.kept_point`, the end of the last step whose actions
+    completed and whose speech played in full. The session continues on a fork resumed at that
+    point; the speech lines after it leave the ledger, and the reply's `[Said aloud]` line holds
+    the words the room heard. A stop whose fork fails to open leaves the session as it is and
+    opens the next message with `[Listening]`.
 
     System 1's session persists its transcript, and a `SpeechStarted` read straight from the bus
     rewinds an unheard reply. While a listening draft has played no audio, running or finished,
@@ -153,13 +155,6 @@ class Responder:
     words since the anchor: a `speak` call the session holds ahead of System 1's turn, whose line
     plays first when the turn commits and leaves with the draft when the draft rewinds. Once an
     opener's audio plays, the reflex stays off until that reply ends or is interrupted.
-
-    A piece that arrives over a committed reply, a released reply that yielded the floor or a
-    reply that started live, interrupts it at the end of its executing tool call, after at most
-    `turns.step_wait_s`, and cuts it at once while no call executes. A committed reply keeps its
-    message and every completed step in the session and never rewinds; the new reply's anchor is
-    the end of the last completed step (`ResponderSession.point`), and a typed piece's reply
-    starts committed.
 
     `inject()` sends signal lines that carry no speech: a finished Claude Code session, an
     agent's report or question, a status line or an intention. `streamed(injection)` reads
@@ -224,8 +219,6 @@ class Responder:
         owner: OwnerName,
         voice: ClauseSpeakerPort,
         ledger: SpeechLedger,
-        notice: SpeechNotice,
-        room: Room,
         turns: TurnsConfig,
         plugins: list[Path],
         speakers: "SpeakerRuns | None" = None,
@@ -261,14 +254,13 @@ class Responder:
         self._sender: asyncio.Task[None] | None = None
         self._due = False
         self._ledger = ledger
-        self._notice = notice
-        self._room = room
         self._anchored: tuple[tuple[str, str] | None, list[str]] = (None, [])
         self._carry: list[str] = []
         self._conversation_id: str | None = None
         self._activity = (False, False, 0)
         self._agents = 0
         self._running: Reply | None = None
+        self._latest: Reply | None = None
         self._last_said: SaidLine | None = None
         self._trouble = False
         self._line_index = 0
@@ -316,11 +308,6 @@ class Responder:
         """Returns whether System 1 writes a reply the person has heard or will hear."""
         running = self._running
         return running is not None and running.generating and running.state == "live"
-
-    @property
-    def tool_running(self) -> bool:
-        """Returns whether a tool call of the running query is in flight."""
-        return self._tool_running()
 
     @property
     def connection_trouble(self) -> bool:
@@ -511,41 +498,9 @@ class Responder:
         generation.opened = found is not None
         return None if found is None else found.text
 
-    def _tool_running(self) -> bool:
-        """Returns whether a tool call of the running query is in flight."""
-        session = self._handover.session
-        return session is not None and session.tool_running
-
     def _start_sender(self):
         if self._sender is None or self._sender.done():
             self._sender = asyncio.create_task(self._send())
-
-    async def yield_floor(self, played: str = "", cut: PlaybackCut | None = None):
-        """Returns a released listening reply to `listening`; any other reply is interrupted.
-
-        The released reply's waiting sentences are superseded and its generation runs on.
-        `played` holds the words the room heard of the reply, which its `[Said aloud]` line
-        keeps, and `cut` where playback stopped: the speech lines are marked by it.
-        """
-        generation = self._generation
-        if generation is None or not generation.listened:
-            await self.interrupt(played, cut)
-            return
-        if generation.state == "listening":
-            return
-        logger.debug("Reply yields the floor: gen={}", generation.gen)
-        self._due = True
-        self._played(generation, played)
-        self._stopped(cut)
-        if generation.closed:
-            self._generation = None
-            return
-        generation.supersede()
-        if generation.consuming:
-            generation.queue.put_nowait(YIELDED)
-        generation.state = "listening"
-        generation.settled = False
-        generation.released.clear()
 
     async def mind(
         self, turn: TurnRecord, speech_end_ts: float | None = None
@@ -572,15 +527,11 @@ class Responder:
         self._fork.discard("the reply plays")
         generation.state = "live"
         generation.decide(True)
-        session = self._handover.session
-        if session is not None:
-            session.keep_turn()
         self._publish_tool_events(generation)
         generation.settled = False
         self._draining = generation
         self._origin = (turn.conversation_id, turn.turn_id)
         generation.exchange.bind(turn.conversation_id, turn.utterance_id)
-        generation.consuming = True
         ended = False
         try:
             while True:
@@ -589,19 +540,16 @@ class Responder:
                     generation.queue.put_nowait(END)
                     ended = True
                     break
-                if item is YIELDED:
-                    break
                 if isinstance(item, BaseException):
                     raise item
                 generation.released.append(item.text)
                 yield item
         finally:
             self._draining = None
-            generation.consuming = False
-            generation.forget_yield()
             if ended:
                 self._opener_played = False
-                self._say_released(generation)
+                if not generation.cut:
+                    self._say_released(generation)
             if ended or generation.state == "live":
                 generation.settled = True
                 self._settle(generation)
@@ -653,7 +601,6 @@ class Responder:
                     EMPTY,
                     injection.source_ref,
                     reply,
-                    heard=False,
                 )
                 async for unit in stream:
                     if NOTHING in unit.text:
@@ -670,27 +617,78 @@ class Responder:
                 if not spoken:
                     yield AnswerUnit(text=self.connection_line())
 
-    async def interrupt(self, played: str | None = None, cut: PlaybackCut | None = None):
-        """Interrupts the running reply of System 1 and drains it.
+    async def stop(self, cut: PlaybackCut | None = None):
+        """Stops the running reply at a barge-in and rewinds the session to what happened.
 
-        `played`, when given, holds the words the room heard of a released listening reply, and
-        `cut` where playback stopped; the speech lines are marked by it.
+        `cut` is where playback stopped, None when nothing played. A draft is cut at once and
+        its lines leave the ledger; the next piece rewinds it to its anchor. A committed reply
+        marks the lines `cut` shows as played, waits for its executing tool call (up to
+        `turns.step_wait_s`), is interrupted, and the session continues on a fork resumed at
+        `ResponderSession.kept_point`: the speech lines after that point leave the ledger and the
+        reply's `[Said aloud]` line holds the words the room heard. Without a running reply
+        or unplayed speech nothing happens.
         """
-        self._stopped(cut)
-        self._opener_played = False
-        running = self._running
-        if running is not None:
-            running.cut = True
-            if running.listened:
-                self._due = True
         generation = self._generation
-        if played is not None and generation is not None and generation.state == "live":
-            if generation.listened:
-                self._due = True
-                self._played(generation, played)
+        if generation is not None and generation.state == "listening":
+            await self._stop_draft(generation)
+            return
+        reply = self._latest
         session = self._handover.session
-        if session is not None:
-            await session.interrupt()
+        if reply is None or session is None:
+            return
+        self._played_by(cut)
+        if not reply.generating and not any(
+            line.status == "queued" for line in self._lines(reply)
+        ):
+            return
+        logger.debug("Reply stops: gen={} generating={}", reply.gen, reply.generating)
+        self._opener_played = False
+        self._played(reply, "" if cut is None else cut.spoken_prefix)
+        reply.cut = True
+        if reply.generating:
+            await session.interrupt_after_step(self._step_wait_s)
+        if reply.task is not None:
+            await asyncio.gather(reply.task, return_exceptions=True)
+        await self._rewind(reply, session)
+
+    async def _stop_draft(self, generation: Reply):
+        """Cuts the draft at once and drops its lines; its next piece rewinds it."""
+        await self._cut(generation)
+        self._ledger.drop([line.id for line in self._lines(generation) if line.status == "queued"])
+        generation.supersede()
+
+    def _played_by(self, cut: PlaybackCut | None):
+        """Marks as played the lines the playback `cut` shows played in full."""
+        if cut is None:
+            return
+        self._ledger.played(cut.played_ids)
+        ids = [line.id for line in self._ledger.between(0)]
+        if cut.speech_id in ids:
+            self._ledger.played(ids[: ids.index(cut.speech_id)])
+
+    async def _rewind(self, reply: Reply, session: ResponderSession):
+        """Continues the conversation on a fork of `session` at the stopped reply's kept point."""
+        played = {line.id for line in self._ledger.between(0) if line.status == "played"}
+        point = session.kept_point(played)
+        lines = self._lines(reply)
+        if point is None:
+            gone = lines
+        else:
+            kept = session.kept_calls(point)
+            gone = [line for line in lines if line.tool_use_id not in kept]
+        fork = None
+        if point is not None:
+            self._fork.discard("the reply stops")
+            self._fork.open(reply, partial(session.fork, point))
+            fork = await self._fork.ready(reply)
+        if fork is not None and await self._switch(fork, [line.id for line in gone], []):
+            logger.debug("Reply stopped: gen={} point={}", reply.gen, point)
+        else:
+            logger.warning("Reply stop found no fork to rewind to: gen={}", reply.gen)
+            self._ledger.drop([line.id for line in gone if line.status == "queued"])
+            self._due = True
+        if self._generation is reply:
+            self._generation = None
 
     def streamed(self, injection: Injection) -> bool:
         """Returns whether the query of `inject(injection)` reached System 1's session."""
@@ -743,6 +741,7 @@ class Responder:
         rewinds = self._can_rewind(generation)
         cut = (
             generation is not None
+            and generation.state == "listening"
             and generation.task is not None
             and not generation.task.done()
         )
@@ -759,7 +758,7 @@ class Responder:
             assert generation is not None
             fork = await self._fork.ready(generation)
         if fork is not None and generation is not None:
-            fork = fork if await self._switch(fork, generation) else None
+            fork = await self._switch_draft(fork, generation)
         if cut and fork is None and generation.streaming:
             self._due = True
         route = "session_fork" if fork is not None and generation is not None else "new_query"
@@ -805,8 +804,21 @@ class Responder:
         self._fork.discard("the reply is past rewinding")
         return False
 
-    async def _switch(self, fork: ResponderSession, generation: Reply) -> bool:
-        """Makes `fork` the live session and retires the old one; returns whether it did."""
+    async def _switch_draft(
+        self, fork: ResponderSession, generation: Reply
+    ) -> ResponderSession | None:
+        """Switches to `fork`, which lacks the draft `generation`; returns `fork` or None."""
+        gone = [line.id for line in self._lines(generation)]
+        if not await self._switch(fork, gone, generation.said_ids):
+            return None
+        return fork
+
+    async def _switch(self, fork: ResponderSession, gone: list[str], unsaid: list[str]) -> bool:
+        """Makes `fork` the live session and retires the old one; returns whether it did.
+
+        The lines `gone` leave the ledger and the turns `unsaid` return to the lines the next
+        message carries.
+        """
         async with self._lock:
             old, job_id = self._handover.session, self._handover.job_id
             if old is None or job_id is None:
@@ -814,10 +826,10 @@ class Responder:
                 return False
             self._handover.attach(fork, job_id)
             self._anchored = (None, [])
-            self._ledger.drop([line.id for line in self._lines(generation)])
+            self._ledger.drop(gone)
             self._due = False
             if self._prompt is not None:
-                self._prompt.said.difference_update(generation.said_ids)
+                self._prompt.said.difference_update(unsaid)
         self._kept.append(old)
         self._fork.retire(old, keep_transcript=True)
         return True
@@ -977,11 +989,7 @@ class Responder:
         generation.riders = []
 
     async def _cut(self, generation: Reply):
-        """Interrupts the generation's query and waits for its run.
-
-        A committed reply interrupts at the end of its executing tool call, after at most
-        `turns.step_wait_s`; every other reply interrupts at once.
-        """
+        """Interrupts the generation's query at once and waits for its run."""
         generation.cut = True
         generation.decide(False)
         logger.debug("Reply cut: gen={} streaming={}", generation.gen, generation.streaming)
@@ -989,10 +997,7 @@ class Responder:
         if task is not None and not task.done():
             if generation.streaming:
                 session = self._handover.session
-                if session is not None and generation.committed and not self._closing:
-                    await session.interrupt_after_step(self._step_wait_s)
-                    self._opener_played = False
-                elif session is not None:
+                if session is not None:
                     await session.interrupt()
             else:
                 generation.abandoned = True
@@ -1001,17 +1006,13 @@ class Responder:
             await asyncio.gather(task, return_exceptions=True)
 
     def _supersede(self, generation: Reply, framed: bool = True):
-        """Drops the sentences waiting in `generation`, holds its queued lines and settles it.
+        """Drops the sentences waiting in `generation` and its queued lines, and settles it.
 
-        With `framed`, dropped speech makes the next message open with the `[Listening]` line. The
-        reflex opener line of the reply, when it never played, leaves the session with no notice.
+        With `framed`, dropped speech makes the next message open with the `[Listening]` line.
         """
         logger.debug("Listening reply superseded: gen={} framed={}", generation.gen, framed)
         generation.decide(False)
-        lines = self._lines(generation)
-        if generation.opened and not self._opener_played and lines and lines[0].status == "queued":
-            self._ledger.drop([lines.pop(0).id])
-        self._ledger.held([line.id for line in lines])
+        self._ledger.drop([line.id for line in self._lines(generation) if line.status == "queued"])
         if generation.supersede() and framed:
             self._due = True
         generation.settled = True
@@ -1070,40 +1071,11 @@ class Responder:
         """Returns the ledger lines the query of `generation` opened."""
         return self._ledger.between(generation.speech_from, generation.speech_to)
 
-    def _stopped(self, cut: PlaybackCut | None):
-        """Marks the lines a playback stop left, by where `cut` fell.
-
-        The lines before the cut line played, the cut line is cut after its played words, and
-        every later line is held; without a cut every line not yet played is held. A cut between
-        two clauses names the lines that played in full and holds the rest.
-        """
-        ids = [line.id for line in self._ledger.between(0)]
-        target = None if cut is None else cut.speech_id
-        if cut is not None:
-            self._ledger.played(cut.played_ids)
-        if cut is not None and target in ids:
-            at = ids.index(target)
-            self._ledger.played(ids[:at])
-            self._ledger.cut(target, cut.speech_prefix)
-            self._ledger.held(ids[at + 1 :])
-        else:
-            self._ledger.held(ids)
-
-    def _framed(self, text: str, heard: bool) -> str:
-        """Returns `text` with the `[Listening]` line due and the catch-up lines before it.
-
-        A message that carries the owner's words, `heard`, also holds the notice of every cut
-        and held line not yet reported, after `[Listening]`.
-        """
-        lines = []
+    def _framed(self, text: str) -> str:
+        """Returns `text` with the `[Listening]` line due and the catch-up lines before it."""
         if self._due:
-            lines.append(LISTENING)
+            text = "\n".join([LISTENING, text])
             self._due = False
-        if heard:
-            notice = self._notice.render(self._ledger.deviations())
-            if notice:
-                lines.append(notice)
-        text = "\n".join([*lines, text])
         if self._catch_up:
             text = "Before this message, the conversation went on:\n{}\n\n{}".format(
                 "\n".join(self._catch_up), text
@@ -1186,24 +1158,20 @@ class Responder:
         ref: str,
         reply: Reply,
         record: bool = True,
-        heard: bool = True,
         opener: str | None = None,
     ) -> AsyncIterator[AnswerUnit]:
         """Streams the query `text` of `reply`.
 
         With `record` true the run adds its `[Said aloud]` line to the reply's exchange and ends
-        the exchange; a run with `record` false leaves those to its consumer. With `heard` true
-        the query carries the owner's words and the notices of the speech lines. An `opener`
+        the exchange; a run with `record` false leaves those to its consumer. An `opener`
         goes to the session as the first line of the reply.
         """
         exchange = reply.exchange
-        self._running = reply
+        self._running = self._latest = reply
         reply.generating = True
         self._signal()
         try:
-            async for unit in self._query(
-                session, text, context, ref, reply, record, heard, opener
-            ):
+            async for unit in self._query(session, text, context, ref, reply, record, opener):
                 yield unit
         finally:
             reply.generating = False
@@ -1221,10 +1189,9 @@ class Responder:
         ref: str,
         reply: Reply,
         record: bool,
-        heard: bool,
         opener: str | None = None,
     ) -> AsyncIterator[AnswerUnit]:
-        text = self._framed(text, heard)
+        text = self._framed(text)
         reply.sent, reply.anchor = text, session.point
         reply.since_anchor = self._since(reply.anchor, text)
         reply.speech_from = self._ledger.mark()
@@ -1271,7 +1238,7 @@ class Responder:
 
     def _said(self, chunks: list[str], reply: Reply):
         said = "".join(chunk for chunk in chunks if NOTHING not in chunk)
-        if said and said.strip():
+        if said and said.strip() and not reply.cut:
             exchange = reply.exchange
             line = RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said.rstrip())])
             at = None
@@ -1453,7 +1420,6 @@ class Responder:
             self._gateway,
             self._tools,
             self._ledger,
-            self._room,
             self._config,
             self._read_roots,
             self._deny,

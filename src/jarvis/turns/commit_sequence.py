@@ -187,15 +187,6 @@ class CommitSequence:
             self._pause.answered()
             self._runner.finish(me)
 
-    async def tool_text(self, text: str, now: float):
-        """Records `text`, typed at `now` while a tool of the running reply runs.
-
-        The text is handed to the running reply as a piece, which joins the reply at the tool's end.
-        """
-        user_turn = await self._recorder.text_user(text, now, new_id("U"))
-        heard = self._runs.owner_heard(text, now, typed=True)
-        self._responder.listen(heard, user_turn.utterance_id, now)
-
     async def text(self, text: str, now: float):
         """Replies to `text`, typed at `now`."""
         self._typed.on = True

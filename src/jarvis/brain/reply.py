@@ -14,7 +14,6 @@ if TYPE_CHECKING:
 
 ReplyState = Literal["listening", "live"]
 ReplyOutcome = Literal["words", "tool", "nothing", "ended"]
-YIELDED = object()
 
 
 def words(heard: Heard) -> str:
@@ -40,9 +39,8 @@ class Reply:
 
     A `listening` reply answers the pieces of one utterance: its events wait in `queue`, and its
     said lines join the conversation's lines when a release plays them. `mind()` moves it to
-    `live` and streams its units; `yield_floor()` returns it to `listening`. Every other reply is
-    `live` from the start. `generating` is true while a query of the reply streams, and `cut`
-    marks a query an interrupt cut.
+    `live` and streams its units. Every other reply is `live` from the start. `generating` is
+    true while a query of the reply streams, and `cut` marks a query an interrupt cut.
 
     `ready` is set once the reply knows what it does with the latest piece it carries, and
     `outcome` names it: `words` when its first answer sentence carries speech, `nothing` when
@@ -55,8 +53,8 @@ class Reply:
     `queue` holds the events, then the end marker.
     `released` holds the texts of the units a release yielded. `riders` are the items the
     reply's first query takes, `streaming` marks a query sent to the session, `reached`
-    marks its first stream event, `task` is the reply's run, and `consuming` marks a release in
-    progress. `started_ts` is the monotonic time the reply started. `abandoned` marks a reply
+    marks its first stream event, and `task` is the reply's run. `started_ts` is the monotonic
+    time the reply started. `abandoned` marks a reply
     dropped before its query reached the session, `finished` its run's end, `settled` that its
     units were released or superseded, `closed` that its exchange ended, `carried_riders` that
     its opening query carried riders, and `listened` that it began as a listening reply. `played`
@@ -99,7 +97,6 @@ class Reply:
         self.released: list[str] = []
         self.streaming = False
         self.reached = False
-        self.consuming = False
         self.task: asyncio.Task[None] | None = None
         self.generating = False
         self.cut = False
@@ -168,13 +165,3 @@ class Reply:
     def drop_units(self):
         """Removes every answer sentence waiting in `queue` and keeps its other items."""
         drop_answer_units(self.queue)
-
-    def forget_yield(self):
-        """Removes the yield markers waiting in `queue` and keeps its other items."""
-        kept = []
-        while not self.queue.empty():
-            item = self.queue.get_nowait()
-            if item is not YIELDED:
-                kept.append(item)
-        for item in kept:
-            self.queue.put_nowait(item)

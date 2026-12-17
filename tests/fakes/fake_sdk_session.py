@@ -6,6 +6,7 @@ from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
+from jarvis.sdk.sdk_step import SdkStep
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
@@ -106,7 +107,10 @@ class FakeSdkSession:
     `Fail` script entry ends the feed and raises its error from `receive()`. Each `RunResult` an
     `ask()` yields sets `point` to its session id and the query's number, a `CallTool` with a
     `uuid` sets it to that uuid, and `keep_prompt()` sets it to the query's prompt echo while no
-    step has completed in the query; `tasks` holds the ids of the tasks a test sets running. A
+    step has completed in the query. `steps` lists a `SdkStep` for each time every issued call
+    has answered (at a `CallTool` uuid, or `auto-<n>`) and for each `RunResult`, with the calls
+    answered up to it; the calls of an ask's `injected` lines come first, and `keep_prompt()`
+    puts the prompt echo first. `tasks` holds the ids of the tasks a test sets running. A
     `SlowTool` entry waits for its `release` event between its call and its outcome.
     """
 
@@ -125,8 +129,12 @@ class FakeSdkSession:
         self.closed = False
         self._interrupted = asyncio.Event()
         self.point: tuple[str, str] | None = None
+        self.steps: list[SdkStep] = []
         self.kept = 0
         self._echo: tuple[str, str] | None = None
+        self._prompt: tuple[str, str] | None = None
+        self._done: list[str] = []
+        self._issued: set[str] = set()
         self.tasks: set[str] = set()
 
     async def ask(
@@ -136,7 +144,15 @@ class FakeSdkSession:
         self.prompts.append(prompt)
         self.injected.append(injected)
         self._interrupted.clear()
-        self._echo = ("fake", f"echo-{len(self.prompts)}")
+        self._echo = self._prompt = ("fake", f"echo-{len(self.prompts)}")
+        self.steps = []
+        self._issued = set()
+        self._done = [
+            block["id"]
+            for line in injected or []
+            for block in line["message"]["content"]
+            if block["type"] == "tool_use"
+        ]
         for message in self._asks.popleft():
             if isinstance(message, Fail):
                 raise message.error
@@ -146,6 +162,7 @@ class FakeSdkSession:
                 continue
             if isinstance(message, CallTool):
                 yield ToolStarted(name=message.name)
+                self._issued.add(message.id)
                 yield ToolCall(name=message.name, input=message.input, id=message.id)
                 if isinstance(message, SlowTool):
                     while not message.release.is_set() and not self._interrupted.is_set():
@@ -159,6 +176,7 @@ class FakeSdkSession:
                         return
                 if message.uuid is not None:
                     self.point, self._echo = ("fake", message.uuid), None
+                self._answered(message.id, message.uuid)
                 yield ToolOutcome(tool_use_id=message.id, text=message.result, is_error=False)
                 continue
             if isinstance(message, Hold):
@@ -171,9 +189,14 @@ class FakeSdkSession:
             await asyncio.sleep(0)
             if self._interrupted.is_set():
                 return
+            if isinstance(message, ToolCall) and message.id:
+                self._issued.add(message.id)
+            if isinstance(message, ToolOutcome):
+                self._answered(message.tool_use_id, None)
             if isinstance(message, RunResult):
                 self.point = (message.session_id, f"query-{len(self.prompts)}")
                 self._echo = None
+                self.steps.append(SdkStep(point=self.point, tool_use_ids=tuple(self._done)))
             yield message
 
     async def text(self, prompt: str) -> tuple[str, RunResult]:
@@ -206,10 +229,24 @@ class FakeSdkSession:
             yield message
 
     def keep_prompt(self) -> None:
-        """Sets `point` to the query's prompt echo while no step completed after it."""
+        """Puts the prompt echo first in `steps`; with no step completed it is the point."""
         self.kept += 1
-        if self._echo is not None:
-            self.point, self._echo = self._echo, None
+        if self._prompt is None:
+            return
+        entry = SdkStep(point=self._prompt)
+        if not self.steps or self.steps[0] != entry:
+            self.steps.insert(0, entry)
+        if len(self.steps) == 1:
+            self.point = entry.point
+        self._echo = None
+
+    def _answered(self, call_id: str, uuid: str | None) -> None:
+        """Records the answer of `call_id`; the last open call answered completes a step."""
+        self._done.append(call_id)
+        self._issued.discard(call_id)
+        if not self._issued:
+            auto = f"auto-{len(self.steps)}"
+            self.steps.append(SdkStep(point=("fake", uuid or auto), tool_use_ids=tuple(self._done)))
 
     async def abort(self) -> None:
         """Interrupts the query in flight and leaves its aborted result to the reader."""

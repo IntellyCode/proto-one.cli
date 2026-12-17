@@ -36,6 +36,7 @@ from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.run_sink import RunSink
 from jarvis.sdk.sdk_message import SdkMessage
+from jarvis.sdk.sdk_step import SdkStep
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
@@ -105,9 +106,11 @@ class SdkSession:
     the last transcript entry a fork of the session can resume up to: a main-thread assistant
     message that holds no tool call and some block beyond thinking, or the tool-result message
     that answers the last open call the session saw issued. Messages read after `interrupt()` or
-    `abort()` leave it. `keep_prompt()` sets it to the query's prompt echo while no step has
-    completed since the echo arrived. `tasks` holds the ids of the tasks the CLI process runs,
-    from each task's start to its terminal status.
+    `abort()` leave it. `steps` lists the `SdkStep` of every step completed since the latest
+    `ask()`, in order, each with the tool calls answered up to it (the calls an `ask()` injected
+    come first); `point` is the last one. `keep_prompt()` puts the query's prompt echo first in
+    `steps`, and makes it `point` while no step has completed. `tasks` holds the ids of the tasks
+    the CLI process runs, from each task's start to its terminal status.
     """
 
     def __init__(
@@ -140,10 +143,13 @@ class SdkSession:
         self._issued: set[str] = set()
         self._session_id: str | None = None
         self._echo: str | None = None
+        self._prompt_uuid: str | None = None
+        self._done: list[str] = []
         self._started_ts = 0.0
         self._total_usd = 0.0
         self._run_usd: float | None = None
         self.point: tuple[str, str] | None = None
+        self.steps: list[SdkStep] = []
         self.tasks: set[str] = set()
 
     async def ask(
@@ -175,6 +181,9 @@ class SdkSession:
             self._injected_ids = _tool_use_ids(injected or [])
             self._issued.clear()
             self._echo = None
+            self._prompt_uuid = None
+            self._done = sorted(self._injected_ids)
+            self.steps = []
             failed = False
             logger.debug(
                 "Query sent: role={} job={} prompt_chars={}", self._role, self._job_id, len(prompt)
@@ -431,10 +440,15 @@ class SdkSession:
         return message
 
     def keep_prompt(self):
-        """Sets `point` to the latest prompt echo when no step has completed since it arrived."""
-        if self._echo is not None and self._session_id is not None:
-            self.point = (self._session_id, self._echo)
-            self._echo = None
+        """Puts the latest prompt echo first in `steps`; with no step completed it is the point."""
+        if self._prompt_uuid is None or self._session_id is None:
+            return
+        entry = SdkStep(point=(self._session_id, self._prompt_uuid))
+        if not self.steps or self.steps[0] != entry:
+            self.steps.insert(0, entry)
+        if len(self.steps) == 1:
+            self.point = entry.point
+        self._echo = None
 
     def _observe(self, message: Message | None):
         """Keeps `point` and `tasks` up to date with `message`."""
@@ -466,17 +480,23 @@ class SdkSession:
         if calls:
             self._issued |= calls
         elif any(not isinstance(block, ThinkingBlock) for block in message.content):
-            self.point, self._echo = (session_id, uuid), None
+            self._complete((session_id, uuid))
+
+    def _complete(self, point: tuple[str, str]):
+        """Records the step that ends at `point`."""
+        self.point, self._echo = point, None
+        self.steps.append(SdkStep(point=point, tool_use_ids=tuple(self._done)))
 
     def _observe_user(self, message: UserMessage, uuid: str):
         blocks = message.content if isinstance(message.content, list) else []
         answered = {block.tool_use_id for block in blocks if isinstance(block, ToolResultBlock)}
         if not answered:
-            self._echo = uuid
+            self._echo = self._prompt_uuid = uuid
         elif not answered <= self._injected_ids:
             self._issued -= answered
+            self._done.extend(sorted(answered - self._injected_ids))
             if not self._issued and self._session_id is not None:
-                self.point, self._echo = (self._session_id, uuid), None
+                self._complete((self._session_id, uuid))
 
     def _echoes_injected(self, message: AssistantMessage) -> bool:
         """Returns whether `message` carries a tool call of the lines `ask()` injected."""

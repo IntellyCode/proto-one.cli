@@ -25,8 +25,8 @@ def test_a_call_that_closed_its_text_has_nothing_left_at_its_end():
     assert speak.finish({"text": "Only one."}) == []
 
 
-def test_a_repeat_returns_the_stored_text_ending_in_a_paragraph_break():
-    assert call().repeat("Say it. Again. ") == ["Say it. ", "Again.\n\n"]
+def test_units_return_a_whole_text_ending_in_a_paragraph_break():
+    assert call().units("Say it. Again. ") == ["Say it. ", "Again.\n\n"]
 
 
 def test_a_paragraph_inside_the_text_keeps_its_own_break_and_the_call_ends_in_one():

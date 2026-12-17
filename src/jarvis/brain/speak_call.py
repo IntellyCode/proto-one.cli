@@ -13,8 +13,8 @@ class SpeakCall:
     `feed()` takes the next fragment of the call's input and returns the sentences it completes;
     the fragment that ends the `text` string also returns the last sentence, which ends in a
     paragraph break. `finish()` takes the complete input at the call's end and returns whatever
-    sentences remain, the last one ending in a paragraph break. `repeat()` returns the sentences
-    of a stored text, the last one ending in a paragraph break.
+    sentences remain, the last one ending in a paragraph break. `units()` returns the sentences
+    of a text given whole, the last one ending in a paragraph break.
     """
 
     def __init__(self, line: SpeechLine) -> None:
@@ -40,7 +40,7 @@ class SpeakCall:
         rest, _ = self._stream.finish(args)
         return [*self._sentences.feed(rest), *self._end()]
 
-    def repeat(self, text: str) -> list[str]:
+    def units(self, text: str) -> list[str]:
         """Returns the sentences of `text`, the last one ending in a paragraph break."""
         return [*self._sentences.feed(text.rstrip()), *self._end()]
 

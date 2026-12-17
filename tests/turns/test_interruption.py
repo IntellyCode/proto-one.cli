@@ -34,19 +34,14 @@ class Utterance:
 
 
 class Runner:
-    """Reply runner counting cuts and yields of the floor."""
+    """Reply runner counting stops."""
 
     def __init__(self):
-        self.cuts = 0
-        self.yields = 0
+        self.stops = 0
 
-    async def yield_floor(self):
+    async def stop(self):
         """Counts the call."""
-        self.yields += 1
-
-    async def cut(self, barge_in: bool = False):
-        """Counts the call."""
-        self.cuts += 1
+        self.stops += 1
 
 
 def interruption(state: str, open_window: bool):
@@ -61,27 +56,25 @@ async def test_speech_inside_the_window_resumes_from_any_state():
     for state in ["idle", "answer_speaking", "user_paused"]:
         cut_in, machine, _, utterance, runner = interruption(state, True)
         assert await cut_in.resume(NOW - 0.2, NOW)
-        assert (machine.state, utterance.begins, runner.yields, runner.cuts) == (
+        assert (machine.state, utterance.begins, runner.stops) == (
             "user_speaking",
             [NOW - 0.2],
             1,
-            0,
         )
 
 
 async def test_voice_barge_in_ends_the_window_and_starts_an_utterance():
     cut_in, machine, pause, utterance, runner = interruption("answer_speaking", False)
     await cut_in.barge_in("voice", NOW)
-    assert (machine.state, pause.resumes, utterance.begins, runner.yields, runner.cuts) == (
+    assert (machine.state, pause.resumes, utterance.begins, runner.stops) == (
         "user_speaking",
         [NOW],
         [NOW],
         1,
-        0,
     )
 
 
 async def test_key_barge_in_returns_to_idle():
     cut_in, machine, pause, utterance, runner = interruption("interjecting", False)
     await cut_in.barge_in("key", NOW)
-    assert (machine.state, pause.resumes, utterance.begins, runner.cuts) == ("idle", [], [], 1)
+    assert (machine.state, pause.resumes, utterance.begins, runner.stops) == ("idle", [], [], 1)

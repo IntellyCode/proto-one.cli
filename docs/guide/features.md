@@ -17,16 +17,16 @@ he hears is the owner's, yours, and a typed line is yours too. Every turn is kep
 
 Jarvis speaks through one tool, `speak`, one paragraph per call: each sentence plays as he writes
 it, and his transcript entry grows with the words as they sound. Text he writes outside `speak`
-stays his own. When you start talking while he writes a paragraph, he holds it and listens; when
-you stop him mid-paragraph, he learns which paragraph stopped after which words and which ones he
-held, in the message that carries your next words, and says a held paragraph again when it still
-fits.
+stays his own. When you start talking while he writes or speaks, he stops at once and his
+session keeps exactly what happened: your words, the actions that finished and the speech you
+heard. Paragraphs he had not yet said and calls that had not started are gone from it, and the
+message that carries your next words tells him which words you heard of the reply you stopped.
 
 While he speaks, any voice above the room's sound stops him, from the first moment of a reply:
 he removes his own voice from what the microphone hears, and your music and calls keep their
 volume.
 
-Jarvis waits for you as long as you keep speaking. Each pause sends him everything you have said since his last committed turn, as one message, and what he started to write for the earlier pause is taken back. His tools wait: a tool he calls before your turn commits runs once it commits and never runs when you go on. When a line he held or one that stopped is reported back to him, the notice carries the line's first words, so he can say it again.
+Jarvis waits for you as long as you keep speaking. Each pause sends him everything you have said since his last committed turn, as one message, and what he started to write for the earlier pause is taken back. His tools wait: a tool he calls before your turn commits runs once it commits and never runs when you go on. Once his reply has started, your next words stop it the moment they arrive: a tool call that is running finishes and keeps its result, and a call that has not started never runs.
 
 Your turn commits after `turns.commit_silence_s` (one second) of silence; his reply starts to play
 then, and speech inside that second takes it back. With `reflex.enabled`, a small model on your

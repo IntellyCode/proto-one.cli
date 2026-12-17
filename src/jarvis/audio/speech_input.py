@@ -26,7 +26,6 @@ from jarvis.config.audio_config import AudioConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.events.partial_transcript import PartialTranscript
-from jarvis.contracts.events.speech_abandoned import SpeechAbandoned
 from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
@@ -293,8 +292,7 @@ class SpeechInput:
     def abandon(self):
         """Drops the current utterance and any wake segment in progress.
 
-        A running dictation keeps its stream. `SpeechAbandoned` marks the end of the utterance's
-        voice activity.
+        A running dictation keeps its stream.
         """
         self._hand_over(self._capture("abandon"), None)
         self._reset_record()
@@ -311,7 +309,6 @@ class SpeechInput:
         self._held_partial = None
         self._barging = False
         self._bursts = []
-        self._bus.publish(SpeechAbandoned(ts=time.time()))
 
     def _on_block(self, block: np.ndarray, ts: float):
         self._loop.call_soon_threadsafe(self._process, block, ts)

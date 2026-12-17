@@ -201,7 +201,7 @@ async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
     rig.runner.start(rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now()))
-    await rig.runner.cut()
+    await rig.runner.stop()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
     assert user.speaker == "user"
@@ -213,7 +213,7 @@ async def test_a_resume_cut_before_the_answer_writes_only_the_user_turn():
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
     rig.runner.start(rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now()))
-    await rig.runner.cut()
+    await rig.runner.stop()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
     assert user.speaker == "user"

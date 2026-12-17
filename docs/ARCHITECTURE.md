@@ -254,10 +254,10 @@ On a confirmed barge-in `TurnController.barge_in()` runs through `Interruption.b
 
 1. The pause recorder marks the committed pause taken back, and a voice barge-in opens the new
    utterance.
-2. `ReplyRunner.cut()` drops the current reply: `SpeechOutput.stop()` clears both lanes, sets the
+2. `ReplyRunner.stop()` drops the current reply: `SpeechOutput.stop()` clears both lanes, sets the
    TTS stop event, and returns a `PlaybackCut` (measured stop-to-silence 16 ms, generator end
-   54 ms); `Responder.interrupt()` interrupts System 1's query and drains its stream (measured
-   9.5 ms on Haiku).
+   54 ms); `Responder.stop(cut)` lets the executing tool call answer, interrupts System 1's query,
+   drains its stream (measured 9.5 ms on Haiku) and rewinds the session to what happened (D-570).
 3. The controller enters `user_speaking` for a voice barge-in and `idle` for a key barge-in.
 4. The cut reply's `CommitSequence` writes the assistant `TurnRecord` with the clipped spoken text,
    `was_interrupted=True` and `interrupted_at_fraction`. The next turn's context carries a
@@ -439,7 +439,7 @@ class FaceSourcePort(Protocol):
 
 class ResponderPort(Protocol):
     def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float) -> Future[Reply]: ...  # sends or queues one piece
-    async def yield_floor(self) -> None: ...                    # a released reply returns to listening
+    async def stop(self, cut: PlaybackCut | None = None) -> None: ...  # a barge-in stops the reply and rewinds the session
     def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
     def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
     async def steer(self, injection: Injection) -> bool: ...    # interrupts and answers as the next query
@@ -864,9 +864,8 @@ transcript holds no words drops the utterance there. Commit -> `answer_speaking`
 end of the reply. Speech in a speaking state while nothing plays takes the floor at its first
 partial with a word; the backchannel guard drops wordless sounds (2.5). After a commit on a
 speech sentence, a `SpeechStarted` before the answer's first audio is a resume: the controller
-stops the reply, yields the floor, marks the pause `committed_then_resumed` and enters
-`user_speaking`. Any speaking state -> `user_speaking` (voice, the floor yielded) or `idle`
-(key, the reply cut) on barge-in; the key interrupts System 1's generation in every state. `idle` -> `interjecting` on an accepted proposal -> `idle`. Every change
+stops the reply (`Responder.stop`, D-570), marks the pause `committed_then_resumed` and enters
+`user_speaking`. Any speaking state -> `user_speaking` (voice) or `idle` (key) on barge-in, the reply stopped in both; the key stops System 1's reply in every state. `idle` -> `interjecting` on an accepted proposal -> `idle`. Every change
 publishes `TurnStateChanged`.
 
 #### 3.7.2 Pause records
@@ -1137,7 +1136,8 @@ class ResponderSession:                # responder_session.py; one SdkSession, a
     def stream(self, text: str, context: TurnContext) -> AsyncIterator[AnswerUnit]: ...
     async def interrupt(self) -> None: ...
     async def interrupt_after_step(self, wait_s: float) -> None: ...   # open tool calls answer first, then interrupt
-    def keep_turn(self) -> None: ...                                   # the query's message joins the point
+    def kept_point(self, played: set[str]) -> tuple[str, str] | None: ...  # the rewind point of a stopped query
+    def kept_calls(self, point: tuple[str, str]) -> set[str]: ...      # the tool calls answered up to a point
     async def close(self) -> None: ...
     result: RunResult | None                                          # carries context_tokens
 
@@ -1152,11 +1152,10 @@ class Responder:                       # responder.py; implements ResponderPort
     async def start(self) -> SystemPhase: ...         # opens the session for the first conversation
     async def close(self) -> None: ...
     def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float) -> Future: ...
-    async def yield_floor(self) -> None: ...
+    async def stop(self, cut: PlaybackCut | None = None) -> None: ...
     def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
     def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
     async def steer(self, injection: Injection) -> bool: ...
-    async def interrupt(self) -> None: ...
     def record_action(self, name: str, args: dict[str, Any], result: str) -> None: ...
     @property
     def generating(self) -> bool: ...
@@ -1290,7 +1289,7 @@ query of the running `Reply` streams and the reply is `live`.
 
 Each generation is one `Reply` (`brain/reply.py`): a turn's reply and an injection's reply start
 `live`; a reply to the pieces of an utterance starts `listening` and moves to `live` when `mind`
-releases it and back to `listening` at `yield_floor`. The reply holds its exchange, its event
+releases it. The reply holds its exchange, its event
 queue, the units a release yielded, the steers that cut it and its `generating` and `cut` marks;
 its `deferred` property keeps the said lines of a listening reply out of the conversation's
 lines. `Responder` holds three pointers to replies: `_generation` (the listening reply),
@@ -1363,7 +1362,7 @@ piece that supersedes the reply while the fork is open switches the conversation
 the old session, and sends the reply's own query text followed by the piece's speech, with no
 `[Listening]` line for that reply. A fork still opening at the piece is discarded and the piece takes
 the `[Listening]` path; the reply's release and a query of another kind discard the fork.
-A released reply keeps the `[Said aloud]` record: its line holds the words that played. The next message names each cut and held `speak` line by a `<task-notification>` block (D-558).
+A stopped reply keeps the `[Said aloud]` record: its line holds the words that played (D-570).
 
 A tool call of a listening reply runs the moment System 1 makes it, while the owner keeps
 speaking or after (D-491). The first call marks the reply ready with outcome `tool`, which
@@ -1374,12 +1373,16 @@ to hold off until the owner says to go ahead.
 `mind(turn, speech_end_ts)` releases the listening reply whose utterance is the turn's: its queued
 sentences stream, then the rest as they arrive, so the first complete sentence plays as the turn's
 first sound; at the release's end the `[Said aloud]` line holds the released sentences.
-`yield_floor()` (a resume, a voice barge-in) returns a released reply to `listening` and
-supersedes its waiting sentences; the key interrupts the generation. A piece over a committed
-reply (after `yield_floor()`, or typed text over a running tool) interrupts it at the end of its
-executing tool call, after at most `turns.step_wait_s` (60 s; the interrupt then cancels the call),
-and the committed reply never rewinds: its message and every completed step stay in the session,
-and the new reply's anchor is `SdkSession.point`, the end of the last completed step (D-569). Every other turn assembles
+`stop(cut)` (a voice barge-in, a resume, the key, addressed typed text) is the one stop of a
+committed reply, called the moment the owner's words arrive. It marks the lines `cut` shows as
+played, waits for the executing tool call, up to `turns.step_wait_s` (60 s; the interrupt then
+cancels the call), interrupts the reply, and switches the conversation to a fork of the session
+resumed at `ResponderSession.kept_point(played)`: the latest of `SdkSession.steps` (each completed
+step with the tool calls answered up to it, the prompt echo first) whose `speak` calls all played
+in full, the prompt echo when none qualifies. The speech lines after that point leave the ledger,
+the reply's `[Said aloud]` line holds the words the room heard, and the anchor of the next draft
+chain is the point (D-570). A fork that fails to open leaves the session as it is and opens the
+next message with `[Listening]`. Every other turn assembles
 its context through `ContextAssembler.for_turn`. `MindActivity` reports each change of "a
 generation runs" or "a tool call runs".
 
@@ -1558,8 +1561,9 @@ class SdkSession:                      # sdk_session.py; wraps one ClaudeSDKClie
     def ask(self, prompt: str) -> AsyncIterator[SdkMessage]: ...      # ends with RunResult; meters it
     async def text(self, prompt: str) -> tuple[str, RunResult]: ...   # full assistant text of one query
     async def interrupt(self) -> None: ...                             # interrupt() then drain
-    def keep_prompt(self) -> None: ...                                 # point := the latest prompt echo while no step followed it
+    def keep_prompt(self) -> None: ...                                 # the latest prompt echo joins `steps` first
     point: tuple[str, str] | None                                      # end of the latest completed step
+    steps: list[SdkStep]                                               # each completed step of the latest query with the calls answered up to it
     async def close(self) -> None: ...
 
 class FolderPolicyHook:                # folder_policy_hook.py; PreToolUse on the file tools

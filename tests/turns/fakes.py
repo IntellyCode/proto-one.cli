@@ -380,9 +380,9 @@ class FakeReply:
 class FakeResponder:
     """Responder that streams `reply` after `delay_s` virtual seconds.
 
-    `interrupt` ends the stream; `more` units follow `reply`. Each started piece is ready at once
+    `stop` ends the stream; `more` units follow `reply`. Each started piece is ready at once
     with `start_outcome`, or waits for the test when it is None.
-    `listen` records each piece; `yield_floor` counts.
+    `listen` records each piece; `stop` counts and records the cut.
     """
 
     def __init__(self, clock: VirtualClock, reply: str):
@@ -393,9 +393,6 @@ class FakeResponder:
         self.speech_ends: list[float | None] = []
         self.anticipated: list[Heard] = []
         self.anticipated_audio: list[float] = []
-        self.yields = 0
-        self.tool_running = False
-        self.played: list[str] = []
         self.cuts: list[PlaybackCut | None] = []
         self.lines: list[str] = []
         self.started: list[FakeReply] = []
@@ -406,7 +403,7 @@ class FakeResponder:
         self.inject_reply = reply
         self.speech_id: str | None = None
         self.more: list[str] = []
-        self.interrupts = 0
+        self.stops = 0
         self.generating = False
         self.voice = EchoVoice()
         self._interrupted = asyncio.Event()
@@ -433,12 +430,6 @@ class FakeResponder:
         future: asyncio.Future[FakeReply] = asyncio.get_running_loop().create_future()
         future.set_result(reply)
         return future
-
-    async def yield_floor(self, played: str = "", cut: PlaybackCut | None = None):
-        """Counts the call and records the words that played and the cut."""
-        self.yields += 1
-        self.played.append(played)
-        self.cuts.append(cut)
 
     def lines_played(self, speech_ids: list[str]):
         """Records the speech ids of the lines that played in full."""
@@ -478,12 +469,10 @@ class FakeResponder:
             source_ref=source_ref,
         )
 
-    async def interrupt(self, played: str | None = None, cut: PlaybackCut | None = None):
-        """Ends the running stream."""
-        self.interrupts += 1
-        if played is not None:
-            self.played.append(played)
-            self.cuts.append(cut)
+    async def stop(self, cut: PlaybackCut | None = None):
+        """Counts the stop, records the cut and ends the running stream."""
+        self.stops += 1
+        self.cuts.append(cut)
         self._interrupted.set()
 
     async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:

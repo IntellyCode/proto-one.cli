@@ -74,23 +74,24 @@ class TurnController:
     delivery of its catch-up line alone, unless the owner's turn starts a reply first.
     A finished Claude Code session, a session bridge fault, an agent's report and an agent's
     question become proposals; the agent proposals wait a day for the floor.
-    A speech start after a commit and before the answer's first audio yields the floor and
+    A speech start after a commit and before the answer's first audio stops the reply and
     continues the owner's turn. A later speech start while nothing plays in a speaking state, as
     while the mind thinks, takes the floor at its first partial transcript with a word, or at the
     guard's settle when it heard words, and a wordless sound is dropped. Speech that stops and
     settles while the reply plays is flushed and held, with its speaker runs, and playback that
     begins with words heard holds them the same way. Once the reply has ended, the guard's speech
     is the start of an utterance. A typed line in a speaking state that `gate` judges addressed
-    to Jarvis (the address classifier) cuts the reply and is answered; every other typed line is
+    to Jarvis (the address classifier) stops the reply and is answered; every other typed line is
     held. While the owner pauses, every typed line waits for the spoken turn's reply and is then
-    held. A key stop interrupts System 1's generation in every state, cuts the reply in the
-    speaking states and drops the utterance in the paused states. The next
+    held. A key stop stops System 1's reply in every state and drops the utterance in the
+    paused states. Every stop of a committed reply rewinds System 1's session to what happened
+    (`Responder.stop`). The next
     reply takes everything held; an idle tick with
     speech held replies to it, and writes it with no reply while `muted` holds. A key stop
     writes the held speech with no reply. Each held speech, cut reply and held item publishes a
     `QueueNoted` for the screen. Time comes from
     `now` and waits from `sleep`. With `echo_cancel` set, a `VoiceBargeIn` while the reply plays
-    cuts it and opens the owner's utterance from the voice's onset.
+    stops it and opens the owner's utterance from the voice's onset.
     """
 
     def __init__(
@@ -362,7 +363,7 @@ class TurnController:
     async def _hold_interjection(self, onset_ts: float, now: float):
         """Holds the interjection the owner spoke over before its first audio."""
         current, self._current = self._current, None
-        await self._runner.cut()
+        await self._runner.stop()
         logger.debug("Interjection held: the owner started speaking")
         if current is not None:
             injection, proposal = current
@@ -456,12 +457,12 @@ class TurnController:
             self._speech_in.abandon()
             self._guard.clear()
             self._machine.enter("idle", now)
-            await self._responder.interrupt()
+            await self._responder.stop(None)
             return
         if self._machine.state in SPEAKING:
             await self._barge_in("key", now)
         else:
-            await self._responder.interrupt()
+            await self._responder.stop(None)
         if self._held.pending:
             self._spawn(self._replies.write_held(now))
 
@@ -469,9 +470,6 @@ class TurnController:
         if self._machine.state in PAUSED:
             logger.debug("Typed line waits for the spoken turn: state={}", self._machine.state)
             self._deferred.hold_text(text)
-            return
-        if self._machine.state in SPEAKING and self._responder.tool_running:
-            await self._replies.tool_text(text, now)
             return
         if self._machine.state in SPEAKING:
             if not self._gate.addresses(text):

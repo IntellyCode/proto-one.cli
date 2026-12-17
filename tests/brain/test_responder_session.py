@@ -21,9 +21,8 @@ from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from tests.fakes import FakeClaudeGateway
-from tests.fakes.fake_room import FakeRoom
-from tests.fakes.fake_sdk_session import Fail, Hold, SlowTool
-from tests.fakes.speak_call import repeat, speak
+from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, SlowTool
+from tests.fakes.speak_call import speak
 
 RESULT = RunResult(
     session_id="s-1", num_turns=1, cost_usd=0.001, stop_reason="end_turn", is_error=False, result=""
@@ -51,13 +50,11 @@ async def opened(
     on_outcome=lambda outcome: None,
     on_received=lambda: None,
     ledger: SpeechLedger | None = None,
-    room: FakeRoom | None = None,
 ):
     session = ResponderSession(
         gateway,
         tools,
         ledger or SpeechLedger(),
-        room or FakeRoom(),
         config.responder.model_copy(update={"read_files": read_files}),
         read_roots=[tmp_path],
         deny=["**/.env"],
@@ -420,38 +417,6 @@ async def test_nothing_as_plain_text_yields_its_unit(gateway, tools, config, tmp
     assert units == [AnswerUnit(text="<|nothing|>")]
 
 
-async def test_a_call_made_while_someone_speaks_holds_its_line_and_yields_no_unit(
-    gateway, tools, config, tmp_path
-):
-    gateway.script("responder", [*speak("Hello there. "), RESULT])
-    ledger, room = SpeechLedger(), FakeRoom()
-    room.loud = True
-    session = await opened(gateway, tools, config, tmp_path, ledger=ledger, room=room)
-    assert [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)] == []
-    assert [(line.id, line.status) for line in ledger.between(0)] == [("S1", "held")]
-
-
-async def test_a_repeat_yields_the_stored_text_under_a_new_id(gateway, tools, config, tmp_path):
-    gateway.script("responder", [*speak("Say it again. "), *repeat("S1"), RESULT])
-    ledger = SpeechLedger()
-    session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
-    units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
-    assert units == [
-        AnswerUnit(text="Say it again.\n\n", speech_id="S1"),
-        AnswerUnit(text="Say it again.\n\n", speech_id="S2"),
-    ]
-
-
-async def test_a_repeat_of_an_unknown_id_yields_nothing_and_leaves_no_line(
-    gateway, tools, config, tmp_path
-):
-    gateway.script("responder", [*repeat("S9"), RESULT])
-    ledger = SpeechLedger()
-    session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
-    assert [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)] == []
-    assert ledger.between(0) == []
-
-
 async def test_a_speak_call_reaches_none_of_the_tool_callbacks(gateway, tools, config, tmp_path):
     seen = []
     gateway.script("responder", [*speak("Fine. "), RESULT])
@@ -551,7 +516,7 @@ async def test_an_opener_streams_first_and_the_models_sentences_follow(
         AnswerUnit(text="On it.\n\n", speech_id="S1"),
         AnswerUnit(text="Let me look.\n\n", speech_id="S2"),
     ]
-    assert ledger.text("S1") == "On it."
+    assert [line.text for line in ledger.between(0)] == ["On it.", "Let me look. "]
 
 
 async def test_an_opener_goes_to_the_session_as_a_queued_speak_call_and_its_result(
@@ -671,11 +636,58 @@ async def test_a_speak_call_does_not_hold_interrupt_after_step(gateway, tools, c
     assert gateway.sessions[0].interrupts == 1
 
 
-async def test_keep_turn_keeps_the_prompt_in_the_point(gateway, tools, config, tmp_path):
+async def test_kept_point_is_the_prompt_echo_while_no_step_completed(
+    gateway, tools, config, tmp_path
+):
     gateway.script("responder", [Hold()])
     session = await opened(gateway, tools, config, tmp_path)
     task = await streamed(session)
-    session.keep_turn()
-    assert session.point == ("fake", "echo-1")
+    assert session.kept_point(set()) == ("fake", "echo-1")
+    await session.interrupt()
+    await asyncio.wait_for(task, 2)
+
+
+async def test_kept_point_is_none_without_a_query(gateway, tools, config, tmp_path):
+    gateway.script("responder", [Hold()])
+    session = await opened(gateway, tools, config, tmp_path)
+    assert session.kept_point(set()) is None
+
+
+async def test_kept_point_is_the_latest_step_whose_speak_calls_all_played(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
+        [
+            *speak("One. ", call_id="t-s1"),
+            CallTool("mcp__jarvis__note", id="t-n1", uuid="u-n1"),
+            *speak("Two. ", call_id="t-s2"),
+            CallTool("mcp__jarvis__note", id="t-n2", uuid="u-n2"),
+            Hold(),
+        ],
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    task = await streamed(session)
+    assert session.kept_point({"S1", "S2"}) == ("fake", "u-n2")
+    assert session.kept_point({"S1"}) == ("fake", "u-n1")
+    assert session.kept_point(set()) == ("fake", "echo-1")
+    assert session.kept_calls(("fake", "u-n1")) == {"t-s1", "t-n1"}
+    await session.interrupt()
+    await asyncio.wait_for(task, 2)
+
+
+async def test_an_unplayed_opener_leaves_only_the_prompt_echo_to_keep(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder", [CallTool("mcp__jarvis__note", id="t-n1", uuid="u-n1"), Hold()]
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    task = asyncio.create_task(
+        _drain(session.stream("go", TurnContext(text="ctx", injected_ids=[]), opener="On it."))
+    )
+    await asyncio.sleep(0.05)
+    assert session.kept_point(set()) == ("fake", "echo-1")
+    assert session.kept_point({"S1"}) == ("fake", "u-n1")
     await session.interrupt()
     await asyncio.wait_for(task, 2)

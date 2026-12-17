@@ -13,10 +13,9 @@ class ReplyRunner:
     """The reply in progress: one task at a time speaks for the controller.
 
     A started reply becomes the current one before its first step runs, under any task factory of
-    the loop. A reply that finishes while current returns the state to `idle`. A cut drops the
-    current reply and stops playback, then interrupts the responder; `yield_floor` drops the
-    current reply and stops playback, then hands the floor to the owner while the responder's
-    generation runs on. A step that raises is logged at WARNING. The current reply attaches its
+    the loop. A reply that finishes while current returns the state to `idle`. `stop` drops the
+    current reply and stops playback, then has the responder stop its reply at the playback cut
+    and rewind its session. A step that raises is logged at WARNING. The current reply attaches its
     `SpokenReply`; `streaming` reads whether the current reply's stream is open. Time comes from
     `now`.
     """
@@ -68,22 +67,12 @@ class ReplyRunner:
             self._reply = None
             self._machine.enter("idle", self._now())
 
-    async def cut(self):
-        """Drops the current reply and silences it."""
+    async def stop(self):
+        """Drops the current reply, silences it and stops the responder's reply at the cut."""
         self._task = None
         self._reply = None
         cut = self._speech_out.stop()
         try:
-            await self._responder.interrupt("" if cut is None else cut.spoken_prefix, cut)
+            await self._responder.stop(cut)
         except Exception as error:
-            logger.warning("Responder interrupt failed: {}", error)
-
-    async def yield_floor(self):
-        """Drops the current reply, silences it and returns the responder's reply to listening."""
-        self._task = None
-        self._reply = None
-        cut = self._speech_out.stop()
-        try:
-            await self._responder.yield_floor("" if cut is None else cut.spoken_prefix, cut)
-        except Exception as error:
-            logger.warning("Responder yield failed: {}", error)
+            logger.warning("Responder stop failed: {}", error)

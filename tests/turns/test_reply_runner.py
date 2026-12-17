@@ -53,7 +53,7 @@ async def test_a_superseded_reply_leaves_the_state():
     assert machine.state == "answer_speaking"
 
 
-async def test_cut_drops_the_reply_and_silences_the_speaker():
+async def test_stop_drops_the_reply_and_silences_the_speaker():
     runner, machine, speech_out, responder = rig()
     machine.enter("answer_speaking", 0.0)
     seen: list[bool] = []
@@ -66,12 +66,12 @@ async def test_cut_drops_the_reply_and_silences_the_speaker():
         runner.finish(me)
 
     runner.start(reply())
-    await runner.cut()
+    await runner.stop()
     gate.set()
     await settle()
     assert seen == [False]
     assert machine.state == "answer_speaking"
-    assert (speech_out.stops, responder.interrupts) == (1, 1)
+    assert (speech_out.stops, responder.stops) == (1, 1)
 
 
 def cut_of(prefix: str) -> PlaybackCut:
@@ -86,22 +86,12 @@ def cut_of(prefix: str) -> PlaybackCut:
     )
 
 
-async def test_a_cut_hands_the_responder_the_words_that_played():
+async def test_a_stop_hands_the_responder_the_cut_that_fell():
     runner, _, speech_out, responder = rig()
     speech_out.stop = lambda: cut_of("One two")
-    await runner.cut()
+    await runner.stop()
     speech_out.stop = lambda: None
-    await runner.cut()
-    assert responder.played == ["One two", ""]
+    await runner.stop()
+    assert [cut and cut.spoken_prefix for cut in responder.cuts] == ["One two", None]
     assert [cut and cut.speech_id for cut in responder.cuts] == ["S2", None]
-
-
-async def test_yielding_the_floor_hands_the_responder_the_words_that_played():
-    runner, _, speech_out, responder = rig()
-    speech_out.stop = lambda: cut_of("One two")
-    await runner.yield_floor()
-    speech_out.stop = lambda: None
-    await runner.yield_floor()
-    assert responder.played == ["One two", ""]
-    assert [cut and cut.speech_id for cut in responder.cuts] == ["S2", None]
-    assert (responder.yields, responder.interrupts) == (2, 0)
+    assert responder.stops == 2

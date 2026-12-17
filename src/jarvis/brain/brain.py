@@ -13,10 +13,8 @@ from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.memory_seed import MemorySeed
 from jarvis.brain.reflector import Reflector
 from jarvis.brain.responder import Responder
-from jarvis.brain.room import Room
 from jarvis.brain.speak_tools import SpeakTools
 from jarvis.brain.speech_ledger import SpeechLedger
-from jarvis.brain.speech_notice import SpeechNotice
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import HandoverState, ListeningPort, SystemPhase
@@ -47,8 +45,7 @@ class Brain:
     room hears; `voice` reads its answer sentences into spoken clauses through one `ReplyReader`.
     `owner` is the app's `OwnerName`, loaded before the brain is built. `unplayed_s` reads the
     seconds of audio the speech output has still to play, which pace the `speak` tool; the brain
-    wires the tool with the speech ledger, the room and the notices of the speech lines, and
-    `start()` and `close()` run the room's following of the speech events. `listening` gives the
+    wires the tool with the speech ledger. `listening` gives the
     responder its `mute` tool, gives the turn context its woken-by-name line, and is the app's
     one `Listening` gate in voice mode. `speakers`, the `SpeakerRuns` the turn controller fills,
     gives the responder the words of each turn joined with the speech held before it. `riders`
@@ -104,9 +101,7 @@ class Brain:
             listening,
         )
         self.ledger = SpeechLedger()
-        self.room = Room(bus)
-        notice = SpeechNotice(owner)
-        speak = SpeakTools(self.ledger, notice, unplayed_s, config.speech.speak_queue_s)
+        speak = SpeakTools(self.ledger, unplayed_s, config.speech.speak_queue_s)
         self.tools = JarvisTools(
             lambda name, args, result: self.responder.record_action(name, args, result),
             tool_timeout_s=config.claude.tool_timeout_s,
@@ -171,8 +166,6 @@ class Brain:
             owner,
             voice=self.voice,
             ledger=self.ledger,
-            notice=notice,
-            room=self.room,
             turns=config.turns,
             plugins=plugins or [],
             speakers=speakers,
@@ -196,7 +189,6 @@ class Brain:
         Returns:
             The responder's phase, as `Responder.start`.
         """
-        self.room.start()
         self._listening = asyncio.create_task(self.hearing.run())
         self._summaries = asyncio.create_task(self.exchanges.run())
         if self._seed:
@@ -225,7 +217,6 @@ class Brain:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await self.responder.close()
-        await self.room.close()
         await self.exchanges.drain()
         if not reloading:
             await self.reflector.close()

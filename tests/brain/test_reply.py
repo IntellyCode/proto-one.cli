@@ -1,5 +1,5 @@
 from jarvis.brain.exchange import Exchange
-from jarvis.brain.reply import YIELDED, Reply
+from jarvis.brain.reply import Reply
 from jarvis.contracts import AnswerUnit
 from tests.turns.fakes import RecordingBus
 
@@ -42,11 +42,3 @@ async def test_ready_keeps_its_first_outcome():
     reply.mark_ready("words")
     reply.mark_ready("nothing")
     assert reply.outcome == "words"
-
-
-async def test_forget_yield_removes_only_the_yield_markers():
-    reply = listening()
-    reply.queue.put_nowait(AnswerUnit(text="Sure."))
-    reply.queue.put_nowait(YIELDED)
-    reply.forget_yield()
-    assert reply.queue.qsize() == 1

@@ -30,16 +30,3 @@ def speak(*pieces: str, call_id: str | None = None) -> list[SdkMessage]:
         ToolCall(name=SPEAK_TOOL, input={"text": "".join(pieces)}, id=call_id),
         ToolOutcome(tool_use_id=call_id, text="queued as S1", is_error=False),
     ]
-
-
-def repeat(speech_id: str, call_id: str | None = None) -> list[SdkMessage]:
-    """Returns the messages of one `speak` call that repeats the line `speech_id`."""
-    call_id = call_id or f"toolu-speak-{next(CALLS)}"
-    return [
-        ToolStarted(name=SPEAK_TOOL, tool_use_id=call_id),
-        ToolInputDelta(
-            name=SPEAK_TOOL, tool_use_id=call_id, partial_json=json.dumps({"repeat": speech_id})
-        ),
-        ToolCall(name=SPEAK_TOOL, input={"repeat": speech_id}, id=call_id),
-        ToolOutcome(tool_use_id=call_id, text="queued as S2", is_error=False),
-    ]

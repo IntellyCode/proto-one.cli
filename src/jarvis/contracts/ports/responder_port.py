@@ -30,15 +30,12 @@ class ResponderPort(Protocol):
         """
         ...
 
-    @property
-    def tool_running(self) -> bool:
-        """Returns whether a tool call of the running query is in flight."""
-        ...
+    async def stop(self, cut: PlaybackCut | None = None) -> None:
+        """Stops the running reply at a barge-in and rewinds the session to what happened.
 
-    async def yield_floor(self, played: str = "", cut: PlaybackCut | None = None) -> None:
-        """Returns a released reply to listening; interrupts any other running reply.
-
-        `played` holds the words the room heard of the reply and `cut` where playback stopped.
+        `cut` is where playback stopped. A committed reply is interrupted and the session
+        continues from the end of the last step whose actions completed and whose speech played
+        in full; a draft is cut at once.
         """
         ...
 
@@ -58,14 +55,6 @@ class ResponderPort(Protocol):
 
     def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
         """Streams the reply to `injection` in `conversation_id`, which carries no speech."""
-        ...
-
-    async def interrupt(self, played: str | None = None, cut: PlaybackCut | None = None) -> None:
-        """Interrupts the running reply and drains its stream.
-
-        `played`, when given, holds the words the room heard of a released reply and `cut` where
-        playback stopped.
-        """
         ...
 
     def streamed(self, injection: Injection) -> bool:

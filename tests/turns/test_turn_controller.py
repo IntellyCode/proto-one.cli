@@ -341,7 +341,7 @@ async def test_speech_after_the_window_opens_a_new_turn(make, closed_pauses):
     rig.start_speech()
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
-    assert rig.responder.interrupts == 0
+    assert rig.responder.stops == 0
     (pause,) = closed_pauses.lines
     assert pause["outcome"] == "committed"
 
@@ -370,7 +370,7 @@ async def test_resume_from_paused_and_from_thinking_writes_resumed_pauses(make, 
         ("resume", "user_resumed", "None"),
         ("resume", "user_resumed", "None"),
     ]
-    assert rig.responder.interrupts == 0
+    assert rig.responder.stops == 0
 
 
 async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make, closed_pauses):
@@ -386,7 +386,7 @@ async def test_key_barge_in_clips_the_reply_and_returns_to_idle(make, closed_pau
     assert assistant.was_interrupted
     assert assistant.interrupted_at_fraction == 0.5
     assert assistant.end_of_turn_mode == "barge_in"
-    assert rig.responder.interrupts == 1
+    assert rig.responder.stops == 1
     await rig.time.advance(1.0)
     assert closed_pauses.lines[0]["outcome"] == "committed"
 
@@ -729,7 +729,7 @@ async def test_a_wordless_short_sound_while_the_mind_thinks_is_a_backchannel(mak
     rig.publish(SpeechStopped(ts=now, utterance_id="U-2", offset_ts=now))
     await rig.time.advance(0.7)
     assert rig.controller.state == "answer_speaking"
-    assert rig.responder.interrupts == 0
+    assert rig.responder.stops == 0
 
 
 def final(text: str, utterance_id: str, start: float, end: float) -> FinalTranscript:
@@ -762,8 +762,7 @@ async def test_words_while_the_mind_thinks_take_the_floor(make):
     rig.partial("you know how cool Jarvis is", rig.time.now())
     await settle()
     assert rig.controller.state == "user_speaking"
-    assert rig.responder.yields == 1
-    assert rig.responder.interrupts == 0
+    assert rig.responder.stops == 1
 
 
 async def test_jarvis_stop_while_the_mind_thinks_takes_the_floor_from_its_onset(make):
@@ -773,8 +772,7 @@ async def test_jarvis_stop_while_the_mind_thinks_takes_the_floor_from_its_onset(
     await rig.time.advance(0.4)
     rig.partial("Jarvis, stop.", rig.time.now())
     await settle()
-    assert rig.responder.yields == 1
-    assert rig.responder.interrupts == 0
+    assert rig.responder.stops == 1
     assert rig.controller.state == "user_speaking"
     assert rig.controller._utterance._start_ts == pytest.approx(onset)
     await rig.time.advance(0.1)
@@ -809,7 +807,7 @@ async def test_a_key_stop_writes_the_held_speech_and_starts_no_query(make):
     hold_during_reply(rig, "it is looking now", "U-2")
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(3.0)
-    assert rig.responder.interrupts == 1
+    assert rig.responder.stops == 1
     assert user_texts(rig) == [QUESTION, "it is looking now"]
     assert len(rig.responder.calls) == 1
     assert not rig.controller._held.pending
@@ -822,7 +820,7 @@ async def test_a_typed_line_during_a_reply_is_answered_after_it(make):
     await rig.time.advance(0.5)
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="and the weather"))
     await rig.time.advance(0.5)
-    assert rig.responder.interrupts == 0
+    assert rig.responder.stops == 0
     await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
     turn = rig.responder.calls[-1]
     assert (turn.text, turn.channel) == ("and the weather", "text")
@@ -836,7 +834,7 @@ async def test_a_typed_line_naming_jarvis_cuts_the_reply(make):
     await rig.time.advance(0.5)
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="Jarvis, stop."))
     await rig.time.advance(0.1)
-    assert rig.responder.interrupts == 1
+    assert rig.responder.stops == 1
     assert [turn.text for turn in rig.responder.calls] == ["what is the plan?", "Jarvis, stop."]
 
 
@@ -954,7 +952,7 @@ async def test_speech_after_a_words_commit_and_before_its_first_audio_resumes_th
     rig.start_speech()
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
-    assert (rig.responder.yields, rig.responder.interrupts) == (1, 0)
+    assert rig.responder.stops == 1
     (pause,) = closed_pauses.lines
     assert pause["outcome"] == "committed_then_resumed"
 
@@ -968,7 +966,7 @@ async def test_a_key_stop_while_paused_drops_the_utterance_and_no_reply_plays(ma
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(1.0)
     assert rig.controller.state == "idle"
-    assert rig.responder.interrupts == 1
+    assert rig.responder.stops == 1
     assert rig.speech_in.abandons == 1
     assert rig.turns.records == [] and rig.speech_out.said == []
 
@@ -981,7 +979,7 @@ async def test_an_addressed_typed_line_while_paused_waits_for_the_spoken_turns_r
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="Jarvis, what time is it?"))
     await rig.time.advance(0.2)
     assert rig.controller.state == "user_paused"
-    assert rig.responder.interrupts == 0
+    assert rig.responder.stops == 0
     rig.responder.started[-1].mark_ready("words")
     await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=8.0)
     assert [call.text for call in rig.responder.calls] == [QUESTION, "Jarvis, what time is it?"]
@@ -1056,13 +1054,13 @@ async def test_interrupt_key_stops_the_mind(make):
     rig = await make()
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(0.2)
-    assert (rig.controller.state, rig.responder.interrupts) == ("idle", 1)
+    assert (rig.controller.state, rig.responder.stops) == ("idle", 1)
     await rig.commit()
     await rig.time.advance(0.43)
     assert rig.controller.state == "answer_speaking"
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(0.2)
-    assert (rig.controller.state, rig.responder.interrupts) == ("idle", 2)
+    assert (rig.controller.state, rig.responder.stops) == ("idle", 2)
     assert rig.speech_out.stops >= 1
     rig.responder.start_outcome = None
     await rig.speak("what about the budget")
@@ -1070,12 +1068,12 @@ async def test_interrupt_key_stops_the_mind(make):
     assert rig.controller.state == "user_paused"
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(0.2)
-    assert (rig.controller.state, rig.responder.interrupts) == ("idle", 3)
+    assert (rig.controller.state, rig.responder.stops) == ("idle", 3)
     assert rig.speech_in.abandons == 1
     rig.start_speech()
     await rig.time.advance(0.1)
     assert rig.controller.state == "user_speaking"
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
     await rig.time.advance(0.2)
-    assert rig.responder.interrupts == 4
+    assert rig.responder.stops == 4
     assert rig.responder.injected == []
