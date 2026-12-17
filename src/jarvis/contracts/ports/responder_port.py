@@ -33,9 +33,10 @@ class ResponderPort(Protocol):
     async def stop(self, cut: PlaybackCut | None = None) -> None:
         """Stops the running reply at a barge-in and rewinds the session to what happened.
 
-        `cut` is where playback stopped. A committed reply is interrupted and the session
-        continues from the end of the last step whose actions completed and whose speech played
-        in full; a draft is cut at once.
+        `cut` is where playback stopped. A committed reply's tool calls are denied from then on;
+        it is interrupted and the session continues from the latest step that completed an
+        action or whose speech played in full, in a task of the responder that its next query
+        waits for. A draft is cut at once.
         """
         ...
 

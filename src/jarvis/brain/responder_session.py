@@ -74,8 +74,9 @@ class ResponderSession:
     interrupts. `result` holds the `RunResult` of the latest completed query.
 
     `kept_point(played)` returns the rewind point of a stopped query: the latest completed step
-    whose answered `speak` calls all played in full (`played` holds the speech ids that did), and
-    the query's prompt echo when no step qualifies; `kept_calls(point)` returns the tool calls
+    that answered a call other than `speak`, or whose answered `speak` calls all played in full
+    (`played` holds the speech ids that did), and the query's prompt echo when no step
+    qualifies; `kept_calls(point)` returns the tool calls
     answered up to that point.
 
     `point` is the end of the latest completed step of the session's transcript, a session id and
@@ -447,8 +448,13 @@ class ResponderSession:
             return None
         speech = self._ledger.speak_ids()
         kept = steps[0]
+        seen: set[str] = set()
         for step in steps:
-            if all(speech[call] in played for call in step.tool_use_ids if call in speech):
+            new = set(step.tool_use_ids) - seen
+            seen.update(new)
+            acted = any(call not in speech for call in new)
+            heard = all(speech[call] in played for call in step.tool_use_ids if call in speech)
+            if acted or heard:
                 kept = step
         return kept.point
 

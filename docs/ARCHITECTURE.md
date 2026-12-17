@@ -256,8 +256,9 @@ On a confirmed barge-in `TurnController.barge_in()` runs through `Interruption.b
    utterance.
 2. `ReplyRunner.stop()` drops the current reply: `SpeechOutput.stop()` clears both lanes, sets the
    TTS stop event, and returns a `PlaybackCut` (measured stop-to-silence 16 ms, generator end
-   54 ms); `Responder.stop(cut)` lets the executing tool call answer, interrupts System 1's query,
-   drains its stream (measured 9.5 ms on Haiku) and rewinds the session to what happened (D-570).
+   54 ms); `Responder.stop(cut)` closes the reply's tool gate and returns; a responder task lets the
+   executing tool call answer, interrupts System 1's query, drains its stream (measured 9.5 ms on
+   Haiku) and rewinds the session to what happened (D-570), while the turn controller goes on.
 3. The controller enters `user_speaking` for a voice barge-in and `idle` for a key barge-in.
 4. The cut reply's `CommitSequence` writes the assistant `TurnRecord` with the clipped spoken text,
    `was_interrupted=True` and `interrupted_at_fraction`. The next turn's context carries a
@@ -1375,11 +1376,15 @@ sentences stream, then the rest as they arrive, so the first complete sentence p
 first sound; at the release's end the `[Said aloud]` line holds the released sentences.
 `stop(cut)` (a voice barge-in, a resume, the key, addressed typed text) is the one stop of a
 committed reply, called the moment the owner's words arrive. It marks the lines `cut` shows as
-played, waits for the executing tool call, up to `turns.step_wait_s` (60 s; the interrupt then
-cancels the call), interrupts the reply, and switches the conversation to a fork of the session
-resumed at `ResponderSession.kept_point(played)`: the latest of `SdkSession.steps` (each completed
-step with the tool calls answered up to it, the prompt echo first) whose `speak` calls all played
-in full, the prompt echo when none qualifies. The speech lines after that point leave the ledger,
+played and closes the reply's tool gate: every later tool call of the reply is denied. It returns
+then; a responder task waits for the executing tool call, up to `turns.step_wait_s` (60 s; the
+interrupt then cancels the call), interrupts the reply, and switches the conversation to a fork of
+the session resumed at `ResponderSession.kept_point(played)`: the latest of `SdkSession.steps`
+(each completed step with the tool calls answered up to it, the prompt echo first) that answered
+a call other than `speak` or whose `speak` calls all played in full, the prompt echo when none
+qualifies. Every query of the responder waits for the task (`stopped()`). A committed reply that
+has not reached its stream is cancelled and sends no query. The speech lines after that point
+leave the ledger,
 the reply's `[Said aloud]` line holds the words the room heard, and the anchor of the next draft
 chain is the point (D-570). A fork that fails to open leaves the session as it is and opens the
 next message with `[Listening]`. Every other turn assembles

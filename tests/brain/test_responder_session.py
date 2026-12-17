@@ -658,25 +658,42 @@ async def test_kept_point_is_the_latest_step_whose_speak_calls_all_played(
 ):
     gateway.script(
         "responder",
+        [*speak("One. ", call_id="t-s1"), *speak("Two. ", call_id="t-s2"), Hold()],
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    task = await streamed(session)
+    assert session.kept_point({"S1", "S2"}) == ("fake", "auto-1")
+    assert session.kept_point({"S1"}) == ("fake", "auto-0")
+    assert session.kept_point(set()) == ("fake", "echo-1")
+    await session.interrupt()
+    await asyncio.wait_for(task, 2)
+
+
+async def test_kept_point_is_the_latest_step_that_completed_an_action(
+    gateway, tools, config, tmp_path
+):
+    gateway.script(
+        "responder",
         [
             *speak("One. ", call_id="t-s1"),
             CallTool("mcp__jarvis__note", id="t-n1", uuid="u-n1"),
             *speak("Two. ", call_id="t-s2"),
             CallTool("mcp__jarvis__note", id="t-n2", uuid="u-n2"),
+            *speak("Three. ", call_id="t-s3"),
             Hold(),
         ],
     )
     session = await opened(gateway, tools, config, tmp_path)
     task = await streamed(session)
+    assert session.kept_point({"S1", "S2", "S3"}) == ("fake", "auto-4")
     assert session.kept_point({"S1", "S2"}) == ("fake", "u-n2")
-    assert session.kept_point({"S1"}) == ("fake", "u-n1")
-    assert session.kept_point(set()) == ("fake", "echo-1")
+    assert session.kept_point(set()) == ("fake", "u-n2")
     assert session.kept_calls(("fake", "u-n1")) == {"t-s1", "t-n1"}
     await session.interrupt()
     await asyncio.wait_for(task, 2)
 
 
-async def test_an_unplayed_opener_leaves_only_the_prompt_echo_to_keep(
+async def test_an_unplayed_opener_keeps_the_action_that_completed_during_it(
     gateway, tools, config, tmp_path
 ):
     gateway.script(
@@ -687,7 +704,7 @@ async def test_an_unplayed_opener_leaves_only_the_prompt_echo_to_keep(
         _drain(session.stream("go", TurnContext(text="ctx", injected_ids=[]), opener="On it."))
     )
     await asyncio.sleep(0.05)
-    assert session.kept_point(set()) == ("fake", "echo-1")
+    assert session.kept_point(set()) == ("fake", "u-n1")
     assert session.kept_point({"S1"}) == ("fake", "u-n1")
     await session.interrupt()
     await asyncio.wait_for(task, 2)

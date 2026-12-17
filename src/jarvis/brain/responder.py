@@ -121,8 +121,9 @@ class Responder:
 
     A tool call of a `listening` reply other than `speak` and `ToolSearch` waits for the verdict
     of its reply (`Reply.cleared`): the commit lets it run, and a later piece or a cut of the
-    reply denies it. The first such call marks the reply ready with outcome `tool`. `mind()`
-    releases the listening reply of the committed turn's utterance. The released reply's queued
+    reply denies it, a committed reply's included. The first such call marks the reply ready
+    with outcome `tool`. `mind()` releases the listening reply of the committed turn's utterance.
+    The released reply's queued
     sentences stream, then the rest as they arrive. The next message System 1 reads opens with a
     `[Listening]` line after units with speech were superseded or a piece interrupted a
     generation that stayed in the session.
@@ -131,13 +132,14 @@ class Responder:
     that completed and the speech he heard. Each `speak` call of a reply has a line in the
     `ledger`; `lines_played()` marks the lines a finished utterance played in full. A draft
     that is superseded or stopped drops its lines. `stop(cut)` is the one stop of a committed
-    reply, called at a barge-in: it marks the lines the playback `cut` shows as played, lets
-    the executing tool call finish (up to `turns.step_wait_s`), interrupts the reply and
-    rewinds the session to `ResponderSession.kept_point`, the end of the last step whose actions
-    completed and whose speech played in full. The session continues on a fork resumed at that
-    point; the speech lines after it leave the ledger, and the reply's `[Said aloud]` line holds
-    the words the room heard. A stop whose fork fails to open leaves the session as it is and
-    opens the next message with `[Listening]`.
+    reply, called at a barge-in: it marks the lines the playback `cut` shows as played and
+    closes the reply's tool gate, and a task lets the executing tool call finish (up to
+    `turns.step_wait_s`), interrupts the reply and rewinds the session to
+    `ResponderSession.kept_point`, the end of the last step that completed an action or whose
+    speech played in full; later queries wait for the task. The session continues on a fork
+    resumed at that point; the speech lines after it leave the ledger, and the reply's
+    `[Said aloud]` line holds the words the room heard. A stop whose fork fails to open leaves
+    the session as it is and opens the next message with `[Listening]`.
 
     System 1's session persists its transcript, and a `SpeechStarted` read straight from the bus
     rewinds an unheard reply. While a listening draft has played no audio, running or finished,
@@ -261,6 +263,7 @@ class Responder:
         self._agents = 0
         self._running: Reply | None = None
         self._latest: Reply | None = None
+        self._stopping: asyncio.Task[None] | None = None
         self._last_said: SaidLine | None = None
         self._trouble = False
         self._line_index = 0
@@ -391,6 +394,7 @@ class Responder:
         generation = self._generation
         if generation is not None and generation.task is not None:
             await self._cut(generation)
+        await self.stopped()
         session = self._handover.session
         self._closed_point = None if session is None else session.point
         try:
@@ -575,6 +579,7 @@ class Responder:
         usage pause yields the refusal line and a connection failure `connection_line()`.
         """
         await self._clear_generation()
+        await self.stopped()
         if self._origin[0] != conversation_id:
             self._origin = (conversation_id, None)
         async with self._lock:
@@ -621,19 +626,33 @@ class Responder:
                     yield AnswerUnit(text=self.connection_line())
 
     async def stop(self, cut: PlaybackCut | None = None):
-        """Stops the running reply at a barge-in and rewinds the session to what happened.
+        """Stops the running reply at a barge-in and starts the rewind of the session.
 
         `cut` is where playback stopped, None when nothing played. A draft is cut at once and
         its lines leave the ledger; the next piece rewinds it to its anchor. A committed reply
-        marks the lines `cut` shows as played, waits for its executing tool call (up to
-        `turns.step_wait_s`), is interrupted, and the session continues on a fork resumed at
-        `ResponderSession.kept_point`: the speech lines after that point leave the ledger and the
-        reply's `[Said aloud]` line holds the words the room heard. Without a running reply
-        or unplayed speech nothing happens.
+        that has not reached its stream is cancelled and sends no query. A committed reply that
+        streams marks the lines `cut` shows as played and closes its tool gate: every later
+        tool call of the reply is denied. The call returns then, and the stop's task finishes
+        on its own: it waits for the executing tool call (up to `turns.step_wait_s`),
+        interrupts the reply and continues the session on a fork resumed at
+        `ResponderSession.kept_point`. The speech lines after that point leave the ledger and
+        the reply's `[Said aloud]` line holds the words the room heard. Every query of the
+        responder waits for the task (`stopped()`). Without a running reply or unplayed
+        speech nothing happens.
         """
         generation = self._generation
         if generation is not None and generation.state == "listening":
             await self._stop_draft(generation)
+            return
+        if self._stopping is not None and not self._stopping.done():
+            return
+        if (
+            generation is not None
+            and generation.task is not None
+            and not generation.task.done()
+            and not generation.streaming
+        ):
+            await self._cut(generation)
             return
         reply = self._latest
         session = self._handover.session
@@ -648,11 +667,23 @@ class Responder:
         self._opener_played = False
         self._played(reply, "" if cut is None else cut.spoken_prefix)
         reply.cut = True
-        if reply.generating:
-            await session.interrupt_after_step(self._step_wait_s)
-        if reply.task is not None:
-            await asyncio.gather(reply.task, return_exceptions=True)
-        await self._rewind(reply, session)
+        self._stopping = asyncio.create_task(self._finish_stop(reply, session))
+
+    async def stopped(self):
+        """Waits for the task of the stop in progress."""
+        if self._stopping is not None:
+            await asyncio.gather(self._stopping, return_exceptions=True)
+
+    async def _finish_stop(self, reply: Reply, session: ResponderSession):
+        """Waits for the executing call, interrupts `reply` and rewinds the session."""
+        try:
+            if reply.generating:
+                await session.interrupt_after_step(self._step_wait_s)
+            if reply.task is not None:
+                await asyncio.gather(reply.task, return_exceptions=True)
+            await self._rewind(reply, session)
+        except Exception:
+            logger.exception("Reply stop failed")
 
     async def _stop_draft(self, generation: Reply):
         """Cuts the draft at once and drops its lines; its next piece rewinds it."""
@@ -775,7 +806,10 @@ class Responder:
         if generation is not None and generation.state == "listening":
             self._supersede(generation, framed=fork is None)
         whole = heard
-        if generation is not None and generation.utterance_id == batch[-1].utterance_id:
+        if generation is not None and (
+            generation.utterance_id == batch[-1].utterance_id
+            or (generation.abandoned and generation.committed)
+        ):
             whole = join_heard([generation.since, heard])
         if fork is None or generation is None:
             unsent = generation is not None and not generation.streaming
@@ -889,8 +923,6 @@ class Responder:
         generation.exchange.context, self._carry = self._carry, []
         generation.prefix = prefix
         generation.since = since if since is not None else heard
-        if heard.runs and all(run.typed for run in heard.runs):
-            generation.decide(True)
         generation.task = asyncio.create_task(self._listen_run(generation, heard))
         self._generation = generation
         logger.debug(
@@ -906,6 +938,7 @@ class Responder:
         """Runs the listening reply under the lock, queueing its events and then the end marker."""
         session: ResponderSession | None = None
         try:
+            await self.stopped()
             async with self._lock:
                 if generation.abandoned:
                     return
@@ -1111,6 +1144,7 @@ class Responder:
 
     async def _exchange(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
         await self._clear_generation()
+        await self.stopped()
         async with self._lock:
             session = await self._connected()
             self._origin = (turn.conversation_id, turn.turn_id)
@@ -1330,9 +1364,11 @@ class Responder:
             self._bus.publish(event)
 
     async def _cleared(self) -> bool:
-        """Returns whether a tool call of the running query may run, once its reply is decided."""
+        """Returns whether a tool call of the running query may run: committed and not cut."""
         generation = self._running
-        return generation is None or await generation.cleared()
+        return generation is None or (
+            await generation.cleared() and not generation.cut
+        )
 
     def _received(self):
         """Publishes `TurnReceived` for the utterance of the running reply."""

@@ -106,11 +106,14 @@ The path of one spoken question, with the file that does each step.
    silence reaches `turns.commit_silence_s`. A reply of `<|nothing|>` holds the utterance open in `user_thinking`. The owner's words over a
    committed reply (a voice barge-in, a speech start before the answer's audio, the key, addressed
    typed text) stop it the moment they arrive (D-570): `ReplyRunner.stop` stops playback and
-   `Responder.stop(cut)` marks the lines the cut shows played, lets the executing tool call answer
-   (`ResponderSession.interrupt_after_step`, at most `turns.step_wait_s`), interrupts the reply
-   and continues the conversation on a fork of the session resumed at `ResponderSession.kept_point`,
-   the end of the last step whose actions completed and whose speech played in full; the speech
-   lines after it leave the ledger and the reply's `[Said aloud]` line holds the words the room
+   `Responder.stop(cut)` marks the lines the cut shows played, closes the reply's tool gate (every
+   later tool call of the reply is denied) and returns; a responder task lets the executing tool
+   call answer (`ResponderSession.interrupt_after_step`, at most `turns.step_wait_s`), interrupts
+   the reply and continues the conversation on a fork of the session resumed at
+   `ResponderSession.kept_point`, the latest step that completed an action or whose speech played
+   in full, while hearing, ticks and typed text go on and the next query waits for the task
+   (`Responder.stopped`). A committed reply that has not reached its stream is cancelled and
+   sends no query. The speech lines after the point leave the ledger and the reply's `[Said aloud]` line holds the words the room
    heard. The anchor of the next draft chain is that point.
 3. **Commit.** `turns/commit_sequence.py` `CommitSequence.commit` enters `answer_speaking` and runs
    `voice()` as the current reply (`reply_runner.py`). `voice()` closes the utterance on the
@@ -165,7 +168,8 @@ A reply whose stream raises is logged and recorded as failed; a turn that spoke 
 silent. Every reply returns the controller to `idle`.
 
 Barge-in: an empty Enter publishes `StopRequested`; `turns/interruption.py` cuts the reply
-(`ReplyRunner.cut`: stop playback, interrupt the mind). Speech while Jarvis holds
+(`ReplyRunner.stop`: stop playback, then `Responder.stop` interrupts the mind and rewinds the
+session). Speech while Jarvis holds
 the floor and nothing plays goes to `turns/backchannel_guard.py` first, which times it: stopped
 within `turns.backchannel_ms`, it is complete after `backchannel_settle_ms`, and its words steer a
 generating reply as an `owner_words` injection (the owner's `[Person]` line, written as the
