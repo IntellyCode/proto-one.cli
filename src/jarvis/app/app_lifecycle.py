@@ -93,10 +93,10 @@ class AppLifecycle:
             ),
             name="shut_down",
         )
+        parts.startup.register("embedder", parts.embedder.load_async, parts.embedder.close)
         if parts.speech_in is not None:
             parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
             parts.startup.register(SYSTEMS[config.tts.engine], parts.tts.start, parts.tts.close)
-        parts.startup.register("embedder", parts.embedder.load_async, parts.embedder.close)
         parts.startup.register("mind", self._start_mind)
         parts.startup.register_open(
             "input", opened.set, partial(parts.controller.barge_in, "key")

@@ -909,11 +909,19 @@ class Responder:
                 )
                 if self._prompt is not None:
                     self._prompt.said.update(context.said_ids)
+                try:
+                    opener = await self._opener(generation, context.previous_line)
+                except asyncio.CancelledError:
+                    self._return_unreached(generation)
+                    raise
+                if generation.abandoned:
+                    self._put_back_riders(generation.riders)
+                    generation.riders = []
+                    return
                 generation.streaming = True
                 at = len(self._handover.lines)
                 self._handover.lines.extend(speech)
                 riders = generation.riders
-                opener = await self._opener(generation, context.previous_line)
                 query = (
                     [generation.prefix, *carried, *speech]
                     if generation.prefix
