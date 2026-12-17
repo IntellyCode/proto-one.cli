@@ -1,18 +1,21 @@
-"""Trains the reflex's two linear heads over the sentence-segment vector of a finished turn.
+"""Trains the reflex's two heads over the sentence-segment vector of a finished turn.
 
-The vector is `ReflexFeatures`: the mean of the owner's sentence vectors, the vector of his last
-sentence, the vector of the assistant's previous line and the flag for its presence (2,305 values).
-The gate is a binary head, silence against speak; the class head is a softmax over every class of
-config/presets/jarvis.reflex.yaml, in preset order. Both are logistic regressions with C = 4,
-weighted per row by `real_share_weights`: class balance within the synthetic and within the real
-rows, the real rows carrying `REAL_SHARE` of the total weight.
+The vector is `ReflexFeatures`: the mean, the last and the maximum of the owner's sentence
+vectors, the vector of the assistant's previous line and the flag for its presence (3,073 values).
+Both heads read one hidden layer of `HIDDEN` units with GELU and a dropout of `DROPOUT`: the gate
+is a binary head, silence against speak; the class head is a softmax over every class of
+config/presets/jarvis.reflex.yaml, in preset order. The two share the hidden layer while training
+and each weight file carries its own copy. AdamW at `LEARNING_RATE` trains up to `MAX_EPOCHS`
+epochs in batches of `STEP_BATCH`; the loss weights each row by `real_share_weights`: class balance
+within the synthetic and within the real rows, the real rows carrying `REAL_SHARE` of the total
+weight. A tenth of the synthetic groups stops the training early after `PATIENCE` epochs without
+improvement of their loss.
 
-Inputs under `<data>/reflex/v3/` (rows of the schema of `tools/reflex/rows.py`):
+Inputs under `<data>/reflex/v31/` (rows of the schema of `tools/reflex/rows.py`):
 
-- `synth.jsonl` and `synth_cut.jsonl`: the synthetic rows and their programmatic unfinished
-  prefixes, written by `tools/reflex/drafts_cut.py`, which runs before the trainer; the trainer
-  needs `synth_cut.jsonl`.
-- `real.jsonl`: the owner's turns, grouped by conversation.
+- `synth_sharp.jsonl`, `synth_cut.jsonl`, `synth_twins.jsonl` and `synth_long.jsonl`: the
+  synthetic rows, written by the v3.1 steps of `tools/reflex/README.md`.
+- `real_sharp.jsonl`: the owner's turns, grouped by conversation.
 - `train_emb.npz`: the cached embeddings (`texts` and `vec`). The rows are filled as
   `tools/reflex/rows.py` fills them and rendered by `ReflexInput("Jarvis", [])`; every distinct
   text is embedded once, in batches of `BATCH`, and the cache is written back every
@@ -32,13 +35,17 @@ Run: python -m tools.train_reflex [--data <data folder>] [--out-dir <folder>]
 
 import argparse
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
+import torch
+import torch.nn.functional as functional
+from loguru import logger
 from sklearn.model_selection import GroupKFold
+from torch import nn
 
 from jarvis.memory.embedder import EMBED_MODEL, Embedder
 from jarvis.personality.preset import reflex_path
@@ -50,8 +57,16 @@ from tools.reflex.rows import Row, fill_rows, read_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 PRESET = reflex_path(ROOT / "config", "jarvis")
-REGULARISATION = 4.0
-MAX_ITER = 2000
+HIDDEN = 256
+DROPOUT = 0.2
+WEIGHT_DECAY = 0.01
+LEARNING_RATE = 1e-3
+STEP_BATCH = 256
+MAX_EPOCHS = 40
+PATIENCE = 4
+VAL_FRACTION = 0.1
+SEED = 0
+THREADS = 4
 REAL_SHARE = 0.5
 FALSE_OPENER_LIMIT = 0.05
 CLASS_THRESHOLD = 0.4
@@ -138,30 +153,142 @@ def real_share_weights(
     return out
 
 
+class TwoHeads(nn.Module):
+    """One hidden layer with GELU and dropout, read by a gate unit and a class layer."""
+
+    def __init__(self, width: int, classes: int) -> None:
+        super().__init__()
+        self.hidden = nn.Linear(width, HIDDEN)
+        self.drop = nn.Dropout(DROPOUT)
+        self.classes = nn.Linear(HIDDEN, classes)
+        self.gate = nn.Linear(HIDDEN, 1)
+
+    def forward(self, features: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Returns the gate logits and the class logits of `features`."""
+        hidden = self.drop(functional.gelu(self.hidden(features)))
+        return self.gate(hidden).squeeze(-1), self.classes(hidden)
+
+
+def class_weights(labels: np.ndarray, size: int) -> torch.Tensor:
+    """Returns the weights n / (k * count) per class, 0 for a class without rows."""
+    counts = np.bincount(labels, minlength=size)
+    present = counts > 0
+    out = np.zeros(size, dtype=np.float32)
+    out[present] = counts.sum() / (present.sum() * counts[present])
+    return torch.from_numpy(out)
+
+
 def fit(
-    features: np.ndarray, targets: np.ndarray, weights: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Fits the weighted logistic regression and returns its coefficients and intercepts.
+    features: np.ndarray,
+    labels: np.ndarray,
+    is_real: np.ndarray,
+    groups: np.ndarray,
+    silent_index: list[int],
+    size: int,
+) -> TwoHeads:
+    """Trains `TwoHeads` on the rows and returns the net of the epoch with the lowest loss.
 
-    Each row of the coefficients is one class of `targets` in value order, so the classes of the
-    targets must be 0 to n-1. A binary fit becomes two rows, the first one zero.
+    A tenth of the synthetic groups (drawn with `SEED`) is held out and decides the early stop.
+    The training loss weights each row by `real_share_weights`, per class and per gate
+    side; the stopping loss weights the classes evenly and the gate sides as they come.
     """
-    model = LogisticRegression(C=REGULARISATION, max_iter=MAX_ITER)
-    model.fit(features, targets, sample_weight=weights)
-    if len(model.classes_) == 2:
-        return (
-            np.vstack([np.zeros_like(model.coef_[0]), model.coef_[0]]),
-            np.array([0.0, model.intercept_[0]]),
-        )
-    return model.coef_, model.intercept_
+    rng = np.random.default_rng(SEED)
+    torch.manual_seed(SEED)
+    names = np.unique(groups[~is_real])
+    held = rng.choice(names, max(1, int(len(names) * VAL_FRACTION)), replace=False)
+    in_val = np.isin(groups, held) & ~is_real
+    fit_ix, val_ix = np.flatnonzero(~in_val), np.flatnonzero(in_val)
+    speak = (~np.isin(labels, silent_index)).astype(np.float32)
+    row_class = np.zeros(len(labels), dtype=np.float32)
+    row_gate = np.zeros(len(labels), dtype=np.float32)
+    reals = is_real[fit_ix]
+    row_class[fit_ix] = real_share_weights(labels[fit_ix], reals, REAL_SHARE, size)
+    row_gate[fit_ix] = real_share_weights(speak[fit_ix].astype(int), reals, REAL_SHARE, 2)
+    stop_weights = class_weights(labels[fit_ix], size)
+    x = torch.from_numpy(features)
+    y = torch.from_numpy(labels)
+    target = torch.from_numpy(speak)
+    net = TwoHeads(features.shape[1], size)
+    optimiser = torch.optim.AdamW(net.parameters(), LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+
+    def train_loss(ix: np.ndarray) -> torch.Tensor:
+        gate, logits = net(x[ix])
+        w_class, w_gate = torch.from_numpy(row_class[ix]), torch.from_numpy(row_gate[ix])
+        class_loss = (w_class * functional.cross_entropy(logits, y[ix], reduction="none")).sum()
+        gate_loss = (
+            w_gate * functional.binary_cross_entropy_with_logits(gate, target[ix], reduction="none")
+        ).sum()
+        return class_loss / w_class.sum() + gate_loss / w_gate.sum()
+
+    def stop_loss(ix: np.ndarray) -> float:
+        gate, logits = net(x[ix])
+        loss = functional.cross_entropy(logits, y[ix], weight=stop_weights)
+        return float(loss + functional.binary_cross_entropy_with_logits(gate, target[ix]))
+
+    best, state, stale = float("inf"), None, 0
+    epochs = 0
+    for _ in range(MAX_EPOCHS):
+        epochs += 1
+        net.train()
+        order = rng.permutation(fit_ix)
+        for start in range(0, len(order), STEP_BATCH):
+            optimiser.zero_grad()
+            train_loss(order[start : start + STEP_BATCH]).backward()
+            optimiser.step()
+        net.eval()
+        with torch.no_grad():
+            total = sum(
+                stop_loss(val_ix[start : start + 1024]) * len(val_ix[start : start + 1024])
+                for start in range(0, len(val_ix), 1024)
+            ) / len(val_ix)
+        if total < best:
+            best, stale, state = total, 0, {k: v.clone() for k, v in net.state_dict().items()}
+        else:
+            stale += 1
+            if stale >= PATIENCE:
+                break
+    logger.info("trained {} rows for {} epochs, stopping loss {:.4f}", len(fit_ix), epochs, best)
+    net.load_state_dict(state)
+    return net.eval()
 
 
-def softmax(features: np.ndarray, coef: np.ndarray, intercept: np.ndarray) -> np.ndarray:
-    """Returns the class probabilities of every row of `features`."""
-    logits = features @ coef.T + intercept
-    logits -= logits.max(axis=1, keepdims=True)
-    probabilities = np.exp(logits)
-    return probabilities / probabilities.sum(axis=1, keepdims=True)
+def predict(net: TwoHeads, features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Returns the speak probability and the class probabilities of every row of `features`."""
+    speak, probabilities = [], []
+    with torch.no_grad():
+        for start in range(0, len(features), 1024):
+            gate, logits = net(torch.from_numpy(features[start : start + 1024]))
+            speak.append(torch.sigmoid(gate).numpy())
+            probabilities.append(torch.softmax(logits, 1).numpy())
+    return np.concatenate(speak), np.concatenate(probabilities)
+
+
+def write_heads(net: TwoHeads, classes: list[str], gate_path: Path, head_path: Path) -> None:
+    """Writes the gate and the class head as `ReflexHead` weight files.
+
+    The gate's two rows are zeros and the gate unit, so that the softmax over them is the sigmoid
+    of the gate logit.
+    """
+    w1 = net.hidden.weight.detach().numpy()
+    b1 = net.hidden.bias.detach().numpy()
+    gate_coef = net.gate.weight.detach().numpy()
+    gate_bias = net.gate.bias.detach().numpy()
+    np.savez(
+        gate_path,
+        labels=np.array(GATE_LABELS),
+        w1=w1,
+        b1=b1,
+        coef=np.vstack([np.zeros_like(gate_coef), gate_coef]),
+        intercept=np.concatenate([np.zeros(1, dtype=np.float32), gate_bias]),
+    )
+    np.savez(
+        head_path,
+        labels=np.array(classes),
+        w1=w1,
+        b1=b1,
+        coef=net.classes.weight.detach().numpy(),
+        intercept=net.classes.bias.detach().numpy(),
+    )
 
 
 def pick_threshold(speak: np.ndarray, silent: np.ndarray) -> float:
@@ -236,9 +363,13 @@ def texts_of(rows: list[Row], reflex_input: ReflexInput) -> list[str]:
 
 
 def read_training_rows(folder: Path) -> tuple[list[Row], list[Row]]:
-    """Returns the synthetic rows (with their cut prefixes) and the real rows of `folder`."""
-    synthetic = read_rows(folder / "synth.jsonl") + read_rows(folder / "synth_cut.jsonl")
-    return synthetic, read_rows(folder / "real.jsonl")
+    """Returns the synthetic rows (sharp, cut, twins, long) and the real rows of `folder`."""
+    synthetic = [
+        row
+        for name in ("synth_sharp", "synth_cut", "synth_twins", "synth_long")
+        for row in read_rows(folder / f"{name}.jsonl")
+    ]
+    return synthetic, read_rows(folder / "real_sharp.jsonl")
 
 
 def run(
@@ -251,7 +382,7 @@ def run(
     phrases = ReflexPhrases(preset, long_words=1)
     classes = phrases.labels
     silent_classes = set(phrases.silent)
-    folder = data / "reflex" / "v3"
+    folder = data / "reflex" / "v31"
     synthetic, real = read_training_rows(folder)
     rows = synthetic + real
     unknown = {row.label for row in rows} - set(classes)
@@ -266,35 +397,34 @@ def run(
     index = {label: position for position, label in enumerate(classes)}
     labels = np.array([index[row.label] for row in rows])
     silent_index = [index[label] for label in classes if label in silent_classes]
-    speak_target = (~np.isin(labels, silent_index)).astype(int)
     is_real = np.arange(len(rows)) >= len(synthetic)
     speaking = [index[label] for label in classes if label not in silent_classes]
     families = [phrases.family_of(classes[position]) for position in speaking]
 
-    def train(rows_in: np.ndarray) -> tuple[tuple, tuple]:
-        real_in = is_real[rows_in]
-        gate = fit(
-            features[rows_in],
-            speak_target[rows_in],
-            real_share_weights(speak_target[rows_in], real_in, REAL_SHARE, 2),
-        )
-        head = fit(
+    groups_all = np.array([row.group for row in rows])
+
+    def train(rows_in: np.ndarray) -> TwoHeads:
+        return fit(
             features[rows_in],
             labels[rows_in],
-            real_share_weights(labels[rows_in], real_in, REAL_SHARE, len(classes)),
+            is_real[rows_in],
+            groups_all[rows_in],
+            silent_index,
+            len(classes),
         )
-        return gate, head
 
     real_ix = np.flatnonzero(is_real)
-    groups = np.array([row.group for row in real])
+    groups = groups_all[real_ix]
     speak = np.zeros(len(real))
     probabilities = np.zeros((len(real), len(classes)))
-    for train_part, test_part in GroupKFold(n_splits=FOLDS).split(real_ix, groups=groups):
+    for number, (train_part, test_part) in enumerate(
+        GroupKFold(n_splits=FOLDS).split(real_ix, groups=groups), start=1
+    ):
+        tick = time.perf_counter()
         keep = np.concatenate([np.flatnonzero(~is_real), real_ix[train_part]])
-        gate, head = train(keep)
-        held = features[real_ix[test_part]]
-        speak[test_part] = softmax(held, *gate)[:, 1]
-        probabilities[test_part] = softmax(held, *head)
+        net = train(keep)
+        speak[test_part], probabilities[test_part] = predict(net, features[real_ix[test_part]])
+        logger.info("fold {}/{} took {:.0f} s", number, FOLDS, time.perf_counter() - tick)
 
     real_labels = labels[real_ix]
     silent = np.isin(real_labels, silent_index)
@@ -309,16 +439,16 @@ def run(
         for grid in np.arange(REPORT_START, 1.0, REPORT_STEP)
     ]
 
-    gate, head = train(np.arange(len(rows)))
+    net = train(np.arange(len(rows)))
     out_dir.mkdir(parents=True, exist_ok=True)
     gate_path = out_dir / "reflex_gate.npz"
     head_path = out_dir / "reflex_head.npz"
-    np.savez(gate_path, labels=np.array(GATE_LABELS), coef=gate[0], intercept=gate[1])
-    np.savez(head_path, labels=np.array(classes), coef=head[0], intercept=head[1])
+    write_heads(net, classes, gate_path, head_path)
     return Trained(chosen, table, gate_path, head_path)
 
 
 def main() -> None:
+    torch.set_num_threads(THREADS)
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, default=ROOT / "data")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "src/jarvis/reflex")

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 
 from jarvis.memory.embedder import CLASSIFICATION
 from jarvis.reflex.reflex_features import DIMENSIONS
@@ -63,7 +64,7 @@ def write_rows(path: Path, rows: list[dict]) -> None:
 
 @pytest.fixture
 def data(tmp_path: Path) -> Path:
-    folder = tmp_path / "data" / "reflex" / "v3"
+    folder = tmp_path / "data" / "reflex" / "v31"
     folder.mkdir(parents=True)
     spoken = {
         "greeting": ["hello there", "good morning", "hello you"],
@@ -77,8 +78,10 @@ def data(tmp_path: Path) -> Path:
             (label, text) for label, texts in spoken.items() for text in texts for _ in range(3)
         )
     ]
-    write_rows(folder / "synth.jsonl", synthetic[:-3])
-    write_rows(folder / "synth_cut.jsonl", synthetic[-3:])
+    write_rows(folder / "synth_sharp.jsonl", synthetic[:-6])
+    write_rows(folder / "synth_cut.jsonl", synthetic[-6:-4])
+    write_rows(folder / "synth_twins.jsonl", synthetic[-4:-2])
+    write_rows(folder / "synth_long.jsonl", synthetic[-2:])
     real = []
     for number in range(5):
         group = f"C-{number}"
@@ -92,7 +95,7 @@ def data(tmp_path: Path) -> Path:
             ]
         ):
             real.append(row(number * 5 + position, text, label, "real", group, "Yes, sir."))
-    write_rows(folder / "real.jsonl", real)
+    write_rows(folder / "real_sharp.jsonl", real)
     (tmp_path / "preset.yaml").write_text(PRESET)
     return tmp_path
 
@@ -117,22 +120,46 @@ def test_the_gate_threshold_is_read_from_the_real_rows_out_of_fold(data, tmp_pat
     assert thresholds == sorted(thresholds)
     for item in trained.table:
         assert 0.0 <= item.false_openers <= 1.0
-        assert item.family + item.wrong == pytest.approx(1.0)
+        if item.coverage > 0:
+            assert item.family + item.wrong == pytest.approx(1.0)
 
 
 def test_each_fold_trains_on_every_synthetic_row_and_four_real_fifths(data, tmp_path, monkeypatch):
     sizes: list[int] = []
     fit = train_reflex.fit
 
-    def recording(features, targets, weights):
+    def recording(features, *args):
         sizes.append(len(features))
-        return fit(features, targets, weights)
+        return fit(features, *args)
 
     monkeypatch.setattr(train_reflex, "fit", recording)
     train_reflex.run(data / "data", tmp_path / "out", fake_embed, data / "preset.yaml")
     synthetic = 30
-    assert sizes[: 2 * train_reflex.FOLDS] == [synthetic + 20] * 2 * train_reflex.FOLDS
-    assert sizes[2 * train_reflex.FOLDS :] == [synthetic + 25] * 2
+    assert sizes[: train_reflex.FOLDS] == [synthetic + 20] * train_reflex.FOLDS
+    assert sizes[train_reflex.FOLDS :] == [synthetic + 25]
+
+
+def test_the_gate_file_gives_the_sigmoid_of_the_nets_gate_and_the_head_file_its_class_softmax(
+    data, tmp_path
+):
+    out = tmp_path / "out"
+    train_reflex.run(data / "data", out, fake_embed, data / "preset.yaml")
+    gate = ReflexHead(out / "reflex_gate.npz")
+    head = ReflexHead(out / "reflex_head.npz")
+    net = train_reflex.TwoHeads(DIMENSIONS, 4)
+    weights = np.load(out / "reflex_head.npz")
+    net.hidden.weight.data = torch.from_numpy(weights["w1"])
+    net.hidden.bias.data = torch.from_numpy(weights["b1"])
+    net.classes.weight.data = torch.from_numpy(weights["coef"])
+    net.classes.bias.data = torch.from_numpy(weights["intercept"])
+    gate_weights = np.load(out / "reflex_gate.npz")
+    net.gate.weight.data = torch.from_numpy(gate_weights["coef"][1:])
+    net.gate.bias.data = torch.from_numpy(gate_weights["intercept"][1:])
+    net.eval()
+    vector = np.random.default_rng(0).normal(size=DIMENSIONS).astype(np.float32)
+    speak, probabilities = train_reflex.predict(net, vector[None])
+    assert gate.probabilities(vector)[1] == pytest.approx(speak[0], abs=1e-5)
+    assert head.probabilities(vector) == pytest.approx(probabilities[0], abs=1e-5)
 
 
 def test_the_false_opener_limit_is_five_percent():
@@ -175,7 +202,7 @@ def test_the_embeddings_are_cached_and_the_cache_is_reused(data, tmp_path):
         return fake_embed(texts)
 
     train_reflex.run(data / "data", tmp_path / "first", counting, data / "preset.yaml")
-    assert (data / "data" / "reflex" / "v3" / "train_emb.npz").exists()
+    assert (data / "data" / "reflex" / "v31" / "train_emb.npz").exists()
     first = len(calls)
     train_reflex.run(data / "data", tmp_path / "second", counting, data / "preset.yaml")
     assert len(calls) == first
@@ -196,7 +223,7 @@ def test_every_distinct_text_is_embedded_once_in_batches(tmp_path):
 
 
 def test_a_label_unknown_to_the_preset_stops_the_run(data, tmp_path):
-    path = data / "data" / "reflex" / "v3" / "real.jsonl"
+    path = data / "data" / "reflex" / "v31" / "real_sharp.jsonl"
     path.write_text(path.read_text() + json.dumps(row(99, "x", "nonsense", "real", "C-9")) + "\n")
     with pytest.raises(SystemExit, match="nonsense"):
         train_reflex.run(data / "data", tmp_path / "out", fake_embed, data / "preset.yaml")

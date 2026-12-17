@@ -143,3 +143,6 @@ classes:
   silence_not_for_me:
     family: silence
     phrases: []
+  silence_backchannel:
+    family: silence
+    phrases: []

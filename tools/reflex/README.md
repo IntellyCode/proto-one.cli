@@ -24,3 +24,33 @@ Run each command under `uv run`. Every script takes `--data <data folder>` (defa
 `rows.py` holds the row schema and the fill of `{A}` and `{U}` that the trainer applies before
 rendering. `common.py` holds the 25 classes, their definitions and the SDK query. Steps 1, 2 and 4
 call the model.
+
+## Reflex v3.1 steps
+
+They run after step 6 of the v3 pipeline as modules of `tools/reflex/`, and read and write `data/reflex/v3/` and `data/reflex/v31/` of the repository. They add the class
+`silence_backchannel` (family silence; 26 classes in all). Each prompt of `briefs/` they use is
+copied into `data/reflex/v31/` before the query runs.
+
+1. `v31_vote` writes `votes.jsonl`: three blind Sonnet rounds (`briefs/teacher_system.md`) on
+   the synthetic rows of the backchannel and short-answer traps and on the real rows of one to six
+   words.
+2. `v31_topup gen`, `dedup`, `votes` generate the backchannel top-up from
+   `briefs/24_backchannel_silence.md` (`manifest_v31.json`), drop its copies of v3 rows and vote
+   on it.
+3. `v31_build` writes `synth.jsonl`, `synth_cut.jsonl` and `real.jsonl` of `v31/`: the v3 rows
+   relabelled by the majority of the votes, the speech-to-text rows following their clean source,
+   the top-up appended, and `build_summary.json`.
+4. `v31_sharp real` and `v31_sharp synth` write `sharp_real_votes.jsonl` and
+   `sharp_synth_votes.jsonl`: blind votes with `briefs/teacher_sharp.md` on the rows of the eight
+   confused class pairs.
+5. `v31_sharp_synth` writes `synth_sharp.jsonl`, `v31_sharp_real` writes `real_sharp.jsonl`: the
+   boundary relabel.
+6. `v31_twins gen`, `dedup`, `votes`, `build` write `synth_twins.jsonl` from
+   `briefs/25_twins.md` (`manifest_twins.json`): contrastive pairs of near-identical words with
+   different classes.
+7. `v31_longs gen`, `dedup`, `votes`, `build` write `synth_long.jsonl` from
+   `briefs/26_long_turns.md` (`manifest_long.json`): spoken turns of 41 to 300 words, at most
+   1,500 rows.
+
+`python -m tools.train_reflex` reads `synth_sharp.jsonl`, `synth_cut.jsonl`, `synth_twins.jsonl`,
+`synth_long.jsonl` and `real_sharp.jsonl` of `v31/`.

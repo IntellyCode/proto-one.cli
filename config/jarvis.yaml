@@ -168,9 +168,10 @@ reflex:
   enabled: false
   # The gate opens the reflex when its speak probability reaches this value. The value is the
   # lowest (in thousandths) that keeps false openers on the real silence turns at or under 5% in
-  # cross-validation by conversation (python -m tools.train_reflex prints the table). Raise it
-  # for fewer openers.
-  gate_threshold: 0.761
+  # cross-validation by conversation (python -m tools.train_reflex prints the table; the heads are
+  # a hidden layer of 256 units with a gate and a class output, trained on the v3.1 rows). Raise
+  # it for fewer openers.
+  gate_threshold: 0.928
   # The class head's top speaking class plays its phrase at this probability; below it, the
   # fallback phrase of the leading promise family plays (config/presets/jarvis.reflex.yaml).
   class_threshold: 0.4

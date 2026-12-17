@@ -34,6 +34,7 @@ CLASSES = [
     "goodbye",
     "silence_unfinished",
     "silence_not_for_me",
+    "silence_backchannel",
 ]
 
 
@@ -90,7 +91,12 @@ def test_a_class_without_phrases_draws_none(phrases):
 
 
 def test_the_silent_classes_are_the_classes_without_phrases(phrases):
-    assert phrases.silent == ["silence_unfinished", "silence_not_for_me"]
+    assert phrases.silent == [
+        "silence_unfinished",
+        "silence_not_for_me",
+        "silence_backchannel",
+    ]
+    assert len(phrases.labels) == 26
 
 
 def test_a_language_without_phrases_draws_none(phrases):
@@ -151,6 +157,7 @@ def test_each_class_carries_the_promise_family_of_its_phrases(phrases):
     assert phrases.family_of("task_lookup") == "wait"
     assert phrases.family_of("clarify") == "now"
     assert phrases.family_of("silence_not_for_me") == "silence"
+    assert phrases.family_of("silence_backchannel") == "silence"
 
 
 def test_each_speaking_family_has_its_fallback_phrase(phrases):
