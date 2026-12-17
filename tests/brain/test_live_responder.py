@@ -23,7 +23,6 @@ from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from tests.brain.conftest import no_held
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
 
@@ -43,7 +42,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
         }
     )
     bus = EventBus(asyncio.get_running_loop())
-    memory = MemoryStore(config, bus, FakeEmbedder())
+    memory = MemoryStore(config, bus)
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(
@@ -120,7 +119,7 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
         }
     )
     bus = EventBus(asyncio.get_running_loop())
-    memory = MemoryStore(config, bus, FakeEmbedder())
+    memory = MemoryStore(config, bus)
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(

@@ -12,7 +12,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.skills.skills import Skills
-from tests.agents.conftest import MEMORY, PROMPTS, mac_tools
+from tests.agents.conftest import PROMPTS, mac_tools, standing
 from tests.fakes import FakeRunSink
 from tests.fakes.owner import owner
 
@@ -48,12 +48,13 @@ def rig(tmp_path: Path):
             owner(),
             PromptLibrary(PROMPTS, run, owner(), "Jarvis"),
             Skills(Path('/absent'), None),
-            lambda: MEMORY,
+            standing(tmp_path / "standing"),
             WorkerPolicy(config.access, paths, run),
             mac_tools,
             lambda: "C1",
             "Jarvis",
             [],
+            config.claude.tool_timeout_s,
         )
         agents.load()
         return agents
