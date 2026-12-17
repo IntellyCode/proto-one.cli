@@ -14,6 +14,7 @@ from claude_agent_sdk import (
     TaskStartedMessage,
     TaskUpdatedMessage,
     TextBlock,
+    ThinkingBlock,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
@@ -550,7 +551,7 @@ async def test_a_subagent_stream_yields_no_text_delta_of_the_main_thread():
     assert [m for m in messages if isinstance(m, TextDelta)] == [TextDelta(text="Main.")]
 
 
-async def test_the_point_follows_the_latest_main_thread_assistant_message():
+async def test_the_point_follows_the_latest_main_thread_text_message():
     sub = AssistantMessage(
         content=[TextBlock(text="sub")],
         model="claude-haiku-5-5",
@@ -563,6 +564,112 @@ async def test_the_point_follows_the_latest_main_thread_assistant_message():
     sdk_session = session(client)
     assert sdk_session.point is None
     [m async for m in sdk_session.ask("hi")]
+    assert sdk_session.point == ("s-1", "u-2")
+
+
+def step(uuid: str, *blocks) -> AssistantMessage:
+    return AssistantMessage(
+        content=list(blocks), model="claude-haiku-5-5", session_id="s-1", uuid=uuid
+    )
+
+
+def calls(*ids: str) -> list[ToolUseBlock]:
+    return [ToolUseBlock(id=call_id, name="Read", input={}) for call_id in ids]
+
+
+def answer(uuid: str, *ids: str) -> UserMessage:
+    return UserMessage(
+        content=[ToolResultBlock(tool_use_id=i, content="ok", is_error=None) for i in ids],
+        uuid=uuid,
+    )
+
+
+async def points(sdk_session: SdkSession) -> list:
+    return [
+        sdk_session.point
+        async for message in sdk_session.ask("go")
+        if isinstance(message, ToolOutcome | RunResult)
+    ]
+
+
+async def test_the_point_ignores_a_tool_call_message_and_a_thinking_only_message():
+    thinking = ThinkingBlock(thinking="Weighing.", signature="")
+    client = StubClient(False, [step("u-1", *calls("t-1")), step("u-2", thinking), RESULT])
+    sdk_session = session(client)
+    [m async for m in sdk_session.ask("go")]
+    assert sdk_session.point is None
+
+
+async def test_the_point_follows_the_tool_result_that_answers_the_last_open_call():
+    client = StubClient(False, [step("u-1", *calls("t-1")), answer("u-2", "t-1"), RESULT])
+    sdk_session = session(client)
+    assert await points(sdk_session) == [("s-1", "u-2"), ("s-1", "u-2")]
+
+
+async def test_the_point_waits_for_both_parallel_calls_to_answer():
+    client = StubClient(
+        False,
+        [
+            step("u-1", *calls("t-1")),
+            step("u-1b", *calls("t-2")),
+            answer("u-2", "t-1"),
+            answer("u-3", "t-2"),
+            RESULT,
+        ],
+    )
+    assert await points(session(client)) == [None, ("s-1", "u-3"), ("s-1", "u-3")]
+
+
+async def test_the_point_ignores_the_messages_read_after_an_abort():
+    client = StubClient(
+        False, [step("u-1", *calls("t-1")), answer("u-2", "t-1"), step("u-3", TextBlock(text="x"))]
+    )
+    sdk_session = session(client)
+    client.queue.put_nowait(RESULT)
+    stream = sdk_session.ask("go").__aiter__()
+    await anext(stream)
+    await sdk_session.abort()
+    [m async for m in stream]
+    assert sdk_session.point is None
+
+
+async def test_the_point_skips_the_tool_result_of_an_injected_call():
+    class ResultingClient(EchoingClient):
+        async def query(self, prompt):
+            await super().query(prompt)
+            if not isinstance(prompt, str):
+                self.queue.put_nowait(answer("u-inj", "t-inj"))
+
+    injected = [
+        {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "t-inj", "name": "speak", "input": {}}],
+            },
+        },
+        INJECTED[1],
+    ]
+    sdk_session = session(ResultingClient())
+    [m async for m in sdk_session.ask("Good morning.", injected)]
+    assert sdk_session.point != ("s-1", "u-inj")
+
+
+async def test_keep_prompt_moves_the_point_to_the_prompt_echo_while_no_step_followed_it():
+    echo = UserMessage(content="[Listening] hi", uuid="u-echo")
+    sdk_session = session(StubClient(False, [echo, RESULT]))
+    [m async for m in sdk_session.ask("hi")]
+    assert sdk_session.point is None
+    sdk_session.keep_prompt()
+    assert sdk_session.point == ("s-1", "u-echo")
+
+
+async def test_keep_prompt_leaves_the_point_a_step_set_after_the_echo():
+    echo = UserMessage(content="hi", uuid="u-echo")
+    main = replace(TEXT, session_id="s-1", uuid="u-2")
+    sdk_session = session(StubClient(False, [echo, main, RESULT]))
+    [m async for m in sdk_session.ask("hi")]
+    sdk_session.keep_prompt()
     assert sdk_session.point == ("s-1", "u-2")
 
 

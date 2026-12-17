@@ -19,6 +19,7 @@ from claude_agent_sdk import (
     TaskStartedMessage,
     TaskUpdatedMessage,
     TextBlock,
+    ThinkingBlock,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
@@ -100,9 +101,13 @@ class SdkSession:
     `interrupt()`, raises `ConnectionTroubleError` after its
     `RunResult`.
 
-    `point` holds the session id and uuid of the latest main-thread assistant message read, the
-    last transcript entry a fork of the session can resume up to, and `tasks` the ids of the
-    tasks the CLI process runs, from each task's start to its terminal status.
+    `point` holds the session id and uuid of the end of the latest completed step of the query,
+    the last transcript entry a fork of the session can resume up to: a main-thread assistant
+    message that holds no tool call and some block beyond thinking, or the tool-result message
+    that answers the last open call the session saw issued. Messages read after `interrupt()` or
+    `abort()` leave it. `keep_prompt()` sets it to the query's prompt echo while no step has
+    completed since the echo arrived. `tasks` holds the ids of the tasks the CLI process runs,
+    from each task's start to its terminal status.
     """
 
     def __init__(
@@ -132,6 +137,9 @@ class SdkSession:
         self._paused = False
         self._cut = False
         self._injected_ids: set[str] = set()
+        self._issued: set[str] = set()
+        self._session_id: str | None = None
+        self._echo: str | None = None
         self._started_ts = 0.0
         self._total_usd = 0.0
         self._run_usd: float | None = None
@@ -165,6 +173,8 @@ class SdkSession:
             self._in_flight = True
             self._cut = False
             self._injected_ids = _tool_use_ids(injected or [])
+            self._issued.clear()
+            self._echo = None
             failed = False
             logger.debug(
                 "Query sent: role={} job={} prompt_chars={}", self._role, self._job_id, len(prompt)
@@ -420,13 +430,28 @@ class SdkSession:
         self._observe(message)
         return message
 
+    def keep_prompt(self):
+        """Sets `point` to the latest prompt echo when no step has completed since it arrived."""
+        if self._echo is not None and self._session_id is not None:
+            self.point = (self._session_id, self._echo)
+            self._echo = None
+
     def _observe(self, message: Message | None):
         """Keeps `point` and `tasks` up to date with `message`."""
         match message:
+            case (
+                StreamEvent(session_id=str() as session_id, parent_tool_use_id=None)
+                | ResultMessage(session_id=str() as session_id)
+            ):
+                self._session_id = session_id
             case AssistantMessage(
-                parent_tool_use_id=None, session_id=str(), uuid=str()
+                parent_tool_use_id=None, session_id=str() as session_id, uuid=str() as uuid
             ) if not self._echoes_injected(message):
-                self.point = (message.session_id, message.uuid)
+                self._session_id = session_id
+                if not self._cut:
+                    self._observe_assistant(message, session_id, uuid)
+            case UserMessage(parent_tool_use_id=None, uuid=str() as uuid) if not self._cut:
+                self._observe_user(message, uuid)
             case TaskStartedMessage():
                 self.tasks.add(message.task_id)
             case TaskNotificationMessage():
@@ -435,6 +460,23 @@ class SdkSession:
                 message.status or message.patch.get("status")
             ) in TERMINAL_TASK_STATUSES:
                 self.tasks.discard(message.task_id)
+
+    def _observe_assistant(self, message: AssistantMessage, session_id: str, uuid: str):
+        calls = {block.id for block in message.content if isinstance(block, ToolUseBlock)}
+        if calls:
+            self._issued |= calls
+        elif any(not isinstance(block, ThinkingBlock) for block in message.content):
+            self.point, self._echo = (session_id, uuid), None
+
+    def _observe_user(self, message: UserMessage, uuid: str):
+        blocks = message.content if isinstance(message.content, list) else []
+        answered = {block.tool_use_id for block in blocks if isinstance(block, ToolResultBlock)}
+        if not answered:
+            self._echo = uuid
+        elif not answered <= self._injected_ids:
+            self._issued -= answered
+            if not self._issued and self._session_id is not None:
+                self.point, self._echo = (self._session_id, uuid), None
 
     def _echoes_injected(self, message: AssistantMessage) -> bool:
         """Returns whether `message` carries a tool call of the lines `ask()` injected."""

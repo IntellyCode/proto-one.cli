@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -69,10 +71,13 @@ class ResponderSession:
     `stream()`. The session opens with replay, and `tool_running` reads whether a tool call of
     the current query sits between its start and its outcome. `interrupt()` interrupts the running
     query and drains it to its result; the cut query's stream yields no further sentence and
-    ends early. `result` holds the `RunResult` of the
-    latest completed query.
+    ends early. `interrupt_after_step(wait_s)` first waits up to `wait_s` seconds for the open
+    tool calls to answer, so an executing call finishes with its result in the transcript, then
+    interrupts. `keep_turn()` keeps the latest query's message in the session's point. `result`
+    holds the `RunResult` of the latest completed query.
 
-    `point` is the latest transcript point of the session, a session id and a message uuid, and
+    `point` is the end of the latest completed step of the session's transcript, a session id and
+    a message uuid, and
     `fork(point)` opens a second session with the same settings whose history is this one's up
     to `point`, under a new session id; a fork's `point` is the point it resumed at until it reads
     a message of its own, and `owns_point` reads whether `point` names the session's own id.
@@ -125,6 +130,8 @@ class ResponderSession:
         self._on_outcome = on_outcome
         self._on_received = on_received
         self._open: dict[str, ToolCall] = {}
+        self._calls_done = asyncio.Event()
+        self._calls_done.set()
         self._calls: dict[str, ToolCall] = {}
         self._plugins = plugins
         self._chrome = chrome
@@ -319,6 +326,7 @@ class ResponderSession:
                             yield unit
                     case ToolCall(agent=None):
                         self._open[message.id] = message
+                        self._calls_done.clear()
                         self._on_call(message)
                         if not message.name.startswith(JARVIS_PREFIX):
                             self._calls[message.id] = message
@@ -431,6 +439,16 @@ class ResponderSession:
         self._cut = True
         await self._session.interrupt()
 
+    async def interrupt_after_step(self, wait_s: float):
+        """Waits up to `wait_s` seconds for the open tool calls to answer, then interrupts."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._calls_done.wait(), wait_s)
+        await self.interrupt()
+
+    def keep_turn(self):
+        """Keeps the latest query's message in the session's point."""
+        self._session.keep_prompt()
+
     async def close(self):
         """Disconnects the session."""
         await self._session.close()
@@ -449,6 +467,8 @@ class ResponderSession:
     def _answered(self, outcome: ToolOutcome):
         if outcome.agent is None and self._open.pop(outcome.tool_use_id, None) is not None:
             self._on_outcome(outcome)
+        if not self._open:
+            self._calls_done.set()
 
     async def _context(self) -> str:
         return self._pending

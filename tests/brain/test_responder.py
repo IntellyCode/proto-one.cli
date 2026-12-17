@@ -51,7 +51,7 @@ from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_room import FakeRoom
-from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, RunTool
+from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, RunTool, SlowTool
 from tests.fakes.owner import owner as named_owner
 from tests.fakes.speak_call import speak
 from tests.memory.samples import turn
@@ -2031,3 +2031,189 @@ async def test_a_typed_turn_during_a_tool_call_runs_no_reflex(responder, gateway
     stream.cancel()
     await asyncio.gather(stream, return_exceptions=True)
     await responder.interrupt()
+
+
+NOTE = "mcp__jarvis__note"
+
+
+async def owners_sequence(responder, gateway, bus, second: list, release: asyncio.Event):
+    """Drives pieces 1 to 3 (draft, draft, commit) and tool 1 to its result; returns the session.
+
+    The committed reply runs tool 1 (result uuid `u-t1`) and then `second`. The floor is yielded
+    and the stream of `mind()` has ended when it returns.
+    """
+    gateway.script("responder", [*speak("One. "), Hold()])
+    gateway.script("responder", [*speak("Two. "), Hold()])
+    gateway.script(
+        "responder",
+        [*speak("Checking. "), SlowTool(NOTE, release, id="t-1", uuid="u-t1"), *second, Hold()],
+        [*speak("Four. "), Hold()],
+    )
+    gateway.script("responder", [*speak("Five. "), Hold()])
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    first = await listen(responder, "One")
+    await until(lambda: first.speech_waiting)
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 2)
+    piece = await responder.listen(heard_run("Two", 1.0, 2.0), "U-1", 11.0)
+    await until(lambda: piece.speech_waiting)
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 3)
+    piece = await responder.listen(heard_run("Three", 2.0, 3.0), "U-1", 12.0)
+    await until(lambda: piece.speech_waiting)
+    stream = responder.mind(user_turn("T-1", "One Two Three", "U-1"), speech_end_ts=12.1)
+    assert (await anext(stream)).text.strip() == "Checking."
+    assert piece.committed
+    await responder.yield_floor("Checking", cut_at("S1", "Checking"))
+    await collect_mind(stream)
+    return gateway.sessions[2]
+
+
+async def piece_four_and_five(responder, gateway, bus, anchor: tuple[str, str]):
+    """Sends pieces 4 and 5; asserts one interrupt for 4 and that 5 forks at `anchor`."""
+    fourth = await asyncio.wait_for(
+        responder.listen(heard_run("four", 20.0, 21.0), "U-2", 21.0), 2.0
+    )
+    assert gateway.sessions[2].interrupts == 1
+    await until(lambda: fourth.speech_waiting)
+    await until(lambda: fourth.anchor is not None)
+    assert fourth.anchor == anchor
+    assert fourth.since_anchor == [fourth.sent]
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 4)
+    assert gateway.opens[3]["rewind"] == anchor
+    await responder.listen(heard_run("five", 22.0, 23.0), "U-2", 23.0)
+    await until(lambda: gateway.sessions[3].prompts)
+    prompt = gateway.sessions[3].prompts[0]
+    assert prompt.index("four") < prompt.index("five")
+    assert LISTENING in prompt
+
+
+async def test_owners_sequence_with_tool_two_executing_waits_for_its_result(
+    responder, gateway, bus
+):
+    release_one, release_two = asyncio.Event(), asyncio.Event()
+    second = [SlowTool(NOTE, release_two, id="t-2", uuid="u-t2")]
+    session = await owners_sequence(responder, gateway, bus, second, release_one)
+    release_one.set()
+    open_calls = responder._handover.session._open
+    await until(lambda: "t-2" in open_calls)
+    onset(bus)
+    await asyncio.sleep(0.05)
+    assert len(gateway.sessions) == 3
+    fourth = responder.listen(heard_run("four", 20.0, 21.0), "U-2", 21.0)
+    await asyncio.sleep(0.1)
+    assert session.interrupts == 0
+    release_two.set()
+    await asyncio.wait_for(fourth, 2.0)
+    assert session.interrupts == 1
+    assert session.point == ("fake", "u-t2")
+    await until(lambda: len(session.prompts) == 2)
+    reply_four = await fourth
+    await until(lambda: reply_four.speech_waiting)
+    assert reply_four.anchor == ("fake", "u-t2")
+    onset(bus)
+    await until(lambda: len(gateway.sessions) == 4)
+    assert gateway.opens[3]["rewind"] == ("fake", "u-t2")
+    await responder.listen(heard_run("five", 22.0, 23.0), "U-2", 23.0)
+    await until(lambda: gateway.sessions[3].prompts)
+    prompt = gateway.sessions[3].prompts[0]
+    assert prompt.index("four") < prompt.index("five")
+
+
+async def test_owners_sequence_with_tool_two_being_written_interrupts_at_once(
+    responder, gateway, bus
+):
+    release_one = asyncio.Event()
+    session = await owners_sequence(
+        responder, gateway, bus, [ToolStarted(name=NOTE)], release_one
+    )
+    release_one.set()
+    await until(lambda: session.point == ("fake", "u-t1") and responder.tool_running)
+    onset(bus)
+    await asyncio.sleep(0.05)
+    assert len(gateway.sessions) == 3
+    assert session.interrupts == 0
+    await piece_four_and_five(responder, gateway, bus, ("fake", "u-t1"))
+
+
+async def committed_over_a_tool(responder, gateway, release: asyncio.Event):
+    """Commits a reply whose tool call executes until `release`; returns its fake session."""
+    gateway.script(
+        "responder",
+        [*speak("On it. "), SlowTool(NOTE, release, id="t-1", uuid="u-t1"), Hold()],
+        reply("Next."),
+    )
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: started.speech_waiting)
+    stream = responder.mind(user_turn("T-1", THREE, "U-1"), speech_end_ts=10.1)
+    await anext(stream)
+    await until(lambda: responder.tool_running)
+    return gateway.sessions[0]
+
+
+async def test_a_typed_piece_over_a_running_tool_interrupts_at_the_step_and_commits(
+    responder, gateway
+):
+    release = asyncio.Event()
+    session = await committed_over_a_tool(responder, gateway, release)
+    typed = Heard(
+        runs=[
+            HeardRun(
+                person_id="owner",
+                display="Alex",
+                band="known",
+                text="Also this.",
+                start_ts=20.0,
+                end_ts=20.0,
+                typed=True,
+            )
+        ]
+    )
+    sent = responder.listen(typed, "U-2", 20.0)
+    await asyncio.sleep(0.1)
+    assert session.interrupts == 0
+    release.set()
+    reply_two = await asyncio.wait_for(sent, 2.0)
+    assert session.interrupts == 1
+    assert reply_two.committed
+    await until(lambda: reply_two.anchor is not None)
+    assert reply_two.anchor == ("fake", "u-t1")
+    assert len(gateway.sessions) == 1
+
+
+async def test_a_committed_reply_that_completed_nothing_keeps_its_message(responder, gateway):
+    gateway.script("responder", [*speak("Fine. "), Hold()], reply("Next."))
+    await responder.start()
+    started = await listen(responder, THREE)
+    await until(lambda: started.speech_waiting)
+    stream = responder.mind(user_turn("T-1", THREE, "U-1"), speech_end_ts=10.1)
+    await anext(stream)
+    session = gateway.sessions[0]
+    assert session.kept == 1
+    await responder.yield_floor("Fine", cut_at("S1", "Fine"))
+    await collect_mind(stream)
+    again = await responder.listen(heard_run("so", 20.0, 21.0), "U-2", 21.0)
+    await until(lambda: again.anchor is not None)
+    assert again.anchor == ("fake", "echo-1")
+
+
+async def test_close_interrupts_a_committed_reply_at_once(responder, gateway):
+    session = await committed_over_a_tool(responder, gateway, asyncio.Event())
+    await asyncio.wait_for(responder.close(), 5.0)
+    assert session.interrupts == 1
+
+
+async def test_the_step_interrupt_resets_the_opener_latch(responder, gateway):
+    release = asyncio.Event()
+    session = await committed_over_a_tool(responder, gateway, release)
+    responder._opener_played = True
+    sent = responder.listen(heard_run("so", 20.0, 21.0), "U-2", 21.0)
+    await asyncio.sleep(0.05)
+    assert responder._opener_played
+    release.set()
+    await asyncio.wait_for(sent, 2.0)
+    assert not responder._opener_played
+    assert session.interrupts == 1

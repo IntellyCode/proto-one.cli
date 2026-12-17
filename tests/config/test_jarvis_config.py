@@ -134,6 +134,7 @@ EXPECTED = {
         "backchannel_ms": 800,
         "backchannel_settle_ms": 500,
         "loop_stall_s": 5.0,
+        "step_wait_s": 60.0,
     },
     "reflex": {
         "enabled": False,
@@ -358,6 +359,7 @@ def test_a_responder_thinking_outside_the_three_modes_is_refused(tmp_path):
         "responder:\n  summary_budget_usd: 0\n",
         "usage:\n  probe_budget_usd: -1\n",
         "budget:\n  daily_usd:\n    summary: 0\n",
+        "turns:\n  step_wait_s: 0\n",
     ],
 )
 def test_a_cap_at_or_below_zero_is_rejected(tmp_path, override):
@@ -365,6 +367,13 @@ def test_a_cap_at_or_below_zero_is_rejected(tmp_path, override):
     path.write_text(override)
     with pytest.raises(ValidationError):
         JarvisConfig.load(DEFAULTS, path)
+
+
+def test_the_step_wait_loads_from_the_defaults_and_an_override(tmp_path):
+    assert JarvisConfig.load(DEFAULTS).turns.step_wait_s == 60.0
+    override = tmp_path / "override.yaml"
+    override.write_text("turns:\n  step_wait_s: 12\n")
+    assert JarvisConfig.load(DEFAULTS, override).turns.step_wait_s == 12.0
 
 
 def test_a_muted_window_at_or_below_wake_back_is_refused():

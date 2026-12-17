@@ -161,6 +161,9 @@ turns:
   backchannel_settle_ms: 500
   # A loop stall longer than this writes every thread's stack to logs/stalls.log.
   loop_stall_s: 5.0
+  # The longest new words wait for an executing tool call of the reply they interrupt; past it
+  # the interrupt cancels the call. An assumption you tune.
+  step_wait_s: 60.0
 
 reflex:
   # A short content-free opener ("Good morning, sir.", "Yes, sir.") chosen from your whole

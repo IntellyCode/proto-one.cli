@@ -529,7 +529,7 @@ the YAML defaults):
 | `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `echo_cancel=True`, `noise_suppression=False`, `barge_in_ms=300`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
 | `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
 | `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480` (at least 48, the samples of one clip-edge fade), `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`), `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) and `qwen_lead_ms=300` (the audio a Qwen clause buffers before it plays and again after it runs dry) |
-| `TurnsConfig` | `start_silence_s=0.4` (the silence after which System 1 starts its reply), `silent_close_s=8.0` (the silence that closes an utterance after a reply of nothing), `tick_ms=100`; `commit_fast_ms=250`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule`; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard` |
+| `TurnsConfig` | `start_silence_s=0.4` (the silence after which System 1 starts its reply), `silent_close_s=8.0` (the silence that closes an utterance after a reply of nothing), `tick_ms=100`; `commit_fast_ms=250`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule`; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard`; `step_wait_s=60.0` bounds the wait of an interrupt for an executing tool call of a committed reply |
 | `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
 | `AutomationConfig` | `chrome=False`, `chrome_bundle="com.google.Chrome"`, `chrome_ready_s=20.0`, `calendar=False`, `eventkit_timeout_s=10.0`, `mail=False`, `mail_model="haiku"`, `mail_timeout_s=480.0`, `mail_guard=40000`, `music=False`, `spotify=False`, `osa_timeout_s=15.0`, `library_timeout_s=60.0`, `poll_s=0.25`, `approval_s=600.0` (3.29) |
 | `MemoryConfig` | `embed_model="mlx-community/embeddinggemma-300m-bf16"`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=450` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `initial_stability_days=14.0` (FSRS's first stability for a Good rating; a new fact stays in the core this long), `stability_guard_days=36500.0` (the runaway guard on stability, FSRS's maximum interval), `core_min_retrievability=0.9` (a fact stays in the core while recalled at FSRS's target retention), `archive_below_retrievability=0.5` (a fact or episode archives once more likely forgotten than recalled), `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan: InjectionScanConfig` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
@@ -1136,6 +1136,8 @@ class ResponderSession:                # responder_session.py; one SdkSession, a
     async def open(self, prompt: SessionPrompt) -> None: ...
     def stream(self, text: str, context: TurnContext) -> AsyncIterator[AnswerUnit]: ...
     async def interrupt(self) -> None: ...
+    async def interrupt_after_step(self, wait_s: float) -> None: ...   # open tool calls answer first, then interrupt
+    def keep_turn(self) -> None: ...                                   # the query's message joins the point
     async def close(self) -> None: ...
     result: RunResult | None                                          # carries context_tokens
 
@@ -1373,7 +1375,11 @@ to hold off until the owner says to go ahead.
 sentences stream, then the rest as they arrive, so the first complete sentence plays as the turn's
 first sound; at the release's end the `[Said aloud]` line holds the released sentences.
 `yield_floor()` (a resume, a voice barge-in) returns a released reply to `listening` and
-supersedes its waiting sentences; the key interrupts the generation. Every other turn assembles
+supersedes its waiting sentences; the key interrupts the generation. A piece over a committed
+reply (after `yield_floor()`, or typed text over a running tool) interrupts it at the end of its
+executing tool call, after at most `turns.step_wait_s` (60 s; the interrupt then cancels the call),
+and the committed reply never rewinds: its message and every completed step stay in the session,
+and the new reply's anchor is `SdkSession.point`, the end of the last completed step (D-569). Every other turn assembles
 its context through `ContextAssembler.for_turn`. `MindActivity` reports each change of "a
 generation runs" or "a tool call runs".
 
@@ -1552,6 +1558,8 @@ class SdkSession:                      # sdk_session.py; wraps one ClaudeSDKClie
     def ask(self, prompt: str) -> AsyncIterator[SdkMessage]: ...      # ends with RunResult; meters it
     async def text(self, prompt: str) -> tuple[str, RunResult]: ...   # full assistant text of one query
     async def interrupt(self) -> None: ...                             # interrupt() then drain
+    def keep_prompt(self) -> None: ...                                 # point := the latest prompt echo while no step followed it
+    point: tuple[str, str] | None                                      # end of the latest completed step
     async def close(self) -> None: ...
 
 class FolderPolicyHook:                # folder_policy_hook.py; PreToolUse on the file tools

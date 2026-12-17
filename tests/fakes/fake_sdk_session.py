@@ -26,13 +26,44 @@ class Hold:
 class CallTool:
     """A script entry for a tool call that runs at once.
 
-    It yields `ToolStarted`, then the call and its outcome.
+    It yields `ToolStarted`, then the call and its outcome. With a `uuid`, the outcome sets the
+    session's `point` to it, as a tool-result message completes a step.
     """
 
-    def __init__(self, name: str, input: dict | None = None, result: str = "done"):
+    def __init__(
+        self,
+        name: str,
+        input: dict | None = None,
+        result: str = "done",
+        id: str = "t",
+        uuid: str | None = None,
+    ):
         self.name = name
         self.input = input or {}
         self.result = result
+        self.id = id
+        self.uuid = uuid
+
+
+class SlowTool(CallTool):
+    """A script entry for a tool call that runs until a test sets `release`.
+
+    It yields `ToolStarted` and the call, waits for `release`, then yields the outcome. An
+    interrupt during the wait yields a failed outcome that the owner did not want the call and
+    ends the query.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        release: asyncio.Event,
+        input: dict | None = None,
+        result: str = "done",
+        id: str = "t",
+        uuid: str | None = None,
+    ):
+        super().__init__(name, input, result, id, uuid)
+        self.release = release
 
 
 class Fail:
@@ -73,8 +104,10 @@ class FakeSdkSession:
     ends the running query before its next message. A `CallTool` entry yields its call and outcome
     at once. A script that ends in `Hold` streams empty deltas until the session is interrupted. A
     `Fail` script entry ends the feed and raises its error from `receive()`. Each `RunResult` an
-    `ask()` yields sets `point` to its session id and the query's number; `tasks` holds the ids of
-    the tasks a test sets running.
+    `ask()` yields sets `point` to its session id and the query's number, a `CallTool` with a
+    `uuid` sets it to that uuid, and `keep_prompt()` sets it to the query's prompt echo while no
+    step has completed in the query; `tasks` holds the ids of the tasks a test sets running. A
+    `SlowTool` entry waits for its `release` event between its call and its outcome.
     """
 
     def __init__(
@@ -92,6 +125,8 @@ class FakeSdkSession:
         self.closed = False
         self._interrupted = asyncio.Event()
         self.point: tuple[str, str] | None = None
+        self.kept = 0
+        self._echo: tuple[str, str] | None = None
         self.tasks: set[str] = set()
 
     async def ask(
@@ -101,6 +136,7 @@ class FakeSdkSession:
         self.prompts.append(prompt)
         self.injected.append(injected)
         self._interrupted.clear()
+        self._echo = ("fake", f"echo-{len(self.prompts)}")
         for message in self._asks.popleft():
             if isinstance(message, Fail):
                 raise message.error
@@ -110,8 +146,20 @@ class FakeSdkSession:
                 continue
             if isinstance(message, CallTool):
                 yield ToolStarted(name=message.name)
-                yield ToolCall(name=message.name, input=message.input, id="t")
-                yield ToolOutcome(tool_use_id="t", text=message.result, is_error=False)
+                yield ToolCall(name=message.name, input=message.input, id=message.id)
+                if isinstance(message, SlowTool):
+                    while not message.release.is_set() and not self._interrupted.is_set():
+                        await asyncio.sleep(0.005)
+                    if self._interrupted.is_set():
+                        yield ToolOutcome(
+                            tool_use_id=message.id,
+                            text="The user doesn't want to proceed with this tool use.",
+                            is_error=True,
+                        )
+                        return
+                if message.uuid is not None:
+                    self.point, self._echo = ("fake", message.uuid), None
+                yield ToolOutcome(tool_use_id=message.id, text=message.result, is_error=False)
                 continue
             if isinstance(message, Hold):
                 while not self._interrupted.is_set():
@@ -125,6 +173,7 @@ class FakeSdkSession:
                 return
             if isinstance(message, RunResult):
                 self.point = (message.session_id, f"query-{len(self.prompts)}")
+                self._echo = None
             yield message
 
     async def text(self, prompt: str) -> tuple[str, RunResult]:
@@ -155,6 +204,12 @@ class FakeSdkSession:
                     raise self._error
                 return
             yield message
+
+    def keep_prompt(self) -> None:
+        """Sets `point` to the query's prompt echo while no step completed after it."""
+        self.kept += 1
+        if self._echo is not None:
+            self.point, self._echo = self._echo, None
 
     async def abort(self) -> None:
         """Interrupts the query in flight and leaves its aborted result to the reader."""

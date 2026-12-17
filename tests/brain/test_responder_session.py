@@ -22,7 +22,7 @@ from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_room import FakeRoom
-from tests.fakes.fake_sdk_session import Fail, Hold
+from tests.fakes.fake_sdk_session import Fail, Hold, SlowTool
 from tests.fakes.speak_call import repeat, speak
 
 RESULT = RunResult(
@@ -617,3 +617,65 @@ async def test_a_query_that_fails_before_the_cli_accepts_it_yields_no_opener_uni
         async for unit in session.stream("Go.", EMPTY_CONTEXT, opener="On it."):
             units.append(unit)
     assert units == []
+
+
+async def streamed(session: ResponderSession) -> asyncio.Task:
+    task = asyncio.create_task(
+        _drain(session.stream("go", TurnContext(text="ctx", injected_ids=[])))
+    )
+    await asyncio.sleep(0.05)
+    return task
+
+
+async def _drain(stream) -> None:
+    [_ async for _ in stream]
+
+
+async def test_interrupt_after_step_waits_for_the_open_call_and_then_interrupts(
+    gateway, tools, config, tmp_path
+):
+    release = asyncio.Event()
+    gateway.script(
+        "responder", [SlowTool("mcp__jarvis__note", release, id="t-1", uuid="u-1"), Hold()]
+    )
+    session = await opened(gateway, tools, config, tmp_path)
+    task = await streamed(session)
+    assert session.tool_running
+    interrupt = asyncio.create_task(session.interrupt_after_step(5.0))
+    await asyncio.sleep(0.05)
+    assert gateway.sessions[0].interrupts == 0
+    release.set()
+    await asyncio.wait_for(interrupt, 2)
+    await asyncio.wait_for(task, 2)
+    assert gateway.sessions[0].interrupts == 1
+    assert session.point == ("fake", "u-1")
+
+
+async def test_interrupt_after_step_interrupts_when_the_call_never_answers(
+    gateway, tools, config, tmp_path
+):
+    gateway.script("responder", [SlowTool("mcp__jarvis__note", asyncio.Event(), id="t-1")])
+    session = await opened(gateway, tools, config, tmp_path)
+    task = await streamed(session)
+    await asyncio.wait_for(session.interrupt_after_step(0.1), 2)
+    await asyncio.wait_for(task, 2)
+    assert gateway.sessions[0].interrupts == 1
+
+
+async def test_a_speak_call_does_not_hold_interrupt_after_step(gateway, tools, config, tmp_path):
+    gateway.script("responder", [*speak("Working on it. "), Hold()])
+    session = await opened(gateway, tools, config, tmp_path)
+    task = await streamed(session)
+    await asyncio.wait_for(session.interrupt_after_step(5.0), 1)
+    await asyncio.wait_for(task, 2)
+    assert gateway.sessions[0].interrupts == 1
+
+
+async def test_keep_turn_keeps_the_prompt_in_the_point(gateway, tools, config, tmp_path):
+    gateway.script("responder", [Hold()])
+    session = await opened(gateway, tools, config, tmp_path)
+    task = await streamed(session)
+    session.keep_turn()
+    assert session.point == ("fake", "echo-1")
+    await session.interrupt()
+    await asyncio.wait_for(task, 2)

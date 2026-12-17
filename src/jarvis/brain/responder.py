@@ -154,6 +154,13 @@ class Responder:
     plays first when the turn commits and leaves with the draft when the draft rewinds. Once an
     opener's audio plays, the reflex stays off until that reply ends or is interrupted.
 
+    A piece that arrives over a committed reply, a released reply that yielded the floor or a
+    reply that started live, interrupts it at the end of its executing tool call, after at most
+    `turns.step_wait_s`, and cuts it at once while no call executes. A committed reply keeps its
+    message and every completed step in the session and never rewinds; the new reply's anchor is
+    the end of the last completed step (`ResponderSession.point`), and a typed piece's reply
+    starts committed.
+
     `inject()` sends signal lines that carry no speech: a finished Claude Code session, an
     agent's report or question, a status line or an intention. `streamed(injection)` reads
     whether the query of `inject(injection)` reached the session, and `held()` opens the next
@@ -231,6 +238,7 @@ class Responder:
         self._learn = learn
         self._reflex = reflex
         self._opener_played = False
+        self._step_wait_s = turns.step_wait_s
         self._speakers = speakers
         self._riders = riders
         self._plugins = plugins
@@ -564,6 +572,9 @@ class Responder:
         self._fork.discard("the reply plays")
         generation.state = "live"
         generation.decide(True)
+        session = self._handover.session
+        if session is not None:
+            session.keep_turn()
         self._publish_tool_events(generation)
         generation.settled = False
         self._draining = generation
@@ -732,7 +743,6 @@ class Responder:
         rewinds = self._can_rewind(generation)
         cut = (
             generation is not None
-            and generation.state == "listening"
             and generation.task is not None
             and not generation.task.done()
         )
@@ -775,6 +785,7 @@ class Responder:
         session = self._handover.session
         return (
             generation.state == "listening"
+            and not generation.committed
             and generation.streaming
             and generation.anchor is not None
             and not generation.released
@@ -863,6 +874,8 @@ class Responder:
         generation.exchange.context, self._carry = self._carry, []
         generation.prefix = prefix
         generation.since = since if since is not None else heard
+        if heard.runs and all(run.typed for run in heard.runs):
+            generation.decide(True)
         generation.task = asyncio.create_task(self._listen_run(generation, heard))
         self._generation = generation
         logger.debug(
@@ -964,7 +977,11 @@ class Responder:
         generation.riders = []
 
     async def _cut(self, generation: Reply):
-        """Interrupts the generation's query and waits for its run."""
+        """Interrupts the generation's query and waits for its run.
+
+        A committed reply interrupts at the end of its executing tool call, after at most
+        `turns.step_wait_s`; every other reply interrupts at once.
+        """
         generation.cut = True
         generation.decide(False)
         logger.debug("Reply cut: gen={} streaming={}", generation.gen, generation.streaming)
@@ -972,7 +989,10 @@ class Responder:
         if task is not None and not task.done():
             if generation.streaming:
                 session = self._handover.session
-                if session is not None:
+                if session is not None and generation.committed and not self._closing:
+                    await session.interrupt_after_step(self._step_wait_s)
+                    self._opener_played = False
+                elif session is not None:
                     await session.interrupt()
             else:
                 generation.abandoned = True
