@@ -10,7 +10,8 @@ rows, the real rows carrying `REAL_SHARE` of the total weight.
 Inputs under `<data>/reflex/v3/` (rows of the schema of `tools/reflex/rows.py`):
 
 - `synth.jsonl` and `synth_cut.jsonl`: the synthetic rows and their programmatic unfinished
-  prefixes (`tools/reflex/drafts_cut.py` writes the second when it is absent).
+  prefixes, written by `tools/reflex/drafts_cut.py`, which runs before the trainer; the trainer
+  needs `synth_cut.jsonl`.
 - `real.jsonl`: the owner's turns, grouped by conversation.
 - `train_emb.npz`: the cached embeddings (`texts` and `vec`). The rows are filled as
   `tools/reflex/rows.py` fills them and rendered by `ReflexInput("Jarvis", [])`; every distinct

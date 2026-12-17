@@ -4,7 +4,7 @@ from jarvis.memory.embedder import CLASSIFICATION
 from jarvis.reflex.embed_window import EmbedWindow
 from jarvis.reflex.reflex_input import ReflexInput
 
-WINDOW = EmbedWindow(350, "head_tail")
+WINDOW = EmbedWindow(350)
 SENTENCE_END = re.compile(r"(?<=[.?!])\s+")
 
 
@@ -85,3 +85,7 @@ def test_aliases_become_the_name_in_both_texts_by_whole_word_and_case():
 
 def test_an_empty_text_gives_one_empty_segment():
     assert ReflexInput("Nova", []).segments(None, "").user == [CLASSIFICATION]
+
+
+def test_a_blank_previous_line_gives_none():
+    assert ReflexInput("Nova", []).segments("   ", "Hello there.").previous is None

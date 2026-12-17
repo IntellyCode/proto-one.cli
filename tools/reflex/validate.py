@@ -183,6 +183,10 @@ def stt_variants(user: str, rng: random.Random) -> tuple[str, str] | None:
 def build(v3: Path) -> None:
     rows, have, rng = read_jsonl(v3 / "synth_dedup.jsonl"), load_votes(v3), random.Random(7)
     stats = json.loads((v3 / "synth_stats.json").read_text())
+    fixes_file = v3 / "synth_hand_fixes.json"
+    hand = {}
+    if fixes_file.exists():
+        hand = {f["id"]: f for f in json.loads(fixes_file.read_text())["fixes"]}
     outcome, pairs, per_class, per_trap = Counter(), Counter(), {}, {}
     final, count = [], 0
     for r in rows:
@@ -210,6 +214,12 @@ def build(v3: Path) -> None:
         }  # fmt: skip
         if kind == "relabel":
             row["label_gen"] = r["label"]
+        if row["id"] in hand:
+            fix = hand[row["id"]]
+            if row["label"] != fix["from"]:
+                raise ValueError(f"{row['id']} is {row['label']}, the fix expects {fix['from']}")
+            row["label_hand"], row["label"] = row["label"], fix["to"]
+            row["family"] = FAMILY[fix["to"]]
         final.append(row)
     stt = []
     for row in final:

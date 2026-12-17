@@ -17,7 +17,7 @@ class ReflexInput:
 
     Every whole-word, case-insensitive occurrence of an alias in either text becomes `name`. The
     previous line contributes its last `PREV_WORDS` words. The owner's text is cut to its window
-    (`EmbedWindow(350, "head_tail")`) and split at `.`, `?` and `!`; a sentence over
+    (`EmbedWindow(350)`) and split at `.`, `?` and `!`; a sentence over
     `LONG_SENTENCE_WORDS` words is cut into `CHUNK_WORDS`-word chunks, and beyond `MAX_SEGMENTS`
     segments the first `FIRST_SEGMENTS` and the last remaining ones are kept. Every embedding text
     carries the `CLASSIFICATION` prefix.
@@ -25,7 +25,7 @@ class ReflexInput:
 
     def __init__(self, name: str, aliases: list[str]) -> None:
         self._name = name
-        self._window = EmbedWindow(350, "head_tail")
+        self._window = EmbedWindow(350)
         names = sorted({name, *aliases}, key=len, reverse=True)
         self._alias = re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b", re.IGNORECASE)
 
@@ -33,7 +33,7 @@ class ReflexInput:
         """Returns the embedding texts of the previous line and of the owner's sentences."""
         text = self._alias.sub(self._name, text)
         previous = None
-        if previous_line is not None:
+        if previous_line is not None and previous_line.strip():
             tail = " ".join(self._alias.sub(self._name, previous_line).split()[-PREV_WORDS:])
             previous = CLASSIFICATION + tail
         return ReflexSegments(previous=previous, user=self._user_segments(text))
