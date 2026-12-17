@@ -483,10 +483,11 @@ class Responder:
         self._start_sender()
         return piece.future
 
-    def _opener(self, generation: Reply) -> str | None:
+    async def _opener(self, generation: Reply, previous_line: str | None) -> str | None:
         """Returns the reflex opener for the words `generation` carries, or None.
 
         The reflex runs on spoken words while no opener has played in the reply that is under way.
+        `previous_line` is the assistant's previous line of the conversation, or None.
         """
         if (
             self._reflex is None
@@ -494,7 +495,9 @@ class Responder:
             or any(run.typed for run in generation.since.runs)
         ):
             return None
-        found = self._reflex.opener(words(generation.since), generation.utterance_id or "")
+        found = await self._reflex.opener(
+            words(generation.since), previous_line, generation.utterance_id or ""
+        )
         generation.opened = found is not None
         return None if found is None else found.text
 
@@ -929,11 +932,19 @@ class Responder:
                 )
                 if self._prompt is not None:
                     self._prompt.said.update(context.said_ids)
+                try:
+                    opener = await self._opener(generation, context.previous_line)
+                except asyncio.CancelledError:
+                    self._return_unreached(generation)
+                    raise
+                if generation.abandoned:
+                    self._put_back_riders(generation.riders)
+                    generation.riders = []
+                    return
                 generation.streaming = True
                 at = len(self._handover.lines)
                 self._handover.lines.extend(speech)
                 riders = generation.riders
-                opener = self._opener(generation)
                 query = (
                     [generation.prefix, *carried, *speech]
                     if generation.prefix

@@ -20,7 +20,6 @@ from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.riders import Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
-from tests.fakes.fake_embedder import FakeEmbedder
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
@@ -100,7 +99,7 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         update={"paths": defaults.paths.model_copy(update={"data_dir": tmp_path})}
     )
     bus = EventBus(loop)
-    memory = MemoryStore(config, bus, FakeEmbedder())
+    memory = MemoryStore(config, bus)
     await memory.open()
     wall = WallClock()
     speech_in = FakeSpeechInput()

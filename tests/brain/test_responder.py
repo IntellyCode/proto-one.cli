@@ -1599,12 +1599,61 @@ class FakeReflex:
         self.words: list[str] = []
         self.utterances: list[str] = []
 
-    def opener(self, text: str, utterance_id: str) -> Opener | None:
+    async def opener(
+        self, text: str, previous_line: str | None, utterance_id: str
+    ) -> Opener | None:
         """Records `text` and `utterance_id` and returns the next scripted opener."""
         self.words.append(text)
         self.utterances.append(utterance_id)
         line = self.openers.pop(0) if self.openers else None
         return None if line is None else Opener(text=line, label="task_ack", probability=0.99)
+
+
+class HeldReflex(FakeReflex):
+    """Reflex stand-in whose judgement waits until `release` is set."""
+
+    def __init__(self, *openers: str | None):
+        super().__init__(*openers)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def opener(
+        self, text: str, previous_line: str | None, utterance_id: str
+    ) -> Opener | None:
+        """Signals `entered`, waits for `release` and returns the next scripted opener."""
+        self.entered.set()
+        await self.release.wait()
+        return await super().opener(text, previous_line, utterance_id)
+
+
+async def test_a_cut_during_the_awaited_opener_ends_the_reply_with_no_query(responder, gateway):
+    responder._reflex = HeldReflex("On it.")
+    gateway.script("responder", reply("Fine."))
+    await responder.start()
+    started = await listen(responder)
+    async with asyncio.timeout(2.0):
+        await responder._reflex.entered.wait()
+    await responder._clear_generation()
+    assert started.finished
+    assert gateway.sessions[0].prompts == []
+    assert responder._handover.lines == []
+
+
+async def test_an_onset_during_the_awaited_opener_opens_no_fork(
+    responder, gateway, bus
+):
+    responder._reflex = HeldReflex("On it.")
+    gateway.script("responder", reply("Fine."))
+    await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
+    started = await listen(responder)
+    async with asyncio.timeout(2.0):
+        await responder._reflex.entered.wait()
+    onset(bus)
+    await drain()
+    responder._reflex.release.set()
+    await until(lambda: started.finished)
+    assert len(gateway.sessions) == 1
 
 
 async def test_a_listening_reply_queues_the_opener_first_and_the_models_lines_follow(

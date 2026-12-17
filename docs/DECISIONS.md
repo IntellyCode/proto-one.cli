@@ -8424,6 +8424,52 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 **Assumptions:** The reflector follows the new sections when it runs on the real model; the acceptance run on a scratch copy of the week (every untouched thread byte-identical apart from a closing) is not yet measured. The example replies are invented, so the model learns the move and not a wording.
 
+## D-566 Reflex v3: sentence segments, the assistant's previous line and a sympathy class
+
+**Status:** accepted, 2026-12-17; round 16, reflex v3 Parts A to B2. Supersedes the input of D-564 (one embedding of the utterance window); its gate, class head, family fallback and thresholds stand.
+
+**Decision:** The orchestrator decided the following.
+- The preset holds 25 classes; `sympathy` (family now) joins the 24 of v2.
+- The previous line of the assistant is an input: `ReflexInput` renders its last 60 words, aliases of the name read as the name.
+- The owner's words are the 350-word `head_tail` window split into sentence segments (G1): sentences over 40 words are cut into 25-word chunks, at most 8 segments. The vector holds the mean of the segment vectors, the vector of the last segment, the vector of the previous line (zeros when absent) and the flag `has_previous`: 2,305 values (`ReflexFeatures`). The gate and the class head stay two linear softmaxes (C = 4).
+- The real rows carry half of the training weight (`real_share_weights`: class balance within the synthetic and within the real rows, then the sources scaled to 0.5 and 0.5).
+- The synthetic rows are the validated generated rows plus programmatic unfinished prefixes (`tools/reflex/drafts_cut.py`: a speaking row of at least 12 words cut at a function word becomes a `silence_unfinished` row).
+- `reflex.window_words` and `reflex.window` leave the config; the window is fixed inside `ReflexInput` and the weights are trained on it. `reflex.gate_threshold` is the value `python -m tools.train_reflex` prints.
+
+**Chosen option:** G1 over the plain window (S0) and over the network heads. The experiment note (`research/notes/r16_reflex_v3_experiments.md`; out of fold over 1,781 real rows at 5% false openers, real share 0.8, dataset `v3cut`) measured coverage S0 0.661 [0.573, 0.731], G1 0.835 [0.758, 0.884], G2 (a network over the same segments, 3 seeds, 60 epochs) 0.873 [0.776, 0.927], E2 (screen, 25 epochs) 0.911 [0.769, 0.950]. Paired, G1 minus S0 is +0.174 [+0.085, +0.240]; G2 minus G1 is +0.038 [-0.008, +0.083]; E2 minus G1 is +0.076 [-0.017, +0.117]. The rule: a more complex model ships when its paired coverage gain has a lower bound above zero. G1 passes against S0, G2 and E2 fail against G1, so G1 ships.
+
+**Why:** Coverage at a fixed false-opener rate is what the owner hears as a reply that opens at the right time; the sentence segments carry the gain, the previous line adds little to the class head (exact class 0.60 for S0 and G2). G1 names the exact class slightly less often than S0 (paired exact class among fired rows -0.040 [-0.078, -0.004]; over all speaking rows -0.034 [-0.059, -0.007]), a cost the coverage gain outweighs.
+
+**Assumptions:** The real rows are one speaker; the weight share 0.5 is a middle value between the experiment's 0.8 (best coverage) and the synthetic held-out cost of a high share (G1 coverage on synthetic rows falls from 0.832 to 0.692 at 0.8). The shipped weights' out-of-fold figures (trainer, real share 0.5, `v3cut`): `reflex.gate_threshold` 0.761 gives false openers 0.049 and coverage 0.843; among fired speaking rows the exact class is 0.587, the right promise family 0.789 and the wrong promise 0.211.
+
+
+## D-567 Reflex v3.1: MLP heads, backchannel silence, sharp labels, twins and long turns
+
+**Status:** accepted, 2026-12-17; round 16, reflex v3.1. Supersedes the heads and the class set of D-566; its input (sentence segments capped at 8, the previous line's last 60 words) stands; `reflex.gate_threshold` moves from 0.761 to 0.928.
+
+**Decision:** Denis's words: "Usually okay/yeah can be ignored. Usually it is parakeet generating words when non where said! Like that is a clear example of a thing to stay silent and at this point we added context ot be able to distingsuih that". The orchestrator decided the following.
+- The preset holds 26 classes: `silence_backchannel` (family silence, no phrases) joins `silence_unfinished` and `silence_not_for_me`. Closing backchannels ("okay", "yeah", "mm") after a result, a finished answer, an explanation or an apology, and stray one-to-three-word fragments with nothing addressable take it; after an offer, proposal or read-back the label is `go_ahead`, after a question `statement`.
+- `ReflexFeatures` holds the mean, the last and the maximum of the segment vectors, the previous line's vector and the flag: 3,073 values. Both heads are the harness's `mlp_two`: one hidden layer of 256 units with GELU, a gate unit and a class layer. `ReflexHead` reads `w1` and `b1` from the weight file when present; the numpy forward uses the exact GELU (`scipy.special.erf`) and matches torch within 1e-5. `tools/train_reflex.py` trains the net in torch (4 threads, AdamW 1e-3, weight decay 0.01, dropout 0.2, batches of 256, up to 40 epochs, early stopping on a tenth of the synthetic groups, real share 0.5) and writes each head's file with its own copy of the hidden layer.
+- The training rows are `synth_sharp` (the votes of the backchannel relabel and the sharp boundary relabel of the eight confused class pairs), `synth_cut`, `synth_twins` (4,489 contrastive rows) and `synth_long` (1,500 spoken turns of 41 to 300 words) with `real_sharp`. `tools/reflex/` holds the steps (`v31_*`) and their briefs.
+- The user segments keep the first 2 and the last 6 (at most 8). The 16-segment cap scored the same within noise and doubles the Gemma batch on long turns (p90 105 ms over 40 words).
+
+**Chosen option:** `mlp_two` over the best linear head. Paired on the real rows out of fold, coverage +0.082 [+0.046, +0.126] and exact class over all speaking rows +0.009 [-0.006, +0.022] (`research/notes/r16_reflex_v31_arch.md`). The sharp labels, the twins and the long turns moved the real-row coverage inside the noise (twins -0.020 [-0.044, +0.015]; twins and long -0.015 [-0.052, +0.022]) and raised the exact class on the independent test set by 0.006 to 0.007; they stay as data of Denis's vision (turns judged by their act).
+
+**Independent test set:** the synthetic test set (8,372 clean and 8,778 speech-to-text rows, checked for novelty against the training rows) gives exact class 0.91 over the speaking rows and coverage 0.741 clean and 0.233 on the speech-to-text copies at the real-row threshold. The copies carry 2.4 artifacts each, 3.4 times the measured rate, and a dropped final stop and a lowercase start, the marks the training data pairs with unfinished turns, hold most of the loss (`research/notes/r16_reflex_v31_stt_check.md`).
+
+**Out-of-fold figures of the shipped weights** (trainer, real share 0.5, v3.1 rows with twins and long turns): `reflex.gate_threshold` 0.928 gives false openers 0.049 and coverage 0.880; among fired speaking rows the exact class is 0.619, the right promise family 0.819 and the wrong promise 0.181. The harness's `mlp_two` on the same rows has coverage 0.884 [0.816, 0.930] at threshold 0.888.
+
+
+## D-568 The Embedder owns its worker thread
+
+**Status:** accepted, 2026-12-17; round 16, reflex v3.1.
+
+**Decision:** The orchestrator decided the following.
+- The `Embedder` owns a one-thread executor named `embedder`. Every load and every embedding of the process runs there, one at a time.
+- `await Embedder.embed(texts)` serves loop code: `Reflex.opener` and `Responder._opener` are async and the opener enters the query as before. `Embedder.embed_texts(texts)` serves synchronous callers (the address classifier, the trainer and tools): it submits to the executor and waits, and runs inline when called on the worker thread itself (the warm-up inside the load). `load_async` loads on the worker at startup; `close` stops it at shutdown.
+- The address classifier and its chain (`NameGate`, `MutedNameSearch`, `SpeechInput._process`, `TurnController._submit_text`) stay synchronous: its muted path is per-block audio code on the loop, and a judgement of about 9 ms on 20-word windows costs the loop what it cost before.
+
+**Why:** On the loop a reflex judgement stalls the loop for its whole length (loop lag p50 37 ms, max 101 ms over 200 real rows; the loop carries the Textual UI, the bus, the turn ticks and the Silero VAD per block). On a one-thread executor the loop lag stays at idle level (p50 0.7 ms) with the same judgement latency (p50 35 to 38 ms), and two MLX calls into the embedding model never overlap (`research/notes/r16_reflex_v31_loop_study.md`). After the change, the real `Reflex` awaiting the real `Embedder` (section "After the change" of that note): judgement p50 29.0 ms, loop lag during judgements p50 0.66 ms, p99 1.9 ms, max 3.6 ms; with a second MLX thread on the GPU judgement p50 119.0 ms, loop lag p99 7.8 ms, max 27.1 ms.
 ## D-569 New words stop a committed reply at its next step boundary; the anchor moves with each completed step
 
 **Status:** accepted, 2026-12-17; the interrupt-after-commit plan (`plans/r16_interrupt_after_commit.md`, orchestrator amendments 1 to 3). Amends D-563 (a decided reply keeps its verdict through `yield_floor`; the anchor is the end of the last committed turn) and D-540 (a piece that arrives over a running reply). Numbered after D-568; renumber at merge when another branch took it.

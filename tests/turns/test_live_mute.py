@@ -19,7 +19,6 @@ from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from tests.brain.conftest import no_held
-from tests.fakes.fake_embedder import FakeEmbedder
 
 
 class FakeListening:
@@ -102,7 +101,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
         }
     )
     bus = EventBus(asyncio.get_running_loop())
-    memory = MemoryStore(config, bus, FakeEmbedder())
+    memory = MemoryStore(config, bus)
     await memory.open()
     owner = OwnerName(memory.persons)
     await owner.learn("Alex")
