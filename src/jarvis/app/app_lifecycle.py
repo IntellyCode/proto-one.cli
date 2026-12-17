@@ -96,7 +96,7 @@ class AppLifecycle:
         if parts.speech_in is not None:
             parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
             parts.startup.register(SYSTEMS[config.tts.engine], parts.tts.start, parts.tts.close)
-        parts.startup.register("embedder", partial(asyncio.to_thread, self._load_embedder))
+        parts.startup.register("embedder", parts.embedder.load_async, parts.embedder.close)
         parts.startup.register("mind", self._start_mind)
         parts.startup.register_open(
             "input", opened.set, partial(parts.controller.barge_in, "key")
@@ -264,10 +264,6 @@ class AppLifecycle:
             except Exception:
                 logger.exception("Reflex clip failed: {!r}", text)
         logger.debug("Reflex clips rendered: {}", len(texts))
-
-    def _load_embedder(self) -> None:
-        """Loads the embedder on its thread."""
-        self._parts.embedder.load()
 
     async def _start_mind(self):
         parts = self._parts

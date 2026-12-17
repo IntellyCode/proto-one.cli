@@ -8458,3 +8458,15 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 **Independent test set:** the synthetic test set (8,372 clean and 8,778 speech-to-text rows, checked for novelty against the training rows) gives exact class 0.91 over the speaking rows and coverage 0.741 clean and 0.233 on the speech-to-text copies at the real-row threshold. The copies carry 2.4 artifacts each, 3.4 times the measured rate, and a dropped final stop and a lowercase start, the marks the training data pairs with unfinished turns, hold most of the loss (`research/notes/r16_reflex_v31_stt_check.md`).
 
 **Out-of-fold figures of the shipped weights** (trainer, real share 0.5, v3.1 rows with twins and long turns): `reflex.gate_threshold` 0.928 gives false openers 0.049 and coverage 0.880; among fired speaking rows the exact class is 0.619, the right promise family 0.819 and the wrong promise 0.181. The harness's `mlp_two` on the same rows has coverage 0.884 [0.816, 0.930] at threshold 0.888.
+
+
+## D-568 The Embedder owns its worker thread
+
+**Status:** accepted, 2026-12-17; round 16, reflex v3.1.
+
+**Decision:** The orchestrator decided the following.
+- The `Embedder` owns a one-thread executor named `embedder`. Every load and every embedding of the process runs there, one at a time.
+- `await Embedder.embed(texts)` serves loop code: `Reflex.opener` and `Responder._opener` are async and the opener enters the query as before. `Embedder.embed_texts(texts)` serves synchronous callers (the address classifier, the trainer and tools): it submits to the executor and waits, and runs inline when called on the worker thread itself (the warm-up inside the load). `load_async` loads on the worker at startup; `close` stops it at shutdown.
+- The address classifier and its chain (`NameGate`, `MutedNameSearch`, `SpeechInput._process`, `TurnController._submit_text`) stay synchronous: its muted path is per-block audio code on the loop, and a judgement of about 9 ms on 20-word windows costs the loop what it cost before.
+
+**Why:** On the loop a reflex judgement stalls the loop for its whole length (loop lag p50 37 ms, max 101 ms over 200 real rows; the loop carries the Textual UI, the bus, the turn ticks and the Silero VAD per block). On a one-thread executor the loop lag stays at idle level (p50 0.7 ms) with the same judgement latency (p50 35 to 38 ms), and two MLX calls into the embedding model never overlap (`research/notes/r16_reflex_v31_loop_study.md`). After the change, the real `Reflex` awaiting the real `Embedder`: judgement p50 29.8 ms, loop lag during judgements p50 0.66 ms, p99 2.4 ms, max 5.8 ms; with a second MLX thread on the GPU judgement p50 123.8 ms, loop lag p99 5.3 ms, max 15.9 ms.

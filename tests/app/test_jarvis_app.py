@@ -56,6 +56,12 @@ class AppEmbedder(FakeEmbedder):
     def load(self) -> None:
         """Matches the app's lazy load; the fake vectors are computed on each call."""
 
+    async def load_async(self) -> None:
+        """Matches the app's load step."""
+
+    def close(self) -> None:
+        """Matches the app's close step."""
+
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
@@ -391,6 +397,7 @@ async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_f
         "input",
         "mind",
         "conversation",
+        "embedder",
         "database",
     ]
 

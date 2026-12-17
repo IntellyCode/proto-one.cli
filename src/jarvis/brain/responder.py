@@ -489,7 +489,7 @@ class Responder:
         self._start_sender()
         return piece.future
 
-    def _opener(self, generation: Reply, previous_line: str | None) -> str | None:
+    async def _opener(self, generation: Reply, previous_line: str | None) -> str | None:
         """Returns the reflex opener for the words `generation` carries, or None.
 
         The reflex runs on spoken words while no opener has played in the reply that is under way.
@@ -501,7 +501,7 @@ class Responder:
             or any(run.typed for run in generation.since.runs)
         ):
             return None
-        found = self._reflex.opener(
+        found = await self._reflex.opener(
             words(generation.since), previous_line, generation.utterance_id or ""
         )
         generation.opened = found is not None
@@ -913,7 +913,7 @@ class Responder:
                 at = len(self._handover.lines)
                 self._handover.lines.extend(speech)
                 riders = generation.riders
-                opener = self._opener(generation, context.previous_line)
+                opener = await self._opener(generation, context.previous_line)
                 query = (
                     [generation.prefix, *carried, *speech]
                     if generation.prefix
