@@ -6,10 +6,12 @@ import numpy as np
 import pytest
 from loguru import logger
 
+from jarvis.memory.embedder import CLASSIFICATION
 from jarvis.personality.preset import reflex_path
 from jarvis.reflex import Reflex
-from jarvis.reflex.embed_window import EmbedWindow
 from jarvis.reflex.reflex import GATE_LABELS
+from jarvis.reflex.reflex_features import DIMENSIONS, EMBEDDING, ReflexFeatures
+from jarvis.reflex.reflex_input import ReflexInput
 from jarvis.reflex.reflex_phrases import ReflexPhrases
 
 PRESET = reflex_path(Path(__file__).parents[2] / "config", "jarvis")
@@ -18,10 +20,10 @@ LABELS = ReflexPhrases(PRESET, LONG_WORDS).labels
 
 
 class ScriptedEmbedder:
-    """Embedder that records its texts and returns one scripted vector."""
+    """Embedder that records its texts and returns one scripted vector per text."""
 
-    def __init__(self, vector: list[float]):
-        self.vector = np.array(vector, dtype=np.float32)
+    def __init__(self, value: float = 1.0):
+        self.vector = np.full(EMBEDDING, value, dtype=np.float32)
         self.texts: list[str] = []
 
     def embed_texts(self, texts: list[str]) -> np.ndarray:
@@ -48,14 +50,14 @@ def reflex(
     speak: float,
     classes: dict[str, float],
     hour: int = 8,
-    window: EmbedWindow | None = None,
 ) -> Reflex:
     gate = ScriptedHead(GATE_LABELS, {"speak": speak, "silence": 1.0 - speak})
     return Reflex(
-        ScriptedEmbedder([1.0, 0.0]),  # type: ignore[arg-type]
+        ScriptedEmbedder(),  # type: ignore[arg-type]
         gate,  # type: ignore[arg-type]
         ScriptedHead(LABELS, classes),  # type: ignore[arg-type]
-        window or EmbedWindow(None, "tail"),
+        ReflexInput("Jarvis", []),
+        ReflexFeatures(),
         ReflexPhrases(PRESET, LONG_WORDS),
         lambda: datetime(2026, 12, 6, hour),
         0.6,
@@ -125,30 +127,58 @@ def test_an_utterance_below_the_long_word_count_draws_the_short_phrase():
     assert opener is not None and opener.text == "Hmm, let me think, sir."
 
 
-def test_the_gate_and_the_class_head_read_the_window_with_the_classification_prefix():
-    embedder = ScriptedEmbedder([1.0, 0.0])
+def test_one_embed_call_holds_the_previous_line_first_and_the_user_segments_after_it():
+    embedder = ScriptedEmbedder()
     subject = Reflex(
         embedder,  # type: ignore[arg-type]
         ScriptedHead(GATE_LABELS, {"speak": 0.0}),  # type: ignore[arg-type]
         ScriptedHead(LABELS, {}),  # type: ignore[arg-type]
-        EmbedWindow(2, "tail"),
+        ReflexInput("Jarvis", []),
+        ReflexFeatures(),
         ReflexPhrases(PRESET, LONG_WORDS),
         lambda: datetime(2026, 12, 6, 8),
         0.6,
         0.4,
         random.Random(3),
     )
-    subject.opener("one two three four five", None, "U-1")
-    assert embedder.texts == ["task: classification | query: four five"]
+    subject.opener("Hello there. Open my calendar and", "Good morning, sir.", "U-1")
+    assert embedder.texts == [
+        CLASSIFICATION + "Good morning, sir.",
+        CLASSIFICATION + "Hello there.",
+        CLASSIFICATION + "Open my calendar and",
+    ]
+
+
+def test_without_a_previous_line_only_the_user_segments_are_embedded():
+    embedder = ScriptedEmbedder()
+    subject = reflex(0.0, {})
+    subject._embedder = embedder  # type: ignore[assignment]
+    subject.opener("Hello there. Open my calendar", None, "U-1")
+    assert embedder.texts == [CLASSIFICATION + "Hello there.", CLASSIFICATION + "Open my calendar"]
+
+
+def test_the_heads_read_the_feature_vector_of_the_turn():
+    seen: list[int] = []
+
+    class Recording(ScriptedHead):
+        def probabilities(self, vector: np.ndarray) -> np.ndarray:
+            seen.append(vector.shape[0])
+            return super().probabilities(vector)
+
+    subject = reflex(0.9, {"greeting": 0.9})
+    subject._gate = Recording(GATE_LABELS, {"speak": 0.9, "silence": 0.1})  # type: ignore[assignment]
+    subject.opener("Good morning.", "Hello.", "U-1")
+    assert seen == [DIMENSIONS]
 
 
 def test_a_gate_with_other_labels_is_refused():
     with pytest.raises(ValueError, match="gate"):
         Reflex(
-            ScriptedEmbedder([1.0, 0.0]),  # type: ignore[arg-type]
+            ScriptedEmbedder(),  # type: ignore[arg-type]
             ScriptedHead(["speak", "silence", "x"], {}),  # type: ignore[arg-type]
             ScriptedHead(LABELS, {}),  # type: ignore[arg-type]
-            EmbedWindow(None, "tail"),
+            ReflexInput("Jarvis", []),
+            ReflexFeatures(),
             ReflexPhrases(PRESET, LONG_WORDS),
             lambda: datetime(2026, 12, 6, 8),
             0.6,
@@ -160,10 +190,11 @@ def test_a_gate_with_other_labels_is_refused():
 def test_a_head_class_without_a_preset_entry_is_refused():
     with pytest.raises(ValueError, match="nonsense"):
         Reflex(
-            ScriptedEmbedder([1.0, 0.0]),  # type: ignore[arg-type]
+            ScriptedEmbedder(),  # type: ignore[arg-type]
             ScriptedHead(GATE_LABELS, {}),  # type: ignore[arg-type]
             ScriptedHead(["nonsense"], {}),  # type: ignore[arg-type]
-            EmbedWindow(None, "tail"),
+            ReflexInput("Jarvis", []),
+            ReflexFeatures(),
             ReflexPhrases(PRESET, LONG_WORDS),
             lambda: datetime(2026, 12, 6, 8),
             0.6,

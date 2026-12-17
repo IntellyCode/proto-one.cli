@@ -8423,3 +8423,21 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 **Why:** The round-16 review found the last agreed wording lost across a thread's revisions, threads closed while their reply was still due, and agreement given without a reason (`research/notes/accumulated_week_study.md`, Pair D). The thread rules and the character state the moves the owner's corrections asked for, and the timed intention is the only path the reflector has to a time.
 
 **Assumptions:** The reflector follows the new sections when it runs on the real model; the acceptance run on a scratch copy of the week (every untouched thread byte-identical apart from a closing) is not yet measured. The example replies are invented, so the model learns the move and not a wording.
+
+## D-566 Reflex v3: sentence segments, the assistant's previous line and a sympathy class
+
+**Status:** accepted, 2026-12-17; round 16, reflex v3 Parts A to B2. Supersedes the input of D-564 (one embedding of the utterance window); its gate, class head, family fallback and thresholds stand.
+
+**Decision:** The orchestrator decided the following.
+- The preset holds 25 classes; `sympathy` (family now) joins the 24 of v2.
+- The previous line of the assistant is an input: `ReflexInput` renders its last 60 words, aliases of the name read as the name.
+- The owner's words are the 350-word `head_tail` window split into sentence segments (G1): sentences over 40 words are cut into 25-word chunks, at most 8 segments. The vector holds the mean of the segment vectors, the vector of the last segment, the vector of the previous line (zeros when absent) and the flag `has_previous`: 2,305 values (`ReflexFeatures`). The gate and the class head stay two linear softmaxes (C = 4).
+- The real rows carry half of the training weight (`real_share_weights`: class balance within the synthetic and within the real rows, then the sources scaled to 0.5 and 0.5).
+- The synthetic rows are the validated generated rows plus programmatic unfinished prefixes (`tools/reflex/drafts_cut.py`: a speaking row of at least 12 words cut at a function word becomes a `silence_unfinished` row).
+- `reflex.window_words` and `reflex.window` leave the config; the window is fixed inside `ReflexInput` and the weights are trained on it. `reflex.gate_threshold` is the value `python -m tools.train_reflex` prints.
+
+**Chosen option:** G1 over the plain window (S0) and over the network heads. The experiment note (`research/notes/r16_reflex_v3_experiments.md`; out of fold over 1,781 real rows at 5% false openers, real share 0.8, dataset `v3cut`) measured coverage S0 0.661 [0.573, 0.731], G1 0.835 [0.758, 0.884], G2 (a network over the same segments, 3 seeds, 60 epochs) 0.873 [0.776, 0.927], E2 (screen, 25 epochs) 0.911 [0.769, 0.950]. Paired, G1 minus S0 is +0.174 [+0.085, +0.240]; G2 minus G1 is +0.038 [-0.008, +0.083]; E2 minus G1 is +0.076 [-0.017, +0.117]. The rule: a more complex model ships when its paired coverage gain has a lower bound above zero. G1 passes against S0, G2 and E2 fail against G1, so G1 ships.
+
+**Why:** Coverage at a fixed false-opener rate is what the owner hears as a reply that opens at the right time; the sentence segments carry the gain, the previous line adds little to the class head (exact class 0.60 for S0 and G2).
+
+**Assumptions:** The real rows are one speaker; the weight share 0.5 is a middle value between the experiment's 0.8 (best coverage) and the synthetic held-out cost of a high share (G1 coverage on synthetic rows falls from 0.832 to 0.692 at 0.8). The shipped weights' out-of-fold figures (trainer, real share 0.5, `v3cut`): `reflex.gate_threshold` 0.761 gives false openers 0.049 and coverage 0.843; among fired speaking rows the exact class is 0.587, the right promise family 0.789 and the wrong promise 0.211.

@@ -167,19 +167,16 @@ reflex:
   # utterance at every pause; it plays first when the turn commits. false switches the reflex off.
   enabled: false
   # The gate opens the reflex when its speak probability reaches this value. The value is the
-  # lowest that keeps false openers on the real silence turns at or under 5% in cross-validation
-  # by conversation (tools/train_reflex.py prints the table). Raise it for fewer openers.
-  gate_threshold: 0.605
+  # lowest (in thousandths) that keeps false openers on the real silence turns at or under 5% in
+  # cross-validation by conversation (python -m tools.train_reflex prints the table). Raise it
+  # for fewer openers.
+  gate_threshold: 0.761
   # The class head's top speaking class plays its phrase at this probability; below it, the
   # fallback phrase of the leading promise family plays (config/presets/jarvis.reflex.yaml).
   class_threshold: 0.4
   # An utterance of at least this many words draws a phrase of the preset's long variants, where
   # its class has them.
   long_words: 30
-  # The embedding reads the first 175 and the last 175 words of an utterance; an utterance of 350
-  # words or fewer is embedded whole. The shipped weights are trained on this window.
-  window_words: 350
-  window: head_tail
 
 responder:
   effort: medium

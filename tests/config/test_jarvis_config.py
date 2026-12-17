@@ -137,11 +137,9 @@ EXPECTED = {
     },
     "reflex": {
         "enabled": False,
-        "gate_threshold": 0.605,
+        "gate_threshold": 0.761,
         "class_threshold": 0.4,
         "long_words": 30,
-        "window_words": 350,
-        "window": "head_tail",
     },
     "responder": {
         "effort": "medium",

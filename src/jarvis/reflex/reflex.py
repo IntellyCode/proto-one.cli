@@ -7,9 +7,10 @@ import numpy as np
 from loguru import logger
 
 from jarvis.contracts import Opener
-from jarvis.memory.embedder import CLASSIFICATION, Embedder
-from jarvis.reflex.embed_window import EmbedWindow
+from jarvis.memory.embedder import Embedder
+from jarvis.reflex.reflex_features import ReflexFeatures
 from jarvis.reflex.reflex_head import ReflexHead
+from jarvis.reflex.reflex_input import ReflexInput
 from jarvis.reflex.reflex_phrases import SPEAKING_FAMILIES, ReflexPhrases
 
 LANGUAGE = "en"
@@ -20,8 +21,10 @@ SPEAK = 1
 class Reflex:
     """Picks the content-free opener of a reply from the owner's words, in two stages.
 
-    `opener(text, previous_line, utterance_id)` embeds `CLASSIFICATION` and the window of `text`
-    through the `Embedder` on the calling thread. The gate head returns the probability that the
+    `opener(text, previous_line, utterance_id)` has `ReflexInput` cut the previous line and `text`
+    into embedding texts and embeds them in one `Embedder` call on the calling thread: the previous
+    line first when there is one, then the owner's sentence segments. `ReflexFeatures` turns the
+    vectors into the one vector both heads read. The gate head returns the probability that the
     utterance speaks; below `gate_threshold` the reflex is silent. Otherwise the class head's
     probabilities over the speaking classes are renormalised, and the top class plays a phrase of
     the preset for the hour `clock()` reads and for the word count of `text` when its probability
@@ -36,7 +39,8 @@ class Reflex:
         embedder: Embedder,
         gate: ReflexHead,
         head: ReflexHead,
-        window: EmbedWindow,
+        input: ReflexInput,
+        features: ReflexFeatures,
         phrases: ReflexPhrases,
         clock: Callable[[], datetime],
         gate_threshold: float,
@@ -51,7 +55,8 @@ class Reflex:
         self._embedder = embedder
         self._gate = gate
         self._head = head
-        self._window = window
+        self._input = input
+        self._features = features
         self._phrases = phrases
         self._clock = clock
         self._gate_threshold = gate_threshold
@@ -63,12 +68,18 @@ class Reflex:
     def opener(self, text: str, previous_line: str | None, utterance_id: str) -> Opener | None:
         """Returns the opener for the owner's words `text` of `utterance_id`, or None.
 
-        `previous_line` is the assistant's previous line of the conversation, or None. It is
-        logged with each judgement.
+        `previous_line` is the assistant's previous line of the conversation, or None. It is an
+        input of the heads and is logged with each judgement.
         """
         started = time.perf_counter()
         words = len(text.split())
-        vector = self._embedder.embed_texts([CLASSIFICATION + self._window.cut(text)])[0]
+        segments = self._input.segments(previous_line, text)
+        texts = list(segments.user)
+        if segments.previous is not None:
+            texts.insert(0, segments.previous)
+        vectors = self._embedder.embed_texts(texts)
+        has_previous = segments.previous is not None
+        vector = self._features.vector(vectors[0] if has_previous else None, vectors[has_previous:])
         speak = float(self._gate.probabilities(vector)[SPEAK])
         label, probability, phrase = None, None, None
         if speak >= self._gate_threshold:
