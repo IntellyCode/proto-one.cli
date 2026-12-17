@@ -29,7 +29,6 @@ from jarvis.contracts.events.stop_requested import StopRequested
 from jarvis.contracts.events.system_status_changed import SystemStatusChanged
 from jarvis.contracts.events.tool_answered import ToolAnswered
 from jarvis.contracts.events.tool_called import ToolCalled
-from jarvis.contracts.events.tool_rows_dropped import ToolRowsDropped
 from jarvis.contracts.events.transcription_changed import TranscriptionChanged
 from jarvis.contracts.events.transcription_toggle_requested import (
     TranscriptionToggleRequested,
@@ -74,7 +73,6 @@ __all__ = [
     "SystemStatusChanged",
     "ToolAnswered",
     "ToolCalled",
-    "ToolRowsDropped",
     "TranscriptionChanged",
     "TranscriptionToggleRequested",
     "TurnProvisional",

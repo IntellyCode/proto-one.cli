@@ -52,7 +52,6 @@ from jarvis.contracts import (
     SystemPhase,
     ToolAnswered,
     ToolCalled,
-    ToolRowsDropped,
     TurnReceived,
     TurnRecord,
 )
@@ -565,6 +564,7 @@ class Responder:
         self._fork.discard("the reply plays")
         generation.state = "live"
         generation.decide(True)
+        self._publish_tool_events(generation)
         generation.settled = False
         self._draining = generation
         self._origin = (turn.conversation_id, turn.turn_id)
@@ -809,8 +809,6 @@ class Responder:
                 self._prompt.said.difference_update(generation.said_ids)
         self._kept.append(old)
         self._fork.retire(old, keep_transcript=True)
-        if generation.call_ids:
-            self._bus.publish(ToolRowsDropped(ts=time.time(), call_ids=generation.call_ids))
         return True
 
     async def _watch_floor(self, subscription: Subscription):
@@ -1296,9 +1294,7 @@ class Responder:
         self._signal()
 
     def _tool_called(self, call: ToolCall):
-        if self._running is not None:
-            self._running.call_ids.append(call.id)
-        self._bus.publish(
+        self._tool_event(
             ToolCalled(
                 ts=time.time(),
                 call_id=call.id,
@@ -1308,7 +1304,7 @@ class Responder:
         )
 
     def _tool_answered(self, outcome: ToolOutcome):
-        self._bus.publish(
+        self._tool_event(
             ToolAnswered(
                 ts=time.time(),
                 call_id=outcome.tool_use_id,
@@ -1316,6 +1312,24 @@ class Responder:
                 failed=outcome.is_error,
             )
         )
+
+    def _tool_event(self, event: ToolCalled | ToolAnswered):
+        """Publishes a tool event as its reply commits.
+
+        The event publishes at once when no reply runs or the running reply has committed. It is
+        held while the running reply is undecided and dropped once that reply is superseded.
+        """
+        generation = self._running
+        if generation is None or generation.committed:
+            self._bus.publish(event)
+        elif not generation.decided.is_set():
+            generation.tool_events.append(event)
+
+    def _publish_tool_events(self, generation: Reply):
+        """Publishes the held tool events of `generation` in order and empties them."""
+        events, generation.tool_events = generation.tool_events, []
+        for event in events:
+            self._bus.publish(event)
 
     async def _cleared(self) -> bool:
         """Returns whether a tool call of the running query may run, once its reply is decided."""

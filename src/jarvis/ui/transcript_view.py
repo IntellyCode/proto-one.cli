@@ -143,13 +143,6 @@ class TranscriptView(FollowingLog):
                 )
         self._replay(lambda label, _: label)
 
-    def remove_tool(self, number: int) -> None:
-        """Removes block `number` and redraws."""
-        kept = [entry for entry in self._entries if entry[:2] != ("tool", number)]
-        if len(kept) != len(self._entries):
-            self._entries = kept
-            self._replay(lambda label, _: label)
-
     def toggle_tool(self) -> None:
         """Opens the selected block when it is collapsed and collapses it when it is open."""
         for index, entry in enumerate(self._entries):

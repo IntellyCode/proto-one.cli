@@ -34,7 +34,6 @@ from jarvis.contracts import (
     SpeechStarted,
     ToolAnswered,
     ToolCalled,
-    ToolRowsDropped,
     TurnReceived,
     Word,
 )
@@ -345,9 +344,11 @@ async def test_a_listening_reply_after_a_handover_releases_in_the_new_conversati
     assert responder.origin == ("C-2", "T-2")
 
 
-async def test_a_rewound_reply_drops_the_rows_of_its_tool_calls(responder, gateway, bus):
-    events = aiter(bus.subscribe(ToolRowsDropped))
-    started = await unheard(
+async def test_a_replaced_listening_reply_on_a_session_fork_publishes_no_tool_events(
+    responder, gateway, bus
+):
+    events = aiter(bus.subscribe(ToolCalled, ToolAnswered))
+    await unheard(
         responder,
         gateway,
         [[CallTool(SCHEMA_TOOL, {"query": "note"}), *speak("Fine. "), Hold()]],
@@ -357,8 +358,52 @@ async def test_a_rewound_reply_drops_the_rows_of_its_tool_calls(responder, gatew
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
-    dropped = await asyncio.wait_for(anext(events), 1.0)
-    assert dropped.call_ids == started.call_ids and len(dropped.call_ids) == 1
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(anext(events), 0.2)
+
+
+async def test_a_replaced_listening_reply_on_a_new_query_publishes_no_tool_events(
+    responder, gateway, bus
+):
+    events = aiter(bus.subscribe(ToolCalled, ToolAnswered))
+    await unheard(
+        responder,
+        gateway,
+        [[CallTool(SCHEMA_TOOL, {"query": "note"}), *speak("Fine. "), Hold()], reply("Next.")],
+        [],
+    )
+    assert await collect_mind(responder.mind(user_turn("T-2", "go on"))) == ["Next."]
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(anext(events), 0.2)
+
+
+async def test_a_listening_reply_publishes_its_tool_events_in_order_at_its_release(
+    responder, gateway, bus
+):
+    gateway.script(
+        "responder",
+        [
+            ToolStarted(name="mcp__jarvis__note"),
+            ToolCall(name="mcp__jarvis__note", input={"text": "milk"}, id="t-1"),
+            ToolOutcome(tool_use_id="t-1", text="saved", is_error=False),
+            *speak("Fine."),
+            RESULT,
+        ],
+    )
+    await responder.start()
+    events = aiter(bus.subscribe(ToolCalled, ToolAnswered))
+    started = await listen(responder)
+    await until(lambda: started.tool_events)
+    first = asyncio.ensure_future(anext(events))
+    await asyncio.sleep(0.2)
+    assert not first.done()
+    assert await collect_mind(
+        responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.05)
+    ) == ["Fine."]
+    called = await asyncio.wait_for(first, 1.0)
+    answered = await asyncio.wait_for(anext(events), 1.0)
+    assert (called.call_id, called.name) == ("t-1", "note")
+    assert (answered.call_id, answered.result, answered.failed) == ("t-1", "saved", False)
 
 
 async def test_a_turn_refused_while_usage_is_spent_raises_the_gate_line(responder, gateway):
@@ -1264,7 +1309,7 @@ async def test_an_onset_after_a_tool_call_opens_a_fork(responder, gateway, bus):
     await responder.start()
     gateway.sessions[0].point = ("s-1", "u-0")
     started = await listen(responder)
-    await until(lambda: started.call_ids and started.speech_waiting)
+    await until(lambda: started.tool_events and started.speech_waiting)
     onset(bus)
     await until(lambda: len(gateway.sessions) == 2)
     assert gateway.opens[1]["rewind"] == ("s-1", "u-0")

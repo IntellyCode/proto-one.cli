@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Literal
 
 from jarvis.audio.sentence_count import ends_in_stop
 from jarvis.brain.exchange import Exchange
-from jarvis.contracts import AnswerUnit, Heard
+from jarvis.contracts import AnswerUnit, Heard, ToolAnswered, ToolCalled
 from jarvis.ids import new_id
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.answer_queue import drop_answer_units
@@ -64,11 +64,12 @@ class Reply:
     `decide(committed)` settles once whether the reply's turn commits: True when `mind()` releases
     it and from the start for a `live` reply, False when a later piece or a cut replaces it.
     `cleared()` waits for that verdict; a tool call of the reply runs on True and is denied on
-    False.
+    False. A False verdict empties `tool_events`.
 
     `sent` is the text of the reply's latest query as the session received it, `anchor` the
     session's transcript point when that query started, `said_ids` the assistant turn ids whose
-    `[Said aloud]` lines its turn context carried and `call_ids` name its tool calls.
+    `[Said aloud]` lines its turn context carried, and `tool_events` hold the events of its tool
+    calls until its verdict.
     `since_anchor` holds every message text sent to the session after the reply's anchor, the
     reply's own `sent` last; the reply's query continues the list of the query before it while the
     anchor stays the same. `speech_from` and `speech_to` are the speech ledger's marks around the
@@ -114,7 +115,7 @@ class Reply:
         self.speech_from = 0
         self.speech_to: int | None = None
         self.said_ids: list[str] = []
-        self.call_ids: list[str] = []
+        self.tool_events: list[ToolCalled | ToolAnswered] = []
         self.prefix = ""
         self.since = Heard(runs=[])
         self.played = False
@@ -131,6 +132,8 @@ class Reply:
         if not self.decided.is_set():
             self.committed = committed
             self.decided.set()
+            if not committed:
+                self.tool_events.clear()
 
     async def cleared(self) -> bool:
         """Waits for the verdict and returns whether the reply's turn committed."""

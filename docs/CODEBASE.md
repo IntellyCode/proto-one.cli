@@ -125,7 +125,8 @@ The path of one spoken question, with the file that does each step.
    `sdk/client_factory.py` disallows `LONG_WORK_TOOLS` for System 1 and the agents in both modes and sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`). `brain/exchange.py` publishes
    `ExchangeRecorded` with the reply's speech, context and `[Action]` lines when its generation
    ends; `Responder` publishes `ToolCalled` for each tool call as it is issued and `ToolAnswered`
-   when its result returns.
+   when its result returns, held while the call's listening reply is undecided and dropped when
+   that reply is superseded.
 5. **The voice.** `voice/voice.py` reads each `AnswerUnit` of the reply with
    `signals/reply_reader.py` and yields one `SpokenClause` per sentence, in arrival order, each
    carrying the speech id of its unit.
@@ -189,7 +190,7 @@ is a frozen pydantic model in `contracts/events/`, one per file, deriving from `
 | `TurnReceived` (the utterance System 1 has received) | `Responder` (once per query at its first thinking, text or tool event) | `JarvisTui` (the provisional line turns full colour) |
 | `AgentChanged` (with `core`, None once the agent is recent), `AgentFinished`, `AgentAsked` | `Agents` | `Responder` (`AgentChanged`: the running count), `TurnController` (`AgentFinished`, `AgentAsked`: an `agent` proposal that waits a day for the floor and reaches System 1 as an `[Agent <name>]` line through `inject()`) |
 | `AgentOutput` | `Agent` | — |
-| `ToolCalled` (`call_id`, `name`, `args`), `ToolAnswered` (`call_id`, `result`, `failed`) | `Responder` (each main-thread tool call but `speak` as it is issued and when its result returns; a call open at the end of its query is answered `Interrupted`) | `JarvisTui` |
+| `ToolCalled` (`call_id`, `name`, `args`), `ToolAnswered` (`call_id`, `result`, `failed`) | `Responder` (each main-thread tool call but `speak` as it is issued and when its result returns; a call open at the end of its query is answered `Interrupted`; a listening reply's events publish at its release, or drop when it is superseded) | `JarvisTui` |
 | `ExchangeRecorded` | `Exchange` | `ExchangeSummarizer` (a background `exchange` query per exchange with tool calls, stored in `exchange_summaries`), `HealthBeat` |
 | `MindActivity` (`generating`, `tool`, `agents`) | `Responder` (each change of "a generation runs", "a tool call runs" or the running agent count of `AgentChanged`) | the status bar |
 | `ConversationStarted` | `ConversationClock` | `JarvisTui` |

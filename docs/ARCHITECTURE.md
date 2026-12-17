@@ -1311,7 +1311,9 @@ Each tool call of System 1's main thread publishes `ToolCalled` (the call id, th
 `ToolAnswered` (the call id, the result text with whitespace runs joined, `failed`) as its outcome
 reaches `on_outcome`, a cut query's outcomes included. A call still open when its stream ends is
 answered `Interrupted` with `failed`. `JarvisTui` draws the block at `ToolCalled` and completes it
-at `ToolAnswered`.
+at `ToolAnswered`. A tool call of a listening reply holds both events until the reply's verdict:
+they publish in order when the reply is released, and drop when the reply is superseded. A tool
+call of a live reply or an injection publishes at once.
 
 The prompt is `responder.md`, which includes `jarvis.md` and `paradigm.md` (3.21). It states,
 as positive rules, how System 1 thinks and where it routes (reason hard questions out first,

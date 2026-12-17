@@ -40,7 +40,6 @@ from jarvis.contracts import (
     SystemStatusChanged,
     ToolAnswered,
     ToolCalled,
-    ToolRowsDropped,
     TranscriptionChanged,
     TurnProvisional,
     TurnReceived,
@@ -99,7 +98,6 @@ EVENTS = (
     ConversationStarted,
     ToolCalled,
     ToolAnswered,
-    ToolRowsDropped,
     PlaybackChanged,
     ClauseStarted,
     SpeechStarted,
@@ -706,10 +704,6 @@ class JarvisTui(App[None]):
                     self._tool_called(event)
                 case ToolAnswered():
                     self._tool_answered(event)
-                case ToolRowsDropped(call_ids=call_ids):
-                    for call_id in call_ids:
-                        if call_id in self._calls:
-                            self.transcript.remove_tool(self._calls.pop(call_id)[0])
                 case QueueNoted():
                     pass
                 case AgentOutput(agent_id=agent_id, entry=entry):
