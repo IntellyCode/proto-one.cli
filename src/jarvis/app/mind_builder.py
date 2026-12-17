@@ -23,11 +23,17 @@ from jarvis.mac.clipboard import Clipboard
 from jarvis.mac.text_typer import TextTyper
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
-from jarvis.personality.preset import default_preferences_path, reflex_path
+from jarvis.personality.preset import (
+    Preset,
+    default_preferences_path,
+    preset_path,
+    reflex_path,
+)
 from jarvis.personality.standing_sections import StandingSections
 from jarvis.reflex import Reflex
-from jarvis.reflex.embed_window import EmbedWindow
+from jarvis.reflex.reflex_features import ReflexFeatures
 from jarvis.reflex.reflex_head import GATE_WEIGHTS, WEIGHTS, ReflexHead
+from jarvis.reflex.reflex_input import ReflexInput
 from jarvis.reflex.reflex_phrases import ReflexPhrases
 from jarvis.sessions import Sessions
 from jarvis.sessions.session_tools import SessionTools
@@ -154,7 +160,13 @@ class MindBuilder:
                 parts.embedder,
                 ReflexHead(GATE_WEIGHTS),
                 ReflexHead(WEIGHTS),
-                EmbedWindow(config.reflex.window_words, config.reflex.window),
+                ReflexInput(
+                    config.listen.name,
+                    Preset(
+                        preset_path(config.paths.config_dir, config.personality.preset)
+                    ).aliases,
+                ),
+                ReflexFeatures(),
                 ReflexPhrases(
                     reflex_path(config.paths.config_dir, config.personality.preset),
                     config.reflex.long_words,

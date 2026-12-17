@@ -37,6 +37,12 @@ class AppEmbedder(FakeEmbedder):
     def load(self) -> None:
         """The fake vectors are computed on each call."""
 
+    async def load_async(self) -> None:
+        """Matches the app's load step."""
+
+    def close(self) -> None:
+        """Matches the app's close step."""
+
 
 class FakeDevice:
     """Stand-in for speech input and speech output; records its stops and mute calls."""

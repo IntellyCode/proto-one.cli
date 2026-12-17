@@ -1,0 +1,52 @@
+[
+ {
+  "brief": "24_backchannel_silence.md",
+  "calls": 40,
+  "items_per_call": 40,
+  "persona": [
+   "an American software developer in his twenties: fast, clipped, slangy ('gonna', 'like', 'kinda', 'dude'), runs sentences together",
+   "a retired British schoolteacher in her seventies: formal, polite, measured ('would you be so kind', 'rather', 'I'd be grateful')",
+   "a German mechanical engineer in his forties, non-native: precise, German word order now and then, an article missing here and there, starts with 'so'",
+   "an Indian data analyst in her thirties: quick, fluent Indian English ('kindly', 'do one thing', 'itself', 'only' for emphasis)",
+   "a Spanish nurse on night shifts in London, non-native: warm, tired, simple sentences, a wrong preposition now and then",
+   "a Scottish joiner in his fifties: terse, practical, dry ('aye', 'wee', 'cannae'), few pleasantries",
+   "an American high-school student, sixteen: casual, short bursts ('lowkey', 'bro', 'literally', 'wait what')",
+   "a Nigerian-British barrister in her forties: exact, formal, long well-built sentences",
+   "a French restaurant owner in his fifties, non-native: expressive and talkative, French word order now and then ('voila', 'enfin')",
+   "an Australian cafe owner in her thirties: laid-back, friendly ('reckon', 'no worries', 'heaps', 'arvo')",
+   "a Japanese biologist working in the US, non-native: polite, short sentences, hedges ('maybe', 'a little', 'I think'), drops some articles",
+   "a stay-at-home father of three from Ohio in his late thirties: chatty, distracted, often interrupted by his kids ('okay so', 'real quick')",
+   "a Polish truck dispatcher in his fifties, non-native: very terse, imperative, drops articles, talks in numbers and places",
+   "an Irish novelist in her sixties: rambling, long sentences, self-corrections, images and asides",
+   "a Brazilian graphic designer in his late twenties, non-native: enthusiastic ('super', 'like'), Portuguese word order now and then",
+   "an American grandmother in her late seventies, new to computers: polite, unsure, over-explains ('dear', 'I'm not sure I'm doing this right')",
+   "a Russian-speaking accountant in her forties, non-native: blunt, drops articles, deadlines and numbers",
+   "a South African electrician and maker in his thirties: practical, hardware jargon ('just now', 'lekker' now and then)"
+  ],
+  "conversation": [
+   "work at the computer: email, calendar, files and folders",
+   "home and family: kids, partner, chores, visitors",
+   "study: courses, exams, reading, homework",
+   "cooking: recipes, timers, ingredients",
+   "planning: the week, a trip, a project schedule",
+   "debugging code: errors, tests, a failing build",
+   "writing: an email, a report, a story, a speech",
+   "errands: shopping, bills, appointments, deliveries",
+   "hardware and making things: tools, parts, a workshop project",
+   "health and sleep: training, a doctor's visit, sleep, medication",
+   "money and admin: taxes, invoices, forms, insurance",
+   "music, films and games",
+   "research and reading: papers, articles, notes",
+   "emotional or personal talk: mood, worries, relationships",
+   "small talk: weather, news, idle chat with the assistant",
+   "talk about the assistant itself: how it works, its habits, its voice"
+  ],
+  "assistant_style": [
+   "butler: formal and deferential, short polished sentences ('Very good, {U}.', 'Shall I ...?', 'Might I suggest ...'), addresses the person as {U} often",
+   "casual friend: relaxed and warm ('Sure thing.', 'Oh nice.', 'Want me to ...?'), {U} now and then",
+   "terse: as few words as possible ('Done.', 'Send?', 'Found three.'), {U} rarely",
+   "chatty: talkative and curious, long friendly sentences, asks follow-ups, {U} sometimes",
+   "professional: neutral, concise and polite ('Certainly.', 'Here is the summary.', 'Would you like me to ...?'), {U} sometimes"
+  ]
+ }
+]

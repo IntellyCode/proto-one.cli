@@ -60,10 +60,10 @@ class AddressClassifier:
 
     The sentence arrives with every spoken form of the assistant's name replaced by
     `PLACEHOLDER`, so one model serves any name. `probability(text)` cuts `text` to its
-    `window`, embeds `PREFIX` and the window through the `Embedder` on the calling thread,
-    appends the window's `features` and applies the logistic head stored at `path` (`coef` and
-    `intercept`, written by tools/train_address_classifier.py; `WEIGHTS` ships in the
-    repository); `addressed(text)` compares it with `threshold`.
+    `window`, embeds `PREFIX` and the window through `Embedder.embed_texts`, which waits for the
+    embedder's worker thread, appends the window's `features` and applies the logistic head stored
+    at `path` (`coef` and `intercept`, written by tools/train_address_classifier.py; `WEIGHTS`
+    ships in the repository); `addressed(text)` compares it with `threshold`.
     """
 
     def __init__(self, embedder: Embedder, path: Path, threshold: float):

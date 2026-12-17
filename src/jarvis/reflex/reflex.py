@@ -7,9 +7,10 @@ import numpy as np
 from loguru import logger
 
 from jarvis.contracts import Opener
-from jarvis.memory.embedder import CLASSIFICATION, Embedder
-from jarvis.reflex.embed_window import EmbedWindow
+from jarvis.memory.embedder import Embedder
+from jarvis.reflex.reflex_features import ReflexFeatures
 from jarvis.reflex.reflex_head import ReflexHead
+from jarvis.reflex.reflex_input import ReflexInput
 from jarvis.reflex.reflex_phrases import SPEAKING_FAMILIES, ReflexPhrases
 
 LANGUAGE = "en"
@@ -20,15 +21,17 @@ SPEAK = 1
 class Reflex:
     """Picks the content-free opener of a reply from the owner's words, in two stages.
 
-    `opener(text, utterance_id)` embeds `CLASSIFICATION` and the window of `text` through the
-    `Embedder` on the calling thread. The gate head returns the probability that the utterance
-    speaks; below `gate_threshold` the reflex is silent. Otherwise the class head's probabilities
-    over the speaking classes are renormalised, and the top class plays a phrase of the preset for
-    the hour `clock()` reads and for the word count of `text` when its probability reaches
-    `class_threshold`. Below it, the fallback phrase of the speaking family with the highest summed
-    probability plays. Each call logs one DEBUG line with the utterance id and the judged text,
-    gate probability, class, class probability, outcome and duration. `texts()` returns every
-    phrase and fallback.
+    `opener(text, previous_line, utterance_id)` has `ReflexInput` cut the previous line and `text`
+    into embedding texts and embeds them in one awaited `Embedder.embed` call on the embedder's
+    worker thread: the previous line first when there is one, then the owner's sentence segments.
+    `ReflexFeatures` turns the vectors into the one vector both heads read. The gate head returns
+    the probability that the utterance speaks; below `gate_threshold` the reflex is silent.
+    Otherwise the class head's probabilities over the speaking classes are renormalised, and the
+    top class plays a phrase of the preset for the hour `clock()` reads and for the word count of
+    `text` when its probability reaches `class_threshold`. Below it, the fallback phrase of the
+    speaking family with the highest summed probability plays. Each call logs one DEBUG line with
+    the utterance id, the judged text, the previous line of the assistant, gate probability,
+    class, class probability, outcome and duration. `texts()` returns every phrase and fallback.
     """
 
     def __init__(
@@ -36,7 +39,8 @@ class Reflex:
         embedder: Embedder,
         gate: ReflexHead,
         head: ReflexHead,
-        window: EmbedWindow,
+        input: ReflexInput,
+        features: ReflexFeatures,
         phrases: ReflexPhrases,
         clock: Callable[[], datetime],
         gate_threshold: float,
@@ -51,7 +55,8 @@ class Reflex:
         self._embedder = embedder
         self._gate = gate
         self._head = head
-        self._window = window
+        self._input = input
+        self._features = features
         self._phrases = phrases
         self._clock = clock
         self._gate_threshold = gate_threshold
@@ -60,19 +65,33 @@ class Reflex:
         self._speaking = [label for label in head.labels if label not in phrases.silent]
         self._speaking_index = [head.labels.index(label) for label in self._speaking]
 
-    def opener(self, text: str, utterance_id: str) -> Opener | None:
-        """Returns the opener for the owner's words `text` of `utterance_id`, or None."""
+    async def opener(
+        self, text: str, previous_line: str | None, utterance_id: str
+    ) -> Opener | None:
+        """Returns the opener for the owner's words `text` of `utterance_id`, or None.
+
+        `previous_line` is the assistant's previous line of the conversation, or None. It is an
+        input of the heads and is logged with each judgement.
+        """
         started = time.perf_counter()
         words = len(text.split())
-        vector = self._embedder.embed_texts([CLASSIFICATION + self._window.cut(text)])[0]
+        segments = self._input.segments(previous_line, text)
+        texts = list(segments.user)
+        if segments.previous is not None:
+            texts.insert(0, segments.previous)
+        vectors = await self._embedder.embed(texts)
+        has_previous = segments.previous is not None
+        vector = self._features.vector(vectors[0] if has_previous else None, vectors[has_previous:])
         speak = float(self._gate.probabilities(vector)[SPEAK])
         label, probability, phrase = None, None, None
         if speak >= self._gate_threshold:
             label, probability, phrase = self._class_phrase(vector, words)
         logger.debug(
-            "Reflex: utt={} text={!r} speak={:.3f} class={} p={} phrase={!r} took_s={:.3f}",
+            "Reflex: utt={} text={!r} prev={!r} speak={:.3f} class={} p={} "
+            "phrase={!r} took_s={:.3f}",
             utterance_id,
             text,
+            previous_line,
             speak,
             label,
             None if probability is None else f"{probability:.3f}",
