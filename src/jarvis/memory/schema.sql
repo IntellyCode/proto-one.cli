@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS turns (
   injected_ids TEXT NOT NULL DEFAULT '[]',
   created_ts REAL NOT NULL,
   utterance_id TEXT, raw_text TEXT, person_id TEXT, addressee_id TEXT,
-  off_record INTEGER NOT NULL DEFAULT 0
+  off_record INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'system1', opener_text TEXT
 );
 CREATE INDEX IF NOT EXISTS turns_conv_ts ON turns(conversation_id, t_start);
 CREATE VIRTUAL TABLE IF NOT EXISTS turn_vec USING vec0(turn_id TEXT PRIMARY KEY, embedding float[768]);

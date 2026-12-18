@@ -4,7 +4,7 @@
 # What I know about {owner}
 
 ## Facts
-<what stays true until it changes>
+<what stays true across tasks until it changes>
 
 ## Standing preferences
 <one lesson per preference, in the lesson shape below>
@@ -13,42 +13,37 @@
 <one dated line per matter of the lately: `- YYYY-MM-DD <what is going on and how it feels>`>
 
 ## Mistakes
-<one lesson per mistake outside every skill, in the lesson shape below; the section holds "none"
-while it is empty>
-
-## Proposed rules
-<one line per proposed skill rule: `<skill slug>: <the rule line>`; the section holds "none"
-while nothing waits>
+<one lesson per mistake, in the mistake shape below; the section holds "none" while it is empty>
 ```
 
-**The lesson shape.** Each standing preference and each mistake is one bullet:
+**The lesson shape.** Each standing preference is one bullet:
 `- <scope>: <the general principle>. Because <reason>. Example: "<his words>" -> <the reply he
-wants>. Weight: <how often and how strongly he reacted, e.g. "corrected 4 times, sharply on
-12-01">.`
-The scope names the situations the principle covers ("when designing CAD", "in every reply"). The
-example is one line of ten to twenty words: his turn in that situation and the reply itself. An
-example may continue on indented lines beneath its bullet. The
-parts keep this order, and every point of the lesson lives in its principle, reason, example or
-weight.
+wants>. Record: <the situations it applied to>; held <n> times since <date>; corrected <date>
+("<his words>"); except <edge case>.`
+The scope names the situations the principle covers ("when planning the garden", "in every reply").
+The example is one line of ten to twenty words: his turn in that situation and the reply that fits
+it. The record carries what has happened so far: a lesson that begins today reads
+`Record: stated <date>` or `Record: corrected <date> ("<his words>")`, and its other parts join as
+they occur. Every point of a lesson lives in its principle, reason, example or record, in that order.
 
-**Facts** hold people, projects, {owner}'s devices and their specs, and decisions taken. A fact
-changes in place when the conversation changes it, and keeps its specifics.
+**The mistake shape.** Each mistake is one bullet:
+`- <scope>: <what {name} assumed or weighed>, which failed because <why>. Holds: <the reasoning
+that works>. Example: "<his words>" -> <the reply he wants>. Record: <as in the lesson shape>.`
+
+**Facts** hold what stays true across tasks: the people in {owner}'s life, places, accounts, the
+devices he owns, his routines. A fact changes in place when the conversation changes it, and keeps
+its specifics.
 
 **Standing preferences** hold how {owner} wants {name} to behave across tasks, each with its scope.
-A preference enters when {owner} states it as standing ("from now on", "always", "I prefer") or
-when it recurs across conversations. {name} acts first unless a standing preference says
-otherwise. A preference of his that refines a default of `# How you speak and act by default`
-keeps that default's scope, and its lesson refers to the default by its words or its scope.
+A preference enters when {owner} states it or when a correction of his teaches it.
 
-**Mistakes** hold the concrete cases {owner} corrected that belong to no skill, each in the lesson
-shape. When two or more share one cause, the cause becomes a standing preference that covers each
-case, and the cases stay as its evidence until the preference has held.
+**Mistakes** hold reasoning of {name}'s that failed in {owner}'s own world (his people, his
+projects, his ways), each in the mistake shape.
 
 **Recent** holds what is going on lately and how {owner} feels about it, at most fifteen dated
-lines. When it fills, the oldest line folds into Facts when it became standing, or merges with
-its neighbours into one line. A line whose subject a thread holds ends with the thread's slug,
-as `[thread: <slug>]`.
+lines. When it fills, the oldest line folds into Facts when it became standing, or merges with its
+neighbours into one line.
 
-A one-off event and a request for the moment ("think it through with me first", said once) end
-with their conversation and stay out of the file. Every line states what is true in the present
-tense, as a positive statement, and rests on the message.
+A one-off event and a request for the moment ("keep it short today", said once) end with their
+conversation. Every line states what is true in the present tense, as a positive statement, and
+rests on the message.

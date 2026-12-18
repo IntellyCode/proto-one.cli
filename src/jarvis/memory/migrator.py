@@ -8,7 +8,7 @@ from loguru import logger
 
 from jarvis.memory.migration_error import MigrationError
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 SNAPSHOT_NAME = "jarvis-v{version}-%Y%m%dT%H%M%SZ.db"
 
@@ -108,7 +108,7 @@ THOUGHTS_TABLE_V6 = """CREATE TABLE thoughts (
 
 ADDED_COLUMNS_V6 = [("worker_tasks", "started_by TEXT NOT NULL DEFAULT 'quick'")]
 
-THOUGHTS_INDEX_V6 ="CREATE INDEX thoughts_conv_ts ON thoughts(conversation_id, created_ts)"
+THOUGHTS_INDEX_V6 = "CREATE INDEX thoughts_conv_ts ON thoughts(conversation_id, created_ts)"
 
 TURNS_TABLE_V7 = """CREATE TABLE turns_v7 (
   turn_id TEXT PRIMARY KEY,
@@ -228,9 +228,7 @@ INTENTIONS_TABLE_V8 = """CREATE TABLE IF NOT EXISTS intentions (
   created_ts REAL NOT NULL, done_ts REAL, turn_id TEXT
 )"""
 
-INTENTIONS_INDEX_V8 = (
-    "CREATE INDEX IF NOT EXISTS intentions_open ON intentions(status, due_ts)"
-)
+INTENTIONS_INDEX_V8 = "CREATE INDEX IF NOT EXISTS intentions_open ON intentions(status, due_ts)"
 
 ADDED_COLUMNS_V9 = [("turns", "off_record INTEGER NOT NULL DEFAULT 0")]
 
@@ -280,8 +278,7 @@ WAITING_FINDINGS_TABLE_V9 = """CREATE TABLE IF NOT EXISTS waiting_findings (
 )"""
 
 WAITING_FINDINGS_INDEX_V9 = (
-    "CREATE INDEX IF NOT EXISTS waiting_findings_open "
-    "ON waiting_findings(surfaced_ts, expires_ts)"
+    "CREATE INDEX IF NOT EXISTS waiting_findings_open ON waiting_findings(surfaced_ts, expires_ts)"
 )
 
 OWNER_NAME_V5 = (
@@ -300,6 +297,11 @@ ADDED_COLUMNS_V16 = [
 
 ADDED_COLUMNS_V17 = [("worker_tasks", "skills TEXT NOT NULL DEFAULT '[]'")]
 
+ADDED_COLUMNS_V19 = [
+    ("turns", "source TEXT NOT NULL DEFAULT 'system1'"),
+    ("turns", "opener_text TEXT"),
+]
+
 EXCHANGE_SUMMARIES_TABLE_V18 = """CREATE TABLE IF NOT EXISTS exchange_summaries (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL, conversation_id TEXT, ts REAL,
   summary TEXT
@@ -309,7 +311,7 @@ LEGACY_CONFIGS = ("local.yaml", "jarvis.yaml")
 
 
 class Migrator:
-    """Migrates a version-1 to version-17 database to schema version 18 on the db thread.
+    """Migrates a version-1 to version-18 database to schema version 19 on the db thread.
 
     A database at `user_version` 0 with a `memories` table is a version-1 database. A migration
     first copies the database to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
@@ -340,9 +342,10 @@ class Migrator:
     `persistent` column, every row and rowid kept; a version-1 to version-15 database gains the
     version-16 retry columns of the ingest and capture passes on `conversations`; every table
     keeps its row count; a version-1 to version-17 database gains the version-18
-    `exchange_summaries` table, and `user_version` becomes 18. A fresh database starts at version
-    18 with its owner unnamed. The backups directory is created with mode 0o700 and each snapshot
-    file with mode 0o600.
+    `exchange_summaries` table; a version-1 to version-18 database gains the version-19 `source`
+    and `opener_text` columns on `turns`, and `user_version` becomes 19. A fresh database starts
+    at version 19 with its owner unnamed. The backups directory is created with mode 0o700 and
+    each snapshot file with mode 0o600.
     """
 
     def __init__(
@@ -358,12 +361,13 @@ class Migrator:
         self._config_dir = config_dir
 
     def run(self) -> None:
-        """Migrates a version-1 to version-17 database to schema version 18.
+        """Migrates a version-1 to version-18 database to schema version 19.
 
         A fresh or current database stays as it is. The schema changes, including the worker's
         model, `owner_started`, `screen` and `worker_type` on `worker_tasks`, its `persistent`
         column and `waiting` status, the retry columns on `conversations`, the `skills` column
-        on `worker_tasks`, the `exchange_summaries` table, and `PRAGMA user_version = 18` commit
+        on `worker_tasks`, the `exchange_summaries` table, the `source` and `opener_text` columns on
+        `turns`, and `PRAGMA user_version = 19` commit
         in one transaction.
 
         Raises:
@@ -450,8 +454,7 @@ class Migrator:
                 )
             if version < 12:
                 connection.execute(
-                    "ALTER TABLE worker_tasks ADD COLUMN owner_started INTEGER NOT NULL "
-                    "DEFAULT 0"
+                    "ALTER TABLE worker_tasks ADD COLUMN owner_started INTEGER NOT NULL DEFAULT 0"
                 )
             if version < 13:
                 connection.execute(
@@ -469,6 +472,10 @@ class Migrator:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
             if version < 18:
                 connection.execute(EXCHANGE_SUMMARIES_TABLE_V18)
+            if version < 19:
+                for table, column in ADDED_COLUMNS_V19:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+                connection.execute("UPDATE turns SET source = 'owner' WHERE speaker = 'user'")
             name = None if self._config_dir is None else legacy_owner(self._config_dir)
             if name is not None:
                 connection.execute(OWNER_NAME_V5, {"name": name, "created_ts": time.time()})
@@ -535,9 +542,7 @@ def _rebuild_turns(connection: sqlite3.Connection) -> None:
     if violations:
         raise MigrationError(violations[0][0], 0, len(violations))
     try:
-        connection.execute(
-            "INSERT INTO turn_fts (turn_fts, rank) VALUES ('integrity-check', 1)"
-        )
+        connection.execute("INSERT INTO turn_fts (turn_fts, rank) VALUES ('integrity-check', 1)")
     except sqlite3.DatabaseError as error:
         raise MigrationError("turn_fts", 0, 1) from error
 
@@ -570,9 +575,7 @@ def _rebuild_worker_tasks_v15(connection: sqlite3.Connection) -> None:
         raise MigrationError(violations[0][0], 0, len(violations))
 
 
-def _rebuild_intentions(
-    connection: sqlite3.Connection, create: str, copy: str, table: str
-) -> None:
+def _rebuild_intentions(connection: sqlite3.Connection, create: str, copy: str, table: str) -> None:
     connection.execute(create)
     connection.execute(copy)
     source = _count(connection, "intentions")

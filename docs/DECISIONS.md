@@ -1708,3 +1708,33 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 **Assumptions:** A fork at a step boundary that precedes answered `speak` calls removes those calls (`tests/sdk/test_live_interrupt_steps.py` pins it); speak lines play in the order of their calls; an opener's injected call counts among the calls answered at every step, so an unplayed opener leaves only the prompt echo to keep; `Responder.stop` closes the reply's tool gate and returns, and a responder task waits for the executing call (up to `turns.step_wait_s`), interrupts and rewinds; the turn controller goes on meanwhile and every query of the responder waits for that task.
 
 **Orchestrator's resolution, 2026-12-17 (verification of a59b7ac):** Denis ranks "a tool call that ran can't be rewound" above the rewind of unheard speech. The kept point is the latest step that completed a non-`speak` call or whose `speak` calls all played, whichever is later; a `speak` line before a kept action stays in the session and the next `[Said aloud]` record states what the owner heard of it. A stop of a committed reply that has not reached its stream cancels it and sends no query. At a stop the reply's tool gate closes: every later `PreToolUse` check of that reply denies, and the wait covers only calls that passed the gate. The controller is not held during the wait.
+
+## D-571 Memory and threads carry principles, their sources and their records
+
+**Status:** accepted, 2026-12-18; spec and code plan from the memory audit with Denis (scratch
+copies of `memory_repair_spec.md` and `memory_repair_arch.md`, rulings R1-R4).
+
+**Denis, 2026-12-18:** "We are not arguing about positions. We are talking about principles. ...
+the vision, the goal, the why of the goal, maybe the how ... and then the examples."
+
+**Decision:** Every turn row records its `source` (`owner`, `system1`, `interjection`,
+`agent_report`); a reply stays one row and `opener_text` holds the words the reflex spoke (schema
+19). The reflector reads `{name} [reflex]`, `[reply]`, `[interjection]`, `[agent report]` lines,
+so a correction of the reflex becomes a defect thread. A thread opens with a one-line subheading
+and `## Summary`, then Kind, Vision, Why, How, Examples, Where it stands, Open questions for the
+planner, Linked threads and Said; `ThreadFolder` alone reads and validates that form, and the index
+shows open threads with their summary and closed threads with their subheading. A hub thread joins
+the threads of one discussion. Reminders are intentions; the reflector sees the held list.
+MEMORY.md has four sections; a mistake is the reasoning that failed with its why; every rule
+carries its record (situations, times held, dated corrections, edge cases), a change of action
+restarts its count and an edge case keeps it; proposed rules and their confirmation are gone. The
+reflector moved out of `brain` into `src/jarvis/reflector/`.
+
+**Why:** The audit of 2026-12-18 read every thread against its source turns: reasoning threads
+kept 180 of 4,300 words and dropped the owner's examples, reflex misfires became System 1
+preferences, wishes lacked Kind, one discussion's connecting ideas fell between threads, and the
+index hid which threads were open.
+
+**Assumptions:** The index with open summaries fits the session prompt (its size is logged at
+DEBUG and measured in the replay). Old merged rows stay `system1` with no opener; the one-off
+replay rewrites the threads written from them.

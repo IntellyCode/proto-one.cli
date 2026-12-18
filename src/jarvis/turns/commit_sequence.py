@@ -370,6 +370,8 @@ class CommitSequence:
             end_of_turn_mode=None,
             filler=None,
             failed=reply.failed,
+            source="system1",
+            opener=reply.opener,
             bridge_source="none",
             bridge_text=None,
             task_id=None,

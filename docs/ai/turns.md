@@ -11,6 +11,11 @@
 `VoiceBargeIn`, `NameHeard`, notices. Out: awaited calls on `ResponderPort` and
 `SpeechOutputPort`; `TurnRecorded`, `TurnStateChanged`, `TurnProvisional` on the bus.
 
+`TurnRecorder.reply(...)` writes one assistant row per reply. Its `source` is the part that
+produced the reply (`system1`, `interjection`, `agent_report`); its `opener_text` is the reflex
+opener's words as heard at the start of the text, or None when no opener played or none was heard.
+The `text` holds the whole heard reply, opener included.
+
 **The one rule (D-563, D-569, D-570).** After `turns.start_silence_s` (0.4 s) of silence System 1
 starts on the whole utterance since the anchor, as a draft. More words rewind the draft. The turn
 commits once a sentence or a tool call waits and the silence reaches `turns.commit_silence_s`.

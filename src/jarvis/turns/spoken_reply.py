@@ -14,6 +14,7 @@ from jarvis.contracts import (
 from jarvis.ids import new_id
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.speech.joined_text import joined_text
 
 END = object()
 
@@ -25,7 +26,8 @@ class SpokenReply:
     voice into speech output as one utterance and returns its spoken result. `streaming` is true
     while the pump runs. The pump records a usage pause in `paused`, a lost connection in
     `connection` and any other error in `failed`. `text` joins the units, and `humour_types` and
-    `humour_clauses` list the humour tags of the spoken clauses in spoken order.
+    `humour_clauses` list the humour tags of the spoken clauses in spoken order. `opener` is the
+    written text of the opener clauses, joined.
     """
 
     def __init__(self, speech_out: SpeechOutputPort, voice: ClauseSpeakerPort):
@@ -41,11 +43,17 @@ class SpokenReply:
         self.humour_types: list[HumourType] = []
         self.humour_clauses: list[int] = []
         self._units: list[str] = []
+        self._openers: list[str] = []
 
     @property
     def text(self) -> str:
         """The text of every unit the stream produced."""
         return "".join(self._units)
+
+    @property
+    def opener(self) -> str:
+        """The written text of the opener clauses, joined; empty when no opener was spoken."""
+        return joined_text(self._openers)
 
     @property
     def played_ids(self) -> list[str]:
@@ -120,4 +128,6 @@ class SpokenReply:
                 tagged = len(humour)
                 if current is not None:
                     self.humour_clauses.extend([current] * added)
+            if clause.opener:
+                self._openers.append(clause.written or "")
             yield clause

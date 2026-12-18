@@ -5,9 +5,7 @@ from jarvis.personality.owner_name import OwnerName
 
 DEFAULTS_HEADING = "# How you speak and act by default"
 MEMORY_OPENING = (
-    "Your memory refines the default preferences above and decides wherever they differ. "
-    "A proposed rule waits for the owner's word: when he confirms or drops one, say so in one "
-    "sentence, and the reflector records it."
+    "Your memory refines the default preferences above and decides wherever they differ."
 )
 
 

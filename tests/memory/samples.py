@@ -106,6 +106,7 @@ async def count(database: Database, table: str) -> int:
 def turn(
     turn_id: str, conversation_id: str, t_start: float, text: str, **fields: Any
 ) -> TurnRecord:
+    speaker = fields.get("speaker", TURN_RECORD.speaker)
     return TURN_RECORD.model_copy(
         update={
             "turn_id": turn_id,
@@ -114,6 +115,7 @@ def turn(
             "t_end": t_start + 1.0,
             "created_ts": t_start + 1.0,
             "text": text,
+            "source": "owner" if speaker == "user" else "system1",
             **fields,
         }
     )

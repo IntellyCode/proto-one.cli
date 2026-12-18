@@ -214,9 +214,7 @@ class FakeSpeechOutput:
         self.lead_s = 0.0
         self._played: list[str] = []
 
-    async def say(
-        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
-    ) -> SpokenResult:
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
         """Plays each clause as it arrives, recording it by lane."""
         stop = self._stop
         texts = self._texts[utterance_id] = []
@@ -448,9 +446,7 @@ class FakeResponder:
         async for unit in self._stream(self.reply):
             yield unit
 
-    async def inject(
-        self, injection: Injection, conversation_id: str
-    ) -> AsyncIterator[AnswerUnit]:
+    async def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
         """Records the injection and its conversation, and streams `inject_reply`."""
         self.injected.append(injection)
         self.conversations.append(conversation_id)
@@ -465,7 +461,8 @@ class FakeResponder:
         """Records the injection whose reply stayed unheard and returns its catch-up injection."""
         self.held_replies.append((source_ref, kind))
         return Injection(
-            kind=kind, lines=[f"[Context]: the reply to {source_ref} stayed unheard"],
+            kind=kind,
+            lines=[f"[Context]: the reply to {source_ref} stayed unheard"],
             source_ref=source_ref,
         )
 
@@ -567,8 +564,11 @@ def proposal(source: str, priority: int, now: float, ref: str = "S-1") -> Speech
         priority=priority,
         injection=Injection(
             kind=source,
-            lines=["[Session build]: finished all its work." if source == "session" else
-                   "[Context]: The reload succeeded."],
+            lines=[
+                "[Session build]: finished all its work."
+                if source == "session"
+                else "[Context]: The reload succeeded."
+            ],
             source_ref=ref,
         ),
         evidence_ids=[],
@@ -582,6 +582,7 @@ def turn(conversation_id: str, text: str = "hello") -> TurnRecord:
         turn_id="T-1",
         conversation_id=conversation_id,
         speaker="user",
+        source="owner",
         channel="voice",
         t_start=0.0,
         t_end=1.0,

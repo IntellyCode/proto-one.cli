@@ -36,6 +36,8 @@ TURN_COLUMNS = (
     "person_id",
     "addressee_id",
     "off_record",
+    "source",
+    "opener_text",
 )
 
 EVENT_COLUMNS = (
@@ -51,6 +53,7 @@ EVENT_COLUMNS = (
     "end_ts",
     "ts",
 )
+
 
 class TurnLog:
     """The `turns` table, with each turn indexed in `turn_fts`.
@@ -200,9 +203,7 @@ class TurnLog:
         Raises:
             LostWriteError: A changed turn holds another person on read-back.
         """
-        changed = await self._database.run(
-            lambda connection: _correct_persons(connection, persons)
-        )
+        changed = await self._database.run(lambda connection: _correct_persons(connection, persons))
         self.forget_cached()
         return changed
 
@@ -236,11 +237,13 @@ class TurnLog:
     async def set_off_record(self, turn_id: str) -> bool:
         """Marks the turn as spoken off the record; returns whether a row changed."""
         changed = await self._database.run(
-            lambda connection: connection.execute(
-                "UPDATE turns SET off_record = 1 WHERE turn_id = :turn_id AND off_record = 0",
-                {"turn_id": turn_id},
-            ).rowcount
-            > 0
+            lambda connection: (
+                connection.execute(
+                    "UPDATE turns SET off_record = 1 WHERE turn_id = :turn_id AND off_record = 0",
+                    {"turn_id": turn_id},
+                ).rowcount
+                > 0
+            )
         )
         self.forget_cached()
         return changed
@@ -291,9 +294,7 @@ def _insert(connection: sqlite3.Connection, record: TurnRecord) -> TurnRecord:
 
 
 def _correct_persons(connection: sqlite3.Connection, persons: dict[str, str]) -> int:
-    rows = [
-        {"turn_id": turn_id, "person_id": person_id} for turn_id, person_id in persons.items()
-    ]
+    rows = [{"turn_id": turn_id, "person_id": person_id} for turn_id, person_id in persons.items()]
     cursor = connection.executemany(
         "UPDATE turns SET person_id = :person_id WHERE turn_id = :turn_id AND speaker = 'user'",
         rows,

@@ -35,6 +35,7 @@ TURN_RECORD = TurnRecord(
     turn_id="T-1",
     conversation_id="C-1",
     speaker="assistant",
+    source="system1",
     channel="voice",
     t_start=TS,
     t_end=TS + 2.0,

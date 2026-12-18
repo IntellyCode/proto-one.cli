@@ -53,7 +53,11 @@ class Voice:
                     first = self._now() - started
                 written = self._reader.strip(unit.text)
                 yield SpokenClause(
-                    text=reply.text, lane="answer", written=written, speech_id=unit.speech_id
+                    text=reply.text,
+                    lane="answer",
+                    written=written,
+                    speech_id=unit.speech_id,
+                    opener=unit.opener,
                 )
         finally:
             logger.debug(

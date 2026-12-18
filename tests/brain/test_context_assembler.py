@@ -296,14 +296,22 @@ async def test_the_session_prompt_holds_the_thread_index_and_the_held_intentions
     threads = config.paths.data_dir / "memory" / "threads"
     (threads / "open").mkdir(parents=True)
     (threads / "closed").mkdir(parents=True)
-    (threads / "open" / "speak-tool.md").write_text("Speak tool: spoken or held.\nKind: wish\n")
-    (threads / "closed" / "cad-units.md").write_text("CAD units: settled on millimetres.\n")
+    (threads / "open" / "speak-tool.md").write_text(
+        "Speak tool: spoken or held.\n\n## Kind\nwish\n\n## Summary\nThe tool speaks or holds.\n"
+    )
+    (threads / "closed" / "cad-units.md").write_text(
+        "CAD units: settled on millimetres.\n\n## Summary\nMillimetres.\n"
+    )
     text = (
         await assembler(config, memory, held=["Sun 14 Nov 09:30 | call Alex"]).session_prompt(
             "r-1", None, []
         )
     ).path.read_text()
-    assert "- speak-tool: Speak tool: spoken or held.\n- cad-units: CAD units" in text
+    assert (
+        "## Open threads\n### speak-tool\nSpeak tool: spoken or held.\n\n"
+        "The tool speaks or holds.\n\n## Closed threads\n- cad-units: CAD units: settled on "
+        "millimetres.\n"
+    ) in text
     assert text.index("## Threads") < text.index("## Held for later") < text.index("## My body")
     assert "## Held for later\n\nSun 14 Nov 09:30 | call Alex\n" in text
 

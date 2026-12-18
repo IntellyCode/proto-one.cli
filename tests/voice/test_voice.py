@@ -51,3 +51,15 @@ async def test_a_clause_carries_the_speech_id_of_its_unit():
     clauses = [clause async for clause in Voice(READER).speak(tagged())]
     assert [clause.speech_id for clause in clauses] == ["S1", "S1", None]
     assert clauses[1].written == "Two.\n\n"
+
+
+async def test_an_opener_unit_is_an_opener_clause():
+    async def opened() -> AsyncIterator[AnswerUnit]:
+        yield AnswerUnit(text="Right then. ", opener=True)
+        yield AnswerUnit(text="The urn wins. ")
+
+    clauses = [clause async for clause in Voice(READER).speak(opened())]
+    assert [(clause.written, clause.opener) for clause in clauses] == [
+        ("Right then. ", True),
+        ("The urn wins. ", False),
+    ]

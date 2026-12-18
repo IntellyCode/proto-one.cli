@@ -267,7 +267,7 @@ class ResponderSession:
                 "Speech text: session={} line={} text={!r}", self.session_id, line.id, opener
             )
             injected = injected_call(injected_id, opener, line.id)
-            opening = list(self._speak_units(line, SpeakCall(line).units(opener)))
+            opening = list(self._speak_units(line, SpeakCall(line).units(opener), opener=True))
         try:
             async for message in self._session.ask(text, injected):
                 for unit in opening:
@@ -368,9 +368,7 @@ class ResponderSession:
                     )
             self._ledger.abandon()
             for call in list(self._open.values()):
-                self._answered(
-                    ToolOutcome(tool_use_id=call.id, text="Interrupted", is_error=True)
-                )
+                self._answered(ToolOutcome(tool_use_id=call.id, text="Interrupted", is_error=True))
         if self._tools_running:
             self._tools_running = 0
             self._on_tool_done()
@@ -402,11 +400,13 @@ class ResponderSession:
         call = self._speaking[message.tool_use_id]
         return self._speak_units(call.line, call.feed(message.partial_json))
 
-    def _speak_units(self, line: SpeechLine, sentences: list[str]) -> list[AnswerUnit]:
-        """Returns the units of `sentences` while `line` is `queued`."""
+    def _speak_units(
+        self, line: SpeechLine, sentences: list[str], opener: bool = False
+    ) -> list[AnswerUnit]:
+        """Returns the units of `sentences` while `line` is `queued`; `opener` marks them."""
         if line.status != "queued":
             return []
-        return [self._unit(sentence, line.id) for sentence in sentences]
+        return [self._unit(sentence, line.id, opener) for sentence in sentences]
 
     def _speak_done(self, call: ToolCall) -> list[AnswerUnit]:
         """Completes the line of `call` and returns the rest of its sentences."""
@@ -417,7 +417,7 @@ class ResponderSession:
         )
         return self._speak_units(line, speaking.finish(call.input))
 
-    def _unit(self, text: str, speech_id: str | None = None) -> AnswerUnit:
+    def _unit(self, text: str, speech_id: str | None = None, opener: bool = False) -> AnswerUnit:
         """Returns the next answer sentence of the running query, logging its release."""
         index = self._released
         self._released += 1
@@ -427,7 +427,7 @@ class ResponderSession:
             index,
             len(text),
         )
-        return AnswerUnit(text=text, speech_id=speech_id)
+        return AnswerUnit(text=text, speech_id=speech_id, opener=opener)
 
     async def interrupt(self):
         """Interrupts the running query and drains it."""

@@ -30,7 +30,7 @@ from tests.turns.fakes import (
 DONE = ClauseState(1.0, True, True)
 PRINTER = TranscriptPrinter()
 TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
-REPLY_FIELDS = {"bridge_source": "none", "bridge_text": None, "task_id": None}
+REPLY_FIELDS = {"source": "system1", "bridge_source": "none", "bridge_text": None, "task_id": None}
 
 
 def recorder(
@@ -154,7 +154,21 @@ async def test_each_run_is_one_user_turn_with_its_person_words_and_corrections()
 async def test_a_typed_turn_belongs_to_the_owner():
     turns, _, _, time = recorder("text")
     record = await turns.text_user("hello", time.now())
-    assert record.person_id == "owner"
+    assert (record.person_id, record.source) == ("owner", "owner")
+
+
+async def test_reply_writes_the_source_it_is_given():
+    turns, log, _, time = recorder("voice")
+    now = time.now()
+    record = await turns.reply(
+        [spoken("Right.", now, now + 1.0)],
+        now,
+        None,
+        None,
+        **{**REPLY_FIELDS, "source": "interjection"},
+    )
+    assert record.source == "interjection"
+    assert log.records == [record]
 
 
 async def test_a_voice_turn_keeps_the_raw_transcript_beside_the_corrected_text():
@@ -329,3 +343,78 @@ async def test_the_live_entry_is_a_prefix_of_the_recorded_text_whole_or_interrup
         for at in (0.3, 0.8, 1.0, 1.5, 2.0, 2.5, stopped_at or 3.0):
             started = [clause for clause in LIVE if clause[1] <= at]
             assert text.startswith(PRINTER.revealed(started, at, 15.5))
+
+
+async def test_an_opener_heard_whole_is_the_opener_text_and_the_text_is_unchanged():
+    turns, log, _, time = recorder("voice")
+    now = time.now()
+    record = await turns.reply(
+        [spoken("Right then. The urn wins.", now, now + 2.0)],
+        now,
+        None,
+        None,
+        opener="Right then.",
+        **REPLY_FIELDS,
+    )
+    assert record.opener_text == "Right then."
+    assert record.text == "Right then. The urn wins."
+
+
+async def test_an_opener_cut_inside_it_keeps_the_heard_part():
+    turns, log, _, time = recorder("voice")
+    now = time.now()
+    cut = PlaybackCut(
+        utterance_id="U-1",
+        clause_index=0,
+        clause_text="Right then.",
+        fraction_played=0.4,
+        spoken_prefix="Right the",
+    )
+    record = await turns.reply(
+        [spoken("Right the", now, now + 1.0, cut=cut)],
+        now,
+        None,
+        None,
+        opener="Right then.",
+        **REPLY_FIELDS,
+    )
+    assert record.opener_text == "Right the"
+    assert record.text == "Right the" + CUT_MARK
+
+
+async def test_a_reply_without_an_opener_has_no_opener_text():
+    turns, log, _, time = recorder("voice")
+    now = time.now()
+    record = await turns.reply(
+        [spoken("The urn wins.", now, now + 1.0)], now, None, None, **REPLY_FIELDS
+    )
+    assert record.opener_text is None
+
+
+async def test_a_reply_that_is_only_the_opener_has_the_opener_as_its_text():
+    turns, log, _, time = recorder("voice")
+    now = time.now()
+    record = await turns.reply(
+        [spoken("Right then.", now, now + 1.0)],
+        now,
+        None,
+        None,
+        opener="Right then.",
+        **REPLY_FIELDS,
+    )
+    assert record.opener_text == record.text == "Right then."
+
+
+async def test_an_opener_absent_from_the_start_of_the_reply_is_none():
+    turns, log, _, time = recorder("voice")
+    now = time.now()
+    record = await turns.reply(
+        [spoken("The urn wins.", now, now + 1.0)],
+        now,
+        None,
+        None,
+        opener="Right then.",
+        **REPLY_FIELDS,
+    )
+    assert record.opener_text is None
+    assert record.text == "The urn wins."

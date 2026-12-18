@@ -249,6 +249,8 @@ async def version_4(template: Path, path: Path, backups: Path):
         connection.execute("DROP TABLE intentions")
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN started_by")
         connection.execute("ALTER TABLE turns DROP COLUMN off_record")
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         connection.execute("INSERT INTO persons (person_id, created_ts) VALUES ('owner', 1.0)")
     connection.execute("PRAGMA user_version = 4")
     connection.close()
@@ -307,9 +309,9 @@ def version_6(path: Path):
         connection.execute("DROP TABLE places")
         connection.execute("DROP TABLE intentions")
         connection.execute("ALTER TABLE turns DROP COLUMN off_record")
-        connection.execute(
-            "INSERT INTO conversations VALUES ('C-1', 1000.0, NULL, 1, NULL, NULL)"
-        )
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
+        connection.execute("INSERT INTO conversations VALUES ('C-1', 1000.0, NULL, 1, NULL, NULL)")
         connection.execute(
             "INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, "
             "bridge_source, created_ts) VALUES ('T-1', 'C-1', 'assistant', 'voice', 1000.0, "
@@ -363,6 +365,8 @@ def version_7(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         drop_later_columns(connection)
         connection.execute("DROP TABLE intentions")
         connection.execute("DROP TABLE places")
@@ -422,6 +426,8 @@ def version_8(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         drop_later_columns(connection)
         connection.execute("DROP TABLE briefings")
         connection.execute("DROP TABLE waiting_findings")
@@ -499,6 +505,8 @@ def version_10(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         drop_later_columns(connection)
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN worker_type")
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN screen")
@@ -571,6 +579,8 @@ def version_14(path: Path):
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         drop_later_columns(connection)
         connection.execute("DROP TABLE worker_tasks")
         connection.execute(WORKER_TASKS_V14)
@@ -628,6 +638,8 @@ async def test_a_version_15_database_gains_the_retry_columns_with_every_conversa
     connection = connect(path)
     connection.executescript(SCHEMA)
     with connection:
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         drop_later_columns(connection)
         connection.execute(
             "INSERT INTO conversations (conversation_id, started_ts, ended_ts, n_turns) "
@@ -662,6 +674,8 @@ async def test_a_version_16_database_gains_the_skills_column_with_every_task_kep
     connection.executescript(SCHEMA)
     with connection:
         connection.execute("ALTER TABLE worker_tasks DROP COLUMN skills")
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         connection.execute(
             "INSERT INTO worker_tasks (task_id, kind, question, effort, status, created_ts) "
             "VALUES ('K-1', 'answer', 'Where is Berlin?', 'low', 'done', 1000.0)"
@@ -670,7 +684,7 @@ async def test_a_version_16_database_gains_the_skills_column_with_every_task_kep
     connection.close()
     before = counts(path)
     await open_and_close(path, backups)
-    assert user_version(path) == migrator.SCHEMA_VERSION == 18
+    assert user_version(path) == migrator.SCHEMA_VERSION == 19
     assert {table: counts(path)[table] for table in before} == before
     connection = connect(path)
     row = connection.execute("SELECT task_id, skills FROM worker_tasks").fetchone()
@@ -690,6 +704,8 @@ async def test_a_version_17_database_gains_the_exchange_summaries_table_with_eve
     connection.executescript(SCHEMA)
     with connection:
         connection.execute("DROP TABLE exchange_summaries")
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
         connection.execute(
             "INSERT INTO worker_tasks (task_id, kind, question, effort, status, created_ts) "
             "VALUES ('K-1', 'answer', 'Where is Berlin?', 'low', 'done', 1000.0)"
@@ -698,7 +714,7 @@ async def test_a_version_17_database_gains_the_exchange_summaries_table_with_eve
     connection.close()
     before = counts(path)
     await open_and_close(path, backups)
-    assert user_version(path) == migrator.SCHEMA_VERSION == 18
+    assert user_version(path) == migrator.SCHEMA_VERSION == 19
     assert {table: counts(path)[table] for table in before} == before
     assert counts(path)["exchange_summaries"] == 0
     connection = connect(path)
@@ -711,6 +727,40 @@ async def test_a_version_17_database_gains_the_exchange_summaries_table_with_eve
     assert counts(path)["exchange_summaries"] == 2
     [snapshot] = backups.iterdir()
     assert re.fullmatch(r"jarvis-v17-\d{8}T\d{6}Z\.db", snapshot.name)
+    await open_and_close(fresh, tmp_path / "fresh-backups")
+    assert schema(path) == schema(fresh)
+
+
+async def test_a_version_18_database_gains_the_source_and_opener_columns_with_every_row_kept(
+    tmp_path: Path,
+):
+    path, backups, fresh = tmp_path / "jarvis.db", tmp_path / "backups", tmp_path / "fresh.db"
+    connection = connect(path)
+    connection.executescript(SCHEMA)
+    with connection:
+        connection.execute("ALTER TABLE turns DROP COLUMN source")
+        connection.execute("ALTER TABLE turns DROP COLUMN opener_text")
+        connection.execute(
+            "INSERT INTO conversations (conversation_id, started_ts) VALUES ('C-1', 1.0)"
+        )
+        connection.execute(
+            "INSERT INTO turns (turn_id, conversation_id, speaker, channel, t_start, t_end, text, "
+            "created_ts) VALUES ('T-1', 'C-1', 'user', 'voice', 1.0, 2.0, 'hello', 2.0), "
+            "('T-2', 'C-1', 'assistant', 'voice', 3.0, 4.0, 'Right, hello', 4.0)"
+        )
+        connection.execute("INSERT INTO turn_fts (rowid, text) SELECT rowid, text FROM turns")
+    connection.execute("PRAGMA user_version = 18")
+    connection.close()
+    before = counts(path)
+    await open_and_close(path, backups)
+    assert user_version(path) == migrator.SCHEMA_VERSION == 19
+    assert {table: counts(path)[table] for table in before} == before
+    connection = connect(path)
+    rows = connection.execute("SELECT turn_id, source, opener_text FROM turns ORDER BY t_start")
+    assert [tuple(row) for row in rows] == [("T-1", "owner", None), ("T-2", "system1", None)]
+    connection.close()
+    [snapshot] = backups.iterdir()
+    assert re.fullmatch(r"jarvis-v18-\d{8}T\d{6}Z\.db", snapshot.name)
     await open_and_close(fresh, tmp_path / "fresh-backups")
     assert schema(path) == schema(fresh)
 

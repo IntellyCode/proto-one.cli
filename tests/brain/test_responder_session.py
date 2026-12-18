@@ -134,9 +134,7 @@ async def test_read_files_off_opens_without_tools(gateway, tools, config, tmp_pa
     assert options["tools"] == []
 
 
-async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_tool(
-    session, gateway
-):
+async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_tool(session, gateway):
     context = TurnContext(text="<jarvis-context>\n[time] Now\n</jarvis-context>", injected_ids=[])
     events = [event async for event in session.stream("Anything running?", context)]
     assert events == [
@@ -177,7 +175,7 @@ async def test_each_speak_line_logs_its_text_with_its_id(session):
     logger.remove(sink)
     texts = [line for line in lines if line.startswith("Speech text:")]
     assert texts == [
-        f"Speech text: session={session.session_id} line=S1 text=\"I'll look. Checking\"",
+        f'Speech text: session={session.session_id} line=S1 text="I\'ll look. Checking"',
         f"Speech text: session={session.session_id} line=S2 text='All quiet.'",
     ]
 
@@ -366,7 +364,6 @@ async def test_a_call_open_when_the_stream_ends_is_answered_as_interrupted(
     assert [(o.tool_use_id, o.text, o.is_error) for o in seen] == [("t-1", "Interrupted", True)]
 
 
-
 EMPTY_CONTEXT = TurnContext(text="", injected_ids=[])
 
 
@@ -469,9 +466,7 @@ async def test_a_line_cut_while_its_call_is_written_logs_its_text_with_its_id(
 async def test_the_last_sentence_leaves_when_the_text_closes_before_the_call_completes(
     gateway, tools, config, tmp_path
 ):
-    gateway.script(
-        "responder", [*opening(), fragment("One. Two."), fragment('"}'), Hold()]
-    )
+    gateway.script("responder", [*opening(), fragment("One. Two."), fragment('"}'), Hold()])
     session = await opened(gateway, tools, config, tmp_path)
     stream = session.stream("Go.", EMPTY_CONTEXT)
     assert [await anext(stream), await anext(stream)] == [
@@ -497,9 +492,7 @@ async def test_two_speak_calls_in_one_message_keep_their_own_text(gateway, tools
 async def test_plain_text_beside_nothing_yields_the_bare_token_alone(
     gateway, tools, config, tmp_path
 ):
-    gateway.script(
-        "responder", [TextDelta(text="He is talking to Laya. <|nothing|>"), RESULT]
-    )
+    gateway.script("responder", [TextDelta(text="He is talking to Laya. <|nothing|>"), RESULT])
     session = await opened(gateway, tools, config, tmp_path)
     units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT)]
     assert units == [AnswerUnit(text="<|nothing|>")]
@@ -513,7 +506,7 @@ async def test_an_opener_streams_first_and_the_models_sentences_follow(
     session = await opened(gateway, tools, config, tmp_path, ledger=ledger)
     units = [unit async for unit in session.stream("Go.", EMPTY_CONTEXT, opener="On it.")]
     assert units == [
-        AnswerUnit(text="On it.\n\n", speech_id="S1"),
+        AnswerUnit(text="On it.\n\n", speech_id="S1", opener=True),
         AnswerUnit(text="Let me look.\n\n", speech_id="S2"),
     ]
     assert [line.text for line in ledger.between(0)] == ["On it.", "Let me look. "]
@@ -696,9 +689,7 @@ async def test_kept_point_is_the_latest_step_that_completed_an_action(
 async def test_an_unplayed_opener_keeps_the_action_that_completed_during_it(
     gateway, tools, config, tmp_path
 ):
-    gateway.script(
-        "responder", [CallTool("mcp__jarvis__note", id="t-n1", uuid="u-n1"), Hold()]
-    )
+    gateway.script("responder", [CallTool("mcp__jarvis__note", id="t-n1", uuid="u-n1"), Hold()])
     session = await opened(gateway, tools, config, tmp_path)
     task = asyncio.create_task(
         _drain(session.stream("go", TurnContext(text="ctx", injected_ids=[]), opener="On it."))

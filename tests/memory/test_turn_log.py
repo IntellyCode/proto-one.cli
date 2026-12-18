@@ -73,6 +73,13 @@ async def test_append_round_trips_corrections_and_humour_types(log: TurnLog, dat
     )
 
 
+async def test_append_round_trips_the_source_and_the_opener(log: TurnLog):
+    reply = turn("T-1", "C-1", 1_000.0, "Right, the weather", source="interjection")
+    reply = reply.model_copy(update={"opener_text": "Right,"})
+    await log.append(reply)
+    assert await log.get("T-1") == reply
+
+
 async def test_append_round_trips_the_speaker_and_the_addressee(log: TurnLog):
     asked = turn("T-1", "C-1", 1_000.0, "who wrote it", speaker="user", person_id="P-L")
     answered = turn("T-2", "C-1", 1_001.0, "Knight", speaker="assistant", addressee_id="P-L")
@@ -87,9 +94,9 @@ async def test_off_record_round_trips(log: TurnLog, database: Database):
     assert (await log.get("T-1")).off_record is True
 
     def stored(connection):
-        return connection.execute(
-            "SELECT off_record FROM turns WHERE turn_id = 'T-1'"
-        ).fetchone()[0]
+        return connection.execute("SELECT off_record FROM turns WHERE turn_id = 'T-1'").fetchone()[
+            0
+        ]
 
     assert await database.run(stored) == 1
 
@@ -135,9 +142,7 @@ async def test_last_user_turn(log: TurnLog):
 
 async def test_correct_persons_moves_user_turns_only(log: TurnLog):
     await log.append(turn("T-1", "C-1", 1_000.0, "one", speaker="user", person_id="PN-A"))
-    await log.append(
-        turn("T-2", "C-1", 1_001.0, "two", speaker="assistant", person_id="PN-B")
-    )
+    await log.append(turn("T-2", "C-1", 1_001.0, "two", speaker="assistant", person_id="PN-B"))
     assert await log.correct_persons({"T-1": "PN-L", "T-2": "PN-L"}) == 1
     assert (await log.get("T-1")).person_id == "PN-L"
     assert (await log.get("T-2")).person_id == "PN-B"
@@ -166,9 +171,7 @@ async def test_answered_since_returns_assistant_turns_with_ids_after_the_mark(lo
     assert [t.turn_id for t in await log.answered_since(200.0)] == []
 
 
-async def test_a_cached_read_equals_a_fresh_read_on_every_field(
-    log: TurnLog, database: Database
-):
+async def test_a_cached_read_equals_a_fresh_read_on_every_field(log: TurnLog, database: Database):
     await LexiconStore(database).upsert_term(LEXICON_TERM)
     cid = TURN_RECORD_V2.conversation_id
     await log.append(turn("T-0", cid, TURN_RECORD_V2.t_start - 10.0, "first", speaker="user"))

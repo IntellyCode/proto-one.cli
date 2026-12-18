@@ -14,6 +14,10 @@ silence; phrases by language, time window and length; one fallback per family).
 `reflex.class_threshold` 0.4); "Let me check, sir." plays from a kept clip when the turn commits
 and enters System 1's session as its own queued speak call (D-560), so one voice speaks.
 
+**Record.** The opener is recorded as `opener_text` on the reply's assistant turn (source
+`system1`), and the reflector reads it on its own row as `[reflex]`, with the rest of the reply
+on a `[reply]` row.
+
 **Decisions in force.** D-559 EmbeddingGemma; D-560 opener plays first at the commit; D-561 phrases
 say "sir"; D-564 gate plus class head, family fallback; D-566 sentence segments and the previous
 line; D-567 v3.1 MLP heads, `silence_backchannel`, sharp labels; D-568 the Embedder's thread.

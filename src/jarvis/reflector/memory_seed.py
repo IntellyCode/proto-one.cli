@@ -4,13 +4,15 @@ from pathlib import Path
 
 from loguru import logger
 
-from jarvis.brain.reflector import JOB, LAST_TS, ROLE, reply_files, turn_line
 from jarvis.config.memory_file_config import MemoryFileConfig
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.memory_folder import MEMORY, MemoryFolder
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.reflector.reflector import JOB, LAST_TS, ROLE
+from jarvis.reflector.reply_blocks import ReplyBlocks
+from jarvis.reflector.transcript_lines import TranscriptLines
 from jarvis.sdk import ClaudeGateway
 
 SEED_JOB = f"{JOB}-seed"
@@ -23,9 +25,10 @@ class MemorySeed:
     The query runs on `memory_seed.md` in a fresh session of the `memory` role with no tools,
     effort medium and a cap of `budget_usd`. Its message holds today's date, the persons, the
     active facts, preferences, lessons, stances and notes and the titles of the active gists of
-    the old database `database`, opened read-only, and the latest `max_turns` kept turns, one
-    speaker line each. The reply is the whole memory file, which `MemoryFolder.write`
-    stores; the stored reply moves `memory_pass.last_ts` to the last turn it read.
+    the old database `database`, opened read-only, and the latest `max_turns` kept turns, each as
+    its labelled rows (a turn with a reflex opener takes two rows). The reply is the whole memory
+    file, which `MemoryFolder.write` stores; the stored reply moves `memory_pass.last_ts` to the
+    last turn it read.
 
     Args:
         gateway: The Claude gateway.
@@ -59,6 +62,7 @@ class MemorySeed:
         self._config = config
         self._owner = owner
         self._name = name
+        self._transcript = TranscriptLines(owner, name)
         self._database = database
 
     async def run(self) -> bool:
@@ -81,8 +85,7 @@ class MemorySeed:
             [
                 f"Today is {datetime.date.today().isoformat()}.",
                 *_old_memories(self._database),
-                "# The latest turns\n"
-                + "\n".join(turn_line(turn, self._owner, self._name) for turn in turns),
+                "# The latest turns\n" + "\n".join(self._transcript.line(turn) for turn in turns),
             ]
         )
         files = await self._ask(message)
@@ -106,7 +109,7 @@ class MemorySeed:
         )
         if result.is_error:
             raise ValueError(f"Memory seed reply is an error: {len(text)} characters")
-        files, _, _ = reply_files(text)
+        files, _, _ = ReplyBlocks.parse(text)
         if set(files) != {MEMORY}:
             raise ValueError(f"Memory seed reply holds {sorted(files)}, not {MEMORY}")
         return files

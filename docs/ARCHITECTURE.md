@@ -846,8 +846,8 @@ The baseline's `FusionInputs`, `FusionVerdict`, `FaceSummary`, and `GateContext`
 `TurnStateMachine` (state and `TurnStateChanged`), `UtteranceTracker` (speech onsets, the pause,
 the reply started at it and the commit), `PauseRecorder` (the pause record and its label),
 `CommitSequence` (the reply to a committed or typed turn, 3.7.5), `ReplyRunner` (the one current
-reply, its cut and `cut_at_word`), `TurnRecorder` (user and assistant
-turns), `Interruption` (resume and barge-in), `BackchannelGuard`, `HalfDuplex` (mute and barge-in
+reply, its cut and `cut_at_word`), `TurnRecorder` (one row per user turn and one assistant row per
+reply, with `source` and `opener_text`), `Interruption` (resume and barge-in), `BackchannelGuard`, `HalfDuplex` (mute and barge-in
 mode), `Interjection` (delivering an accepted proposal) and `ProposalQueue` (the gate's retries,
 expiry and delivery ledger). `run()` subscribes to `VadFrame`, `SpeechStarted`, `SpeechStopped`,
 `PartialTranscript`, `UserTextSubmitted`, `StopRequested`, `WorkerEvent` and `PresenceRollup`.
@@ -1000,7 +1000,9 @@ turn commits when the reply is ready; barge-in under 100 ms.
 Responsibility: System 1, the quick self (D-084). One responder session per conversation with its
 rolling handover, its reply started at the pause and adopted at the commit, the `Voice` that reads
 each answer sentence into a spoken clause, the per-session, per-turn and per-task context in
-paradigm lines, and the custom tools it calls.
+paradigm lines, and the custom tools it calls. The memory pass (`Reflector`), its reply parser and
+the memory seed live in `jarvis.reflector` (`reflector/reflector.py`, `memory_seed.py`), with the
+dossier [reflector](ai/reflector.md); the brain package holds System 1 and what feeds it.
 
 ```python
 class ContextAssembler:                # context_assembler.py
@@ -1719,14 +1721,14 @@ Responsibility: all persistent state, retrieval, and the operational logs of eve
 
 ```python
 class Database:                        # database.py; owns the db thread and the sqlite3 connection
-    async def open(self, path: Path, backups_dir: Path | None = None) -> None: ...  # WAL, sqlite-vec, Migrator, schema.sql, user_version 8
+    async def open(self, path: Path, backups_dir: Path | None = None) -> None: ...  # WAL, sqlite-vec, Migrator, schema.sql, user_version 19
     async def run(self, fn: Callable[[sqlite3.Connection], T]) -> T: ...
     def transaction(self) -> AsyncContextManager[None]: ...
     async def close(self) -> None: ...
 
 class Migrator:                        # migrator.py; runs on the db thread inside open()
     def __init__(self, connection: sqlite3.Connection, path: Path, backups_dir: Path): ...
-    def run(self) -> None: ...         # version 1 to 4 -> 5 with a verified snapshot first (3.12.1)
+    def run(self) -> None: ...         # version 1 to 18 -> 19 with a verified snapshot first (3.12.1)
 
 class Embedder:                        # embedder.py; mlx_embeddings EmbeddingGemma-300M, 768-d, normalised
     async def query(self, text: str) -> np.ndarray: ...             # "search_query: " prefix
@@ -1831,7 +1833,6 @@ class ConversationStore: ...           # conversation_store.py; open, close, clo
 class ThoughtStore: ...                # thought_repository.py; the `thoughts` table: add(Thought), set_fate(id, fate, ts, voiced_turn_id), set_outcome(id, outcome, target), for_conversation(id), recent(n)
 class TaskStore: ...                   # task_store.py; upsert(WorkerTaskRecord), get, running, for_conversation(id, start_ts, end_ts), finished_since(ts), ungisted_done(), mark_gisted(id)
 class GuestLetters: ...                # guest_letters.py; A to Z, then AA, AB and on, in order of first appearance
-class TranscriptRenderer: ...          # transcript_renderer.py; paradigm lines of turns, tasks, presence and memories for Sonnet passes (3.13.2); a typed owner turn opens with `(typed at the keyboard)`
 
 class MemoryStore:                     # memory_store.py; composes all of the above; subscribes to PresenceTransition, PresenceRollup, ProposalResolved
 ```
@@ -1899,7 +1900,7 @@ pass with its markers; an exception or cancellation rolls back the whole pass.
 
 #### 3.12.1 Schema versions and migration
 
-`PRAGMA user_version` holds the schema version, 14: version 3 adds the person
+`PRAGMA user_version` holds the schema version, 19: version 3 adds the person
 columns and the `persons`, `person_names` and `voice_profiles` tables, version 4 the
 `speaker_corrections` table, version 5 the owner's name taken from the raw YAML of the config
 files, version 6 the `thoughts` table with its index and `worker_tasks.started_by`, version 7
@@ -1910,14 +1911,17 @@ rebuilds `intentions` with the `night` kind, the `night` trigger and `task_id`, 
 `briefings` and `waiting_findings` tables, version 10 adds `worker_tasks.model`, and version 11
 rebuilds `intentions` with the `curiosity` kind and trigger, version 12 adds
 `worker_tasks.owner_started`, version 13 adds `worker_tasks.screen`, and version 14 adds
-`worker_tasks.worker_type`; `schema.sql` creates the `task_messages` table (`task_id`, `ts`,
+`worker_tasks.worker_type`, version 15 rebuilds `worker_tasks` with the `waiting` status and the
+`persistent` column, version 16 adds the retry columns of the ingest and capture passes on
+`conversations`, version 18 adds the `exchange_summaries` table, and version 19 adds
+`turns.source` and `turns.opener_text`; `schema.sql` creates the `task_messages` table (`task_id`, `ts`,
 `sender`, `text`, index on `(task_id, ts)`) with `IF NOT EXISTS` on every open. `Database.open`
 runs `Migrator` on the db thread before `schema.sql`. A migration of a version-1 to version-7
 database copies the database to `data/backups/` first, applies its steps in one transaction (every
 user turn becomes the owner's, every assistant turn answers the owner, every memory becomes the
 owner's with visibility `shared`), checks that every table keeps its row count and sets
-`user_version` 14. The backups directory is created 0o700 and each snapshot 0o600. A fresh
-database is created at version 14 without a snapshot. At version 0
+`user_version` 19. The backups directory is created 0o700 and each snapshot 0o600. A fresh
+database is created at version 19 without a snapshot. At version 0
 with a `memories` table present (a round-1 database), the migrator also:
 
 1. copies the database through `sqlite3.Connection.backup` to
@@ -2749,7 +2753,11 @@ owner's skills goes through a worker the owner asks for.
 `research/voice_samples/`, `config/local.yaml`, `.env`, `.env.*`, `.claude/*.lock`,
 `.claude/settings.local.json` and build caches out of the repository.
 
-### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 11)
+### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 19)
+
+Version 19 adds `turns.source TEXT NOT NULL DEFAULT 'system1'` and `turns.opener_text TEXT`. A
+reply is one assistant row: `text` holds the whole heard reply, and `opener_text` holds the reflex
+opener's words at its start, NULL when no opener played.
 
 Round 6 adds the `thoughts` table with its index and the `started_by` column of `worker_tasks`.
 `thoughts` holds one row per thought System 2 passed through `pass_thought`: `thought_id` is `R`

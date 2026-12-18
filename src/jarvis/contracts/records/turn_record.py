@@ -1,6 +1,13 @@
 from pydantic import BaseModel
 
-from jarvis.contracts.literals import BridgeSource, Channel, EndOfTurnMode, HumourType, Speaker
+from jarvis.contracts.literals import (
+    BridgeSource,
+    Channel,
+    EndOfTurnMode,
+    HumourType,
+    Speaker,
+    TurnSource,
+)
 from jarvis.contracts.records.correction import Correction
 
 
@@ -19,11 +26,16 @@ class TurnRecord(BaseModel):
     `person_id` is the person who spoke a user turn; `addressee_id` is the person an assistant
     turn answers. `off_record` marks a turn spoken off the record, or a user turn System 1 answered
     with `<|nothing|>`; memory, lessons and character passes leave it out.
+
+    `source` says what produced the turn: `owner` for a user turn, `system1` for a reply,
+    `interjection` or `agent_report` for a delivered proposal. `opener_text` is the reflex
+    opener's words at the start of an assistant turn, None when no opener played.
     """
 
     turn_id: str
     conversation_id: str
     speaker: Speaker
+    source: TurnSource
     channel: Channel
     t_start: float
     t_end: float
@@ -51,3 +63,4 @@ class TurnRecord(BaseModel):
     person_id: str | None = None
     addressee_id: str | None = None
     off_record: bool = False
+    opener_text: str | None = None

@@ -320,21 +320,22 @@ of every session and after each handover. His reflector, a Sonnet session beside
 holds the bundled plugin's `landau-thinking` and `skill-template` skills, reads the conversation at each quit, each
 handover and each normal start, and replies with edits: it replaces, appends to a section,
 deletes or rewrites a section of the file, and writes its threads and skills in the same reply. A reload runs no pass; its turns wait for the next
-quit, handover or start. The file has five sections (`config/prompts/memory_shape.md` is the
+quit, handover or start. The file has four sections (`config/prompts/memory_shape.md` is the
 source): Facts (what stays true until it changes), Standing preferences (each with its scope,
 recorded when you say "from now on", "always" or "I prefer", or when it recurs), Recent (at most
 15 dated lines on what is going on lately; its oldest lines fold into Facts when they became
 standing, or merge with their neighbours), Mistakes (corrections outside every skill, each with
-its context), and Proposed rules (skill rules waiting for your confirmation). A request for the moment ends with its
+its context). A request for the moment ends with its
 conversation, and Jarvis acts first unless a standing preference says otherwise. The first start
 without the file writes it from his old memories.
 
 Each subject you discuss keeps its own thread: a file under `data/memory/threads/open/` while the
 subject stands unsettled, or under `closed/` once it ended clear with its next step known. A
-thread holds your words verbatim with their date and time, what Jarvis said you may hold him to,
-where the subject stands and what is still open. Jarvis sees the thread index in every session and
+thread opens with a one-line subheading and a Summary, then holds what the subject is, why you care,
+how it is done when known, the edge cases you settled, where it stands, what is still open, and
+your words verbatim with their date and time. Jarvis sees the thread index in every session and
 loads a thread whole with `recall_thread` when you return to its subject. A wish or a defect you
-raise is a thread too, marked `Kind: wish` or `Kind: defect`. A thread closes when its discussion ends with the next step known, when its action is done, or when the next step is yours alone. A reply you expect by a date keeps its thread open until that date; when silence should prompt Jarvis, it holds a timed intention for that date. Each thread keeps the last wording, figure or date you approved under `Agreed text`.
+raise is a thread too, marked under `## Kind` as `wish` or `defect`. A thread closes when its discussion ends with the next step known, when its action is done, or when the next step is yours alone. A reply you expect by a date keeps its thread open until that date; when silence should prompt Jarvis, it holds a timed intention for that date.
 
 The manner of speech lives in the Standing preferences section as well.
 `config/presets/<preset>.preferences.md` holds the defaults, one line per scope. Each prompt reads
@@ -348,9 +349,7 @@ joins your Standing preferences and refines the reading.
 
 The same pass forms a skill, in your skill template in your plugin folder's `skills/` folder
 (see [Skills](#skills)), when a kind of task recurs across conversations (`config/prompts/reflector.md`
-holds the rule). Corrections of that kind enter the skill as mistake entries; a pattern across
-entries becomes a rule marked *(proposed)* and listed in the memory file until you confirm or
-drop it.
+holds the rule). Corrections of that kind enter the skill as mistake entries.
 The reflector reads each preference and mistake against three fixed texts sent in its message: the
 character preset `config/presets/<preset>.md` under `# The character`, the responder prompt
 `config/prompts/responder.md` under `# The responder brief`, and the default preferences
@@ -362,7 +361,6 @@ When `skills.owner_plugin_dir` sits inside a git repository you already have, ea
 with a one-line summary; the history shows who changed what. Jarvis creates no repository.
 
 - "No, address Ben by his first name and sign with just Denis."
-- "Confirm the proposed rule for supplier emails."
 - "Add to my writing style skill: short sentences."
 
 The pass keeps a list of the skills it created in `data/memory/skills.json` and edits those

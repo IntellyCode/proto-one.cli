@@ -3,6 +3,8 @@ import pytest
 from jarvis.brain.thread_tools import ThreadTools
 from jarvis.memory.thread_folder import ThreadFolder
 
+SPEAK = "Speak tool: spoken or held.\n\n## Summary\nThe tool speaks or holds.\n"
+
 
 def text_of(result):
     return result["content"][0]["text"]
@@ -11,7 +13,7 @@ def text_of(result):
 @pytest.fixture
 def tools(tmp_path) -> ThreadTools:
     folder = ThreadFolder(tmp_path / "threads")
-    folder.create("open", "speak-tool", "Speak tool: spoken or held.\nKind: wish\n")
+    folder.create("open", "speak-tool", SPEAK)
     return ThreadTools(folder)
 
 
@@ -22,9 +24,7 @@ async def handler(tools: ThreadTools, name: str):
 
 async def test_recall_returns_the_thread_whole_with_its_folder(tools):
     result = await handler(tools, "speak-tool")
-    assert text_of(result) == (
-        "Thread speak-tool (open):\n\nSpeak tool: spoken or held.\nKind: wish\n"
-    )
+    assert text_of(result) == (f"Thread speak-tool (open):\n\n{SPEAK}")
 
 
 async def test_recall_of_a_missing_name_lists_the_closest_names(tools):

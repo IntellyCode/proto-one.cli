@@ -5,6 +5,10 @@ PROMPTS = Path(__file__).parents[2] / "config" / "prompts"
 NEGATION = re.compile(r"\b(never|don't|do not|avoid\w*|not)\b", re.IGNORECASE)
 REVIEWED = {
     (
+        "reflector.md",
+        '- 2026-03-08 19:25 {owner}: "Maybe from what I bought last week, I\'m not sure."',
+    ): "the owner's quoted words in an example",
+    (
         "agent.md",
         "short of work beyond it, because a quiet change of scope is a decision {owner} never "
         "made. Take",

@@ -47,6 +47,7 @@ SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "
 SystemName = str
 PermissionMode = Literal["safe", "auto"]
 Speaker = Literal["user", "assistant"]
+TurnSource = Literal["owner", "system1", "interjection", "agent_report"]
 Channel = Literal["voice", "text"]
 EndOfTurnMode = Literal[
     "confident",

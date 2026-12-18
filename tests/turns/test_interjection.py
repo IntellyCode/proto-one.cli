@@ -38,9 +38,7 @@ class Rig:
         self.responder.inject_reply = "Told."
         self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
         self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
-        clock = ConversationClock(
-            self.bus, FakeConversationStore(), self.log, self.time.now
-        )
+        clock = ConversationClock(self.bus, FakeConversationStore(), self.log, self.time.now)
         self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
         self.queue = ProposalQueue(self.bus, FakeProposalStore(), self.machine, Riders())
         self.interjection = Interjection(
@@ -74,6 +72,20 @@ async def test_a_session_injection_is_told_and_written_as_a_proactive_turn():
     assert [e.outcome for e in rig.bus.of(ProposalResolved)] == ["delivered"]
     assert rig.responder.conversations == [turn.conversation_id]
     assert rig.machine.state == "idle"
+
+
+async def test_an_agent_report_is_written_with_the_agent_report_source():
+    rig = Rig()
+    await rig.deliver(source="agent")
+    (turn,) = rig.log.records
+    assert turn.source == "agent_report"
+
+
+async def test_a_session_injection_is_written_with_the_interjection_source():
+    rig = Rig()
+    await rig.deliver(source="session")
+    (turn,) = rig.log.records
+    assert turn.source == "interjection"
 
 
 async def test_a_delivery_after_a_typed_turn_is_recorded_as_text():

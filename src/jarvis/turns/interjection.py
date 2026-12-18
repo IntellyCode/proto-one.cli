@@ -81,6 +81,7 @@ class Interjection:
                     started_ts,
                     None,
                     end_of_turn_mode="proactive",
+                    source="agent_report" if injection.kind == "agent" else "interjection",
                     bridge_source=None,
                     bridge_text=None,
                     task_id=None,

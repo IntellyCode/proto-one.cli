@@ -14,6 +14,7 @@ from jarvis.contracts import (
     SpokenResult,
     TurnRecord,
     TurnRecorded,
+    TurnSource,
 )
 from jarvis.ids import new_id
 from jarvis.memory.person_store import OWNER
@@ -115,6 +116,7 @@ class TurnRecorder:
                 turn_id=turn_id if index == len(heard.runs) - 1 else new_id("T"),
                 conversation_id=conversation_id,
                 speaker="user",
+                source="owner",
                 channel="voice",
                 t_start=run.start_ts,
                 t_end=run.end_ts,
@@ -145,6 +147,7 @@ class TurnRecorder:
             turn_id=new_id("T"),
             conversation_id=await self._clock.touch(now),
             speaker="user",
+            source="owner",
             channel="text",
             t_start=now,
             t_end=now,
@@ -171,6 +174,7 @@ class TurnRecorder:
             turn_id=turn_id,
             conversation_id=await self._clock.touch(self._now()),
             speaker="user",
+            source="owner",
             channel="voice",
             t_start=run.start_ts,
             t_end=run.end_ts,
@@ -199,6 +203,9 @@ class TurnRecorder:
         filler: SpokenResult | None = None,
         failed: bool = False,
         channel: Channel | None = None,
+        *,
+        source: TurnSource,
+        opener: str = "",
         **fields: Any,
     ) -> TurnRecord | None:
         """Writes and returns the assistant turn of the words heard in `results`.
@@ -211,11 +218,14 @@ class TurnRecorder:
         `end_of_turn_mode` is unset. A `failed` reply is written in every case, as interrupted.
         A result with a cut and `was_stopped` false is the reply's own cut: the turn keeps where
         the cut fell and reads `was_interrupted` false. Each spoken result that playback cut ends
-        in `CUT_MARK` inside the turn's text, so the text shows where speech stopped.
+        in `CUT_MARK` inside the turn's text, so the text shows where speech stopped. `source`
+        is the turn's source. `opener` is the reflex opener's spoken text: the turn's
+        `opener_text` holds the opener as heard at the start of the text, or None.
         """
         text = joined_text([_marked(r) for r in results if r.text_spoken])
         if not text and not failed:
             return None
+        opener_text = _opener_text(text, opener) if opener and text else None
         stopped = failed or any(r.was_stopped for r in results)
         cut = next((r.cut for r in results if r.cut is not None), None)
         timed = [*results, filler] if filler is not None else results
@@ -229,6 +239,7 @@ class TurnRecorder:
             turn_id=new_id("T"),
             conversation_id=await self._clock.touch(now),
             speaker="assistant",
+            source=source,
             channel=channel or self._channel,
             t_start=first_audio or started_ts,
             t_end=max((r.finished_ts for r in timed), default=now),
@@ -245,6 +256,7 @@ class TurnRecorder:
             affect_conf=None,
             created_ts=now,
             off_record=False,
+            opener_text=opener_text,
             **fields,
         )
         await self._append(record)
@@ -273,3 +285,19 @@ class TurnRecorder:
 
 def _marked(result: SpokenResult) -> str:
     return f"{result.text_spoken}{CUT_MARK}" if result.cut is not None else result.text_spoken
+
+
+def _opener_text(text: str, opener: str) -> str | None:
+    """Returns the opener as heard at the start of `text`, or None when `text` does not start so.
+
+    The whole opener is returned when `text` starts with it. When playback cut inside the opener,
+    the heard part of the opener is returned. Whitespace is compared word by word.
+    """
+    heard = " ".join(text.removesuffix(CUT_MARK).split())
+    words = " ".join(opener.split())
+    if heard.startswith(words):
+        return opener
+    if words.startswith(heard):
+        return heard
+    logger.warning("Opener not heard at the start of the reply: opener={!r}", opener)
+    return None

@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
-from jarvis.brain.reflector import LAST_TS, Reflector
-from jarvis.contracts import ExchangeSummary
+from jarvis.contracts import ExchangeSummary, Intention
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
+from jarvis.reflector.reflector import LAST_TS, Reflector
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
 from tests.brain.conftest import REPO_CONFIG
@@ -36,6 +36,7 @@ def stamp(ts: float, day: bool = False) -> str:
     return f"[{moment.strftime('%Y-%m-%d %H:%M' if day else '%H:%M')}]"
 
 
+SPEAK = "Speak tool: spoken or held.\n\n## Summary\nThe speak tool.\n"
 OWNERS = "---\nname: writing-style\ndescription: Alex's voice.\n---\n\n# Writing style\n"
 THINKING = "---\nname: landau-thinking\ndescription: The method.\n---\n\n# Landau thinking\n"
 TEMPLATE = "---\nname: skill-template\ndescription: The template.\n---\n\n# Skill template\n"
@@ -152,7 +153,7 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert "# The owner's skills named in the conversation\nnone" in message
     assert message.endswith(
         f"{stamp(1_000.0, day=True)} Alex: Draft the Mouser email.\n"
-        f"{stamp(1_002.0)} Jarvis: Right, Dear Sir or Madam, ...\n"
+        f"{stamp(1_002.0)} Jarvis [reply]: Right, Dear Sir or Madam, ...\n"
         f"{stamp(1_004.0)} Alex: No, open with Ben's first name."
     )
     await learner.run()
@@ -476,7 +477,7 @@ async def test_each_turn_is_followed_by_the_exchange_summaries_stamped_before_th
     assert "# The conversation C-1 since the last pass\n" in prompt
     assert prompt.endswith(
         f"[{day}] Alex: Draft the Mouser email.\n"
-        f"[{clock}] Jarvis: Right, Dear Sir or Madam, ...\n"
+        f"[{clock}] Jarvis [reply]: Right, Dear Sir or Madam, ...\n"
         "(Jarvis's tools: searched the mail)\n"
         f"[{later}] Alex: No, open with Ben's first name."
     )
@@ -508,12 +509,10 @@ async def test_a_problems_block_is_refused_and_its_turns_wait(learner, gateway, 
 
 
 async def test_a_thread_block_creates_the_thread_in_its_folder(learner, gateway, folder):
-    reply = "=== threads/open/speak-tool.md\nSpeak tool: spoken or held.\nKind: wish\n"
+    reply = f"=== threads/open/speak-tool.md\n{SPEAK}"
     gateway.script("memory", [TextDelta(text=reply), RESULT])
     await learner.run()
-    assert (folder.root / "threads" / "open" / "speak-tool.md").read_text() == (
-        "Speak tool: spoken or held.\nKind: wish\n"
-    )
+    assert (folder.root / "threads" / "open" / "speak-tool.md").read_text() == SPEAK
 
 
 async def test_an_operations_block_moves_the_thread_and_keeps_one_copy(
@@ -522,12 +521,10 @@ async def test_an_operations_block_moves_the_thread_and_keeps_one_copy(
     open_thread = folder.root / "threads" / "open" / "speak-tool.md"
     open_thread.parent.mkdir(parents=True)
     open_thread.write_text(
-        "Speak tool: spoken or held.\n\n## Said\n- 2026-12-05 19:59 Alex: \"a\"\n"
+        "Speak tool: spoken or held.\n\n## Summary\nSpeak tool.\n\n## Said\n"
+        '- 2026-12-05 19:59 Alex: "a"\n'
     )
-    reply = (
-        "=== threads/closed/speak-tool.md\n--- append ## Said\n"
-        '- 2026-12-06 10:00 Alex: "b"\n'
-    )
+    reply = '=== threads/closed/speak-tool.md\n--- append ## Said\n- 2026-12-06 10:00 Alex: "b"\n'
     gateway.script("memory", [TextDelta(text=reply), RESULT])
     await learner.run()
     assert not open_thread.exists()
@@ -535,9 +532,7 @@ async def test_an_operations_block_moves_the_thread_and_keeps_one_copy(
     assert closed.read_text().endswith('- 2026-12-06 10:00 Alex: "b"\n')
 
 
-async def test_the_message_holds_every_thread_and_no_index_or_held_intentions(
-    learner, gateway, folder, memory
-):
+async def test_the_message_holds_every_thread_and_no_index(learner, gateway, folder, memory):
     threads = folder.root / "threads" / "open"
     threads.mkdir(parents=True)
     (threads / "speak-tool.md").write_text("Speak tool: spoken or held.\n")
@@ -545,15 +540,60 @@ async def test_the_message_holds_every_thread_and_no_index_or_held_intentions(
     await learner.run()
     [message] = gateway.sessions[0].prompts
     assert "# The threads\n=== threads/open/speak-tool.md\nSpeak tool: spoken or held." in message
-    assert "Held for later" not in message and "- speak-tool:" not in message
+    assert "# Held for later\nnone" in message and "- speak-tool:" not in message
+
+
+async def test_the_message_holds_the_open_clock_intentions_after_review_today(
+    learner, gateway, memory
+):
+    await IntentionStore(memory.database).add(
+        Intention(
+            intention_id="I-1",
+            text="Ask Anna whether the quote came in.",
+            trigger="clock",
+            due_ts=datetime.datetime(2026, 3, 9, 9, 0).timestamp(),
+            cue=None,
+            status="open",
+            created_ts=1_000.0,
+        )
+    )
+    gateway.script("memory", [RESULT])
+    await learner.run()
+    [message] = gateway.sessions[0].prompts
+    held = message.split("# Held for later\n")[1].split("\n\n# ")[0]
+    assert held == "2026-03-09 09:00 | Ask Anna whether the quote came in."
+    assert message.index("# Review today") < message.index("# Held for later")
+    assert message.index("# Held for later") < message.index("# The owner's skills\n")
+
+
+async def test_an_invalid_thread_block_is_skipped_with_a_warning_and_the_rest_is_written(
+    learner, gateway, folder, memory
+):
+    reply = (
+        "=== threads/open/speak-tool.md\nSpeak tool: spoken or held.\n"
+        "=== threads/open/mira-quote.md\nMira quote.\n\n## Summary\nThe quote is due.\n" + REPLY
+    )
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    messages = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    await learner.run()
+    logger.remove(sink)
+    assert not (folder.root / "threads" / "open" / "speak-tool.md").exists()
+    assert (folder.root / "threads" / "open" / "mira-quote.md").is_file()
+    assert folder.memory() == memory_file()
+    assert await memory.kv.get(LAST_TS) == "1004.0"
+    assert (
+        "Reflector skips thread threads/open/speak-tool.md: "
+        "The thread has no text under ## Summary." in messages
+    )
 
 
 async def test_a_reply_writes_a_thread_a_memory_block_and_a_skill(learner, gateway, folder, memory):
-    reply = "=== threads/open/speak-tool.md\nSpeak tool: spoken or held.\n" + REPLY
+    reply = f"=== threads/open/speak-tool.md\n{SPEAK}" + REPLY
     gateway.script("memory", [TextDelta(text=reply), RESULT])
     await learner.run()
     thread = folder.root / "threads" / "open" / "speak-tool.md"
-    assert thread.read_text() == "Speak tool: spoken or held.\n"
+    assert thread.read_text() == SPEAK
     assert folder.memory() == memory_file()
     assert folder.skill("supplier-emails") == SKILL + "\n"
     assert await memory.kv.get(LAST_TS) == "1004.0"
@@ -564,19 +604,22 @@ async def test_a_whole_text_block_revises_an_open_thread_in_the_closed_folder(
 ):
     open_thread = folder.root / "threads" / "open" / "speak-tool.md"
     open_thread.parent.mkdir(parents=True)
-    open_thread.write_text("Speak tool: old.\n")
-    reply = "=== threads/closed/speak-tool.md\nSpeak tool: settled on held speech.\n"
+    open_thread.write_text("Speak tool: old.\n\n## Summary\nOld.\n")
+    reply = (
+        "=== threads/closed/speak-tool.md\nSpeak tool: settled on held speech.\n\n"
+        "## Summary\nSettled on held speech.\n"
+    )
     gateway.script("memory", [TextDelta(text=reply), RESULT])
     await learner.run()
     closed = folder.root / "threads" / "closed" / "speak-tool.md"
     assert not open_thread.exists()
-    assert closed.read_text() == "Speak tool: settled on held speech.\n"
+    assert closed.read_text() == (
+        "Speak tool: settled on held speech.\n\n## Summary\nSettled on held speech.\n"
+    )
     assert list((folder.root / "threads").glob("*/speak-tool.md")) == [closed]
 
 
-async def test_a_thread_operation_on_an_absent_slug_is_skipped_and_logged(
-    learner, gateway, folder
-):
+async def test_a_thread_operation_on_an_absent_slug_is_skipped_and_logged(learner, gateway, folder):
     reply = '=== threads/open/speak-tool.md\n--- append ## Said\n- 2026-12-06 10:00 Alex: "b"\n'
     gateway.script("memory", [TextDelta(text=reply), RESULT])
     messages = []
@@ -620,7 +663,8 @@ async def test_a_new_intention_block_for_a_slug_replaces_the_open_one_it_held(
 
 
 CLOSABLE = (
-    "Quote to Maya: sent.\n\n## Said\n- 2026-12-04 10:00 Alex: \"Send it.\"\n\n"
+    "Quote to Maya: sent.\n\n## Summary\nThe quote to Maya.\n\n## Said\n"
+    '- 2026-12-04 10:00 Alex: "Send it."\n\n'
     "## Where it stands\nSent on 2026-12-04.\n\n## Open questions\nWhether she answers by Friday.\n"
 )
 
@@ -673,3 +717,30 @@ async def test_a_close_block_for_a_closed_or_absent_thread_changes_nothing(
     assert (root / "closed" / "old.md").read_text() == CLOSABLE
     assert not (root / "closed" / "ghost.md").exists()
     assert await memory.kv.get(LAST_TS) == "1004.0"
+
+
+async def test_a_close_block_leaving_an_invalid_thread_is_skipped_and_the_run_still_completes(
+    learner, gateway, folder, memory
+):
+    root = folder.root / "threads"
+    (root / "open").mkdir(parents=True)
+    (folder.root / "MEMORY.md").write_text(memory_file())
+    (root / "open" / "legacy.md").write_text("Legacy.\n\n## Where it stands\nWaiting.\n")
+    reply = (
+        "=== MEMORY.md\n--- append ## Facts\n- APPENDED LINE\n"
+        "=== close threads/open/legacy.md\nDone.\n"
+    )
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    messages = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    await learner.run()
+    await learner.run()
+    logger.remove(sink)
+    assert (root / "open" / "legacy.md").read_text() == "Legacy.\n\n## Where it stands\nWaiting.\n"
+    assert not (root / "closed").exists()
+    assert folder.memory().count("- APPENDED LINE") == 1
+    assert await memory.kv.get(LAST_TS) == "1004.0"
+    assert (
+        "Reflector skips closing thread threads/open/legacy.md: "
+        "The thread has no text under ## Summary." in messages
+    )

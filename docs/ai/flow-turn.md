@@ -21,8 +21,9 @@
    `<|nothing|>` holds the utterance open in `user_thinking` and writes no assistant turn.
 6. **Voice and speech.** `Voice` turns units into `SpokenClause`s; `SpokenReply` pumps them to
    `SpeechOutput`; the player publishes `PlaybackChanged` where samples reach the device.
-7. **Record.** `CommitSequence` writes the assistant turn (the words spoken, latency to first
-   audio); `TurnRecorded` goes out.
+7. **Record.** `CommitSequence` writes the assistant turn through `TurnRecorder.reply`: one row
+   with `source` and `opener_text` (the words spoken, latency to first audio); `TurnRecorded` goes
+   out.
 8. **Stop** (D-569, D-570). New words over a committed reply (voice barge-in, the key, addressed
    typed text) stop playback at once; `Responder.stop(cut)` marks what played, closes the reply's
    tool gate, lets an executing call answer (at most `turns.step_wait_s`), interrupts, and resumes

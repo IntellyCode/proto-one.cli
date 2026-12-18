@@ -6,7 +6,7 @@ medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`Spe
 `SpeakStream`, `SpeechLedger`), drafts and forks (`Reply`, `SessionFork`, `Piece`), context
 assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`,
 `HearingNotes`), the handover (`ConversationSummarizer`), the per-exchange tool summary
-(`ExchangeSummarizer`, Haiku), the memory pass (`Reflector`), and Jarvis's own MCP tools
+(`ExchangeSummarizer`, Haiku), and Jarvis's own MCP tools
 (`JarvisTools`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
 `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
 
@@ -35,18 +35,16 @@ sentence keeps replies instant; speech is shaped by prompts. A cap on `MEMORY.md
 working size (round 13): the file reached it in a day. Development context written into prompts
 (round 13): stale counts and one-incident rules; a prompt states its agent's task once.
 
-**Complexity leaks.** `brain` does five things: the live session, speech bookkeeping, context
-assembly, background passes (reflector, summarisers) and the tool servers. The reflector writes the
-memory folder and threads that `memory` owns; it is a memory-writing pass living beside the live
-mind. `JarvisTools` and the small tool classes are a tool layer of their own. Candidates for a
-split: `brain/reflection` (reflector, summarisers) and `brain/tools`.
+**Complexity leaks.** `brain` does four things: the live session, context assembly, the background
+summarisers and the tool servers. `JarvisTools` and the small tool classes are a tool layer of
+their own. A candidate for a split: `brain/tools`.
 
-**Open.** Reflector quality (the subject of the current discussion: what MEMORY.md and the threads
-accumulate). `between_tools` thinking waits for a CLI that accepts it (0.82 s against 1.93 s to
+**Open.** `between_tools` thinking waits for a CLI that accepts it (0.82 s against 1.93 s to
 first text, 2026-12-05).
 
 **Evidence.** `speak_study_current_path.md`, `speak_study_interrupt.md`, `r7_mute_measure.md`
 (the `mute` replies), `held_lines_study.md`.
 
-**Tests.** `tests/brain/` (29 files); live: `tests/brain/test_live_*.py` (`-m sdk`). Prompts:
-`config/prompts/responder.md`, `reflector.md`, `handover_summary.md`, `exchange_summary.md`.
+**Tests.** `tests/brain/` (25 files); live: `tests/brain/test_live_*.py` (`-m sdk`). Prompts:
+`config/prompts/responder.md`, `handover_summary.md`, `exchange_summary.md`. The reflector and its
+seed are documented in [reflector](reflector.md).

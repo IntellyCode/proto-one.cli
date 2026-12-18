@@ -1,9 +1,22 @@
 import asyncio
 from collections.abc import AsyncIterator
 
-from jarvis.contracts import AnswerUnit
+from jarvis.contracts import AnswerUnit, SpokenClause, SpokenResult
+from jarvis.speech.joined_text import joined_text
+from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.spoken_reply import SpokenReply
-from tests.turns.fakes import EchoVoice, FakeSpeechOutput, VirtualClock, settle
+from jarvis.turns.turn_recorder import TurnRecorder
+from jarvis.voice import Voice
+from tests.turns.fakes import (
+    EchoVoice,
+    FakeConversationStore,
+    FakeSpeechOutput,
+    FakeTurnLog,
+    RecordingBus,
+    VirtualClock,
+    settle,
+)
+from tests.voice.fakes import READER
 
 
 def built() -> tuple[SpokenReply, FakeSpeechOutput, VirtualClock]:
@@ -64,3 +77,48 @@ async def test_a_failed_stream_speaks_what_came_and_records_the_failure():
     assert speech_out.said == [("answer", "One.")]
     assert reply.failed is True
     assert reply.connection is False
+
+
+class WrittenSpeech:
+    """Speech output that answers with the written text of its clauses, joined."""
+
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
+        """Returns the written text of `clauses` as what was spoken."""
+        written = [clause.written async for clause in clauses]
+        return SpokenResult(
+            utterance_id=utterance_id,
+            text_spoken=joined_text(written),
+            first_audio_ts=None,
+            finished_ts=0.0,
+            was_stopped=False,
+            cut=None,
+        )
+
+
+async def test_the_opener_units_reach_the_turn_as_its_opener_text():
+    async def opened() -> AsyncIterator[AnswerUnit]:
+        yield AnswerUnit(text="Right then. ", speech_id="S1", opener=True)
+        yield AnswerUnit(text="The urn wins. ", speech_id="S1")
+
+    time = VirtualClock()
+    bus, log = RecordingBus(), FakeTurnLog()
+    clock = ConversationClock(bus, FakeConversationStore(), log, time.now)
+    turns = TurnRecorder(log, bus, clock, "voice", time.now)
+    reply = SpokenReply(WrittenSpeech(), Voice(READER))
+    reply.start(opened())
+    results = await reply.speak()
+    record = await turns.reply(
+        results,
+        time.now(),
+        None,
+        None,
+        source="system1",
+        opener=reply.opener,
+        bridge_source="none",
+        bridge_text=None,
+        task_id=None,
+        injected_ids=[],
+    )
+    assert reply.opener == "Right then."
+    assert record.opener_text == "Right then."
+    assert record.text == "Right then. The urn wins."

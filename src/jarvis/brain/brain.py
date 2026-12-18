@@ -10,8 +10,6 @@ from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.exchange_summarizer import ExchangeSummarizer
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.memory_seed import MemorySeed
-from jarvis.brain.reflector import Reflector
 from jarvis.brain.responder import Responder
 from jarvis.brain.speak_tools import SpeakTools
 from jarvis.brain.speech_ledger import SpeechLedger
@@ -26,6 +24,8 @@ from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
+from jarvis.reflector import Reflector
+from jarvis.reflector.memory_seed import MemorySeed
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.signals.reply_reader import ReplyReader

@@ -68,6 +68,7 @@ from jarvis.contracts.literals import (
     SystemName,
     SystemPhase,
     TranscriptionSource,
+    TurnSource,
     TurnState,
 )
 from jarvis.contracts.ports import (
@@ -191,6 +192,7 @@ __all__ = [
     "SignalLine",
     "SignalTag",
     "Speaker",
+    "TurnSource",
     "SpeechInputPort",
     "SpeechOutputPort",
     "SpeechProposal",

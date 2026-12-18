@@ -14,8 +14,6 @@ FACTS = "## Facts"
 PREFERENCES = "## Standing preferences"
 RECENT = "## Recent"
 MISTAKES = "## Mistakes"
-LEGACY_MISTAKES = "## Corrections waiting for a skill"
-PROPOSED = "## Proposed rules"
 HEADINGS = (FACTS, PREFERENCES, RECENT, MISTAKES)
 
 
@@ -23,8 +21,8 @@ class MemoryFolder:
     """The owner's memory file and the skills the reflector keeps.
 
     `root` holds `MEMORY.md`, at most `max_chars` characters, with the sections `## Facts`,
-    `## Standing preferences`, `## Recent`, `## Mistakes` and an optional
-    `## Proposed rules`, in that order, and `skills.json`, the slugs of the skills the pass
+    `## Standing preferences`, `## Recent` and `## Mistakes`, in that order, and `skills.json`,
+    the slugs of the skills the pass
     created. `skills_dir` is the shared Claude Code skills folder: skill `<slug>` is
     `<skills_dir>/<slug>/SKILL.md`, addressed as `skills/<slug>/SKILL.md`, with a kebab-case
     slug and front matter that opens with `name: <slug>`. `write` creates new skills, edits the
@@ -40,11 +38,8 @@ class MemoryFolder:
         self._history = SkillsHistory(skills_dir)
 
     def memory(self) -> str:
-        """Returns the text of `MEMORY.md`, empty while the file is absent.
-
-        The heading `## Corrections waiting for a skill` of an older file reads as `## Mistakes`.
-        """
-        return _text(self.root / MEMORY).replace(f"\n{LEGACY_MISTAKES}\n", f"\n{MISTAKES}\n")
+        """Returns the text of `MEMORY.md`, empty while the file is absent."""
+        return _text(self.root / MEMORY)
 
     def excess(self, text: str) -> str | None:
         """Returns how `text` exceeds the memory file's caps, or None when it is within them."""
@@ -119,7 +114,7 @@ def _text(path: Path) -> str:
 def _check(name: str, text: str, max_chars: int):
     if name == MEMORY:
         headings = [line for line in text.splitlines() if line.startswith("## ")]
-        if [heading for heading in headings if heading != PROPOSED] != list(HEADINGS):
+        if headings != list(HEADINGS):
             raise ValueError(f"{MEMORY} lacks the sections {', '.join(HEADINGS)} in that order")
         if (excess := _excess(text, max_chars)) is not None:
             raise ValueError(f"{MEMORY} {excess}")
