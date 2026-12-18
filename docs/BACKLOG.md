@@ -162,6 +162,32 @@ M7. **The reply-only tests.** These tests assert a reply line as their only chec
     `tests/show/test_artifact_tools.py::test_save_with_no_panel_and_no_files_answers_the_empty_line`,
     and `tests/show/test_show_tools.py::test_show_of_a_relative_path_asks_for_an_absolute_one`.
 
+### Parked in rounds 12-16 (moved from project memory, 2026-12-18)
+
+P1. **Task boundaries by topic change.** A new subject ends the previous task, which is submitted
+    for good and may think and act in parallel; addenda reach a running task ("and for the
+    other one..."). Denis, 2026-12-16.
+P2. **A smarter end of turn** than the fixed commit floor, possibly the reflex's silence classes.
+P3. **Reflex tools.** For a quick lookup (time, date, today's calendar) the reflex calls the fast
+    tool and injects call and result as it injects the opener; Sonnet only phrases the answer. Time
+    and date from a template in Jarvis's style (12-hour, "It's seven o'clock, sir."). Denis, 12-16.
+P4. **Reflex learning.** The self-improvement loop adapts phrases and retrains the heads from logs
+    and corrections; fine-tune EmbeddingGemma on a desktop GPU and export to MLX once months of
+    logged turns give real labels; phrase selection by language (English only today).
+P5. **Sleep mode** (thread `sleep-mode`): always on, suspended until he speaks; the transcription
+    key works in sleep. Measure a sleeping Jarvis's memory first. A candidate first feature for
+    Jarvis's own planning stage.
+P6. **From threads:** speech speed per context; Jarvis's identity test suite; the conversation-style
+    hand-back ("what's on your mind?").
+P7. **Mac tools, agreed 2026-11-26:** Messages (sends in two steps), Contacts, Notes and Shortcuts
+    (study JonathanRReed/Apple-MCPs, MIT; write our own); the tool package as its own repository,
+    in-process plus stdio, PyPI only after live tests and Denis's confirmation; merge frequent tool
+    chains once logs show them.
+P8. **Bugs seen live, 2026-11-26:** the Input Monitoring key tap registers nothing; the waiting
+    transcription collection is not inserted before a new piece (D-490 a); self-interruption at the
+    first reply after start (canceller not yet adapted); the "Speech onset opens a session fork" log
+    line fires when a fork already exists.
+
 ## Adopted
 
 - Round 2: text-first end-of-turn, dictionary, task-status fix, remember tool, consolidation

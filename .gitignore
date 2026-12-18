@@ -27,3 +27,6 @@ plans/
 research/ui_mockups/
 
 backups/
+
+# Handoffs and temporary files, free to delete at any time
+scratch/

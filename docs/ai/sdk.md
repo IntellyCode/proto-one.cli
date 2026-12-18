@@ -1,0 +1,44 @@
+# sdk: every Claude session
+
+**Owns.** `ClaudeGateway` (`open(role, effort, job_id)` for a long session, `ask_once` through
+`OneShot` for a pass), `ClientFactory` (the options of every session), `SdkSession` (query,
+interrupt, `point`/`steps`: the rewind point after the latest completed step), the hooks
+(`FolderPolicyHook` bounds reads and writes, `CommitGateHook` holds System 1's tool calls until its
+turn commits, `ToolFence`, `ChromeHook`), `WorkerPolicy` (the settings file with deny rules),
+`ReadCheck` (one read boundary for every tool), `SessionFiles`, `RollingHandover`, `PromptEcho`,
+`BudgetLedger`, `UsageGate`, metering into `sdk_runs`.
+
+**Invariants (CLAUDE.md).** Every session opens through `ClientFactory` with
+`strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for every
+role but `responder` (its transcript persists for forks and rewinds, one on disk, D-492, D-508) and
+`agent` (resume, D-505), absolute paths for prompt and cwd, `FolderPolicyHook` on file tools.
+`claude.permissions: safe` (shipped) opens read-only; `auto` opens System 1 in auto permission
+mode with Claude Code's default tools. `LONG_WORK_TOOLS` (subagents, workflows, scheduling,
+monitors, worktrees, cross-session messaging) are disallowed for System 1 and agents.
+
+**Roles.** `responder` Sonnet medium; `summary` Sonnet low (handover); `exchange` Haiku low;
+`probe` Haiku low (usage); `agent` per `agents.model`. Caps are runaway guards (D-040).
+
+**Example.** A barge-in at step 3 of a reply: `SdkSession.steps` lists step 1 (speak played),
+step 2 (`calendar_events` answered); `kept_point` is step 2's tool result; the next query resumes a
+fork at that uuid (`resume_session_at`, ~0.35 s, cache survives, `r12_rewind.md`).
+
+**Decisions in force.** D-012, D-016, D-039 handover, D-040 caps, D-111 settings file, D-275 one
+access rule, D-466 any model id, D-479 one read boundary, D-482 background subagents, D-492, D-504,
+D-508, D-526 one-way tools reach the classifier, D-544 alwaysLoad tools, D-569, D-570 rewind points.
+
+**SDK facts measured.** Interrupt keeps completed tool_use/result pairs and drops a partial call
+(`speak_study_interrupt.md`); messages sent during a tool call join the same turn (`r11_ko_sdk.md`);
+a PreToolUse hook can hold a call 75 s (`r12_listening.md`); the skill listing arrives once
+(`r12_attachments.md`).
+
+**Mistakes made here.** Three rounds of glob-pattern credential code while Bash stayed open
+(round 7): the credential rule is a principle in the enclave, enforcement proportionate. A narrower
+test root produced a second read boundary (round 10): one boundary for every tool.
+
+**Leak.** `ChromeHook` is a Mac/browser concern inside the session layer. Chrome is parked: the
+extension reported "not connected" (likely sign-in pairing); fix or remove is Denis's call.
+
+**Tests.** `tests/sdk/` (21 files); `tests/fakes/fake_gateway.py`. Evidence:
+`claude_agent_sdk.md`, `sdk_cost.md`, `r11_fast_replies.md` (models and thinking),
+`r13_chrome.md` (the Chrome trace), `r14_context_and_thinking.md`, `r12_models.md`.

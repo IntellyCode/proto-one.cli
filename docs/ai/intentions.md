@@ -1,0 +1,13 @@
+# intentions: what Jarvis holds to say later
+
+**Owns.** `IntentionStore` (the `intentions` table), `IntentionClock` (a due clock intention
+becomes an `intention` speech proposal, closed once delivered; a missed one states its original
+time), `IntentionTools` (`hold_intention(text, at)`, `list_intentions`, `drop_intention`),
+`Intentions.held` (one `<time> | <text>` line per open intention for the session prompt).
+
+**Decisions.** D-125 intentions; D-128 a reminder closes when delivered; D-557 intentions are
+timed only, content lives in threads; the reflector holds intentions from its reply.
+
+**Leak.** The table still carries the full Jarvis's kinds (`cue`, `night`, `curiosity`).
+
+**Tests.** `tests/intentions/` (6 files).

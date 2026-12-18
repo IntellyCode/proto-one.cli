@@ -92,5 +92,5 @@ A few things to know from the start:
   what waits for your yes, and what stays on your Mac.
 - [Settings](docs/guide/settings.md): the settings you can change.
 
-For developers: `CLAUDE.md`, `docs/CODEBASE.md` and `docs/ARCHITECTURE.md` describe how Jarvis is
+For developers: `CLAUDE.md`, `docs/ai/MAP.md` and `docs/ARCHITECTURE.md` describe how Jarvis is
 built.

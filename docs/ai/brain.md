@@ -1,0 +1,52 @@
+# brain: System 1 and what feeds it
+
+**Owns.** System 1, the one Claude session that is Jarvis's mind and voice: `Responder` (listen,
+mind, stop, inject, steer) over `ResponderSession` (the SDK session, Sonnet at `responder.effort`
+medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`SpeakTools`,
+`SpeakStream`, `SpeechLedger`), drafts and forks (`Reply`, `SessionFork`, `Piece`), context
+assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`,
+`HearingNotes`), the handover (`ConversationSummarizer`), the per-exchange tool summary
+(`ExchangeSummarizer`, Haiku), the memory pass (`Reflector`), and Jarvis's own MCP tools
+(`JarvisTools`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
+`RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
+
+**Contract.** `ResponderPort` (`listen`, `mind`, `stop`, `inject`, `steer`, `lines_played`, ...)
+to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, spoken sentence by
+sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
+`dropped`. `<|nothing|>` alone means stay silent.
+
+**Example.** The owner says "what's on my calendar". At the pause `Responder.listen` sends the
+piece as a draft on a session fork; the reflex injects "Let me check, sir." as a queued speak call;
+Sonnet calls `calendar_events` (held at the commit gate until the turn commits), then
+`speak("You have the lab at two.")`. A barge-in after the tool answered keeps the tool result in
+the session and rewinds the unheard speech (D-570).
+
+**Decisions in force.** D-477 lean Jarvis; D-478 the Mac set behind ToolSearch; D-492 unheard
+reply leaves by a rewound fork; D-504, D-523 System 1 holds Claude Code's default tools; D-505 to
+D-507 agents in place of the CLI `Agent` tool; D-508 one transcript on disk; D-512 the prompt
+tree; D-515 every tool call records its action; D-525 prompt rework; D-533 conversation lasts as
+long as the session; D-546 the memory pass reads exchange summaries; D-550 three kinds of turn;
+D-557 the reflector keeps threads; D-558 the speak tool; D-563 every submission is a draft, tools
+wait for the commit; D-565 the reflector keeps agreed text and closes threads by the next step;
+D-569, D-570 a stop keeps exactly what happened.
+
+**Mistakes made here.** Dropping System 1's sentence before a tool call (rounds 7 and 9): that
+sentence keeps replies instant; speech is shaped by prompts. A cap on `MEMORY.md` below its
+working size (round 13): the file reached it in a day. Development context written into prompts
+(round 13): stale counts and one-incident rules; a prompt states its agent's task once.
+
+**Complexity leaks.** `brain` does five things: the live session, speech bookkeeping, context
+assembly, background passes (reflector, summarisers) and the tool servers. The reflector writes the
+memory folder and threads that `memory` owns; it is a memory-writing pass living beside the live
+mind. `JarvisTools` and the small tool classes are a tool layer of their own. Candidates for a
+split: `brain/reflection` (reflector, summarisers) and `brain/tools`.
+
+**Open.** Reflector quality (the subject of the current discussion: what MEMORY.md and the threads
+accumulate). `between_tools` thinking waits for a CLI that accepts it (0.82 s against 1.93 s to
+first text, 2026-12-05).
+
+**Evidence.** `speak_study_current_path.md`, `speak_study_interrupt.md`, `r7_mute_measure.md`
+(the `mute` replies), `held_lines_study.md`.
+
+**Tests.** `tests/brain/` (29 files); live: `tests/brain/test_live_*.py` (`-m sdk`). Prompts:
+`config/prompts/responder.md`, `reflector.md`, `handover_summary.md`, `exchange_summary.md`.

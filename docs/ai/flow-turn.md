@@ -1,0 +1,39 @@
+# Flow: a spoken turn, end to end
+
+1. **Hearing** (`audio`). The audio helper plays Jarvis's ring and records the microphone in one
+   callback, removes Jarvis's voice (AEC3 against the block just played), and returns 10 ms frame
+   records with ADC stamps. `SpeechInput` scores Silero VAD, opens an utterance with pre-roll,
+   streams 0.5 s chunks to Parakeet, publishes `SpeechStarted`, `PartialTranscript`,
+   `SpeechSegment` at each stop edge.
+2. **Following** (`turns`). `UtteranceTracker`: after `turns.start_silence_s` (0.4 s) the state is
+   `user_paused`; it reads `SpeechInput.transcript()` and calls `Responder.listen` with the words
+   since the previous piece. A `SpeechStarted` opens a session fork (`SessionFork`) ahead of time.
+3. **Draft** (`brain`, D-563). Every submission is a draft of the whole utterance since the anchor
+   (the end of the last committed turn), sent on a fork rewound to the anchor. The reflex judges
+   the same utterance and may inject its opener as a queued `speak` call. A draft's tool calls
+   other than `speak` and `ToolSearch` wait at `CommitGateHook`.
+4. **Commit** (`turns/commit_sequence.py`). Once a sentence or a tool call waits and the silence
+   reaches `turns.commit_silence_s`, the turn commits: `answer_speaking`, `SpeechInput.close`,
+   `Responder.mind()` releases the draft (the gate opens its tool calls), `TurnRecorder` writes the
+   user turn. The reflex clip plays first.
+5. **System 1** streams: `speak` calls become units with speech ids; tools run; `ToolCalled` and
+   `ToolAnswered` go to the UI; `ExchangeRecorded` goes out when the generation ends. A reply of
+   `<|nothing|>` holds the utterance open in `user_thinking` and writes no assistant turn.
+6. **Voice and speech.** `Voice` turns units into `SpokenClause`s; `SpokenReply` pumps them to
+   `SpeechOutput`; the player publishes `PlaybackChanged` where samples reach the device.
+7. **Record.** `CommitSequence` writes the assistant turn (the words spoken, latency to first
+   audio); `TurnRecorded` goes out.
+8. **Stop** (D-569, D-570). New words over a committed reply (voice barge-in, the key, addressed
+   typed text) stop playback at once; `Responder.stop(cut)` marks what played, closes the reply's
+   tool gate, lets an executing call answer (at most `turns.step_wait_s`), interrupts, and resumes
+   a fork at `kept_point`, the latest step that completed an action or whose speech played whole.
+   The new words go in after it. A committed reply not yet streaming is cancelled.
+9. **Proactive speech.** A finished session, an agent, a status line or a due intention becomes a
+   `SpeechProposal`, delivered when the state is idle; one arriving while the owner speaks rides
+   with his next query (D-457).
+10. **Conversation.** One session per conversation; near 500,000 tokens a background handover
+    seeds the next with a summary and the last 128,000 tokens (D-039, D-533); the reflector runs
+    there.
+
+**Timing (measured).** Stop to query 0.35-0.43 s at a pause (D-556); first token 0.67-0.81 s on
+short turns (2026-12-05); reflex judgement p50 29 ms.

@@ -7,7 +7,7 @@ character, places, findings, the wiki reader and vision) lives at the tag
 Numbers marked `[measured]` were measured on this M1 Pro (32 GB, macOS 26.6.2, Python 3.13);
 `[documented]` come from vendor or paper figures; `[estimate]` and `[unmeasured]` are open and
 listed in section 8. Choices and their alternatives are recorded in `docs/DECISIONS.md`;
-`docs/CODEBASE.md` is the map for a session that continues the work. System 1 is one model as
+`docs/ai/MAP.md` and its dossiers are the map for a session that continues the work. System 1 is one model as
 mind and voice (section 1, 3.8); it acts through the Mac tools (3.29), loaded on demand through
 `ToolSearch`, and hands long work to Claude Code subagents. Every voice is the owner's.
 

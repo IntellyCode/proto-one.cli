@@ -1,0 +1,38 @@
+# Flow: memory and threads
+
+What the owner said becomes, in the background, lasting text System 1 reads at its next session.
+
+1. **Turns.** `CommitSequence` writes each committed user and assistant turn to `TurnLog`
+   (spoken words only; rewound drafts never enter). `ExchangeSummarizer` writes one Haiku summary
+   of an exchange's tool calls to `exchange_summaries` once the exchange is fixed.
+2. **The reflector runs** (`brain/reflector.py`) at a normal start, at each handover and at
+   shutdown: one Sonnet query, no tools, effort medium. Its message: today's date, the character
+   essay, the responder brief, the default preferences, `MEMORY.md`, owned skills, every thread
+   whole, a `# Review today` section (each open thread's slug, last change, open questions), and
+   the earliest `max_turns` kept turns after `memory_pass.last_ts`, with their exchange summaries.
+   Its system prompt: `config/prompts/reflector.md` plus the `landau-thinking` and
+   `skill-template` skills.
+3. **Its reply** is `NOTHING NEW` or `=== <path>` blocks: `MemoryEdits` operations on `MEMORY.md`
+   or a thread, a whole new thread or skill, `=== close threads/open/<slug>.md` with a one-sentence
+   reason, or `intentions/<slug>.md` with a `due:` local time. Code applies them, refuses a memory
+   file over `max_chars` (its turns wait), moves the watermark to the last turn read.
+4. **System 1 reads** at session start: the defaults file and `MEMORY.md` whole
+   (`StandingSections`), then the thread index appended by code (open first, summary lines) under
+   `## Threads`, and open clock intentions under `## Held for later`. It loads a thread whole with
+   `recall_thread`. Due intentions arrive through `IntentionClock` as speech proposals.
+
+**Where a finding goes** (reflector prompt): a fact or preference to `MEMORY.md`; a subject
+discussed to its thread; a wish (a capability Jarvis lacks) or a defect (a shipped mistake any
+owner's Jarvis would repeat) to a problem thread with `Kind:`; something to say at a time to an
+intention; a recurring context-dependent task to a skill.
+
+**Decisions.** D-498, D-510/D-513 (Sonnet, edits in place), D-545, D-546, D-557, D-565.
+
+**Self-improvement rests here.** Problem threads are stage 2's accumulation store; the planning
+step reads them. Measured failures of the earlier pass: `research/notes/r14_memory_failures.md`
+(of repeated preferences 4 never written, 3 bare, 5 broken, 1 contradicted, 6 held). Thread
+closing: `threads_closing_study.md`, `r16_thread_review.md`, `r16_threads_replay.md`.
+
+**Open.** Whether the threads and `MEMORY.md` hold what matters (the 2026-12-18 discussion); a
+redesign with examples from real turns, replayed on the 2026-12-05 evening; generated skills
+unchecked since round 13.
