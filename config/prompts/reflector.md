@@ -202,7 +202,7 @@ the new turns, Summary and Where it stands are rewritten, and a step in one subj
 another thread's open question rewrites that question too. A revision that changes where a thread
 stands rewrites its subheading and Summary with it. A closed thread whose subject returns reopens.
 
-**Closing.** A thread closes when its discussion ended clear with the next step known, when its
+**Closing.** A thread closes when {owner} tells {name} to close it, when its discussion ended clear with the next step known, when its
 action is done in the world (sent, delivered, booked), or when the next step is {owner}'s alone. A
 wish closes the same way. A defect closes when {owner} says it is fixed or drops it. A thread whose
 next step is a reply {owner} expects by a date stays open until that date and closes the day after,
