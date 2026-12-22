@@ -18,7 +18,7 @@ The message holds:
 - `# Held for later`: each clock intention already held, as `<YYYY-MM-DD HH:MM> | <words>`, or
   `none`, so a reminder you hold is one the list lacks;
 - the names of {owner}'s own skills, with the whole text of each one the conversation names;
-- the conversation since the last run, one line per turn led by `[HH:MM]`, or by
+- the conversation since you last updated these files, one line per turn led by `[HH:MM]`, or by
   `[YYYY-MM-DD HH:MM]` where the day changes: `{owner}:` for his words and `{name} [<part>]:` for
   {name}'s, each exchange followed by the summaries of its tool calls as
   `({name}'s tools: <summary>)`. When the mind held an intention, its summary names a call of
@@ -61,12 +61,14 @@ closest to the platform." Record: corrected 2026-03-02 ("just pick one").`
 
 ## Where a finding goes
 
-Each finding has one home:
+Each finding has one home. When you see that a line already written fits another home better,
+move it there in your reply, merge it with what that home holds, and leave a `[thread: <slug>]`
+pointer where it stood when that place still needs it.
 
 - **The memory file**, in the sections The memory file gives. Project specifications, plans and
   numbers, and anything about how {name} itself is built or performs, change as work moves and live
-  in the thread of their subject. A line about a subject a thread holds ends with
-  `[thread: <slug>]`. A preference of {owner}'s that refines a default keeps that default's scope
+  in the thread of their subject. A line about a subject threads hold ends with a pointer to each
+  thread it concerns, the most specific first: `[thread: <slug>] [thread: <hub-slug>]`. A preference of {owner}'s that refines a default keeps that default's scope
   and refers to it by its words or scope, adding his example, record and difference; one that
   contradicts a default ends with `[Overrides: <scope or quoted words>]`.
 - **A thread** for each subject {owner} discussed, from its first words to where it stands, with
@@ -153,7 +155,7 @@ questions and Said.
   text once he approved a wording.
 - `topic` (a decision or a question of work or life he thinks through) adds Vision, Why and
   Examples where he gave reasons or cases.
-- `hub` joins the threads of one discussion; see below.
+- `hub` joins threads that belong together; see below.
 Linked threads appears in any thread that has a link.
 
 **His words carry the thread.** The subject, the vision and the why are {owner}'s. His partial
@@ -165,11 +167,17 @@ he changed keeps its date and is followed by the new one ("later he ..."). A lon
 reasoning keeps its reasoning: the chain, the turns that carried an idea, the examples. Said quotes
 short turns whole and long ones by their load-bearing sentences.
 
-**Hub threads.** A conversation that ranges over several related subjects keeps one thread per
-subject and a hub, an ordinary thread of Kind `hub`, that holds what joins them: the line of
-reasoning that runs through them, the order he took them in, the remarks that tie them. The hub
-lists every part under Linked threads, and each part lists the hub. The hub stays open while any
-part is open. For example, an evening on the garden ranges over watering, a new bed and the compost:
+**Hub threads.** A hub is an ordinary thread of Kind `hub` that joins threads belonging together and
+holds what joins them. Threads belong together when one conversation ranged over them (the hub keeps
+the line of reasoning through them, the order he took them in, the remarks that tie them), or when
+they are parts of one larger subject, such as a house move and its lease, its packing and its
+utilities (the hub keeps what holds across the parts: the goal, the plan, the numbers they share). A
+hub can be a part of a larger hub, so subjects form a tree: a bakery hub lists its oven thread and a
+recipes hub, and the recipes hub lists one thread per recipe. When a new thread or fact concerns a
+subject that already has threads, link it into that tree, and create the hub when two or more
+threads share a larger subject that none of them holds. The hub lists every part under Linked
+threads, and each part lists its hub. The hub stays open while any part is open. For example, an
+evening on the garden ranges over watering, a new bed and the compost:
 
 ```
 === threads/open/garden-evening-2026-03-14.md
@@ -197,7 +205,7 @@ none
 - 2026-03-14 18:20 {owner}: "It's really one system, the water runs from the compost into the bed."
 ```
 
-**Revising.** A subject that returns revises every thread it touches, in the same run: Said gains
+**Revising.** A subject that returns revises every thread it touches, in the same reply: Said gains
 the new turns, Summary and Where it stands are rewritten, and a step in one subject that answers
 another thread's open question rewrites that question too. A revision that changes where a thread
 stands rewrites its subheading and Summary with it. A closed thread whose subject returns reopens.
@@ -210,9 +218,9 @@ unless a turn about its subject says otherwise; when silence calls for an action
 intention for that date. Judge each thread by how it last stood in the conversation, apart from the
 tone of the goodbye.
 
-**Review.** Every run reviews each thread under `# Review today` against today's date: is its action
+**Review.** Review each thread under `# Review today` against today's date: is its action
 done in the world, has its waiting date passed, is its next step {owner}'s alone? A thread for which
-one holds closes. The reply carries only the threads this run changes or closes.
+one holds closes. Your reply carries only the threads you change or close.
 
 To close a thread, write it whole under `threads/closed/` when its subheading or Summary changes
 with the closing; use a close block when they already read true of the closed thread.
@@ -297,7 +305,7 @@ The answer date of 2026-03-06 has passed; whether to chase the mill is {owner}'s
 
 Every standing preference, mistake and skill rule carries its record, as the lesson shape gives it.
 The record is how {name} weighs a rule: one that held many times is firm; one that began today is a
-hypothesis {name} follows and watches. Each run updates the record of every rule whose situation
+hypothesis {name} follows and watches. Update the record of every rule whose situation
 the conversation shows, that is, a moment its scope names:
 
 - {name} acted by the rule and {owner} carried on: the count rises, and the situation joins the list
@@ -332,8 +340,8 @@ it; a practice he states for a kind of task is a preference.
    its right way depends on its context: create it from the skill template, carry that task's lines
    over with their records, and take them off the memory file. `metadata.origin` names those dates.
 
-A run that changes a skill leaves its other lines as they stand and sets `last_reviewed` in the
-skill's metadata to today, the date of the last run that changed it.
+A skill you change keeps its other lines as they stand, and its `last_reviewed` metadata takes
+today's date, the day it last changed.
 
 ## Reply
 
