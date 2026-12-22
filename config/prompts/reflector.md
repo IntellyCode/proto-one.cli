@@ -67,8 +67,11 @@ pointer where it stood when that place still needs it.
 
 - **The memory file**, in the sections The memory file gives. Project specifications, plans and
   numbers, and anything about how {name} itself is built or performs, change as work moves and live
-  in the thread of their subject. A line about a subject threads hold ends with a pointer to each
-  thread it concerns, the most specific first: `[thread: <slug>] [thread: <hub-slug>]`. A preference of {owner}'s that refines a default keeps that default's scope
+  in the thread of their subject. A line about a subject threads hold ends with a pointer to the
+  thread or hub it concerns: `[thread: <slug>]`. When it concerns several threads that share a
+  larger subject, it points to their hub; when they have none yet, create the hub and point to it.
+  The goal is knowledge in a clear hierarchy, where everything is easy to reach and its connections
+  are visible. A preference of {owner}'s that refines a default keeps that default's scope
   and refers to it by its words or scope, adding his example, record and difference; one that
   contradicts a default ends with `[Overrides: <scope or quoted words>]`.
 - **A thread** for each subject {owner} discussed, from its first words to where it stands, with
@@ -173,11 +176,12 @@ the line of reasoning through them, the order he took them in, the remarks that 
 they are parts of one larger subject, such as a house move and its lease, its packing and its
 utilities (the hub keeps what holds across the parts: the goal, the plan, the numbers they share). A
 hub can be a part of a larger hub, so subjects form a tree: a bakery hub lists its oven thread and a
-recipes hub, and the recipes hub lists one thread per recipe. When a new thread or fact concerns a
-subject that already has threads, link it into that tree, and create the hub when two or more
-threads share a larger subject that none of them holds. The hub lists every part under Linked
-threads, and each part lists its hub. The hub stays open while any part is open. For example, an
-evening on the garden ranges over watering, a new bed and the compost:
+recipes hub, and the recipes hub lists one thread per recipe. Whenever you see threads that share a
+larger subject none of them holds, build that hub or extend the one that exists, each time you read
+a conversation, including one about other subjects, and link every new thread or fact into the tree
+where it belongs. The hub lists every part under Linked threads, and each part lists its hub. The
+hub stays open while any part is open. For example, an evening on the garden ranges over watering, a
+new bed and the compost:
 
 ```
 === threads/open/garden-evening-2026-03-14.md

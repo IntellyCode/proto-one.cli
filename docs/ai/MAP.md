@@ -10,6 +10,9 @@ dossier.** A dossier says what the package owns, its contracts, the decisions in
 `docs/DECISIONS.md`), the mistakes made there, where its complexity leaks, and the tests that guard
 it. Flows follow a chain across packages. `docs/ARCHITECTURE.md` holds every contract in detail.
 
+Evidence files named in the dossiers (`r14_ui_bugs.md` and the like, `research/notes/`,
+`research/repos/`) and commit ids belong to the private development record.
+
 ## The packages, by layer
 
 Hearing and speaking (local models, realtime):
@@ -70,8 +73,7 @@ Shell and plumbing:
 
 ## Where Jarvis is going
 
-Self-improvement (`.claude/memory/project-self-improvement-master-plan.md`): foundations are on
-`dev`; next is the quality of what memory and threads accumulate, then a planning step Denis
+Self-improvement: the foundations are in place; next is the quality of what memory and threads accumulate, then a planning step Denis
 judges, then a closed loop with a sandbox (text mode, `uv run jarvis --text`) that replays his
 conversations against a new version.
 
@@ -79,4 +81,4 @@ conversations against a new version.
 
 `uv run ruff check src tests` and `uv run pytest -q` (two workers, 60 s per test) are the gate.
 `uv run jarvis --text --data-dir <scratch>` runs the real app on typed input. Conventions, test
-fakes and the voice harness: [testing](testing.md). Rules of work: `CLAUDE.md`.
+fakes and the voice harness: [testing](testing.md).

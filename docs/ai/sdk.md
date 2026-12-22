@@ -8,7 +8,7 @@ turn commits, `ToolFence`, `ChromeHook`), `WorkerPolicy` (the settings file with
 `ReadCheck` (one read boundary for every tool), `SessionFiles`, `RollingHandover`, `PromptEcho`,
 `BudgetLedger`, `UsageGate`, metering into `sdk_runs`.
 
-**Invariants (CLAUDE.md).** Every session opens through `ClientFactory` with
+**Invariants.** Every session opens through `ClientFactory` with
 `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for every
 role but `responder` (its transcript persists for forks and rewinds, one on disk, D-492, D-508) and
 `agent` (resume, D-505), absolute paths for prompt and cwd, `FolderPolicyHook` on file tools.

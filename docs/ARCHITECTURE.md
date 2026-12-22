@@ -1,9 +1,10 @@
 # Jarvis architecture
 
-Status: the lean Jarvis on branch `lean`, 2026-11-26. The full design (System 2, workers, the
+Status: the lean Jarvis, 2026-11-26. The full design (System 2, workers, the
 panel and the show, speaker recognition and people, the maintenance passes, sleep, lessons,
-character, places, findings, the wiki reader and vision) lives at the tag
-`full-jarvis-2026-11-26`; its architecture document is `git show full-jarvis-2026-11-26:docs/ARCHITECTURE.md`.
+character, places, findings, the wiki reader and vision) is an earlier version.
+Paths under `research/`, `plans/` and `.claude/`, commit ids and the tag
+`full-jarvis-2026-11-26` cited in this file name the private development record.
 Numbers marked `[measured]` were measured on this M1 Pro (32 GB, macOS 26.6.2, Python 3.13);
 `[documented]` come from vendor or paper figures; `[estimate]` and `[unmeasured]` are open and
 listed in section 8. Choices and their alternatives are recorded in `docs/DECISIONS.md`;
@@ -1230,7 +1231,7 @@ spent. Codes live in memory.
 #### 3.8.1 The `remember` and `lexicon_correct` tools
 
 `remember(about, hint)` marks the current user turn as a request to remember (D-025 as revised by
-FIX-REMEMBER; `.claude/memory/feedback-model-the-meaning.md`). `about` is one of `fact`,
+FIX-REMEMBER). `about` is one of `fact`,
 `preference`, `correction`, `outcome`, `other`; `hint` is a few words on what the request seems to
 concern. While the conversation is off the record, the handler returns a line that says so and
 writes no note, and System 1 says the same in a few words. The handler reads the turn through
@@ -2280,7 +2281,7 @@ passes, the logs and the database; the paradigm and the prompts state that a
 core's work is Jarvis's own, spoken in the first person. `CoreNames.snapshot` and `restore` carry
 the numbering through a reload (2.1).
 
-`README.md` serves the owner, family and their agents: requirements, install, pointing Jarvis at a
+`README.md` serves the owner, other users and their agents: requirements, install, pointing Jarvis at a
 folder through a gitignored `config/local.yaml` (`owner.name`, `paths.wiki_dir`), which loads by
 itself while `--config` names another override file; the commands as `--help` prints them, the
 brain view's mouse and keys, where data and logs live, troubleshooting by

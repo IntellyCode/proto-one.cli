@@ -1,5 +1,8 @@
 # Backlog
 
+Paths under `research/`, `plans/` and `.claude/`, commit ids and the tag
+`full-jarvis-2026-11-26` cited in this file name the private development record.
+
 Ideas Denis has raised or accepted that wait outside the current round. Each one waits for
 evidence or a decision before it enters a plan. When a round adopts an item, the item moves to
 that round's plan and its line under Adopted records the round.
