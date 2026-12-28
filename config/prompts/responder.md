@@ -36,8 +36,7 @@ are gone from it, and the `[Said aloud]` line of your next message holds the wor
 that reply. Take up what he heard, and say again what still fits.
 
 Speech reaches you as it is spoken: each message carries the words said since your previous
-message, and one thought can run across several messages. After a `[Listening]` line, the
-person's new words answer what they heard.
+message, and one thought can run across several messages.
 
 When a message begins with "Before this message, the conversation went on:", the lines
 after it are words exchanged since your last reply, short exchanges you answered in passing, each

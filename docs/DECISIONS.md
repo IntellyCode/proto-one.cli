@@ -1754,3 +1754,30 @@ leaves the session. A failed agent run is news. Jarvis retries a failed query ev
 
 **Why:** Each of those parts kept its own answer to whether he had heard something, so news was
 lost after a failed query or told twice after a held reply.
+
+## D-573 A reply the owner did not hear leaves by one rewind
+
+**Status:** accepted, 2026-12-28; Denis's live test is pending. Keeps D-570's rule and kept point.
+
+**Decision:** There is one way out for a reply the owner did not hear: the session is rewound to
+the point before it, then asked. `Anchor` (`brain/anchor.py`) alone holds that point, which belongs
+to the conversation, the waiting fork and the words his next draft repeats. `expect_more()`, called
+by the turn controller when he speaks again during a draft, opens the fork early and cuts nothing.
+The next draft rewinds a draft that has sent its query. `drop_draft()` (stop key at a pause,
+`drop_utterance`, mute, silent close) takes the draft and its words out of the session, and its
+notices keep waiting. `drop_injection` uses the same rewind. A fork that fails is tried once more;
+then, as with no point ahead of the session's first query, a fresh session opens from the
+conversation's lines. A draft's words join those lines when its turn commits.
+
+**Replaces:** in D-558, the `[Listening]` head of the next message and the `[Listening]` line of a
+superseded reply; in D-563, the `[Listening]` definition kept from D-540 and `Responder._rewinds`
+with its played and released conditions; in D-570, "a draft is cut at once and rewinds at its next
+piece" for dropped words, and "a fork that fails to open leaves the session as it is and opens the
+next message with `[Listening]`". D-492's `SpeechStarted` subscription and `SessionFork` leave.
+
+**Why:** 180 of 947 replaced drafts since 18.12.2026 had no fork ready and kept sentences he never
+heard. The fork was opened by the responder's own reading of the speech onset, which arrived once:
+before the query was sent, or ahead of the draft it belonged to, it opened nothing.
+
+**Assumptions:** The rewind that opens its own fork costs the fork's connect time (0.33 to 0.39 s,
+D-492), paid where no onset preceded the piece.

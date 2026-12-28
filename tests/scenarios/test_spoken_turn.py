@@ -1,7 +1,5 @@
 """A spoken or typed line, its reply, and what lasts."""
 
-import pytest
-
 from tests.rig.steps import say
 
 
@@ -37,7 +35,6 @@ async def test_a_reply_of_two_paragraphs_is_heard_whole_and_recorded_as_one_turn
         assert len(j.turns()) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="passes with step 5, one rewind path (R3, R4)")
 async def test_a_pause_inside_a_sentence_sends_the_whole_utterance_as_one_message(rig):
     rig.claude.mind = lambda query: [say("Booked.")]
     async with rig.run() as j:

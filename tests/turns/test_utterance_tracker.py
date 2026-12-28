@@ -67,6 +67,12 @@ class Responder:
         future.set_result(reply)
         return future
 
+    def expect_more(self):
+        """Takes the speech that resumes."""
+
+    def drop_draft(self):
+        """Takes the dropped draft."""
+
 
 def final(text: str, end: float) -> FinalTranscript:
     return FinalTranscript(

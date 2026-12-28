@@ -11,8 +11,9 @@ from unittest.mock import MagicMock
 import parakeet_mlx
 
 import jarvis.mac
-from jarvis.app import core_builder
+from jarvis.app import core_builder, mind_builder
 from jarvis.audio import speech_input
+from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.intentions import intentions
 from jarvis.intentions.intention_clock import IntentionClock
 from jarvis.lexicon.ordinary_words import VOCABULARY
@@ -40,8 +41,23 @@ for module in pkgutil.walk_packages(jarvis.mac.__path__, "jarvis.mac."):
     importlib.import_module(module.name)
 
 
-def replace(monkeypatch, claude, voices, mac, faults: dict):
-    """Puts the stand-ins in place of Claude, the speech models, the embedder and the Mac."""
+def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list):
+    """Puts the stand-ins in place of Claude, the speech models, the embedder and the Mac.
+
+    `gates` receives the listening gate of each run, which holds the owner's mute switch.
+    """
+    for_turn, listening = ContextAssembler.for_turn, mind_builder.Listening
+
+    async def held_back(assembler, *args):
+        await claude.before_query()
+        return await for_turn(assembler, *args)
+
+    def gate(*args, **kwargs):
+        gates.append(listening(*args, **kwargs))
+        return gates[-1]
+
+    monkeypatch.setattr(ContextAssembler, "for_turn", held_back)
+    monkeypatch.setattr(mind_builder, "Listening", gate)
 
     async def run(_runner, *command, timeout_s=None):
         return await mac.run(*command)

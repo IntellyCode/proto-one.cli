@@ -21,7 +21,8 @@ class Rig:
         self.mac = FakeMac()
         self.voices = Voices()
         self.faults: dict[str, Exception] = {}
-        seams.replace(monkeypatch, self.claude, self.voices, self.mac, self.faults)
+        self.gates: list = []
+        seams.replace(monkeypatch, self.claude, self.voices, self.mac, self.faults, self.gates)
 
     def set(self, **sections: dict):
         """Replaces keys of config sections."""

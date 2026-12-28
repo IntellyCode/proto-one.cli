@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import time
 from pathlib import Path
@@ -167,27 +168,6 @@ def voice_turn(text: str) -> TurnRecord:
 
 @pytest.mark.sdk
 @pytest.mark.parametrize("model", ["sonnet"])
-async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path: Path, model):
-    brain, memory, _ = await live_brain(tmp_path, model, extra=[slow_lookup])
-    responder = brain.responder
-    LOOKUPS.clear()
-    first = await responder.listen(
-        piece("Look up the key alpha with the slow_lookup tool.", 0.0), "U-1", 1.0
-    )
-    await asyncio.wait_for(first.ready.wait(), 30)
-    await until_lookup()
-    ran = list(LOOKUPS)
-    units = [unit.text async for unit in responder.mind(voice_turn("Look up alpha."), 1.0)]
-    answer = "".join(units)
-    print(f"{model}: lookups before the commit {ran}; units {units!r}")
-    await brain.close(False)
-    await memory.close()
-    assert ran
-    assert "42" in answer or "FORTY" in answer.upper()
-
-
-@pytest.mark.sdk
-@pytest.mark.parametrize("model", ["sonnet"])
 async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_path: Path, model):
     brain, memory, bus = await live_brain(tmp_path, model, extra=[slow_lookup])
     ORDER.clear()
@@ -222,36 +202,50 @@ async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_p
     assert "42 lighthouses" in answers[0].result
 
 
-async def until_lookup():
-    async with asyncio.timeout(30):
-        while not LOOKUPS:
-            await asyncio.sleep(0.02)
+def transcript(brain: Brain) -> str:
+    """The messages of System 1's present session, from the transcript the CLI wrote."""
+    responder = brain.responder
+    path = responder._files._folder() / f"{responder._handover.session.session_id}.jsonl"
+    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    return "\n".join(
+        json.dumps(e["message"]) for e in entries if e["type"] in {"user", "assistant"}
+    )
 
 
 @pytest.mark.sdk
-@pytest.mark.parametrize("model", ["sonnet", "claude-sonnet-5"])
-async def test_an_interrupted_generation_is_answered_as_unspoken_never_as_said(
-    tmp_path: Path, model
-):
-    brain, memory, _ = await live_brain(tmp_path, model)
+@pytest.mark.parametrize("ahead", [True, False], ids=["fork-opened-ahead", "fork-at-the-draft"])
+async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path: Path, ahead):
+    brain, memory, _ = await live_brain(tmp_path, "sonnet")
     responder = brain.responder
     first = await responder.listen(
-        piece("Tell me a long story about a lighthouse keeper named Pineapple.", 0.0),
-        "U-1",
-        1.0,
+        piece("Tell me a story about a lighthouse keeper named Pineapple.", 0.0), "U-1", 1.0
     )
     await asyncio.wait_for(first.ready.wait(), 30)
+    if ahead:
+        responder.expect_more()
+        await asyncio.sleep(1.0)
+    started = time.monotonic()
     second = await responder.listen(
-        piece("Wait, have you said anything out loud to me yet?", 1.5), "U-1", 2.5
+        piece("Actually, only tell me what two plus two is.", 1.5), "U-1", 2.5
     )
-    assert second is not first
-    answer = "".join(
-        [
-            unit.text
-            async for unit in responder.mind(voice_turn("Wait, have you said anything?"), 2.5)
-        ]
-    )
-    print(f"{model}: {answer!r}")
+    await asyncio.wait_for(second.ready.wait(), 30)
+    took = time.monotonic() - started
+    units = [unit.text async for unit in responder.mind(voice_turn("What is two plus two?"), 2.5)]
+    kept = transcript(brain)
+    print(f"ahead={ahead} second draft ready after {took:.2f} s: {units!r}")
+    assert kept.count("lighthouse keeper named Pineapple") == 1
+    assert "two plus two" in kept
+    assert first.gen != second.gen
+    assert len(units) and "four" in "".join(units).lower().replace("4", "four")
+
+    dropped = await responder.listen(piece("The secret word is marmalade.", 9.0), "U-2", 10.0)
+    await asyncio.wait_for(dropped.ready.wait(), 30)
+    responder.drop_draft()
+    await responder.stopped()
+    last = voice_turn("What did I ask you to compute?")
+    answer = "".join([unit.text async for unit in responder.mind(last)])
+    print(f"after the drop: {answer!r}")
+    assert "marmalade" not in transcript(brain)
+    assert "two" in answer.lower() or "2" in answer
     await brain.close(False)
     await memory.close()
-    assert answer.strip().lower().startswith(("no", "not yet", "nothing", "not a word"))

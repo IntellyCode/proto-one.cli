@@ -382,6 +382,8 @@ class FakeResponder:
         self.injected: list[list[str]] = []
         self.heard = 0
         self.dropped = 0
+        self.expected = 0
+        self.drafts_dropped = 0
         self.failing = False
         self.conversations: list[str] = []
         self.inject_reply = reply
@@ -446,6 +448,14 @@ class FakeResponder:
         news, self._news = self._news, []
         if news:
             await self.notices.told(news)
+
+    def expect_more(self):
+        """Records that the owner speaks again during a draft."""
+        self.expected += 1
+
+    def drop_draft(self):
+        """Records the dropped draft."""
+        self.drafts_dropped += 1
 
     def drop_injection(self):
         """Counts the dropped turn, whose notices keep waiting."""

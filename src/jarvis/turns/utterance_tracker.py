@@ -33,8 +33,8 @@ class UtteranceTracker:
     words said since the previous piece to the responder as the next piece, on their speaker
     runs, publishing `TurnProvisional` with the words of his turn. A pause with no
     new words sends nothing, and at `silent_close_s` an utterance that sent no piece is dropped. A
-    speech start in a paused state publishes `TurnWithdrawn`, marks activity on the conversation,
-    and the utterance goes on while the responder's generation runs on.
+    speech start in a paused state tells the responder to expect more, publishes `TurnWithdrawn`,
+    marks activity on the conversation, and the utterance goes on while the draft runs on.
 
     The reply to the latest piece decides the pause. A speech sentence waiting in it or a tool
     call it reached commits the turn on the whole transcript, and the commit lets the held call
@@ -42,8 +42,8 @@ class UtteranceTracker:
     silence reaching `silent_close_s` commits whatever stands. No commit happens before the
     silence after the VAD stop reaches `commit_silence_s`; speech inside that window resumes the
     pause. The commit passes the whole
-    transcript and where the turn's words start. `drop` abandons the utterance and publishes
-    `TurnWithdrawn`.
+    transcript and where the turn's words start. `drop` abandons the utterance, drops the
+    responder's draft and publishes `TurnWithdrawn`.
 
     """
 
@@ -94,6 +94,7 @@ class UtteranceTracker:
         """
         state = self._machine.state
         if state in PAUSED:
+            self._responder.expect_more()
             self._withdrawn()
             logger.debug("Pause resumed: at={:.2f} start_ts={:.2f}", now, self._start_ts)
             await self._recorder.conversation(now)
@@ -183,6 +184,7 @@ class UtteranceTracker:
 
     def drop(self):
         """Abandons the utterance's words and publishes `TurnWithdrawn` for them."""
+        self._responder.drop_draft()
         self._withdrawn()
         self._final = None
         self._piece = None
@@ -209,6 +211,7 @@ class UtteranceTracker:
                     self._silent_close_s,
                 )
                 self._speech_in.abandon()
+                self._responder.drop_draft()
                 self._machine.enter("idle", now)
             return
         if not piece.done():

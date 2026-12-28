@@ -52,6 +52,11 @@ class Room:
             sound[:voiced] = self.voices.level(word)
             self.pending = np.concatenate([self.pending, sound])
 
+    def cough(self, seconds: float = 0.2):
+        """Queues a sound that carries no word."""
+        sound = np.full(round(seconds * RATE), BREATH, np.float32)
+        self.pending = np.concatenate([self.pending, sound])
+
     def pause(self, seconds: float):
         """Queues silence between words."""
         silence = np.full(round(seconds * RATE), FLOOR, np.float32)

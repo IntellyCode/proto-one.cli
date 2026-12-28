@@ -16,7 +16,6 @@ SignalTag = Literal[
     "Typed",
     "Context",
     "Said aloud",
-    "Listening",
     "Hearing",
     "Action",
     "Session",

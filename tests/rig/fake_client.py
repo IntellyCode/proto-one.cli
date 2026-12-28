@@ -15,6 +15,7 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
+from claude_agent_sdk._internal.sessions import _canonicalize_path, _get_project_dir
 
 from tests.rig.permission import PREFIX, denial, invoke, served, standing
 from tests.rig.query import Query
@@ -53,6 +54,7 @@ class FakeClient:
         if self.options.resume:
             await asyncio.sleep(FORK_S)
         if self.options.fork_session:
+            await self.claude.before_fork()
             kept = self.claude.transcripts[self.options.resume]
             ids = [entry[0] for entry in kept]
             end = ids.index(self.options.resume_session_at) + 1
@@ -60,6 +62,7 @@ class FakeClient:
             self.claude.transcripts[self.sid] = kept[:end]
         self.connected = True
         self.claude.clients.append(self)
+        self._write()
 
     async def disconnect(self):
         """Ends the session."""
@@ -104,7 +107,16 @@ class FakeClient:
     def _keep(self, *entry) -> str:
         entry_id = str(uuid.uuid4())
         self.history.append((entry_id, *entry))
+        self._write()
         return entry_id
+
+    def _write(self):
+        """Keeps the session's transcript file where the CLI keeps it, with `claude.disk` on."""
+        if not self.claude.disk or "no-session-persistence" in (self.options.extra_args or {}):
+            return
+        folder = _get_project_dir(_canonicalize_path(str(self.options.cwd)))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{self.sid}.jsonl").write_text(json.dumps(self.history, default=str))
 
     def _event(self, event):
         self._put(StreamEvent(uuid=str(uuid.uuid4()), session_id=self.sid, event=event))

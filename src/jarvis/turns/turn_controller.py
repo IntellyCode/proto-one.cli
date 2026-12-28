@@ -201,7 +201,7 @@ class TurnController:
     async def drop_utterance(self):
         """Drops the user's utterance and returns to `idle`; does nothing in the other states.
 
-        The utterance's words stay uncommitted.
+        The utterance's words stay uncommitted and leave System 1's session.
         """
         async with self._lock:
             state = self._machine.state

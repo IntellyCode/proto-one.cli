@@ -11,6 +11,8 @@ A pure rule with many cases may be tested as a table on its function. The older
 `tests/<pkg>/test_<file>.py` files follow their source files until their package is redesigned.
 
 **Scenarios.** `tests/scenarios/` drives `JarvisApp` by voice and keyboard through `tests/rig/`.
+They run in real time and mostly wait: `uv run pytest -q -n 6 tests/scenarios` takes about 50 s and
+less than one core.
 `rig.claude.mind` scripts System 1's turns (`say`, `use`, `wait`, `lose`), `rig.mac` answers
 `osascript`, the room decodes the words the speaker plays into `j.heard`. `tests/rig/seams.py`
 holds every name the rig replaces inside `jarvis`. A wanted behaviour that today's code lacks is

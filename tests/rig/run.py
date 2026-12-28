@@ -25,6 +25,7 @@ class Run:
 
     def __init__(self, rig, config, mode: str):
         self.claude, self.mac, self._config, self._mode = rig.claude, rig.mac, config, mode
+        self._gates = rig.gates
         self.room = Room(rig.voices)
         self.code: int | None = None
         self._out = io.StringIO()
@@ -82,6 +83,10 @@ class Run:
     def stop(self):
         """The stop key: an empty line."""
         self._pipe.send_text("\r")
+
+    def mute(self, muted: bool = True):
+        """The owner's mute switch."""
+        self._gates[-1].set_owner_muted(muted)
 
     @property
     def screen(self) -> str:

@@ -10,7 +10,7 @@ from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.reply import Reply
-from jarvis.brain.responder import EMPTY, LISTENING, PRIME, SCHEMA_TOOL, Responder
+from jarvis.brain.responder import EMPTY, PRIME, SCHEMA_TOOL, Responder
 from jarvis.brain.speech_ledger import SpeechLedger
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
@@ -29,7 +29,6 @@ from jarvis.contracts import (
     PlaybackChanged,
     PlaybackCut,
     SessionHandedOver,
-    SpeechStarted,
     ToolAnswered,
     ToolCalled,
     TurnReceived,
@@ -362,7 +361,7 @@ async def test_a_replaced_listening_reply_on_a_session_fork_publishes_no_tool_ev
         [[CallTool(SCHEMA_TOOL, {"query": "note"}), *speak("Fine. "), Hold()]],
         [reply("Next.")],
     )
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
@@ -377,8 +376,8 @@ async def test_a_replaced_listening_reply_on_a_new_query_publishes_no_tool_event
     await unheard(
         responder,
         gateway,
-        [[CallTool(SCHEMA_TOOL, {"query": "note"}), *speak("Fine. "), Hold()], reply("Next.")],
-        [],
+        [[CallTool(SCHEMA_TOOL, {"query": "note"}), *speak("Fine. "), Hold()]],
+        [reply("Next.")],
     )
     assert await collect_mind(responder.mind(user_turn("T-2", "go on"))) == ["Next."]
     with pytest.raises(TimeoutError):
@@ -618,7 +617,6 @@ async def test_a_piece_opens_a_listening_reply_and_the_commit_releases_it(respon
     assert gateway.sessions[0].prompts == ["[Context]: Channel: spoken.\n[Person: Alex]: How are"]
     assert responder.origin == ("C-1", "T-1")
     assert responder._handover.lines == [f"{ALEX}How are", f"{SAID}Fine, thanks."]
-    assert LISTENING not in gateway.sessions[0].prompts[0]
 
 
 async def test_a_listening_query_publishes_turn_received_for_its_utterance(responder, gateway, bus):
@@ -651,20 +649,6 @@ async def test_a_listening_reply_carries_the_hearing_line(responder, gateway):
     assert '"How"' in "\n".join(started.exchange.context)
 
 
-async def test_a_superseded_listening_reply_logs_its_unheard_length(responder, gateway):
-    gateway.script("responder", reply("Quiet words."), reply("Next."))
-    await responder.start()
-    first = await listen(responder)
-    await until(lambda: first.finished)
-    lines: list[str] = []
-    sink = logger.add(lines.append, level="DEBUG")
-    try:
-        await listen(responder, "so", 12.0)
-    finally:
-        logger.remove(sink)
-    assert any("Listening reply superseded" in line and "framed=True" in line for line in lines)
-
-
 async def test_single_question_one_query(responder, gateway):
     gateway.script("responder", reply("Fine, ", "thanks."))
     await responder.start()
@@ -676,7 +660,6 @@ async def test_single_question_one_query(responder, gateway):
         responder.mind(user_turn("T-1", "how are you", "U-1"), speech_end_ts=10.0)
     ) == ["Fine, thanks."]
     assert gateway.sessions[0].interrupts == 0
-    assert LISTENING not in gateway.sessions[0].prompts[0]
 
 
 async def test_a_listening_reply_is_ready_with_words_at_its_first_sentence(responder, gateway):
@@ -721,45 +704,47 @@ async def test_a_tool_call_of_a_listening_reply_marks_it_ready_with_the_tool_out
 
 
 async def test_incomplete_instruction_waits(responder, gateway):
-    gateway.script(
-        "responder",
-        NOTHING_REPLY,
-        [CallTool("mcp__jarvis__note"), *speak("On it."), RESULT],
-    )
+    gateway.script("responder", NOTHING_REPLY)
+    gateway.script("responder", [CallTool("mcp__jarvis__note"), *speak("On it."), RESULT])
     await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
     first = await listen(responder, "remind me")
     await asyncio.wait_for(first.ready.wait(), 2.0)
     assert first.outcome == "nothing"
     second = await responder.listen(heard_run("to call Sam", 1.0, 2.0), "U-1", 12.0)
     await asyncio.wait_for(second.ready.wait(), 2.0)
     assert second.outcome == "tool"
-    assert not gateway.sessions[0].prompts[1].startswith(LISTENING)
 
 
-async def test_long_dictation_no_restarts(responder, gateway):
+async def test_a_long_dictation_of_silent_drafts_reaches_the_session_as_one_message(
+    responder, gateway
+):
     pieces = ["one two", "three four", "five six", "seven eight"]
-    gateway.script("responder", *[NOTHING_REPLY for _ in pieces[:-1]], reply("Noted."))
+    for _ in pieces[:-1]:
+        gateway.script("responder", NOTHING_REPLY)
+    gateway.script("responder", reply("Noted."))
     await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
     for number, piece in enumerate(pieces):
         reply_of = await responder.listen(
             heard_run(piece, number, number + 1), "U-1", 10.0 + number
         )
         await asyncio.wait_for(reply_of.ready.wait(), 2.0)
         await until(reply_of.task.done)
-    session = gateway.sessions[0]
-    assert session.interrupts == 0
-    assert [prompt.split(ALEX)[-1] for prompt in session.prompts] == pieces
+    [prompt] = gateway.sessions[-1].prompts
+    assert [line.removeprefix(ALEX) for line in prompt.splitlines()[1:]] == pieces
     assert await collect_mind(
         responder.mind(user_turn("T-1", "seven eight", "U-1"), speech_end_ts=13.0)
     ) == ["Noted."]
-    assert all(LISTENING not in prompt for prompt in session.prompts)
 
 
 async def test_a_listening_exchange_that_published_nothing_hands_its_lines_on(
     responder, gateway, bus
 ):
-    gateway.script("responder", NOTHING_REPLY, reply("Fine."))
+    gateway.script("responder", NOTHING_REPLY)
+    gateway.script("responder", reply("Fine."))
     await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
     exchanges = aiter(bus.subscribe(ExchangeRecorded))
     first = await listen(responder, "to somebody else")
     await until(lambda: first.finished)
@@ -1018,10 +1003,6 @@ async def test_mind_activity_publishes_each_edge_of_a_generation_and_a_tool_call
     assert seen == [(True, False), (True, True), (True, False), (False, False)]
 
 
-def onset(bus):
-    bus.publish(SpeechStarted(ts=time.time(), utterance_id="U-1", onset_ts=time.time()))
-
-
 async def unheard(responder, gateway, live: list, fork: list) -> object:
     """Starts the responder at a known transcript point and leaves a listening reply unheard.
 
@@ -1039,10 +1020,9 @@ async def unheard(responder, gateway, live: list, fork: list) -> object:
 async def test_an_onset_over_an_unheard_reply_opens_a_fork_rewound_before_it(
     responder, gateway, bus
 ):
-    started = await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Next.")])
-    onset(bus)
+    await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Next.")])
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
-    assert started.anchor == ("s-1", "u-0")
     assert gateway.opens[1]["rewind"] == ("s-1", "u-0")
     assert gateway.opens[1]["job_id"] == gateway.opens[0]["job_id"]
 
@@ -1051,15 +1031,14 @@ async def test_a_running_agent_leaves_the_rewind_open_and_shows_in_mind_activity
     responder, gateway, bus
 ):
     events = aiter(bus.subscribe(MindActivity))
-    started = await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Next.")])
+    await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Next.")])
     bus.publish(
         AgentChanged(ts=time.time(), agent_id="a" * 32, core=1, status="running", running_count=2)
     )
     while (await asyncio.wait_for(anext(events), 1.0)).agents != 2:
         pass
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
-    assert started.anchor == ("s-1", "u-0")
     assert gateway.opens[1]["rewind"] == ("s-1", "u-0")
 
 
@@ -1067,14 +1046,13 @@ async def test_a_superseding_piece_goes_to_the_fork_with_the_reply_gone(responde
     started = await unheard(
         responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Fine, and you?")]
     )
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     live, fork = gateway.sessions
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
     assert started.state == "listening" and started.closed
     assert fork.prompts == [f"{asked('How are')}\n{ALEX}you"]
-    assert LISTENING not in fork.prompts[0]
     assert live.prompts == [asked("How are")]
     await until(lambda: live.closed)
     assert responder._handover.session._session is fork
@@ -1099,14 +1077,13 @@ async def test_a_second_rewind_after_a_switch_finds_the_retired_transcript(
     )
     gateway.script("responder", reply("Next."))
     retired = transcript(config, gateway.opens[0]["session_id"])
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
-    again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
+    await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: started.closed and gateway.sessions[0].closed)
     assert retired.exists()
-    await until(lambda: again.anchor is not None)
-    assert again.anchor == ("s-1", "u-0")
-    onset(bus)
+    await until(lambda: gateway.sessions[1].prompts)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 3)
     assert gateway.opens[2]["rewind"] == ("s-1", "u-0")
     assert retired.exists()
@@ -1126,15 +1103,15 @@ async def test_the_retired_transcript_goes_once_the_new_session_owns_its_point(
         [reply("Fine, and you?"), reply("Sure.")],
     )
     retired = transcript(config, gateway.opens[0]["session_id"])
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
     assert retired.exists()
+    await collect_mind(responder.mind(user_turn("T-1", "How are you", "U-1"), speech_end_ts=12.0))
     fork = gateway.sessions[1]
     fork.point = (gateway.opens[1]["session_id"], "u-1")
-    await listen(responder, "Next", 30.0)
-    await until(lambda: len(fork.prompts) == 2)
+    await collect_mind(responder.mind(user_turn("T-2", "Next")))
     assert not retired.exists()
 
 
@@ -1150,18 +1127,20 @@ async def test_an_agent_report_reaches_the_session_after_a_fork_switch(
         [[*speak("Fine. "), Hold()]],
         [reply("Fine, and you?"), NOTHING_REPLY],
     )
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
+    await collect_mind(responder.mind(user_turn("T-1", "How are you", "U-1"), speech_end_ts=12.0))
     notices.add(*AGENT_REPORT, kind="agent")
     assert await collect_mind(responder.inject("C-1")) == []
     assert gateway.sessions[1].prompts[-1].endswith("[Agent tea]: finished: Three PDFs.")
 
 
 async def test_a_fork_with_no_piece_is_discarded_when_the_reply_plays(responder, gateway, bus):
-    started = await unheard(responder, gateway, [[*speak("Fine. "), Hold()], reply("Sure.")], [])
-    onset(bus)
+    started = await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [])
+    gateway.script("responder", reply("Sure."))
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     live, fork = gateway.sessions
     stream = responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.0)
@@ -1172,24 +1151,9 @@ async def test_a_fork_with_no_piece_is_discarded_when_the_reply_plays(responder,
     await until(lambda: fork.closed)
     assert started.state == "live"
     assert await collect_mind(responder.mind(user_turn("T-2", "go on"))) == ["Sure."]
-    assert len(live.prompts) == 2 and not live.closed
+    assert len(live.prompts) == 1 and live.closed
     assert fork.prompts == []
-
-
-async def test_an_onset_with_nothing_unheard_opens_no_fork(responder, gateway, bus):
-    gateway.script("responder", NOTHING_REPLY, reply("Fine."))
-    await responder.start()
-    gateway.sessions[0].point = ("s-1", "u-0")
-    onset(bus)
-    started = await listen(responder)
-    await until(lambda: started.finished)
-    onset(bus)
-    assert await collect_mind(
-        responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.0)
-    ) == ["<|nothing|>"]
-    onset(bus)
-    await asyncio.sleep(0.05)
-    assert len(gateway.sessions) == 1
+    assert gateway.sessions[2].prompts == [asked("go on")]
 
 
 async def test_an_onset_after_a_tool_call_opens_a_fork(responder, gateway, bus):
@@ -1199,7 +1163,7 @@ async def test_an_onset_after_a_tool_call_opens_a_fork(responder, gateway, bus):
     gateway.sessions[0].point = ("s-1", "u-0")
     started = await listen(responder)
     await until(lambda: started.tool_events and started.speech_waiting)
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     assert gateway.opens[1]["rewind"] == ("s-1", "u-0")
 
@@ -1241,7 +1205,7 @@ async def test_a_draft_cut_while_its_fork_opens_switches_to_the_fork(responder, 
     release = asyncio.Event()
     held_open(gateway, release)
     exchanges = aiter(bus.subscribe(ExchangeRecorded))
-    onset(bus)
+    responder.expect_more()
     await asyncio.sleep(0.02)
     pending = responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     release.set()
@@ -1249,7 +1213,7 @@ async def test_a_draft_cut_while_its_fork_opens_switches_to_the_fork(responder, 
     await until(lambda: again.finished)
     live, fork = gateway.sessions
     assert fork.prompts == [f"{asked('How are')}\n{ALEX}you"]
-    assert LISTENING not in fork.prompts[0] and "Fine." not in fork.prompts[0]
+    assert "Fine." not in fork.prompts[0]
     assert live.prompts == [asked("How are")]
     assert await collect_mind(
         responder.mind(user_turn("T-1", "How are you", "U-1"), speech_end_ts=12.0)
@@ -1280,12 +1244,16 @@ async def test_a_query_keeps_the_kept_transcripts_while_a_fork_opens(responder, 
     responder._kept.append(Kept())  # type: ignore[arg-type]
     release = asyncio.Event()
 
-    async def slow() -> HeldFork:
+    async def slow(point) -> HeldFork:
         await release.wait()
         return HeldFork()
 
+    session = gateway.sessions[0]
+    live.fork = slow
+    responder._anchor.hold(live, 0, [])
+    responder._anchor.prepare(live)
     rewound = Reply(None, "C-1", "listening")  # type: ignore[arg-type]
-    responder._fork.open(rewound, slow)
+    assert not session.closed
     try:
         await collect(responder._query(live, "A query", EMPTY, "R-1", rewound, False))
         assert deleted == []
@@ -1298,7 +1266,7 @@ async def test_a_rewound_draft_leaves_no_assistant_text_in_the_recorded_exchange
 ):
     await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Fine, and you?")])
     exchanges = aiter(bus.subscribe(ExchangeRecorded))
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
@@ -1354,7 +1322,7 @@ async def test_five_pieces_of_one_utterance_reach_the_session_as_one_message(
     first = await listen(responder, pieces[0])
     await until(lambda: first.speech_waiting)
     for number, piece in enumerate(pieces[1:], 1):
-        onset(bus)
+        responder.expect_more()
         await until(lambda number=number: len(gateway.sessions) == number + 1)
         sent = await responder.listen(heard_run(piece, number, number + 1), "U-1", 10.0 + number)
         await until(lambda sent=sent: sent.speech_waiting or sent.finished)
@@ -1362,7 +1330,6 @@ async def test_five_pieces_of_one_utterance_reach_the_session_as_one_message(
     assert len(final.prompts) == 1
     spoken = [line.removeprefix(ALEX) for line in final.prompts[0].splitlines()[1:]]
     assert spoken == pieces
-    assert LISTENING not in final.prompts[0]
     assert all(opened["rewind"] == ("s-1", "u-0") for opened in gateway.opens[1:])
     assert await collect_mind(
         responder.mind(user_turn("T-1", " ".join(pieces), "U-1"), speech_end_ts=15.0)
@@ -1387,7 +1354,6 @@ async def test_a_draft_that_never_reached_the_session_leaves_its_words_in_the_ne
     prompt = gateway.sessions[0].prompts[0]
     assert "Open my calendar" in prompt
     assert prompt.index("Open my calendar") < prompt.index("and the mail")
-    assert LISTENING not in prompt
 
 
 async def test_a_tool_call_before_the_commit_waits_for_it_and_runs(responder, gateway):
@@ -1413,7 +1379,7 @@ async def test_a_tool_call_before_the_commit_is_dropped_when_the_owner_goes_on(
     verdict = asyncio.create_task(responder._cleared())
     await asyncio.sleep(0.05)
     assert not verdict.done()
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     assert await asyncio.wait_for(verdict, 1.0) is False
@@ -1428,8 +1394,8 @@ async def test_a_tool_call_of_an_injection_reply_runs_at_once(responder, gateway
     assert responder._running is not None and responder._running.state == "live"
     assert await asyncio.wait_for(responder._cleared(), 1.0) is True
     await responder.stop()
-    await responder.stopped()
     await stream.aclose()
+    await responder.stopped()
 
 
 def transcript(config, session_id: str):
@@ -1516,7 +1482,7 @@ async def test_a_rewound_draft_with_speak_calls_drops_its_lines_and_leaves_no_no
 ):
     await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Fine, and you?")])
     assert statuses(responder) == [("S1", "queued")]
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
@@ -1541,8 +1507,9 @@ async def test_a_speak_call_does_not_give_the_reply_the_tool_outcome(responder, 
     assert started.outcome == "words"
 
 
-async def test_the_fork_repeats_every_message_after_its_anchor(responder, gateway, bus):
-    gateway.script("responder", [*speak("Fine. "), Hold()], [*speak("Fine. "), Hold()])
+async def test_the_fork_repeats_every_message_after_its_anchor_once(responder, gateway):
+    gateway.script("responder", [*speak("Fine. "), Hold()])
+    gateway.script("responder", [*speak("Fine. "), Hold()])
     gateway.script("responder", reply("Done."))
     await responder.start()
     gateway.sessions[0].point = ("s-1", "u-0")
@@ -1550,15 +1517,34 @@ async def test_the_fork_repeats_every_message_after_its_anchor(responder, gatewa
     await until(lambda: first.speech_waiting)
     second = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 11.0)
     await until(lambda: second.speech_waiting)
-    assert second.anchor == first.anchor == ("s-1", "u-0")
-    assert second.since_anchor == [first.sent, second.sent]
-    onset(bus)
-    await until(lambda: len(gateway.sessions) == 2)
     third = await responder.listen(heard_run("today", 2.0, 3.0), "U-1", 12.0)
     await until(lambda: third.finished)
-    prompt = gateway.sessions[1].prompts[0]
-    assert prompt.index("How are") < prompt.index("you") < prompt.index("today")
-    assert third.since_anchor == [prompt]
+    [prompt] = gateway.sessions[2].prompts
+    assert prompt == f"{asked('How are')}\n{ALEX}you\n{ALEX}today"
+    assert [opened["rewind"] for opened in gateway.opens[1:]] == [("s-1", "u-0")] * 2
+
+
+async def test_a_handover_between_two_drafts_sends_both_to_the_new_session_once(rolling, gateway):
+    responder, summarizer = rolling
+    summarizer.release.clear()
+    gateway.script("responder", reply_at(150, "Two urns."), reply_at(60, "Three."))
+    gateway.script("responder")
+    gateway.script("responder", PRIMED, reply_at(60, "Done."))
+    await responder.start()
+    first = responder.job_id
+    gateway.sessions[0].point = ("s-1", "u-0")
+    await collect_mind(responder.mind(user_turn("T-1", LONG)))
+    draft = await listen(responder, "Book the big lab")
+    await until(lambda: draft.finished)
+    responder.expect_more()
+    summarizer.release.set()
+    await until(lambda: responder.job_id != first)
+    again = await responder.listen(heard_run("on Monday at noon", 1.0, 2.0), "U-1", 12.0)
+    await until(lambda: again.finished)
+    prompt = gateway.sessions[-1].prompts[-1]
+    assert prompt.count("Book the big lab") == 1 and prompt.count("on Monday at noon") == 1
+    assert gateway.opens[1]["rewind"] == ("s-1", "query-1") and gateway.sessions[1].closed
+    assert gateway.sessions[1].prompts == []
 
 
 async def test_the_ledger_numbers_on_in_the_session_a_handover_opens(rolling, gateway):
@@ -1616,25 +1602,30 @@ async def test_a_cut_during_the_awaited_opener_ends_the_reply_with_no_query(resp
     started = await listen(responder)
     async with asyncio.timeout(2.0):
         await responder._reflex.entered.wait()
-    await responder._clear_generation()
+    responder.drop_draft()
+    await responder.stopped()
     assert started.finished
     assert gateway.sessions[0].prompts == []
     assert responder._handover.lines == []
 
 
-async def test_an_onset_during_the_awaited_opener_opens_no_fork(responder, gateway, bus):
+async def test_speech_during_the_awaited_opener_opens_the_fork_as_the_query_goes_out(
+    responder, gateway
+):
     responder._reflex = HeldReflex("On it.")
     gateway.script("responder", reply("Fine."))
+    gateway.script("responder", reply("Next."))
     await responder.start()
     gateway.sessions[0].point = ("s-1", "u-0")
     started = await listen(responder)
     async with asyncio.timeout(2.0):
         await responder._reflex.entered.wait()
-    onset(bus)
+    responder.expect_more()
     await drain()
-    responder._reflex.release.set()
-    await until(lambda: started.finished)
     assert len(gateway.sessions) == 1
+    responder._reflex.release.set()
+    await until(lambda: started.finished and len(gateway.sessions) == 2)
+    assert gateway.opens[1]["rewind"] == ("s-1", "u-0")
 
 
 async def test_a_listening_reply_queues_the_opener_first_and_the_models_lines_follow(
@@ -1671,7 +1662,7 @@ async def test_a_rewound_draft_drops_its_opener_line_and_the_regrown_draft_asks_
         responder, gateway, [[*reply("Fine. ")]], [NOTHING_REPLY, reply("Next.")]
     )
     assert said_text(responder, "S1") == "On it."
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
@@ -1685,15 +1676,17 @@ async def test_a_superseded_draft_drops_its_unplayed_opener_line_with_no_held_no
     responder, gateway
 ):
     responder._reflex = FakeReflex("On it.", "Understood.")
-    gateway.script("responder", [*speak("Fine. "), Hold()], reply("Next."))
+    gateway.script("responder", [*speak("Fine. "), Hold()])
+    gateway.script("responder", reply("Next."))
     await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
     first = await listen(responder, "Check this")
     await until(lambda: first.speech_waiting)
     assert said_text(responder, "S1") == "On it."
     second = responder.listen(heard_run("and that", 1.0, 2.0), "U-1", 12.0)
-    await until(lambda: len(gateway.sessions[0].prompts) == 2)
     await second
-    assert "Speech S1" not in gateway.sessions[0].prompts[1]
+    await until(lambda: len(gateway.sessions) == 2 and gateway.sessions[1].prompts)
+    assert "Speech S1" not in gateway.sessions[1].prompts[0]
     assert "S1" not in [line_id for line_id, _ in statuses(responder)]
 
 
@@ -1701,14 +1694,16 @@ async def test_the_reflex_stays_off_once_an_opener_played_until_that_reply_ends(
     responder, gateway, bus
 ):
     responder._reflex = FakeReflex("On it.", "Noted.", "Gladly.")
-    gateway.script("responder", reply("Fine."), reply("Next."), reply("Done."))
+    gateway.script("responder", reply("Fine."))
+    gateway.script("responder", reply("Next."), reply("Done."))
     await responder.start()
+    gateway.sessions[0].point = ("s-1", "u-0")
     first = await listen(responder, "Check this")
     await until(lambda: first.finished)
     played(bus)
     await until(lambda: responder._opener_played)
     second = responder.listen(heard_run("and that"), "U-1", 12.0)
-    await until(lambda: len(gateway.sessions[0].prompts) == 2)
+    await until(lambda: len(gateway.sessions) == 2 and gateway.sessions[1].prompts)
     assert (await second) is not first
     assert responder._reflex.words == ["Check this"]
     assert await collect_mind(
@@ -1716,14 +1711,15 @@ async def test_the_reflex_stays_off_once_an_opener_played_until_that_reply_ends(
     ) == ["Next."]
     assert not responder._opener_played
     third = responder.listen(heard_run("Thank you", 20.0, 21.0), "U-2", 21.0)
-    await until(lambda: len(gateway.sessions[0].prompts) == 3)
+    await until(lambda: len(gateway.sessions[1].prompts) == 2)
     assert (await third) is not first
     assert responder._reflex.words == ["Check this", "Thank you"]
 
 
 async def test_a_typed_turn_during_a_tool_call_runs_no_reflex(responder, gateway):
     responder._reflex = FakeReflex("On it.", "Noted.")
-    gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()], reply("Done."))
+    gateway.script("responder", [ToolStarted(name="mcp__jarvis__note"), Hold()])
+    gateway.script("responder", reply("Done."))
     await responder.start()
     await listen(responder, THREE)
     session = responder._handover.session
@@ -1739,7 +1735,7 @@ async def test_a_typed_turn_during_a_tool_call_runs_no_reflex(responder, gateway
         was_interrupted=False,
     )
     stream = asyncio.create_task(collect_mind(responder.mind(typed)))
-    await until(lambda: len(gateway.sessions[0].prompts) == 2 or len(gateway.sessions) == 2)
+    await until(lambda: len(gateway.sessions) == 2 and gateway.sessions[1].prompts)
     assert len(responder._reflex.words) == calls
     stream.cancel()
     await asyncio.gather(stream, return_exceptions=True)
@@ -1807,11 +1803,11 @@ async def owners_sequence(responder, gateway, bus, second: list):
     gateway.sessions[0].point = ("s-1", "u-0")
     first = await listen(responder, "One")
     await until(lambda: first.speech_waiting)
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     piece = await responder.listen(heard_run("Two", 1.0, 2.0), "U-1", 11.0)
     await until(lambda: piece.speech_waiting)
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 3)
     piece = await responder.listen(heard_run("Three", 2.0, 3.0), "U-1", 12.0)
     await until(lambda: piece.speech_waiting)
@@ -1830,19 +1826,15 @@ async def pieces_four_and_five(responder, gateway, bus, point: tuple[str, str]):
         responder.listen(heard_run("four", 20.0, 21.0), "U-2", 21.0), 2.0
     )
     await until(lambda: fourth.speech_waiting)
-    await until(lambda: fourth.anchor is not None)
-    assert fourth.anchor == point
-    assert fourth.since_anchor == [fourth.sent]
-    assert gateway.sessions[3].prompts == [fourth.sent]
-    assert LISTENING not in fourth.sent
-    onset(bus)
+    [only] = gateway.sessions[3].prompts
+    assert only.splitlines()[-1] == f"{ALEX}four"
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 5)
     assert gateway.opens[4]["rewind"] == point
     await responder.listen(heard_run("five", 22.0, 23.0), "U-2", 23.0)
     await until(lambda: gateway.sessions[4].prompts)
     prompt = gateway.sessions[4].prompts[0]
     assert prompt.index("four") < prompt.index("five")
-    assert LISTENING not in prompt
 
 
 async def test_owners_sequence_a_barge_in_while_tool_two_is_written_stops_at_once(
@@ -1868,7 +1860,7 @@ async def test_owners_sequence_a_barge_in_while_tool_two_executes_waits_for_its_
     await until(lambda: "t-2" in responder._handover.session._open)
     await responder.stop(cut_between(["S3"], "Checking."))
     await drain()
-    assert session.interrupts == 0 and not responder._stopping.done()
+    assert session.interrupts == 0 and not responder._rewinding.done()
     release.set()
     await asyncio.wait_for(responder.stopped(), 2.0)
     assert session.interrupts == 1
@@ -1914,7 +1906,7 @@ async def test_a_played_opener_before_any_step_rewinds_to_the_prompt_echo(respon
     stream = responder.mind(user_turn("T-1", "Check my calendar", "U-1"), speech_end_ts=10.05)
     assert (await anext(stream)).text.strip() == "On it."
     played(bus)
-    await until(lambda: started.played)
+    await until(lambda: responder._opener_played)
     await responder.stop(cut_between(["S1"], "On it."))
     await responder.stopped()
     await collect_mind(stream)
@@ -1925,7 +1917,6 @@ async def test_a_played_opener_before_any_step_rewinds_to_the_prompt_echo(respon
     again = responder.listen(heard_run("and the mail", 11.0, 12.0), "U-2", 12.0)
     await until(lambda: gateway.sessions[1].prompts)
     assert (await again) is not started
-    assert LISTENING not in gateway.sessions[1].prompts[0]
 
 
 async def test_a_stop_without_a_cut_rewinds_a_reply_nothing_of_which_played(responder, gateway):
@@ -1962,27 +1953,36 @@ async def test_a_stop_without_a_reply_does_nothing(responder, gateway):
     assert gateway.sessions[0].interrupts == 0
 
 
-async def test_a_stop_whose_fork_fails_keeps_the_session_and_opens_the_next_message_listening(
-    responder, gateway
+def failing_forks(gateway, count: int):
+    """Makes the next `count` fork opens raise."""
+    opened = gateway.open
+    left = [count]
+
+    async def open_session(*args, **kwargs):
+        if kwargs.get("rewind") is not None and left[0]:
+            left[0] -= 1
+            raise ConnectionError("unreachable")
+        return await opened(*args, **kwargs)
+
+    gateway.open = open_session
+
+
+@pytest.mark.parametrize(("failures", "rewind"), [(1, ("fake", "echo-1")), (2, None)])
+async def test_a_stop_whose_fork_fails_tries_once_more_and_then_opens_a_fresh_session(
+    responder, gateway, failures, rewind
 ):
-    gateway.script("responder", reply("One."), reply("Next."))
+    gateway.script("responder", reply("One."))
+    gateway.script("responder", reply("Next."))
     await responder.start()
     await collect_mind(responder.mind(user_turn("T-1")))
-    release = asyncio.Event()
-    held_open(gateway, release, fail=True)
-    release.set()
-    warnings: list[str] = []
-    sink = logger.add(warnings.append, level="WARNING")
-    try:
-        await responder.stop()
-        await responder.stopped()
-    finally:
-        logger.remove(sink)
-    assert any("Reply stop found no fork" in warning for warning in warnings)
-    assert len(gateway.sessions) == 1
+    failing_forks(gateway, failures)
+    await responder.stop()
+    await responder.stopped()
+    assert gateway.opens[1]["rewind"] == rewind
+    assert gateway.sessions[0].closed
     assert statuses(responder) == []
     await collect_mind(responder.mind(user_turn("T-2", "go on")))
-    assert gateway.sessions[0].prompts[1].startswith(LISTENING)
+    assert gateway.sessions[1].prompts == [asked("go on")]
 
 
 async def test_a_stop_waits_at_most_the_step_wait_for_an_executing_call(responder, gateway):
@@ -2005,7 +2005,7 @@ async def test_a_stop_resets_the_opener_latch(responder, gateway):
 
 async def test_a_stop_cuts_a_draft_at_once_and_its_next_piece_rewinds_it(responder, gateway, bus):
     await unheard(responder, gateway, [[*speak("Fine. "), Hold()]], [reply("Fine, and you?")])
-    onset(bus)
+    responder.expect_more()
     await until(lambda: len(gateway.sessions) == 2)
     await responder.stop()
     await responder.stopped()
@@ -2120,7 +2120,7 @@ async def test_a_stop_returns_while_the_tool_executes_and_the_next_query_waits_f
     session = await committed_over_a_tool(responder, gateway, release)
     gateway.script("responder", reply("Fork."))
     await asyncio.wait_for(responder.stop(cut_between(["S1"], "On it.")), 1.0)
-    assert session.interrupts == 0 and not responder._stopping.done()
+    assert session.interrupts == 0 and not responder._rewinding.done()
     following = asyncio.create_task(collect_mind(responder.mind(user_turn("T-2", "go on"))))
     await drain()
     assert not following.done() and len(gateway.sessions) == 1

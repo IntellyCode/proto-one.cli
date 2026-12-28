@@ -52,28 +52,22 @@ class Reply:
     reply's query carries, `news_at` where their lines join the conversation's lines once `told`,
     `streaming` marks a query sent to the session, `reached` marks its first stream event or its
     end, `failed` a query that raised, `acted` a tool call that completed, and `task` is the
-    reply's run. `head` is the text the query opened with ahead of its own lines. `started_ts` is
-    the monotonic time the reply started. `abandoned` marks a reply dropped before its query
-    reached the session, `finished` its run's end, `settled` that its units were released or
-    superseded, `closed` that its exchange ended, and `listened` that it began as a listening
-    reply. `played` marks that its audio started playing, and `opened` that its query carries a
-    reflex opener.
+    reply's run. `started_ts` is the monotonic time the reply started. `abandoned` marks a reply
+    dropped before its query reached the session, `finished` its run's end, `settled` that its
+    units were released or superseded, `closed` that its exchange ended, and `listened` that it
+    began as a listening reply. `opened` marks that its query carries a reflex opener.
     `decide(committed)` settles once whether the reply's turn commits: True when `mind()` releases
     it and from the start for a `live` reply, False when a later piece or a cut replaces it.
     `cleared()` waits for that verdict; a tool call of the reply runs on True and is denied on
     False. A False verdict empties `tool_events`.
 
-    `sent` is the text of the reply's latest query as the session received it, `anchor` the
-    session's transcript point when that query started, `said_ids` the assistant turn ids whose
-    `[Said aloud]` lines its turn context carried, and `tool_events` hold the events of its tool
-    calls until its verdict.
-    `since_anchor` holds every message text sent to the session after the reply's anchor, the
-    reply's own `sent` last; the reply's query continues the list of the query before it while the
-    anchor stays the same. `speech_from` and `speech_to` are the speech ledger's marks around the
-    lines the reply's query opened, `speech_to` set when the query ends.
-    `prefix` is the text of a superseded reply's query that this reply's query repeats ahead of
-    its own lines, on a session rewound past that reply.
-    `since` is the owner's whole utterance so far, every piece since the anchor.
+    `said_ids` are the assistant turn ids whose `[Said aloud]` lines its turn context carried,
+    and `tool_events` hold the events of its tool calls until its verdict. `speech_from` and
+    `speech_to` are the speech ledger's marks around the lines the reply's query opened,
+    `speech_to` set when the query ends.
+    `since` is the owner's whole utterance so far, every piece since the anchor, `unsent` the
+    words of it that this reply's query is the first to carry, and `speech` their conversation
+    lines.
     """
 
     def __init__(
@@ -97,7 +91,6 @@ class Reply:
         self.told = False
         self.failed = False
         self.acted = False
-        self.head = ""
         self.released: list[str] = []
         self.streaming = False
         self.reached = False
@@ -109,16 +102,13 @@ class Reply:
         self.settled = False
         self.closed = False
         self.listened = state == "listening"
-        self.sent = ""
-        self.anchor: tuple[str, str] | None = None
-        self.since_anchor: list[str] = []
         self.speech_from = 0
         self.speech_to: int | None = None
         self.said_ids: list[str] = []
         self.tool_events: list[ToolCalled | ToolAnswered] = []
-        self.prefix = ""
         self.since = Heard(runs=[])
-        self.played = False
+        self.unsent = Heard(runs=[])
+        self.speech: list[str] = []
         self.opened = False
         self.ready = asyncio.Event()
         self.outcome: ReplyOutcome | None = None
@@ -164,7 +154,3 @@ class Reply:
         spoke = self.speech_waiting
         drop_answer_units(self.queue)
         return spoke
-
-    def drop_units(self):
-        """Removes every answer sentence waiting in `queue` and keeps its other items."""
-        drop_answer_units(self.queue)

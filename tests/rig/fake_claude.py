@@ -3,6 +3,10 @@
 from tests.rig.steps import silent, write
 
 
+async def _at_once():
+    """Lets the query or the fork through."""
+
+
 class FakeClaude:
     """Answers each query through the scenario's mind and keeps what happened.
 
@@ -22,6 +26,9 @@ class FakeClaude:
         self.results: list[tuple] = []
         self.unreachable = False
         self.spent = False
+        self.disk = False
+        self.before_query = _at_once
+        self.before_fork = _at_once
 
     def answer(self, query):
         """The steps of the mind that `query`'s session belongs to."""

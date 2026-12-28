@@ -432,6 +432,8 @@ class ResponderPort(Protocol):
     def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
     def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...   # the waiting notices
     async def injection_heard(self) -> None: ...
+    def expect_more(self) -> None: ...
+    def drop_draft(self) -> None: ...
     def drop_injection(self) -> None: ...
     async def steer(self, injection: Injection) -> bool: ...    # interrupts and answers as the next query
     def heard_last(self, text: str) -> None: ...                # what played of the latest finished query
@@ -1286,48 +1288,29 @@ possibly addressed to Jarvis, steps back when the speech belongs elsewhere (`<|n
 corrects openly when its answer departs from what it said earlier. It owns the
 spoken shape too: short sentences of plain words, one idea each, and a short first sentence.
 
-#### 3.8.3 Pieces and the listening reply
+#### 3.8.3 Pieces, drafts and the rewind
 
 At each pause `UtteranceTracker` calls `Responder.listen(heard, utterance_id, audio_end_ts)` with
 the words said since the previous piece, found by aligning the words of the new transcript with
 the words already sent (a re-transcribed word that moved in time is sent once); a pause with no
-new word sends nothing, and words of the latest transcript no piece carried go out as a last piece
-before the commit. The responder counts the complete sentences of the owner's speech
-(`audio/sentence_count.py` `count_sentences`: runs of `.`, `?` or `!` before whitespace; a dot that
-closes a known abbreviation counts zero; a pause inside a sentence counts its words with the
-sentence it completes). Every submission is a draft until the words since the anchor, the end of the last kept
-submission's turn, reach `turns.unit_sentences` (3) sentences; `Reply.tail` carries that count
-(D-540). A draft is cut if it runs, rewound to the anchor by the fork, and its query repeats the
-draft's text ahead of the new piece. A kept submission is never rewound. While a kept reply runs,
-pieces queue with pending futures, counted on their joined text, and a reply with no unit waiting
-writes no speech: a tool call in flight takes a whole unit into the running query through
-`ResponderSession.append` (`SdkSession.append`), where it joins its turn as one speech message; the
-start of the reply's text (`ResponderSession`'s `on_text`) cuts the reply and sends the queue as one
-piece. The queue also goes when the reply ends, at `turns.queue_sentences` (6) queued sentences, at
-the playback and at the commit, which sends what still waits before it releases. An appended piece joins the reply's
-exchange as speech lines and grows the reply's `sent` text. Each reply to pieces is a `listening` `Reply`: its sentences wait in its
-queue, its `ready` and `outcome` describe the latest piece, and every send supersedes the
-sentences waiting. The next message System 1 reads opens with a `[Listening]` line after
-sentences with speech were superseded, a piece interrupted a generation, or a released reply was
-cut.
+new word sends nothing. Every piece starts a draft, a `listening` `Reply`, that replaces the draft
+before it: its sentences wait in its queue, its `ready` and `outcome` describe it, and its tool
+calls other than `speak` and `ToolSearch` wait at `CommitGateHook` (D-563).
 
-System 1's session persists its transcript, and an unheard reply leaves it (D-492). `Responder`
-reads `SpeechStarted` on its own bus subscription, at the VAD edge, apart from the turn
-controller's lock. At an onset over a listening reply that has sent its query, released no unit,
-run no tool call and writes or holds speech, while the live session runs no background task,
-`SessionFork` opens a fork of the live session rewound to the transcript point at the start of that
-reply's query (`resume`, `resume_session_at`, `fork_session=True`), beside the live session. A
-piece that supersedes the reply while the fork is open switches the conversation to the fork, closes
-the old session, and sends the reply's own query text followed by the piece's speech, with no
-`[Listening]` line for that reply. A fork still opening at the piece is discarded and the piece takes
-the `[Listening]` path; the reply's release and a query of another kind discard the fork.
-A stopped reply keeps the `[Said aloud]` record: its line holds the words that played (D-570).
-
-A tool call of a listening reply runs the moment System 1 makes it, while the owner keeps
-speaking or after (D-491). The first call marks the reply ready with outcome `tool`, which
-commits the turn. The responder prompt carries the rule for acting: System 1 judges with each
-piece whether the instruction is complete, acts once it is, and takes no actions after a request
-to hold off until the owner says to go ahead.
+System 1's session holds exactly what happened (D-570), and one rewind serves every reply the owner
+did not hear (D-573). `Anchor` (`brain/anchor.py`) holds the point after the last thing that stands:
+the session a draft or the turn about the notices went to, and that session's transcript point
+before it. The next draft waits for the rewind to that point and carries the owner's whole utterance
+since the anchor as one message; a draft that has sent no query leaves nothing to rewind.
+`expect_more()`, called by `UtteranceTracker` at a speech start in a paused state, opens a fork at
+the anchor (`resume`, `resume_session_at`, `fork_session=True`) ahead of that rewind and cuts
+nothing; with the draft's query still to go out, the fork opens as it does. `drop_draft()` (the stop
+key at a pause, `drop_utterance`, mute, a silent close) rewinds the draft and drops its words; its
+notices keep waiting. `drop_injection()` rewinds a turn about the notices cut before its first
+sound. The words of a draft join the conversation's lines when its turn commits, `<|nothing|>`
+included. An unused fork is closed and its transcript deleted (D-508): at the commit, at a
+handover, at a dropped session and at shutdown; a snapshot taken during a draft records the
+anchor.
 
 `mind(turn, speech_end_ts)` releases the listening reply whose utterance is the turn's: its queued
 sentences stream, then the rest as they arrive, so the first complete sentence plays as the turn's
@@ -1336,16 +1319,16 @@ first sound; at the release's end the `[Said aloud]` line holds the released sen
 committed reply, called the moment the owner's words arrive. It marks the lines `cut` shows as
 played and closes the reply's tool gate: every later tool call of the reply is denied. It returns
 then; a responder task waits for the executing tool call, up to `turns.step_wait_s` (60 s; the
-interrupt then cancels the call), interrupts the reply, and switches the conversation to a fork of
-the session resumed at `ResponderSession.kept_point(played)`: the latest of `SdkSession.steps`
-(each completed step with the tool calls answered up to it, the prompt echo first) that answered
-a call other than `speak` or whose `speak` calls all played in full, the prompt echo when none
-qualifies. Every query of the responder waits for the task (`stopped()`). A committed reply that
-has not reached its stream is cancelled and sends no query. The speech lines after that point
-leave the ledger,
-the reply's `[Said aloud]` line holds the words the room heard, and the anchor of the next draft
-chain is the point (D-570). A fork that fails to open leaves the session as it is and opens the
-next message with `[Listening]`. Every other turn assembles
+interrupt then cancels the call), interrupts the reply, and rewinds the session to
+`ResponderSession.kept_point(played)`: the latest of `SdkSession.steps` (each completed step with
+the tool calls answered up to it, the prompt echo first) that answered a call other than `speak` or
+whose `speak` calls all played in full, the prompt echo when none qualifies. A committed reply that
+has not reached its stream is cancelled and sends no query. The speech lines after that point leave
+the ledger, and the reply's `[Said aloud]` line holds the words the room heard.
+
+Every rewind and stop runs as one queue of tasks that later queries wait for. A fork that fails to
+open is tried once more; after a second failure, or with no point ahead of the session's first
+query, the conversation moves to a fresh session primed from its lines. Every other turn assembles
 its context through `ContextAssembler.for_turn`. `MindActivity` reports each change of "a
 generation runs" or "a tool call runs".
 
@@ -1354,9 +1337,8 @@ goes to Jarvis's own agents, which live in Jarvis's process. The responder sessi
 owner's plugin (`skills.owner_plugin_dir`) for its skills and the external servers of
 `responder.mcp_servers` beside `jarvis`. A finished or failed run and a
 question become `[Agent <name>]` notices (3.7.8), which lapse after a day. The
-rewind's conditions are those of the reply; running agents never block it. `MindActivity.agents`
-carries the running agent count. System 1's prompt chooses silence, a spoken result, the `chime`
-tool or an answer through `agent_answer`.
+System 1's prompt chooses silence, a spoken result, the `chime`
+tool or an answer through `agent_answer`. `MindActivity.agents` carries the running agent count.
 
 #### 3.8.4 Connection trouble and the spoken reply
 

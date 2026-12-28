@@ -21,10 +21,23 @@ class ResponderPort(Protocol):
         """Takes the piece `heard`, the words said since the previous piece, and returns its reply.
 
         `heard` covers the audio up to `audio_end_ts` of the utterance `utterance_id`. The future
-        resolves with the `Reply` that carries the piece, or with the running reply while the
-        piece queues. The reply's `ready` is set at its first answer sentence, its first tool
-        call or its end for the latest piece; its `outcome` names which. The reply's tool calls
-        wait for the commit.
+        resolves with the `Reply` that carries the piece, a draft that replaces the one before
+        it. The reply's `ready` is set at its first answer sentence, its first tool call or its
+        end; its `outcome` names which. The reply's tool calls wait for the commit.
+        """
+        ...
+
+    def expect_more(self) -> None:
+        """Prepares for the next draft: the owner speaks again during a draft.
+
+        The draft and its reply stay as they are.
+        """
+        ...
+
+    def drop_draft(self) -> None:
+        """Drops the owner's words: the draft and its words leave the session.
+
+        The notices the draft carried keep waiting.
         """
         ...
 

@@ -19,12 +19,15 @@ The `text` holds the whole heard reply, opener included.
 `Notice` with its own key and line. It is told when the turn that carried it commits, or when a
 turn Jarvis started for it ends or is cut after its first sound, and Claude received the query.
 An idle floor gets one turn with every waiting notice. His words over that turn before its first
-sound drop it: `Responder.drop_injection` takes its query out of the session and the notices ride
-with his words. A failed query is said once; Jarvis tries again every `interjection.RETRY_S`
+sound drop it: `Responder.drop_injection` rewinds its query out of the session and the notices
+ride with his words. A failed query is said once; Jarvis tries again every `interjection.RETRY_S`
 (60 s, assumed), silently. Muted, notices are spoken; off the record, their turn is recorded so.
 
 **The one rule (D-563, D-569, D-570).** After `turns.start_silence_s` (0.4 s) of silence System 1
-starts on the whole utterance since the anchor, as a draft. More words rewind the draft. The turn
+starts on the whole utterance since the anchor, as a draft. Speech that resumes in the pause calls
+`Responder.expect_more` (it cuts nothing: a cough keeps the draft); more words rewind the draft.
+Dropped words (the stop key at a pause, `drop_utterance`, mute, a silent close) call
+`Responder.drop_draft`. The turn
 commits once a sentence or a tool call waits and the silence reaches `turns.commit_silence_s`.
 After the commit, new words stop the reply at its next step boundary: completed actions stay,
 unheard speech leaves, the session continues from `ResponderSession.kept_point`.
@@ -38,7 +41,7 @@ goes in after it.
 **Decisions in force.** D-448 start at every pause; D-572 news is told once, by one record;
 D-469 a voice over Jarvis stops him; D-501 the sentence count belongs to the floor; D-533
 conversation lifetime; D-540 drafts (amended by D-563); D-556 the final pass leads at a pause;
-D-560 the reflex plays first at the commit; D-563, D-569, D-570 the one rule.
+D-560 the reflex plays first at the commit; D-563, D-569, D-570 the one rule; D-573 one rewind.
 
 **Mistakes made here.** Muting on any silent reply (round 7): silence in passing is normal; mute
 is the model's act. Held-line notices, `repeat` and the quiet-room check (D-558 parts) were built

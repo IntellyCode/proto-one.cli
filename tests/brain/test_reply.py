@@ -1,6 +1,6 @@
 from jarvis.brain.exchange import Exchange
-from jarvis.brain.reply import Reply
-from jarvis.contracts import AnswerUnit
+from jarvis.brain.reply import Reply, join_heard
+from jarvis.contracts import AnswerUnit, Heard, HeardRun
 from tests.turns.fakes import RecordingBus
 
 
@@ -42,3 +42,21 @@ async def test_ready_keeps_its_first_outcome():
     reply.mark_ready("words")
     reply.mark_ready("nothing")
     assert reply.outcome == "words"
+
+
+def heard(text: str) -> Heard:
+    run = HeardRun(
+        person_id="owner", display="Alex", band="known", text=text, start_ts=0.0, end_ts=1.0
+    )
+    return Heard(runs=[run])
+
+
+async def test_a_lowercase_part_joins_a_part_ending_in_one_full_stop():
+    parts = [heard("main branch."), heard("and not on lean.")]
+    assert [run.text for run in join_heard(parts).runs] == ["main branch", "and not on lean."]
+    assert parts[0].runs[0].text == "main branch."
+
+
+async def test_other_parts_stay_as_written():
+    texts = ["Really?", "and e.g.", "then...", "Next idea.", "Last."]
+    assert [run.text for run in join_heard([heard(text) for text in texts]).runs] == texts
