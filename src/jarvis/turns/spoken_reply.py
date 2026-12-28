@@ -1,12 +1,11 @@
 import asyncio
+import time
 from collections.abc import AsyncIterator
 
 from loguru import logger
 
 from jarvis.contracts import (
     AnswerUnit,
-    ClauseSpeakerPort,
-    HumourType,
     SpeechOutputPort,
     SpokenClause,
     SpokenResult,
@@ -14,33 +13,30 @@ from jarvis.contracts import (
 from jarvis.ids import new_id
 from jarvis.sdk.sdk_session import ConnectionTroubleError, connection_trouble
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.signals.reply_reader import ReplyReader
 from jarvis.speech.joined_text import joined_text
 
 END = object()
 
 
 class SpokenReply:
-    """The answer units of one reply and their speech.
+    """The answer units of one reply and their speech, each sentence spoken as written.
 
-    `start` pumps the units of a responder stream into a queue; `speak` reads them through the
-    voice into speech output as one utterance and returns its spoken result. The pump records a
-    usage pause in `paused`, a lost connection in `connection` and any other error in `failed`.
-    `text` joins the units, and `humour_types` and `humour_clauses` list the humour tags of the
-    spoken clauses in spoken order. `opener` is the written text of the opener clauses, joined.
+    `start` takes the units of a responder stream; `speak` sends them to speech output as one
+    utterance and returns its result. `paused` carries a usage pause, `connection` a lost
+    connection and `failed` any failure. `text` joins the units, and `opener` is the written text
+    of the opener clauses.
     """
 
-    def __init__(self, speech_out: SpeechOutputPort, voice: ClauseSpeakerPort):
+    def __init__(self, speech_out: SpeechOutputPort):
         self._speech_out = speech_out
-        self._voice = voice
+        self._reader = ReplyReader()
         self._queue: asyncio.Queue[object] = asyncio.Queue()
         self._pump: asyncio.Task[None] | None = None
-        self._index = 0
         self.results: list[SpokenResult] = []
         self.paused: str | None = None
         self.connection = False
         self.failed = False
-        self.humour_types: list[HumourType] = []
-        self.humour_clauses: list[int] = []
         self._units: list[str] = []
         self._openers: list[str] = []
 
@@ -69,7 +65,7 @@ class SpokenReply:
         self._pump = asyncio.create_task(self._run(units))
 
     async def speak(self) -> list[SpokenResult]:
-        """Speaks the units until the stream ends and returns the result."""
+        """Speaks the units until the stream ends and returns the results."""
         self.results.append(await self._speech_out.say(self._clauses(), new_id("U")))
         return self.results
 
@@ -109,19 +105,28 @@ class SpokenReply:
             yield item
 
     async def _clauses(self) -> AsyncIterator[SpokenClause]:
-        tagged = 0
-        async for clause in self._voice.speak(self._read()):
-            current = None
-            if clause.text.strip():
-                current = self._index
-                self._index += 1
-            humour = self._voice.last_humour_types
-            if len(humour) > tagged:
-                added = len(humour) - tagged
-                self.humour_types.extend(humour[tagged:])
-                tagged = len(humour)
-                if current is not None:
-                    self.humour_clauses.extend([current] * added)
-            if clause.opener:
-                self._openers.append(clause.written or "")
-            yield clause
+        started = time.monotonic()
+        first: float | None = None
+        silent = 0
+        try:
+            async for unit in self._read():
+                text = self._reader.read(unit.text)
+                if not text:
+                    logger.debug("Sentence silent: chars={}", len(unit.text))
+                    silent += 1
+                    continue
+                logger.debug("Sentence spoken: chars={}", len(text))
+                if first is None:
+                    first = time.monotonic() - started
+                written = self._reader.strip(unit.text)
+                if unit.opener:
+                    self._openers.append(written)
+                yield SpokenClause(
+                    text=text, written=written, speech_id=unit.speech_id, opener=unit.opener
+                )
+        finally:
+            logger.debug(
+                "Voice turn: first_word_took_s={} silent={}",
+                "none" if first is None else f"{first:.2f}",
+                silent,
+            )

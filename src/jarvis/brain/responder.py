@@ -28,7 +28,6 @@ from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     AgentChanged,
     AnswerUnit,
-    ClauseSpeakerPort,
     ConversationEnded,
     ConversationStarted,
     HandoverState,
@@ -101,7 +100,6 @@ class Responder:
         bus: EventBus,
         cwd: Path,
         owner: OwnerName,
-        voice: ClauseSpeakerPort,
         ledger: SpeechLedger,
         turns: TurnsConfig,
         plugins: list[Path],
@@ -125,7 +123,6 @@ class Responder:
         self._context = context
         self._tools = tools
         self._summarizer = summarizer
-        self._voice = voice
         self._config = config
         self._read_roots = read_roots
         self._deny = deny
@@ -177,11 +174,6 @@ class Responder:
             lock=self._lock,
             label="Responder",
         )
-
-    @property
-    def voice(self) -> ClauseSpeakerPort:
-        """Returns the voice that speaks the answer sentences."""
-        return self._voice
 
     @property
     def connection_trouble(self) -> bool:

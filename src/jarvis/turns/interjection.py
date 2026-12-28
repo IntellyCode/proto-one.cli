@@ -61,7 +61,7 @@ class Interjection:
     async def deliver(self, source: TurnSource, started_ts: float):
         """Speaks the turn about the waiting notices, started at `started_ts`, and writes it."""
         me = asyncio.current_task()
-        reply = SpokenReply(self._speech_out, self._responder.voice)
+        reply = SpokenReply(self._speech_out)
         self._failed = False
         try:
             conversation_id = await self._recorder.conversation(started_ts)
@@ -89,7 +89,6 @@ class Interjection:
     async def _write(
         self, reply: SpokenReply, source: TurnSource, started_ts: float
     ) -> TurnRecord | None:
-        humour_types = reply.humour_types
         return await self._recorder.reply(
             reply.results,
             started_ts,
@@ -100,8 +99,6 @@ class Interjection:
             bridge_text=None,
             task_id=None,
             injected_ids=[],
-            humour_types=humour_types,
-            humour_clause_indices=reply.humour_clauses[: len(humour_types)],
             raw_text=reply.text or None,
             channel="text" if self._typed.on else None,
         )

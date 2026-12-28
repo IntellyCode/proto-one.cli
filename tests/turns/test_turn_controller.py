@@ -18,7 +18,6 @@ from jarvis.contracts import (
     QueueNoted,
     SpeechStarted,
     SpeechStopped,
-    SpokenClause,
     StopRequested,
     TurnProvisional,
     TurnStateChanged,
@@ -31,7 +30,6 @@ from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.notices import Notices
 from tests.turns.fakes import (
-    EchoVoice,
     FakeConversationStore,
     FakeNoticeStore,
     FakeResponder,
@@ -417,7 +415,6 @@ async def test_a_session_report_is_told_the_moment_the_room_is_idle(make):
     assert rig.speech_out.said[-1] == "The plan is on page four."
     proactive = rig.turns.records[-1]
     assert (proactive.end_of_turn_mode, proactive.source) == ("proactive", "interjection")
-    assert proactive.humour_types == ["understatement"]
     assert rig.states()[-2:] == ["interjecting", "idle"]
     rig.publish(session_news())
     await rig.time.advance(1.5)
@@ -582,7 +579,6 @@ async def test_typed_text_turn_runs_in_text_mode(make):
     assert (user.channel, user.end_of_turn_mode, user.text) == ("text", "text", "hello there")
     assert rig.responder.calls == [user]
     assert (assistant.channel, assistant.bridge_source) == ("text", "none")
-    assert assistant.humour_types == ["understatement"]
     assert rig.speech_out.said == [REPLY]
     assert rig.states() == ["answer_speaking", "idle"]
 
@@ -931,19 +927,6 @@ async def speak_on(rig: Rig, extra: str, seconds: float = 1.0) -> float:
 
 
 INSTRUCTION = "remind me to call Sam"
-
-
-class SilentVoice(EchoVoice):
-    """Voice that speaks every answer unit except `<|nothing|>`."""
-
-    async def speak(self, units):
-        """Yields one clause per answer unit that carries speech."""
-        self.last_humour_types = []
-        async for unit in units:
-            if "<|nothing|>" in unit.text:
-                continue
-            self.last_humour_types.append("understatement")
-            yield SpokenClause(text=unit.text)
 
 
 async def test_a_reply_that_reaches_a_tool_call_commits_the_turn(make):

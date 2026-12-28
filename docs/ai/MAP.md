@@ -2,7 +2,7 @@
 
 Jarvis is one Claude session (System 1, Sonnet) that hears the owner through local models, speaks
 through local TTS, acts on the Mac through tools, and remembers through files a background pass
-writes. About 50k lines of source and 50k of tests, in 27 packages under `src/jarvis/`. Each package
+writes. About 50k lines of source and 50k of tests, in 26 packages under `src/jarvis/`. Each package
 exports one composing class from its `__init__.py`; one class per file.
 
 **Before touching a package, read its dossier here. A commit that changes a package updates its
@@ -20,8 +20,7 @@ Hearing and speaking (local models, realtime):
   Parakeet, the muted wake, transcription mode. 4.5k lines.
 - [speech](speech.md) `SpeechOutput`: Pocket TTS or Qwen3-TTS, the clip player, kept clips,
   text-mode stand-in. 1.7k.
-- [voice](voice.md) `Voice` and [signals](signals.md): reply text into spoken clauses; the
-  `[tag]: text` line format.
+- [signals](signals.md): the `[tag]: text` line format and the reading of a reply's sentences.
 - [lexicon](lexicon.md) `Lexicon`: the owner's terms and corrections of mishearings.
 - [reflex](reflex.md) `Reflex`: the first sound of a reply (EmbeddingGemma + two MLP heads). 0.4k.
 
@@ -61,7 +60,7 @@ Shell and plumbing:
   bookkeeping (`TurnRecorded`, `ExchangeRecorded`). Events are frozen pydantic models in
   `contracts/events/`; the UI learns of everything through events only.
 - **Ports** (`contracts/ports/`): `SpeechInputPort`, `SpeechOutputPort`, `ResponderPort`,
-  `ListeningPort`, `ClauseSpeakerPort` let packages test against fakes.
+  `ListeningPort` let packages test against fakes.
 - **Files and tables as interfaces between time scales.** System 1 reads `MEMORY.md`, the thread
   index and the intentions at session start; the reflector writes them in the background.
 

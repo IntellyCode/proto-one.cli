@@ -64,14 +64,5 @@ MemoryKind = Literal[
     "note",
 ]
 Visibility = Literal["private", "shared"]
-HumourType = Literal[
-    "understatement",
-    "irony_of_convention",
-    "absurd_juxtaposition",
-    "wordplay",
-    "callback",
-    "self_deprecation",
-    "deadpan_number",
-]
 LexiconState = Literal["known", "active", "retired"]
 AliasState = Literal["candidate", "active", "blocked", "retired"]

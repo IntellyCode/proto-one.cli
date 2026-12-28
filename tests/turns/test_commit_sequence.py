@@ -24,7 +24,6 @@ from tests.turns.fakes import (
     FakeSpeechInput,
     FakeSpeechOutput,
     FakeTurnLog,
-    FakeVoice,
     RecordingBus,
     VirtualClock,
     tokens,
@@ -42,7 +41,6 @@ class Rig:
 
     def __init__(
         self,
-        voice: FakeVoice | None = None,
         speech: Callable[[VirtualClock], FakeSpeechOutput] | None = None,
         responder: Callable[[VirtualClock], FakeResponder] | None = None,
     ):
@@ -55,8 +53,6 @@ class Rig:
             responder(self.time) if responder is not None else FakeResponder(self.time, REPLY)
         )
         self.typed = TypedMode()
-        if voice is not None:
-            self.responder.voice = voice
         self.machine = TurnStateMachine(self.bus)
         self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
         clock = ConversationClock(self.bus, FakeConversationStore(), self.log, self.time.now)
@@ -138,29 +134,19 @@ async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
     ]
 
 
-async def test_the_voice_words_the_answer_and_records_its_clauses():
-    worded = "The plan is settled."
-    rig = Rig(voice=FakeVoice(worded))
+async def test_the_answer_is_spoken_without_markup_and_the_turn_keeps_the_mind_text():
+    rig = Rig()
+    rig.responder.reply = "The plan is **settled**"
     await rig.committed()
     await rig.time.advance(2.0)
     user, assistant = rig.log.records
     assert rig.responder.calls == [user]
-    assert rig.speech_out.said == [worded]
-    assert assistant.text == worded
+    assert rig.speech_out.said == ["The plan is settled."]
+    assert assistant.raw_text == "The plan is **settled**"
     assert [e.new for e in rig.bus.of(TurnStateChanged)][-2:] == [
         "answer_speaking",
         "idle",
     ]
-
-
-async def test_the_assistant_turn_keeps_the_mind_text_and_the_spoken_text():
-    worded = "The plan is settled."
-    rig = Rig(voice=FakeVoice(worded))
-    await rig.committed()
-    await rig.time.advance(2.0)
-    _, assistant = rig.log.records
-    assert assistant.text == worded
-    assert assistant.raw_text == REPLY
 
 
 async def test_a_mind_error_leaves_the_turn_silent_and_at_idle():
@@ -346,7 +332,7 @@ async def test_a_held_voice_line_and_a_held_typed_line_write_in_order():
 
 
 async def test_a_nothing_reply_marks_the_answered_user_turn_off_the_record():
-    rig = Rig(voice=FakeVoice(""))
+    rig = Rig()
     rig.responder.reply = "<|nothing|>"
     await rig.committed()
     await rig.time.advance(2.0)

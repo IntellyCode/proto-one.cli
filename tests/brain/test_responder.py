@@ -142,16 +142,6 @@ async def until(condition):
             await asyncio.sleep(0.01)
 
 
-class StubVoice:
-    """`ClauseSpeakerPort` stand-in for responder tests that read the mind directly."""
-
-    last_humour_types: list[str] = []
-
-    def speak(self, units):
-        """Refuses a call; the responder tests read the mind directly."""
-        raise NotImplementedError
-
-
 class FakeListening:
     """Listening gate stand-in that records the mute requests."""
 
@@ -215,7 +205,6 @@ def make_responder(
             bus,
             cwd,
             named_owner(owner),
-            voice=StubVoice(),
             ledger=SpeechLedger(),
             turns=config.turns,
             plugins=[],

@@ -1782,7 +1782,7 @@ before the query was sent, or ahead of the draft it belonged to, it opened nothi
 **Assumptions:** The rewind that opens its own fork costs the fork's connect time (0.33 to 0.39 s,
 D-492), paid where no onset preceded the piece.
 
-## D-574 A draft is the whole utterance
+## D-574 A draft is the whole utterance, and a joke is spoken untagged
 
 **Status:** accepted, 2026-12-28; Denis's live test is pending.
 
@@ -1795,12 +1795,17 @@ one speech line each. Words of a committed turn cancelled before its query go ah
 draft's line. A replaced draft leaves no lines in the recorded exchange. A reload keeps the
 requesting turn's text from the turn log.
 
+The prompt keeps every sentence about when a joke fits and which kind; `ReplyReader` strips a
+`⟨h:…⟩` tag that an older session or memory holds. The `humour_attempts` table and its rows stay
+until the database step. `SpokenReply` reads System 1's sentences with `ReplyReader` itself.
+
 **Replaces:** in D-563, the message that carries each earlier draft's words ahead of the new ones;
 in D-573, "the words his next draft repeats", which `Anchor` held; in D-448, the piece of new
 words as the unit sent at a pause; `Heard`, `HeardRun`, `IdentityBand`, `SpeakerRuns`,
-`HearingNotes` and `ReloadState.requester_heard`.
+`HearingNotes` and `ReloadState.requester_heard`; the humour tag of the responder prompt with
+`HumourType`, the `humour_attempts` writes, `Voice`, `ClauseSpeakerPort` and the `Reply` record.
 
 **Why:** In 38% of repeated pauses the recogniser had improved earlier words; the turn log got the
 better version and System 1 kept the first. `[Hearing]` missed spoken turns, because the final it
 read was published at the commit, after the draft was sent. Every voice is the owner's, so runs
-of speakers carried one person.
+of speakers carried one person. The humour tags had no reader.

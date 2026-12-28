@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import parakeet_mlx
 
 import jarvis.mac
-from jarvis.app import core_builder, mind_builder
+from jarvis.app import core_builder, mind_builder, reload_preflight
 from jarvis.audio import speech_input
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.intentions import intentions
@@ -66,6 +66,7 @@ def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list):
         claude_gateway, "ClaudeSDKClient", lambda options: FakeClient(claude, options)
     )
     monkeypatch.setattr(core_builder, "Embedder", Vectors)
+    monkeypatch.setattr(reload_preflight, "IMPORT_CHECK", "pass")
     monkeypatch.setattr(interjection, "RETRY_S", RETRY_S, raising=False)
     monkeypatch.setattr(usage_gate, "POLL_S", TICK_S)
     monkeypatch.setattr(

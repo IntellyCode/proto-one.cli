@@ -209,7 +209,7 @@ class CommitSequence:
             logger.debug("Held turns written without reply: count={}", len(turns))
 
     def _reply(self) -> SpokenReply:
-        return SpokenReply(self._speech_out, self._responder.voice)
+        return SpokenReply(self._speech_out)
 
     async def _written(
         self,
@@ -281,7 +281,6 @@ class CommitSequence:
         if NOTHING in reply.text and not reply.text.replace(NOTHING, "").strip():
             await self._recorder.withhold(answered)
         spoken = any(result.text_spoken for result in results)
-        humour_types = reply.humour_types if spoken else []
         return await self._recorder.reply(
             results if spoken else [],
             started_ts,
@@ -294,8 +293,6 @@ class CommitSequence:
             bridge_text=None,
             task_id=None,
             injected_ids=[],
-            humour_types=humour_types,
-            humour_clause_indices=reply.humour_clauses[: len(humour_types)],
             raw_text=reply.text or None,
             addressee_id=addressee_id,
             channel=channel,

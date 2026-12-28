@@ -17,7 +17,6 @@ from jarvis.contracts.records.opener import Opener
 from jarvis.contracts.records.person import Person
 from jarvis.contracts.records.place import Place
 from jarvis.contracts.records.playback_cut import PlaybackCut
-from jarvis.contracts.records.reply import Reply
 from jarvis.contracts.records.sdk_run_record import SdkRunRecord
 from jarvis.contracts.records.signal_line import SignalLine
 from jarvis.contracts.records.spoken_clause import SpokenClause
@@ -49,7 +48,6 @@ __all__ = [
     "Person",
     "Place",
     "PlaybackCut",
-    "Reply",
     "SdkRunRecord",
     "SignalLine",
     "SpokenClause",

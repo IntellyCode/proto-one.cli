@@ -203,15 +203,16 @@ def transcript(brain: Brain) -> str:
 async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path: Path, ahead):
     brain, memory, _ = await live_brain(tmp_path, "sonnet")
     responder = brain.responder
-    first = responder.listen(
-        Line(text="Tell me a story about a lighthouse keeper named Pineapple."), "U-1", 1.0
-    )
+    began = "Tell me a story about a lighthouse keeper named Pineapple."
+    first = responder.listen(Line(text=began), "U-1", 1.0)
     await asyncio.wait_for(first.ready.wait(), 30)
     if ahead:
         responder.expect_more()
         await asyncio.sleep(1.0)
     started = time.monotonic()
-    second = responder.listen(Line(text="Actually, only tell me what two plus two is."), "U-1", 2.5)
+    second = responder.listen(
+        Line(text=f"{began} Actually, only tell me what two plus two is."), "U-1", 2.5
+    )
     await asyncio.wait_for(second.ready.wait(), 30)
     took = time.monotonic() - started
     units = [

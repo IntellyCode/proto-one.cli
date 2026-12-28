@@ -65,7 +65,7 @@ flowchart LR
   RS -- Agent --> SUB[Claude Code subagents]
   RS -. handover summary .-> CS[ConversationSummarizer<br/>Sonnet]
   SE[Sessions bridge] -- Notice --> TC
-  RS -- answer sentences --> VO[Voice] --> SO[SpeechOutput<br/>Pocket TTS]
+  RS -- answer sentences --> VO[SpokenReply] --> SO[SpeechOutput<br/>Pocket TTS]
   SO -- PlaybackChanged --> BUS
   TC --> TL[TurnLog<br/>data/jarvis.db]
   BUS --> UI[TerminalUI<br/>brain and transcript views, or line UI]
@@ -103,7 +103,7 @@ Jarvis is one OS process. Each Claude SDK client is a child process running the 
 
 | Unit | Kind | Owns | Communicates by |
 |---|---|---|---|
-| Main thread | asyncio event loop | `EventBus`, `TurnController`, `Responder` and its handovers, `Voice`, `Reflector` and its passes, `WorkerPool` tasks, `MaintenanceRunner` and its passes, `Heartbeat`, `ContextAssembler`, `TerminalUI` (the Textual app runs on this loop), Silero VAD calls, the lexicon matcher | bus events, awaited methods |
+| Main thread | asyncio event loop | `EventBus`, `TurnController`, `Responder` and its handovers, `Reflector` and its passes, `WorkerPool` tasks, `MaintenanceRunner` and its passes, `Heartbeat`, `ContextAssembler`, `TerminalUI` (the Textual app runs on this loop), Silero VAD calls, the lexicon matcher | bus events, awaited methods |
 | PortAudio input callback | PortAudio thread | 512-sample float32 blocks at 16 kHz | `loop.call_soon_threadsafe` into `SpeechInput`'s block queue |
 | `stt` thread | `threading.Thread` | Parakeet model (MLX) | job queue in; results back through `call_soon_threadsafe` and `concurrent.futures.Future` |
 | `tts` thread | `ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")` | Pocket TTS model (torch CPU) | clause jobs in; sample chunks into the player queue |
@@ -328,8 +328,6 @@ TraitFamily = Literal["character", "voice", "taste_ideas", "taste_writing", "hum
                       "humour_lands", "habit", "relationship", "interest"]
 Feeling = Literal["interest", "fascination", "amusement", "satisfaction", "admiration", "warmth",
                   "boredom", "frustration", "confusion", "embarrassment", "unease"]
-HumourType = Literal["understatement", "irony_of_convention", "absurd_juxtaposition", "wordplay",
-                     "callback", "self_deprecation", "deadpan_number"]
 Stage = Literal["observation", "candidate", "principle"]
 LexiconState = Literal["known", "active", "retired"]
 AliasState = Literal["candidate", "active", "blocked", "retired"]
@@ -352,7 +350,6 @@ suffix (`_ms`, `_s`).
 | `answer_unit.py` | `AnswerUnit` | `text: str` (one complete sentence of System 1's answer, trailing space included) |
 | `spoken_clause.py` | `SpokenClause` | `text: str`, `opener: bool`, `written: str \| None`, `speech_id: str \| None` |
 | `signal_line.py` | `SignalLine` | `tag: SignalTag`, `label: str \| None` (the name of a `Person`, `Session` or `Agent` line), `text: str` |
-| `reply.py` | `Reply` | `text: str`, `humour: list[HumourType]`, `nothing: bool` (the `<\|nothing\|>` reply, whose text is empty) |
 | `person.py` | `Person` | `person_id`, `name: str \| None`, `guest_number: int \| None`, `created_ts`, `last_spoken_ts: float \| None` |
 | `line.py` | `Line` | `text: str`, `typed: bool = False`, `unsure: list[str] = []` (the words heard with low confidence) |
 | `system_status.py` | `SystemStatus` | `system: SystemName`, `status: SystemPhase`, `detail: str \| None`, `took_s: float \| None` |
@@ -360,7 +357,7 @@ suffix (`_ms`, `_s`).
 | `turn_view.py` | `TurnView` | `state: TurnState` |
 | `lexicon_term.py` | `LexiconTerm` | `term_id`, `person_id: str = "owner"`, `term: str` (canonical spelling), `kind: Literal["name", "term", "phrase"]`, `source: Literal["seed", "wiki", "owner_typed", "correction", "cited"]`, `state: LexiconState`, `hits: int`, `created_ts`, `last_seen_ts` |
 | `lexicon_alias.py` | `LexiconAlias` | `alias_id`, `term_id`, `person_id: str = "owner"`, `alias: str`, `state: AliasState`, `confidence: float`, `evidence: list[dict]` (each `{turn_id, conversation_id, raw_span, signal, confidence}`), `n_conversations: int`, `hits: int`, `undone: int`, `created_ts`, `accepted_ts`, `retired_ts`, `retired_reason: str \| None` |
-| `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`), `humour_types: list[HumourType] = []` (the responder's tagged humour attempts in an assistant turn, stored in `humour_attempts`) |
+| `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`) |
 | `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None` |
 | `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `unsealed: bool = False` (true when the cut clause still waited for its final marker); `words_heard(fraction, total, unsealed)` gives the sealed share as `round(fraction * total)` words and the unsealed share as the floor of `fraction * total`, at most `total - 1` |
@@ -436,8 +433,6 @@ class ResponderPort(Protocol):
     async def steer(self, injection: Injection) -> bool: ...    # interrupts and answers as the next query
     def heard_last(self, text: str) -> None: ...                # what played of the latest finished query
     async def interrupt(self) -> None: ...
-    @property
-    def voice(self) -> ClauseSpeakerPort: ...
     # CommitSequence also reads Responder.last_injected_ids, declared on the class
 
 
@@ -462,11 +457,6 @@ class PeoplePort(Protocol):
     async def correct_speaker(self, said_by: str, turns: list[TurnRecord]) -> int | None: ...   # moves turns and clips to an existing person
     async def forget_person(self, name: str) -> bool: ...        # deletes the person and their voice profile
     def labels(self, utterance_id: str) -> list[SpeakerLabel]: ...
-
-class ClauseSpeakerPort(Protocol):
-    async def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]: ...
-    @property
-    def last_humour_types(self) -> list[HumourType]: ...
 
 class ThoughtPort(Protocol):
     def take(self, conversation_id: str) -> list[Thought]: ...   # every queued thought, oldest first
@@ -742,8 +732,8 @@ trailing silence after each clause (2 frames, 160 ms), and the speaking rate of 
 holds the played fraction of each tracked clause, at most 1,024; `end_utterance` releases the
 utterance, and playback reports idle once its queue drains.
 
-`ReplyReader` (3.21) reads every reply before it reaches `say()`: it removes markdown and the
-humour tags `⟨h:<type>⟩` (3.20.6). Each answer sentence reaches `say()` as its own
+`ReplyReader` (3.21) reads every reply before it reaches `say()`: it removes markdown and
+`⟨h:…⟩` tags. Each answer sentence reaches `say()` as its own
 `SpokenClause` and plays as Pocket TTS synthesises it.
 
 Playback events. `AudioPlayer` logs the start and end of each clause with its utterance id and
@@ -763,7 +753,7 @@ samples, at most 0.95 until its final marker arrives (D-314).
 
 #### 3.5.1 Spoken units
 
-`Voice.speak` yields one `SpokenClause` per complete answer sentence. The first
+`SpokenReply` yields one `SpokenClause` per complete answer sentence. The first
 clause of a reply carries the latency; every later clause forms while the previous one plays.
 `Interjection` speaks the answer to the waiting notices the same way. `SpeechOutput` synthesises each clause as
 one job on the tts thread; `AudioPlayer` switches at clause boundaries. Pocket TTS itself splits text over 50 tokens at sentence ends and commas, which
@@ -851,13 +841,13 @@ reaches a tool call commits the turn, and the commit lets the held call run.
    context through `ContextAssembler.for_turn`. Held items stay in the hold for the idle reply.
 2. writes the owner's user `TurnRecord` (text, raw text, corrections, span, mean confidence,
    mode, utterance id) and publishes it. A transcript with an empty text records no turn.
-3. streams the responder's `AnswerUnit`s into `SpokenReply`, which reads each unit through
-   `Voice.speak` into a `SpokenClause` and passes it to `speech_out.say(...)` while the reply is
+3. streams the responder's `AnswerUnit`s into `SpokenReply`, which reads each unit with
+   `ReplyReader` into a `SpokenClause` and passes it to `speech_out.say(...)` while the reply is
    current; the mind answers each run as it was read. The reply's end marks the turn answered.
 4. writes the assistant `TurnRecord`: the words of every utterance the reply spoke, its audio
    counted in the span and in `latency_to_first_audio_ms` (from the last word end to the first
    audio), the mind's sentences in `raw_text`; `addressee_id` is the person of the run the reply
-   answers; `injected_ids` and `humour_types` come from the responder. A reply of `<|nothing|>`
+   answers; `injected_ids` come from the responder. A reply of `<|nothing|>`
    speaks nothing and writes no assistant turn.
 
 A steer from System 2 reaches `SpokenReply.steer` (3.24): the units that wait are dropped, the
@@ -945,8 +935,7 @@ turn commits when the reply is ready; barge-in under 100 ms.
 ### 3.8 Brain (`jarvis.brain`, exports `Brain`)
 
 Responsibility: System 1, the quick self (D-084). One responder session per conversation with its
-rolling handover, its reply started at the pause and adopted at the commit, the `Voice` that reads
-each answer sentence into a spoken clause, the per-session, per-turn and per-task context in
+rolling handover, its reply started at the pause and adopted at the commit, the per-session, per-turn and per-task context in
 paradigm lines, and the custom tools it calls. The memory pass (`Reflector`) and its reply parser
 live in `jarvis.reflector` (`reflector/reflector.py`), with the dossier [reflector](ai/reflector.md); the brain package holds System 1 and what feeds it.
 
@@ -1092,8 +1081,7 @@ class ConversationSummarizer:          # conversation_summarizer.py; Sonnet, one
 class Responder:                       # responder.py; implements ResponderPort
     def __init__(self, gateway: ClaudeGateway, context: ContextAssembler, tools: JarvisTools,
                  summarizer: ConversationSummarizer,
-                 config: ResponderConfig, bus: EventBus, cwd: Path, owner: OwnerName,
-                 voice: ClauseSpeakerPort): ...
+                 config: ResponderConfig, bus: EventBus, cwd: Path, owner: OwnerName): ...
     async def start(self) -> SystemPhase: ...         # opens the session for the first conversation
     async def close(self) -> None: ...
     def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Reply: ...
@@ -1121,11 +1109,6 @@ class RollingHandover:                 # jarvis.sdk.rolling_handover; the rollin
     def carried(self) -> list[str]: ...                  # lines within `carry_verbatim`
     # state: lines, summary, session, job_id
 
-class Voice:                           # jarvis.voice; speaks System 1's answer sentences as written
-    def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]: ...
-    @property
-    def last_humour_types(self) -> list[HumourType]: ...
-
 class Brain:                           # brain.py; composes the above
     def __init__(self, config: JarvisConfig, gateway: ClaudeGateway, memory: MemoryStore,
                  tasks: TaskPort, faces: FaceSourcePort | None, frames: ... | None,
@@ -1136,7 +1119,7 @@ class Brain:                           # brain.py; composes the above
     async def close(self) -> None: ...
     def snapshot(self) -> HandoverState: ...
     def restore(self, state: HandoverState) -> None: ...
-    # attributes: personality, context, tools, voice, responder
+    # attributes: personality, context, tools, responder
 ```
 
 `TurnContext` (`text: str`, `injected_ids: list[str]`), `SessionPrompt` (`path: Path`,
@@ -1213,11 +1196,11 @@ Queries run one at a time under an `asyncio.Lock`.
    names a voice, `correct_speaker` when a person corrects an attribution, and the rest); an
    answer; or `<|nothing|>` with a `mute` call when the speech belongs elsewhere. A passing
    remark to someone else gets `<|nothing|>` alone. `mute` is the only way Jarvis mutes itself.
-3. `mind` yields complete `AnswerUnit`s; `CommitSequence` passes them through `Voice.speak`,
-   which reads each one with `ReplyReader` and yields a `SpokenClause`.
+3. `mind` yields complete `AnswerUnit`s; `SpokenReply` reads each one with `ReplyReader`
+   and yields a `SpokenClause`.
 4. The reply joins the conversation's lines; a `<|nothing|>` answer joins as nothing. The
    assistant turn keeps the spoken words in `text` and the reply's units in `raw_text`.
-5. `last_humour_types` comes from the spoken clauses, and the reported `context_tokens` feed the
+5. The reported `context_tokens` feed the
    handover (3.8.5).
 
 `inject(injection)` sends a signal message that carries no speech: a finished worker task, a
@@ -2405,9 +2388,8 @@ class Signals:                         # signals.py; holds renderer and reader
 `SignalRenderer` writes a `Person` line as `[Person: <label>]: text`, a `Session` or `Agent` line
 as `[Session <name>]: text` or `[Agent <name>]: text`, and every other line as `[<tag>]: text`.
 `ReplyReader`
-reads in this order: the reply `<|nothing|>` alone returns a `nothing` reply; markdown leaves the
-text, a link keeping its words; humour tags `⟨h: type⟩` leave the text and give their known
-`HumourType`s; whitespace collapses and surrounding quotes leave; as the last step, text that ends
+reads in this order: a sentence holding `<|nothing|>` reads as empty; markdown and `⟨h:…⟩` tags
+leave the text, a link keeping its words; whitespace collapses and surrounding quotes leave; as the last step, text that ends
 without closing punctuation gains a full stop. Model output reaches the speaker whole: code
 applies no length limit and no trimming to what System 1 writes. Maintenance passes read
 transcripts in the same lines and return JSON, parsed defensively.
@@ -3019,7 +3001,7 @@ In this order, written to `data/run/responder/<job_id>.md`:
    directly for conversation, task status, `[Memory]` lines and its own reasoning; `start_task`
    for reading work with effort `low`, `medium` or `high` by difficulty, then one first-person
    sentence that it is looking into it), introductions (`introduce`), corrections of
-   attribution (`correct_speaker`), gists as recollection, character and the humour tag of 3.20.6.
+   attribution (`correct_speaker`), gists as recollection, and character.
 3. The character layer: `CharacterBlock.for_session()`, "## Who I am now" (at most 8 lines, 300
    tokens).
 4. "## My body" and "## Where I live" from `BodyFacts` (3.8.6).

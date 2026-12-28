@@ -10,7 +10,6 @@ from jarvis.contracts import (
     Person,
     Place,
     PlaybackCut,
-    Reply,
     SdkRunRecord,
     SignalLine,
     SpokenClause,
@@ -157,15 +156,12 @@ TURN_RECORD_V2 = TURN_RECORD.model_copy(
         "utterance_id": "U-1",
         "raw_text": "Here is the answer.",
         "corrections": [CORRECTION],
-        "humour_types": ["understatement"],
     }
 )
 
 TURN_RECORD_V3 = TURN_RECORD.model_copy(update={"person_id": "P-1", "addressee_id": "owner"})
 
 SIGNAL_LINE = SignalLine(tag="Person", label="Alex", text="Who wrote that paper?")
-
-REPLY = Reply(text="It was Landau?", humour=["deadpan_number"], nothing=False)
 
 PERSON = Person(person_id="P-1", name=None, guest_number=1, created_ts=TS, last_spoken_ts=TS + 30.0)
 
@@ -209,7 +205,6 @@ RECORDS = [
     TURN_RECORD_V2,
     TURN_RECORD_V3,
     SIGNAL_LINE,
-    REPLY,
     PERSON,
     LINE,
     SYSTEM_STATUS,

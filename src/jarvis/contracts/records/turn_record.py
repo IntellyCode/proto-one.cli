@@ -4,7 +4,6 @@ from jarvis.contracts.literals import (
     BridgeSource,
     Channel,
     EndOfTurnMode,
-    HumourType,
     Speaker,
     TurnSource,
 )
@@ -15,9 +14,7 @@ class TurnRecord(BaseModel):
     """One spoken or typed turn of a conversation, as stored in the `turns` table.
 
     `raw_text` is the Parakeet text before lexicon correction; `corrections` are stored in
-    `lexicon_events`. `humour_types` are the responder's tagged humour attempts in an assistant
-    turn, stored in `humour_attempts`; `humour_clause_indices` gives the spoken clause that
-    carries each attempt, in the same order.
+    `lexicon_events`.
 
     An interrupted assistant turn carries the clause that playback cut: its position
     `interrupted_clause_index`, counting from zero among the utterance's clauses, and its text
@@ -58,8 +55,6 @@ class TurnRecord(BaseModel):
     utterance_id: str | None = None
     raw_text: str | None = None
     corrections: list[Correction] = []
-    humour_types: list[HumourType] = []
-    humour_clause_indices: list[int] = []
     person_id: str | None = None
     addressee_id: str | None = None
     off_record: bool = False

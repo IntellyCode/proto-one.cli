@@ -50,7 +50,7 @@ async def test_recent_returns_last_n_oldest_first(log: TurnLog):
     assert [t.turn_id for t in await log.recent(2, before_ts=1_003.0)] == ["T-1", "T-2"]
 
 
-async def test_append_round_trips_corrections_and_humour_types(log: TurnLog, database: Database):
+async def test_append_round_trips_corrections(log: TurnLog, database: Database):
     await LexiconStore(database).upsert_term(LEXICON_TERM)
     await log.append(TURN_RECORD_V2)
     assert await log.get(TURN_RECORD_V2.turn_id) == TURN_RECORD_V2
@@ -62,13 +62,9 @@ async def test_append_round_trips_corrections_and_humour_types(log: TurnLog, dat
             "SELECT turn_id, utterance_id, raw_span, term_id, alias_id, method, outcome "
             "FROM lexicon_events"
         ).fetchall()
-        attempts = connection.execute("SELECT turn_id, type, outcome FROM humour_attempts")
-        return [tuple(row) for row in events], [tuple(row) for row in attempts]
+        return [tuple(row) for row in events]
 
-    assert await database.run(rows) == (
-        [("T-1", "U-1", "nights", "L-1", "AL-1", "alias", "applied")],
-        [("T-1", "understatement", None)],
-    )
+    assert await database.run(rows) == [("T-1", "U-1", "nights", "L-1", "AL-1", "alias", "applied")]
 
 
 async def test_append_round_trips_the_source_and_the_opener(log: TurnLog):
@@ -179,7 +175,6 @@ async def test_a_cached_read_equals_a_fresh_read_on_every_field(log: TurnLog, da
             update={
                 "interrupted_clause_index": 1,
                 "interrupted_clause_text": "cut",
-                "humour_clause_indices": [0],
                 "corrections": [
                     correction.model_copy(update={"start": 1, "end": 4})
                     for correction in TURN_RECORD_V2.corrections

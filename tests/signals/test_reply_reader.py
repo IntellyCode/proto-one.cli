@@ -1,6 +1,5 @@
 import pytest
 
-from jarvis.contracts import Reply
 from jarvis.signals.reply_reader import ReplyReader
 
 
@@ -9,31 +8,29 @@ def reader() -> ReplyReader:
     return ReplyReader()
 
 
-def test_nothing_alone_is_a_nothing_reply(reader):
-    assert reader.read(" <|nothing|>\n") == Reply(text="", humour=[], nothing=True)
+def test_nothing_alone_stays_unsaid(reader):
+    assert reader.read(" <|nothing|>\n") == ""
 
 
-def test_a_reply_holding_the_nothing_token_anywhere_is_a_nothing_reply(reader):
+def test_a_reply_holding_the_nothing_token_anywhere_stays_unsaid(reader):
     reply = (
         'Alex is saying "Jeremy? You there? Really good." He\'s addressing someone named '
         "Jeremy, not me, so this isn't meant for Jarvis. <|nothing|>."
     )
-    assert reader.read(reply) == Reply(text="", humour=[], nothing=True)
+    assert reader.read(reply) == ""
 
 
 def test_a_plain_reply_gains_a_full_stop(reader):
-    assert reader.read("It was Landau") == Reply(text="It was Landau.", humour=[], nothing=False)
+    assert reader.read("It was Landau") == "It was Landau."
 
 
-def test_humour_tags_leave_before_the_closing_full_stop(reader):
-    reply = reader.read("It was Landau ⟨h: understatement⟩")
-    assert reply.text == "It was Landau."
-    assert reply.humour == ["understatement"]
+def test_a_humour_tag_leaves_before_the_closing_full_stop(reader):
+    assert reader.read("It was Landau ⟨h: understatement⟩") == "It was Landau."
 
 
 def test_markdown_leaves_and_a_link_keeps_its_words(reader):
     reply = reader.read("## **Landau** wrote `Mechanics`, see [the book](https://x.org)")
-    assert reply.text == "Landau wrote Mechanics, see the book."
+    assert reply == "Landau wrote Mechanics, see the book."
 
 
 def test_a_lone_star_stays_and_paired_emphasis_leaves(reader):
@@ -50,22 +47,16 @@ def test_a_lone_star_stays_and_paired_emphasis_leaves(reader):
         ("**a** and **b**", "a and b."),
     ]
     for case in cases:
-        assert reader.read(case[0]).text == case[1], case
-
-
-def test_unknown_humour_types_leave_the_text_and_the_list(reader):
-    reply = reader.read("A fine result. ⟨h: slapstick⟩ ⟨h: callback⟩")
-    assert reply.text == "A fine result."
-    assert reply.humour == ["callback"]
+        assert reader.read(case[0]) == case[1], case
 
 
 def test_a_quote_inside_a_sentence_stays_with_the_full_stop_it_holds(reader):
-    assert reader.read('I signed it "best, Alex."').text == 'I signed it "best, Alex."'
+    assert reader.read('I signed it "best, Alex."') == 'I signed it "best, Alex."'
 
 
 def test_a_sentence_wrapped_in_one_quote_pair_loses_that_pair(reader):
-    assert reader.read("'Hello.'").text == "Hello."
+    assert reader.read("'Hello.'") == "Hello."
 
 
 def test_an_apostrophe_stays(reader):
-    assert reader.read("the Joneses'").text == "the Joneses'."
+    assert reader.read("the Joneses'") == "the Joneses'."

@@ -1,7 +1,6 @@
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Protocol
 
-from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
 from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.line import Line
 from jarvis.contracts.records.playback_cut import PlaybackCut
@@ -87,9 +86,4 @@ class ResponderPort(Protocol):
 
     def connection_line(self) -> str:
         """Returns the line spoken when Claude cannot be reached."""
-        ...
-
-    @property
-    def voice(self) -> ClauseSpeakerPort:
-        """The voice that speaks the answer sentences."""
         ...

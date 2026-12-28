@@ -292,35 +292,6 @@ class FakeSpeechOutput:
         """Keeps nothing."""
 
 
-class EchoVoice:
-    """Voice that speaks each answer unit as its own text and tags it `understatement`."""
-
-    def __init__(self):
-        self.last_humour_types: list[str] = []
-
-    async def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]:
-        """Yields one clause per answer unit."""
-        self.last_humour_types = []
-        async for unit in units:
-            self.last_humour_types.append("understatement")
-            yield SpokenClause(text=unit.text, speech_id=unit.speech_id)
-
-
-class FakeVoice(EchoVoice):
-    """Voice that speaks each answer unit as `worded`."""
-
-    def __init__(self, worded: str):
-        super().__init__()
-        self.worded = worded
-
-    async def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]:
-        """Yields `worded` once per answer unit."""
-        self.last_humour_types = []
-        async for _ in units:
-            self.last_humour_types.append("understatement")
-            yield SpokenClause(text=self.worded)
-
-
 class FakeReply:
     """A listening reply: `ready` and the `outcome` it names, and whether speech waits."""
 
@@ -369,7 +340,6 @@ class FakeResponder:
         self.speech_id: str | None = None
         self.more: list[str] = []
         self.stops = 0
-        self.voice = EchoVoice()
         self._interrupted = asyncio.Event()
         self.notices: Notices | None = None
         self.rode: list[list[str]] = []

@@ -6,9 +6,7 @@ from jarvis.speech.joined_text import joined_text
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.spoken_reply import SpokenReply
 from jarvis.turns.turn_recorder import TurnRecorder
-from jarvis.voice import Voice
 from tests.turns.fakes import (
-    EchoVoice,
     FakeConversationStore,
     FakeSpeechOutput,
     FakeTurnLog,
@@ -16,14 +14,13 @@ from tests.turns.fakes import (
     VirtualClock,
     settle,
 )
-from tests.voice.fakes import READER
 
 
 def built() -> tuple[SpokenReply, FakeSpeechOutput, VirtualClock]:
     """A spoken reply wired to a recording speech output on a virtual clock."""
     time = VirtualClock()
     speech_out = FakeSpeechOutput(time)
-    return SpokenReply(speech_out, EchoVoice()), speech_out, time
+    return SpokenReply(speech_out), speech_out, time
 
 
 async def stream(*texts: str, gate: asyncio.Event | None = None) -> AsyncIterator[AnswerUnit]:
@@ -102,7 +99,7 @@ async def test_the_opener_units_reach_the_turn_as_its_opener_text():
     bus, log = RecordingBus(), FakeTurnLog()
     clock = ConversationClock(bus, FakeConversationStore(), log, time.now)
     turns = TurnRecorder(log, bus, clock, "voice", time.now)
-    reply = SpokenReply(WrittenSpeech(), Voice(READER))
+    reply = SpokenReply(WrittenSpeech())
     reply.start(opened())
     results = await reply.speak()
     record = await turns.reply(
@@ -120,3 +117,37 @@ async def test_the_opener_units_reach_the_turn_as_its_opener_text():
     assert reply.opener == "Right then."
     assert record.opener_text == "Right then."
     assert record.text == "Right then. The urn wins."
+
+
+class HeardSpeech(WrittenSpeech):
+    """Speech output that keeps the clauses it was given."""
+
+    def __init__(self):
+        self.clauses: list[SpokenClause] = []
+
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
+        """Keeps `clauses` and answers as `WrittenSpeech` does."""
+        self.clauses += [clause async for clause in clauses]
+
+        async def kept() -> AsyncIterator[SpokenClause]:
+            for clause in self.clauses:
+                yield clause
+
+        return await super().say(kept(), utterance_id)
+
+
+async def test_each_unit_with_words_is_one_clause_carrying_its_written_form_and_speech_id():
+    async def units() -> AsyncIterator[AnswerUnit]:
+        yield AnswerUnit(text="Hi **Morgan**,\n", speech_id="S1")
+        yield AnswerUnit(text="<|nothing|>")
+        yield AnswerUnit(text="   ")
+        yield AnswerUnit(text="Dry as toast. ⟨h: understatement⟩", speech_id="S2")
+
+    speech_out = HeardSpeech()
+    reply = SpokenReply(speech_out)
+    reply.start(units())
+    await reply.speak()
+    assert [(c.text, c.written, c.speech_id) for c in speech_out.clauses] == [
+        ("Hi Morgan,.", "Hi Morgan,\n", "S1"),
+        ("Dry as toast.", "Dry as toast. ", "S2"),
+    ]

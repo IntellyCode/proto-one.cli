@@ -58,8 +58,8 @@ EVENT_COLUMNS = (
 class TurnLog:
     """The `turns` table, with each turn indexed in `turn_fts`.
 
-    A turn's lexicon corrections live in `lexicon_events` and its humour attempts in
-    `humour_attempts`; every read returns them on the `TurnRecord`. A user turn carries the
+    A turn's lexicon corrections live in `lexicon_events`; every read returns them on the
+    `TurnRecord`. A user turn carries the
     `person_id` of its speaker and an assistant turn the `addressee_id` of the person it answers.
     `on_record`, `since`, `after`, `earliest_after` and `answered_since` return kept turns only:
     spoken on the record and outside the source turns of forgotten memories. `withheld` names the
@@ -282,14 +282,6 @@ def _insert(connection: sqlite3.Connection, record: TurnRecord) -> TurnRecord:
         events,
     )
     verify(connection, "lexicon_events", ("event_id",), events)
-    attempts = [
-        {"turn_id": record.turn_id, "type": humour_type, "ts": record.created_ts}
-        for humour_type in record.humour_types
-    ]
-    connection.executemany(
-        "INSERT INTO humour_attempts (turn_id, type, ts) VALUES (:turn_id, :type, :ts)", attempts
-    )
-    verify(connection, "humour_attempts", ("turn_id", "type"), attempts)
     return _turns(connection, "turn_id = :turn_id", {"turn_id": record.turn_id})[0]
 
 
@@ -323,20 +315,12 @@ def _turns(connection: sqlite3.Connection, where: str, parameters: dict) -> list
         (turn_ids,),
     ):
         corrections.setdefault(event["turn_id"], []).append(dict(event))
-    humour: dict[str, list[str]] = {}
-    for attempt in connection.execute(
-        "SELECT turn_id, type FROM humour_attempts "
-        "WHERE turn_id IN (SELECT value FROM json_each(?)) ORDER BY rowid",
-        (turn_ids,),
-    ):
-        humour.setdefault(attempt["turn_id"], []).append(attempt["type"])
     return [
         TurnRecord.model_validate(
             {
                 **row,
                 "injected_ids": json.loads(row["injected_ids"]),
                 "corrections": corrections.get(row["turn_id"], []),
-                "humour_types": humour.get(row["turn_id"], []),
             }
         )
         for row in rows

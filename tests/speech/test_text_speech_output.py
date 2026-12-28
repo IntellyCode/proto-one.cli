@@ -84,7 +84,7 @@ async def test_a_multi_line_draft_is_written_as_the_model_wrote_it():
     sentences = Sentences()
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     for unit in [*sentences.feed(draft), *sentences.flush()]:
-        text = ReplyReader().read(unit).text
+        text = ReplyReader().read(unit)
         queue.put_nowait(SpokenClause(text=text, written=unit))
     queue.put_nowait(None)
     result = await asyncio.wait_for(port.say(queued(queue), "U-1"), 1.0)

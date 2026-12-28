@@ -20,7 +20,7 @@
 5. **System 1** streams: `speak` calls become units with speech ids; tools run; `ToolCalled` and
    `ToolAnswered` go to the UI; `ExchangeRecorded` goes out when the generation ends. A reply of
    `<|nothing|>` holds the utterance open in `user_thinking` and writes no assistant turn.
-6. **Voice and speech.** `Voice` turns units into `SpokenClause`s; `SpokenReply` pumps them to
+6. **Speech.** `SpokenReply` reads each unit with `ReplyReader` into a `SpokenClause` for
    `SpeechOutput`; the player publishes `PlaybackChanged` where samples reach the device.
 7. **Record.** `CommitSequence` writes the assistant turn through `TurnRecorder.reply`: one row
    with `source` and `opener_text` (the words spoken, latency to first audio); `TurnRecorded` goes

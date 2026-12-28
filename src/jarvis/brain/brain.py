@@ -26,9 +26,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.reflector import Reflector
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
-from jarvis.signals.reply_reader import ReplyReader
 from jarvis.skills.skills import BUNDLED_PLUGIN
-from jarvis.voice import Voice
 
 if TYPE_CHECKING:
     from jarvis.reflex import Reflex
@@ -36,13 +34,13 @@ if TYPE_CHECKING:
 
 
 class Brain:
-    """System 1: personality, context, tools, responder and voice, wired.
+    """System 1: personality, context, tools and responder, wired.
 
-    `responder` implements `ResponderPort` and `voice` reads its answer sentences into spoken
-    clauses. `owner` is loaded before the brain is built. `unplayed_s` reads the seconds of audio
-    still to play, which pace the `speak` tool. `listening` is the app's one `Listening` gate in
-    voice mode. `notices` holds the news the next query carries. `policy` gives System 1's session
-    its deny patterns and settings file, `tool_summary` the app lines of its prompt, `held` the
+    `responder` implements `ResponderPort`. `owner` is loaded before the brain is built.
+    `unplayed_s` reads the seconds of audio still to play, which pace the `speak` tool. `listening`
+    is the app's one `Listening` gate in voice mode. `notices` holds the news the next query
+    carries. `policy` gives System 1's session its deny patterns and settings file, `tool_summary`
+    the app lines of its prompt, `held` the
     clock intentions of its prompt. `extra` tools are served beside the responder's own; `judged`
     names those the permission classifier judges under `claude.permissions: auto`. `chrome` opens
     the Claude in Chrome integration, `write_roots` are the folders written under `auto`,
@@ -98,7 +96,6 @@ class Brain:
             judged=judged,
             always_loaded=frozenset(config.responder.always_loaded),
         )
-        self.voice = Voice(ReplyReader())
         self.exchanges = ExchangeSummarizer(
             bus,
             gateway,
@@ -142,7 +139,6 @@ class Brain:
             bus,
             run_dir / "responder",
             owner,
-            voice=self.voice,
             ledger=self.ledger,
             turns=config.turns,
             plugins=plugins or [],
