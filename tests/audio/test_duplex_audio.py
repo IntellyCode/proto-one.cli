@@ -1,4 +1,3 @@
-import re
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -253,8 +252,6 @@ def test_a_restart_resumes_playback_in_order_with_rising_stamps():
         position[0] += frames
 
     stamps: list[float] = []
-    lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
     output = speaker(duplex, player)
     mic = microphone(duplex, lambda block, frames, time_info, status: stamps.append(time_info.ts))
     output.start()
@@ -278,16 +275,12 @@ def test_a_restart_resumes_playback_in_order_with_rising_stamps():
     drive(30, 15)
     output.close()
     mic.close()
-    logger.remove(sink)
     values = np.concatenate(played)
     indices = np.round(values[values > 0] / 1e-5).astype(int)
     steps = np.diff(indices)
     assert (steps >= 1).all()
     assert steps.sum() - (len(steps)) <= BLOCK
     assert np.all(np.diff(stamps) > 0)
-    dropouts = [int(n) for n in re.findall(r"dropouts=(-?\d+)", " ".join(lines))]
-    assert dropouts and min(dropouts) >= 0
-    assert duplex._dropouts == 5
 
 
 def test_a_stopped_helper_reaches_the_failure_callback():

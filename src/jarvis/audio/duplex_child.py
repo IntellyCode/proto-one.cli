@@ -17,7 +17,6 @@ FRAME_RECORD = np.dtype(
         ("far", np.float32, FRAME),
         ("cleaned", np.float32, FRAME),
         ("stamp", np.float64),
-        ("dropouts", np.int32),
         ("flags", np.uint8),
     ]
 )
@@ -39,9 +38,8 @@ class DuplexChild:
     and writes one `FRAME_RECORD` per frame to
     `frames`: the microphone, the reference, the cleaned samples, the wall-clock time of the frame's
     first sample (the callback's `inputBufferAdcTime` moved onto the wall clock by `wall() -
-    currentTime`, with the resampler's held-back samples added to the sample index), the running
-    dropout count and the input flags. Input overflow, input underflow and output underflow count as
-    dropouts. `anomalies` receives `ANOMALY_RECORD`s: `LATE` when the interval since the previous
+    currentTime`, with the resampler's held-back samples added to the sample index) and the input
+    flags. `anomalies` receives `ANOMALY_RECORD`s: `LATE` when the interval since the previous
     callback exceeds two block durations (by `clock`), `DAC` when `outputBufferDacTime` advances by
     more than half a block away from the block's duration, `GAP` with the milliseconds of zeros
     played for a short ring, `UNDERFLOW` for an output underflow and `OVERRUN` for a frame dropped
@@ -80,7 +78,6 @@ class DuplexChild:
         self._markers: deque[tuple[int, float]] = deque()
         self._resampled = 0
         self._emitted = 0
-        self._dropouts = 0
         self._last_call: float | None = None
         self._last_dac = 0.0
         self._record = np.zeros(1, FRAME_RECORD)
@@ -108,10 +105,8 @@ class DuplexChild:
         if getattr(status, "input_underflow", False):
             flags |= INPUT_UNDERFLOW
         if flags:
-            self._dropouts += 1
             self._slipped(time_info)
         if getattr(status, "output_underflow", False):
-            self._dropouts += 1
             self._anomaly(UNDERFLOW, 0.0)
         first = self._resampled + round(self._near.delay())
         near16 = self._near.resample_chunk(indata[:, 0].astype(np.float32))
@@ -143,7 +138,6 @@ class DuplexChild:
         record["far"][0] = self._pending_far[span]
         record["cleaned"][0] = clean[span]
         record["stamp"][0] = self._stamp(self._emitted)
-        record["dropouts"][0] = self._dropouts
         record["flags"][0] = flags
         self._emitted += FRAME
         if not self._frames.write(record):

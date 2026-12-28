@@ -6,11 +6,12 @@ stream, `DuplexChild`, or two streams aligned by DAC/ADC timestamps, `TwoStreamC
 each block against the block played in the same callback (`EchoCanceller`, livekit AEC3;
 `EchoReset` swaps in a fresh canceller after an audio slip), opens utterances with pre-roll,
 streams 0.5 s chunks to Parakeet (`StreamingTranscriber`, `stt` thread), corrects finals with the
-lexicon, and publishes `SpeechStarted`, `SpeechStopped`, `PartialTranscript`, `SpeechSegment`,
-`FinalTranscript`, `VoiceBargeIn`, `NameHeard`. The muted gate: `Listening`, `NameGate`,
+lexicon, and publishes `SpeechStarted`, `SpeechStopped`, `PartialTranscript`, `FinalTranscript`,
+`VoiceBargeIn`, `NameHeard`. The muted gate: `Listening`, `NameGate`,
 `MutedNameSearch`, `AddressClassifier` (a logistic head over EmbeddingGemma of the words around
 the name). Transcription mode: `Transcription`, `Dictation` (stream, commit stable sentences,
-paste once). Diagnostics: `EchoSpans`, `EchoHealth`, `EchoDump`, `UtteranceDump`.
+paste once). Dumps: `EchoSpans` groups the microphone blocks into playback spans and `EchoDump` writes each
+span to disk; `UtteranceDump` writes each utterance.
 
 **Platform.** `StreamingTranscriber` imports `mlx` and `parakeet_mlx` where it calls them, so the
 module loads without them. `words.py` imports `AlignedToken` under `TYPE_CHECKING`.
@@ -34,12 +35,12 @@ comma stopped false wakes. Experiments on recordings from a retired pipeline (20
 measurement uses data recorded by today's architecture (echo dumps, current logs).
 
 **Complexity leaks.** Transcription mode (dictation, paste, badge) is a second product inside
-hearing. 37 files: echo diagnostics alone are six classes.
+hearing. 35 files; the echo dump takes `EchoSpans`, `EchoDump` and `EchoReset`.
 
 **Open.** Self-interruption at the first reply after start (canceller not yet adapted; tuning
 unless it recurs). Input Monitoring key tap and the collection insert of transcription v2 (parked
 2026-11-26).
 
-**Tests.** `tests/audio/` (33 files, synthetic audio); `-m models` for real weights;
+**Tests.** `tests/audio/` (30 test files, synthetic audio); `-m models` for real weights;
 `tools/echo_check`, `tools/voice_harness.py`. Evidence: `r11_echo.md`, `r13d_echo.md`,
 `r11_audio_process.md`, `vad_threshold.md`, `r15_ane_parakeet.md`, `name_classifier.md`.

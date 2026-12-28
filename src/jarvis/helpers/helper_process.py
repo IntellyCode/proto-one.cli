@@ -29,9 +29,8 @@ class HelperProcess:
     writes one byte to; the thread calls `on_wake()` per read. The thread calls `on_event(payload)`
     per `event` line, logs each `error` line at ERROR and, when stdout ends, calls `on_exit(code)`
     unless `close` was called; `close` after an exit releases the pipes. `close` ends the child by
-    closing its stdin, waits `CLOSE_S` seconds and kills it after that. `send` writes one JSON
-    line to the child's stdin after the spec. The parent's pipes are non-inheritable, so a
-    process that replaces itself closes them and the child ends on EOF.
+    closing its stdin, waits `CLOSE_S` seconds and kills it after that. The parent's pipes are
+    non-inheritable, so a process that replaces itself closes them and the child ends on EOF.
     """
 
     def __init__(
@@ -115,14 +114,6 @@ class HelperProcess:
             target=self._read, args=(process,), name=f"helper-{self._name}", daemon=True
         )
         self._thread.start()
-
-    def send(self, command: dict[str, Any]) -> None:
-        """Writes `command` as one JSON line to the child's stdin; an ended child drops it."""
-        with self._lock:
-            process = self._process
-        if process is not None:
-            with contextlib.suppress(OSError):
-                process.stdin.write((json.dumps(command) + "\n").encode())
 
     def close(self) -> None:
         """Ends the child and the reader thread and releases the pipes; later calls return."""

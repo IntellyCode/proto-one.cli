@@ -17,7 +17,6 @@ from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.events.name_heard import NameHeard
-from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.vad_frame import VadFrame
@@ -51,11 +50,10 @@ class MutedNameSearch:
     audio from the hit's sentence start to its end; the search goes on past a hit it refuses. A
     hit from a partial or from the batch pass that wakes cuts
     the retained audio from `hit.keep_start_ts`, reopens `buffer` with that audio, begins the
-    generation again there, resets `speech_hysteresis`, publishes `SpeechStarted`, `SpeechStopped`
-    and the `SpeechSegment` from `hit.keep_start_ts` to the offset when the segment had stopped,
-    and publishes `NameHeard`. A hit that arrives while speech continues publishes the
-    `SpeechSegment` of the retained audio from `hit.keep_start_ts` to the audio's end and sets
-    `resume_ts` to that end; `SpeechInput` starts the continuing segment there.
+    generation again there, resets `speech_hysteresis`, publishes `SpeechStarted` and
+    `SpeechStopped` at the offset when the segment had stopped, and publishes `NameHeard`. A hit
+    that arrives while speech continues sets `resume_ts` to the end of the retained audio;
+    `SpeechInput` starts the continuing segment there.
 
     `reset()` clears the segment and returns the VAD edge to silence.
     """
@@ -225,27 +223,6 @@ class MutedNameSearch:
                 SpeechStarted(ts=now, utterance_id=utterance_id, onset_ts=self._onset_ts)
             )
             self._bus.publish(SpeechStopped(ts=now, utterance_id=utterance_id, offset_ts=offset_ts))
-            self._bus.publish(
-                SpeechSegment(
-                    ts=now,
-                    utterance_id=utterance_id,
-                    segment_id=new_id("SG"),
-                    start_ts=hit.keep_start_ts,
-                    end_ts=offset_ts,
-                    samples=self._buffer.between(hit.keep_start_ts, offset_ts),
-                )
-            )
         else:
-            end_ts = hit.keep_start_ts + len(audio) / SAMPLE_RATE
-            self._bus.publish(
-                SpeechSegment(
-                    ts=now,
-                    utterance_id=utterance_id,
-                    segment_id=new_id("SG"),
-                    start_ts=hit.keep_start_ts,
-                    end_ts=end_ts,
-                    samples=audio,
-                )
-            )
-            self.resume_ts = end_ts
+            self.resume_ts = hit.keep_start_ts + len(audio) / SAMPLE_RATE
         self._bus.publish(NameHeard(ts=now, utterance_id=utterance_id, hit=hit))

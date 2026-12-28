@@ -3,8 +3,6 @@ import heapq
 import itertools
 from collections.abc import AsyncIterator, Awaitable
 
-import numpy as np
-
 from jarvis.contracts import (
     AnswerUnit,
     Event,
@@ -167,10 +165,6 @@ class FakeSpeechInput:
     def set_echo_listening(self, active: bool):
         """Records the call."""
         self.echo_listening.append(active)
-
-    def recent_audio(self, seconds: float) -> np.ndarray:
-        """Returns `seconds` of silence."""
-        return np.zeros(int(seconds * 16_000), np.float32)
 
     async def transcript(self) -> FinalTranscript:
         """Returns `final`."""

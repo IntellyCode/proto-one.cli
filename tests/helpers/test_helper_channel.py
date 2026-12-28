@@ -41,22 +41,3 @@ def test_the_channel_reads_the_spec_and_writes_one_json_line_per_report():
     ]
     assert "library noise" in result.stderr
     assert result.returncode == 0
-
-
-def test_wait_closed_hands_each_command_line_to_the_callback():
-    script = (
-        "from jarvis.helpers.helper_channel import HelperChannel\n"
-        "channel = HelperChannel()\n"
-        "channel.read_spec()\n"
-        "channel.wait_closed(lambda command: channel.event(got=command))\n"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        input='{}\n{"tap": "request"}\n',
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert [json.loads(line) for line in result.stdout.splitlines()] == [
-        {"event": {"got": {"tap": "request"}}}
-    ]

@@ -33,13 +33,12 @@ class TwoStreamChild:
 
     This is the mode for devices that refuse one duplex stream. `play_callback` has the signature of
     a `sounddevice.OutputStream` callback at 24 kHz, one channel: it fills `outdata` from `play`,
-    with zeros and a `GAP` anomaly where the ring is short, counts an output underflow as a dropout
-    with an `UNDERFLOW` anomaly, records `LATE` and `DAC` anomalies as `DuplexChild` does, and
+    with zeros and a `GAP` anomaly where the ring is short, records an `UNDERFLOW` anomaly for an
+    output underflow, records `LATE` and `DAC` anomalies as `DuplexChild` does, and
     writes the played block less its cue samples to a `PlaybackReference` at its
-    `outputBufferDacTime`. `hear_callback`
-    has the signature of a `sounddevice.InputStream` callback at 16 kHz, one channel: it counts a
-    callback with input overflow or underflow as a dropout, places each callback's first sample at
-    its `inputBufferAdcTime` and later samples by their offset from it, reads the reference at each
+    `outputBufferDacTime`. `hear_callback` has the signature of a `sounddevice.InputStream`
+    callback at 16 kHz, one channel: it places each callback's first sample at its
+    `inputBufferAdcTime` and later samples by their offset from it, reads the reference at each
     10 ms frame's stamped stream time, runs the canceller that `echo` returns for the reference
     frames and writes one `FRAME_RECORD` per frame to `frames`, its stamp moved onto the wall clock
     by `wall() - currentTime` of the first input callback (`OVERRUN` when `frames` is full). The
@@ -79,8 +78,6 @@ class TwoStreamChild:
         self._received = 0
         self._processed = 0
         self._to_wall: float | None = None
-        self._play_dropouts = 0
-        self._hear_dropouts = 0
         self._last_call: float | None = None
         self._last_dac = 0.0
         self._clocks: dict[str, float] = {}
@@ -98,7 +95,6 @@ class TwoStreamChild:
             outdata[got:] = 0
             self._anomaly(GAP, (frames - got) / PLAY_RATE * 1000)
         if getattr(status, "output_underflow", False):
-            self._play_dropouts += 1
             self._anomaly(UNDERFLOW, 0.0)
         cue = np.zeros(frames, np.float32)
         self._cue.read_into(cue)
@@ -118,7 +114,6 @@ class TwoStreamChild:
         if getattr(status, "input_underflow", False):
             flags |= INPUT_UNDERFLOW
         if flags:
-            self._hear_dropouts += 1
             self._echo.mark()
             self._in_latency(time_info)
         self._marks.append((self._received, adc))
@@ -143,7 +138,6 @@ class TwoStreamChild:
         record["far"][0] = far[span]
         record["cleaned"][0] = clean[span]
         record["stamp"][0] = at + self._to_wall
-        record["dropouts"][0] = self._play_dropouts + self._hear_dropouts
         record["flags"][0] = flags
         if not self._frames.write(record):
             self._anomaly(OVERRUN, 0.0)

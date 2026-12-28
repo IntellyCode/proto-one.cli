@@ -1,7 +1,5 @@
 from typing import Protocol
 
-import numpy as np
-
 from jarvis.contracts.events.final_transcript import FinalTranscript
 
 
@@ -26,10 +24,6 @@ class SpeechInputPort(Protocol):
         While `active` is true, speech that passes the foreground gate for `barge_in_ms`
         publishes `VoiceBargeIn` and continues as the owner's utterance.
         """
-        ...
-
-    def recent_audio(self, seconds: float) -> np.ndarray:
-        """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
         ...
 
     async def transcript(self) -> FinalTranscript:

@@ -59,8 +59,8 @@ class DuplexAudio:
     timestamps (`TwoStreamChild`). The helper ends when every handle has closed; a `HelperError`
     at its start reaches the handle's caller. Three `SampleRing`s in shared memory, owned by this
     process, cross the process boundary: the played samples (this process to the helper), the
-    helper's 10 ms frame records of microphone, reference, cleaned audio, stamp, dropouts and
-    input flags, and its timing anomalies. The helper wakes this process after each callback,
+    helper's 10 ms frame records of microphone, reference, cleaned audio, stamp and input flags,
+    and its timing anomalies. The helper wakes this process after each callback,
     and the helper's reader thread (`_pump`) drains the frame and anomaly rings, feeds
     `EchoSpans`, hands the cleaned audio to the microphone callback in its blocksize with a
     `StampedTime` carrying the wall-clock time of each block's first sample, and runs the
@@ -70,17 +70,16 @@ class DuplexAudio:
     references the samples it actually played. `echo_cancel` switches the helper's AEC3 on;
     `noise_suppression` switches its noise suppression on. The canceller runs on every callback,
     so it stays adapted while the microphone is closed; cleaned audio without a microphone
-    callback is dropped. Input overflow, input underflow and output underflow callbacks count as
-    dropouts (an output underflow logs a WARNING as a speaker underflow, and the microphone
-    callback receives the input flags only), and `EchoSpans` reports them with each playback
-    span.
+    callback is dropped. An output underflow logs a WARNING as a speaker underflow, and the
+    microphone callback receives the input flags only. `EchoSpans` groups the microphone blocks
+    into playback spans for the echo dump.
 
     Each ready of the helper logs its mode: INFO naming the devices for the duplex stream, one
     WARNING naming the devices and the duplex error for separate streams, which then log at INFO
     how far their clocks differ. A crash of the helper restarts it on the same rings: the new
     helper continues at the rings' positions, so at most the samples in flight are lost,
-    playback resumes from the ring and the canceller re-adapts; dropouts count on across runs.
-    The third crash within a minute leaves the helper stopped and calls `on_failed(text)`.
+    playback resumes from the ring and the canceller re-adapts. The third crash within a minute
+    leaves the helper stopped and calls `on_failed(text)`.
 
     The helper's `SWAP` anomaly (its canceller renewed at the first reply after an audio slip)
     logs DEBUG. Its `IN_LATENCY` and `OUT_LATENCY` anomalies (the stream's input and output
@@ -144,9 +143,6 @@ class DuplexAudio:
         self._stamps: deque[float] = deque()
         self._stamp_frame = 0
         self._released = 0
-        self._readies = 0
-        self._offset = 0
-        self._dropouts = 0
         self._latency: dict[int, float] = {}
         self._latency_logged: float | None = None
         self._spans = EchoSpans(dump, self._flush_timing)
@@ -197,7 +193,7 @@ class DuplexAudio:
     def _end(self) -> None:
         if self._gc_hook in gc.callbacks:
             gc.callbacks.remove(self._gc_hook)
-        self._spans.close(self._dropouts)
+        self._spans.close()
         self._flush_timing()
         self._close_rings()
 
@@ -219,7 +215,7 @@ class DuplexAudio:
         self._rings = rings
         self._cleaned = np.zeros(0, np.float32)
         self._stamps.clear()
-        self._stamp_frame = self._released = self._readies = self._offset = self._dropouts = 0
+        self._stamp_frame = self._released = 0
         spec = {
             "play": {"name": rings[0].name, "capacity": self._play_capacity},
             "frames": {"name": rings[1].name, "capacity": FRAME_RING},
@@ -249,9 +245,6 @@ class DuplexAudio:
         gc.callbacks.append(self._gc_hook)
 
     def _ready(self, payload: dict[str, Any]) -> None:
-        if self._readies:
-            self._offset = self._dropouts
-        self._readies += 1
         if payload["mode"] == "duplex":
             logger.info("Duplex audio on input {} and output {}", *self._devices)
         else:
@@ -283,8 +276,7 @@ class DuplexAudio:
             near = records["near"].reshape(-1)
             far = records["far"].reshape(-1)
             cleaned = records["cleaned"].reshape(-1)
-            self._dropouts = self._offset + int(records["dropouts"][-1])
-            self._spans.add(near, far, cleaned, self._dropouts)
+            self._spans.add(near, far, cleaned)
             self._stamps.extend(records["stamp"].tolist())
             self._cleaned = np.concatenate((self._cleaned, cleaned))
             self._deliver(int(np.bitwise_or.reduce(records["flags"])))

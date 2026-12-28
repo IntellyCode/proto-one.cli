@@ -78,12 +78,9 @@ class UtteranceBuffer:
         start = round((start_ts - self.start_ts) * SAMPLE_RATE)
         return self.audio()[start : round((end_ts - self.start_ts) * SAMPLE_RATE)]
 
-    def audio(self, seconds: float | None = None) -> np.ndarray:
-        """Returns a read-only view of the open utterance, or of its last `seconds`, as float32."""
-        audio = self._audio[: self._filled]
-        if seconds is None:
-            return audio
-        return audio[-round(seconds * SAMPLE_RATE) :]
+    def audio(self) -> np.ndarray:
+        """Returns a read-only view of the open utterance as float32."""
+        return self._audio[: self._filled]
 
     def clear(self):
         """Closes the open utterance and drops its audio; the pre-roll ring stays."""

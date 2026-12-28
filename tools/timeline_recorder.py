@@ -7,7 +7,6 @@ from jarvis.contracts import (
     ExchangeRecorded,
     FinalTranscript,
     PlaybackChanged,
-    SpeechSegment,
     SpeechStarted,
     SpeechStopped,
     TurnRecorded,
@@ -18,7 +17,6 @@ RECORDED = (
     ExchangeRecorded,
     FinalTranscript,
     PlaybackChanged,
-    SpeechSegment,
     SpeechStarted,
     SpeechStopped,
     TurnRecorded,
@@ -72,9 +70,6 @@ class TimelineRecorder:
                 self.note("speech_started", f"onset {event.onset_ts:.2f}", event.ts)
             case SpeechStopped():
                 self.note("pause_onset", f"offset {event.offset_ts:.2f}", event.ts)
-            case SpeechSegment():
-                seconds = len(event.samples) / 16_000
-                self.note("segment", f"{event.segment_id} {seconds:.2f} s", event.ts)
             case TurnStateChanged():
                 self.note("state", f"{event.old} -> {event.new}", event.ts)
             case FinalTranscript():

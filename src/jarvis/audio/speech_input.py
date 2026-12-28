@@ -26,7 +26,6 @@ from jarvis.config.audio_config import AudioConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.events.partial_transcript import PartialTranscript
-from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.vad_frame import VadFrame
@@ -68,8 +67,7 @@ class SpeechInput:
     start, and a candidate with no speech for `BARGE_WINDOW_S` is dropped. Every other block is
     scored by Silero VAD on
     the event loop and published as `VadFrame`. A speech start opens an utterance with the
-    pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped`, then the
-    `SpeechSegment` from the latest start's onset to the stop's offset with its audio, and leaves
+    pre-roll and publishes `SpeechStarted`; a speech stop publishes `SpeechStopped` and leaves
     the utterance open, so resumed speech continues the same utterance. A stop skips the
     stream's drain while `turn_text_only()` holds in the listening state, and the batch final
     covers that audio. Non-speech stretches of
@@ -244,10 +242,6 @@ class SpeechInput:
             self.abandon()
             self._vad.reset()
 
-    def recent_audio(self, seconds: float) -> np.ndarray:
-        """Returns the last `seconds` of the current utterance as 16 kHz float32 samples."""
-        return self._buffer.audio(seconds)
-
     async def transcript(self) -> FinalTranscript:
         """Returns the corrected transcript of the open utterance so far, which stays open.
 
@@ -406,19 +400,7 @@ class SpeechInput:
             self._note_edge("stop", edge_ts)
             if not self._drain_skipped():
                 self._transcriber.drain()
-            ended = [
-                SpeechStopped(ts=ts, utterance_id=utterance_id, offset_ts=edge_ts),
-                SpeechSegment(
-                    ts=ts,
-                    utterance_id=utterance_id,
-                    segment_id=new_id("SG"),
-                    start_ts=self._segment_start_ts,
-                    end_ts=edge_ts,
-                    samples=self._buffer.between(self._segment_start_ts, edge_ts),
-                ),
-            ]
-            for event in ended:
-                self._bus.publish(event)
+            self._bus.publish(SpeechStopped(ts=ts, utterance_id=utterance_id, offset_ts=edge_ts))
         elif self._barging:
             end_ts = ts + len(block) / SAMPLE_RATE
             onset = self._barge_onset(end_ts)
@@ -478,16 +460,15 @@ class SpeechInput:
             VoiceBargeIn(ts=time.time(), utterance_id=utterance_id, onset_ts=self._segment_start_ts)
         )
         if self._pending:
-            self._admit([])
+            self._admit()
 
-    def _admit(self, ended: list[SpeechStopped | SpeechSegment]):
-        """Publishes the held utterance's events and its latest partial."""
+    def _admit(self):
+        """Publishes the held utterance's start and its latest partial."""
         held, partial = self._held, self._held_partial
         self._pending = False
         self._held = None
         self._held_partial = None
-        for event in [held, *ended]:
-            self._bus.publish(event)
+        self._bus.publish(held)
         if partial is not None:
             self._publish_partial(*partial)
 

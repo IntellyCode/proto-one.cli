@@ -30,9 +30,7 @@ def test_open_utterance_grows_and_returns_its_tail():
     for i in range(1, 400):
         buffer.push(block(0.5), i * BLOCK_S)
     assert len(buffer.audio()) == 400 * BLOCK_SIZE
-    tail = buffer.audio(8.0)
-    assert len(tail) == 8 * SAMPLE_RATE
-    assert tail.dtype == np.float32
+    assert buffer.audio().dtype == np.float32
 
 
 def test_clear_closes_the_utterance_and_keeps_the_ring():

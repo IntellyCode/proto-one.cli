@@ -10,7 +10,7 @@ from jarvis.audio.muted_name_search import MutedNameSearch
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
 from jarvis.config import JarvisConfig
-from jarvis.contracts import NameHeard, NameHit, SpeechSegment, Token
+from jarvis.contracts import NameHeard, NameHit, Token
 
 ROOT = Path(__file__).parents[2]
 BLOCK_S = BLOCK_SIZE / SAMPLE_RATE
@@ -216,11 +216,7 @@ def test_a_hit_during_speech_publishes_the_retained_audio_and_marks_the_resume(r
     run.play(SILENCE, 1.5)
     run.play(SPEECH, 1.0)
     run.search.hear(NAME)
-    (segment,) = [e for e in run.bus.events if isinstance(e, SpeechSegment)]
-    assert segment.start_ts == T0 - 0.3
-    assert segment.end_ts == pytest.approx(T0 + run.index * BLOCK_S, abs=1e-3)
-    assert len(segment.samples) == round((segment.end_ts - segment.start_ts) * SAMPLE_RATE)
-    assert run.search.resume_ts == segment.end_ts
+    assert run.search.resume_ts == pytest.approx(T0 + run.index * BLOCK_S, abs=1e-3)
 
 
 def test_a_batch_without_the_name_keeps_the_gate_closed(run):

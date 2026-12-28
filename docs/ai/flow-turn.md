@@ -4,7 +4,7 @@
    callback, removes Jarvis's voice (AEC3 against the block just played), and returns 10 ms frame
    records with ADC stamps. `SpeechInput` scores Silero VAD, opens an utterance with pre-roll,
    streams 0.5 s chunks to Parakeet, publishes `SpeechStarted`, `PartialTranscript`,
-   `SpeechSegment` at each stop edge.
+   `SpeechStopped` at each stop edge.
 2. **Following** (`turns`). `UtteranceTracker`: after `turns.start_silence_s` (0.4 s) the state is
    `user_paused`; it reads `SpeechInput.transcript()` and calls `Responder.listen` with the words
    since the previous piece. A `SpeechStarted` opens a session fork (`SessionFork`) ahead of time.

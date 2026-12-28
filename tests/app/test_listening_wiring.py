@@ -77,10 +77,6 @@ class FakeDevice:
     def set_barge_in_mode(self, active: bool):
         """Does nothing."""
 
-    def recent_audio(self, seconds: float):
-        """Returns no audio."""
-        return None
-
     def abandon(self):
         """Does nothing."""
 

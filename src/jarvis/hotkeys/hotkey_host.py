@@ -23,24 +23,6 @@ def register_all(
     ]
 
 
-def check(arguments: list[str]) -> int:
-    """Registers and unregisters each `name=combination` and prints `name status` per key.
-
-    Returns 1 when a status is not `noErr`.
-    """
-    from jarvis.hotkeys.key_combo import KeyCombo
-
-    pairs = [argument.split("=", 1) for argument in arguments]
-    combos = [KeyCombo.parse(text) for _, text in pairs]
-    hot_keys = CarbonHotKeys()
-    lines = register_all(
-        hot_keys, [name for name, _ in pairs], [(c.modifiers, c.code) for c in combos]
-    )
-    hot_keys.release()
-    print("\n".join(lines))
-    return int(any(not line.endswith("noErr") for line in lines))
-
-
 def serve() -> None:
     """Registers the spec's keys, reports ready and runs until stdin ends.
 
@@ -67,12 +49,5 @@ def _leave(channel: HelperChannel) -> None:
     os._exit(0)
 
 
-def main() -> None:
-    """Runs the hot-key helper, or with `--check name=combination ...` checks the keys."""
-    if sys.argv[1:2] == ["--check"]:
-        sys.exit(check(sys.argv[2:]))
-    serve()
-
-
 if __name__ == "__main__":
-    main()
+    serve()

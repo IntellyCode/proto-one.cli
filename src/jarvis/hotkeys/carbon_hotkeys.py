@@ -52,8 +52,6 @@ class CarbonHotKeys:
             ctypes.POINTER(ctypes.c_void_p),
         ]
         carbon.RegisterEventHotKey.restype = ctypes.c_int32
-        carbon.UnregisterEventHotKey.argtypes = [ctypes.c_void_p]
-        carbon.UnregisterEventHotKey.restype = ctypes.c_int32
         carbon.GetEventParameter.argtypes = [
             ctypes.c_void_p,
             ctypes.c_uint32,
@@ -68,7 +66,6 @@ class CarbonHotKeys:
         carbon.RunApplicationEventLoop.restype = None
         self._carbon = carbon
         self._target = carbon.GetApplicationEventTarget()
-        self._refs: list[ctypes.c_void_p] = []
         self._handler: _HANDLER | None = None
 
     def install(self, on_press: Callable[[int], None]) -> int:
@@ -106,16 +103,8 @@ class CarbonHotKeys:
             HOT_KEY_EXCLUSIVE,
             ctypes.byref(ref),
         )
-        if status == NO_ERR:
-            self._refs.append(ref)
         return status
 
     def run(self) -> None:
         """Runs the Carbon event loop, which dispatches presses on the calling thread."""
         self._carbon.RunApplicationEventLoop()
-
-    def release(self) -> None:
-        """Unregisters every registered key."""
-        for ref in self._refs:
-            self._carbon.UnregisterEventHotKey(ref)
-        self._refs.clear()

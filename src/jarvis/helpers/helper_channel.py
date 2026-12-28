@@ -3,7 +3,6 @@ import os
 import signal
 import sys
 import threading
-from collections.abc import Callable
 from typing import Any
 
 
@@ -16,8 +15,7 @@ class HelperChannel:
     each write one JSON line: `{"ready": {...}}`, `{"failed": text}`, `{"event": {...}}` and
     `{"error": text}`. `wake` writes one byte to the wake descriptor named in the spec and takes
     no lock, so audio callbacks call it; a full pipe drops the byte. `wait_closed` returns when
-    Jarvis closes the helper's stdin and calls `on_command(command)` with each JSON line Jarvis
-    sends before that.
+    Jarvis closes the helper's stdin.
     """
 
     def __init__(self) -> None:
@@ -58,11 +56,9 @@ class HelperChannel:
         except BlockingIOError:
             pass
 
-    def wait_closed(self, on_command: Callable[[dict[str, Any]], None] | None = None) -> None:
-        """Returns when stdin reaches EOF, calling `on_command` with each line's JSON on the way."""
-        for line in sys.stdin:
-            if on_command is not None:
-                on_command(json.loads(line))
+    def wait_closed(self) -> None:
+        """Returns when stdin reaches EOF."""
+        sys.stdin.read()
 
     def _write(self, record: dict[str, Any]) -> None:
         with self._lock:

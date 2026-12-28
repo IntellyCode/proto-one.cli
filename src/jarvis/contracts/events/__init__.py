@@ -21,7 +21,6 @@ from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
 from jarvis.contracts.events.session_bridge_fault import SessionBridgeFault
 from jarvis.contracts.events.session_finished import SessionFinished
 from jarvis.contracts.events.session_handed_over import SessionHandedOver
-from jarvis.contracts.events.speech_segment import SpeechSegment
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
 from jarvis.contracts.events.stop_requested import StopRequested
@@ -64,7 +63,6 @@ __all__ = [
     "SessionBridgeFault",
     "SessionFinished",
     "SessionHandedOver",
-    "SpeechSegment",
     "SpeechStarted",
     "SpeechStopped",
     "StopRequested",

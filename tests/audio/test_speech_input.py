@@ -19,7 +19,6 @@ from jarvis.contracts import (
     Event,
     FinalTranscript,
     PartialTranscript,
-    SpeechSegment,
     SpeechStarted,
     SpeechStopped,
     VadFrame,
@@ -331,21 +330,6 @@ async def test_utterance_opens_with_pre_roll_and_streams_every_block(setup):
     [(_, start_ts)] = transcriber.began
     assert start_ts == pytest.approx(100.0 + 22 * BLOCK_S - 0.3)
     assert [len(audio) for audio in transcriber.fed] == [4800, BLOCK_SIZE]
-    assert len(speech.recent_audio(8.0)) == 4800 + BLOCK_SIZE
-
-
-async def test_speech_stop_publishes_the_segment_from_onset_to_offset(setup):
-    speech, events = setup
-    feed = Feeder()
-    await feed(*[SILENCE] * 20, tone(0.9), tone(0.9), tone(0.9), SILENCE, SILENCE)
-    queued = await events.drain()
-    [stopped] = [e for e in queued if isinstance(e, SpeechStopped)]
-    [segment] = [e for e in queued if isinstance(e, SpeechSegment)]
-    assert segment.utterance_id == stopped.utterance_id
-    assert segment.segment_id.startswith("SG-")
-    assert segment.start_ts == pytest.approx(100.0 + 20 * BLOCK_S)
-    assert segment.end_ts == stopped.offset_ts == pytest.approx(100.0 + 23 * BLOCK_S)
-    np.testing.assert_allclose(segment.samples, np.concatenate([tone(0.9)] * 3))
 
 
 async def test_speech_stop_drains_the_stream_tail_once(setup):
@@ -371,7 +355,7 @@ async def test_a_listening_stop_skips_the_drain_and_the_final_covers_the_tail(se
     assert transcriber.drained == 0
     final = await speech.transcript()
     assert final.text == "Hello"
-    assert transcriber.finals[-1][1] == len(speech.recent_audio(60.0))
+    assert transcriber.finals[-1][1] == sum(len(audio) for audio in transcriber.fed)
 
 
 async def test_a_stop_keeps_the_drain_when_the_turn_needs_the_stop_text(setup, turn):
@@ -429,7 +413,6 @@ async def test_flush_publishes_the_corrected_final_and_closes_the_utterance(setu
     assert (final.text, final.raw_text) == ("Hello", "hello")
     assert [correction.term for correction in final.corrections] == ["Hello"]
     assert [e for e in await events.drain() if isinstance(e, FinalTranscript)] == [final]
-    assert len(speech.recent_audio(8.0)) == 0
     await feed(tone(0.9), tone(0.9))
     first, second = FakeTranscriber.last.began
     assert first[0] == final.utterance_id
@@ -444,7 +427,6 @@ async def test_muted_blocks_skip_vad_and_publish_muted_frames(setup):
     queued = await events.drain()
     assert [(e.prob, e.muted) for e in queued] == [(0.0, True)] * 3
     assert FakeTranscriber.last.began == []
-    assert len(speech.recent_audio(8.0)) == 0
     speech.set_muted(False)
     await feed(tone(0.9), tone(0.9))
     assert len(edges(await events.drain())) == 1
@@ -459,7 +441,6 @@ async def test_block_dropped_during_playback_abandons_the_open_utterance(setup, 
     queued = await events.drain()
     assert [(e.prob, e.muted) for e in queued if isinstance(e, VadFrame)][2:] == [(0.0, True)] * 2
     assert FakeTranscriber.last.abandoned == 1
-    assert len(speech.recent_audio(8.0)) == 0
     playback.on = False
     await feed(tone(0.9), tone(0.9))
     [started] = edges(await events.drain())
@@ -474,7 +455,6 @@ async def test_muting_abandons_the_open_utterance(setup):
     speech.set_muted(True)
     await feed(tone(0.9))
     assert FakeTranscriber.last.abandoned == 1
-    assert len(speech.recent_audio(8.0)) == 0
 
 
 async def test_user_mute_routes_blocks_to_vad_and_unmute_listens_at_once(setup, gate):
@@ -508,11 +488,9 @@ async def test_echo_listening_activation_abandons_the_open_utterance(setup):
     speech, _ = setup
     feed = Feeder()
     await feed(tone(0.9), tone(0.9))
-    assert len(speech.recent_audio(8.0)) > 0
     resets = FakeVad.resets
     speech.set_echo_listening(True)
     assert FakeTranscriber.last.abandoned == 1
-    assert len(speech.recent_audio(8.0)) == 0
     assert FakeVad.resets == resets + 1
 
 
@@ -837,11 +815,11 @@ async def test_a_cut_lands_in_the_gap_and_the_stream_starts_there(setup):
     feed = Feeder()
     await feed(*[SILENCE] * 20, *[tone(0.9)] * 60)
     origin = transcriber.began[0][1]
+    total = sum(len(audio) for audio in transcriber.fed)
     await partial(speech, ("One.", 0.2, 0.8), ("Two", 1.2, 1.4))
     utterance_id, cut_ts = transcriber.began[-1]
     assert cut_ts - origin == pytest.approx(1.0)
     assert utterance_id == transcriber.began[0][0]
-    total = len(speech.recent_audio(60.0))
     assert len(transcriber.fed[-1]) == total - round(1.0 * SAMPLE_RATE)
 
 
@@ -855,7 +833,6 @@ async def test_transcript_during_a_pause_returns_the_text_so_far_and_keeps_it_op
     final = await speech.transcript()
     assert final.raw_text == "One. Two. Three"
     assert not [e for e in await events.drain() if isinstance(e, FinalTranscript)]
-    assert len(speech.recent_audio(60.0)) > 0
     transcriber.texts = ["Three four"]
     assert (await speech.transcript()).raw_text == "One. Two. Three four"
 
@@ -934,7 +911,7 @@ async def test_flush_hands_the_audio_and_the_record_to_the_dump(dumped):
     )
     await asyncio.sleep(0)
     [partial] = [e for e in await events.drain() if isinstance(e, PartialTranscript)]
-    expected = speech.recent_audio(8.0).copy()
+    expected = np.concatenate(FakeTranscriber.last.fed)
     final = await speech.flush()
     [(audio, meta)] = dump.writes
     np.testing.assert_array_equal(audio, expected)
@@ -953,7 +930,7 @@ async def test_abandon_hands_the_open_utterance_to_the_dump(dumped):
     speech, dump, _ = dumped
     feed = Feeder()
     await feed(*[SILENCE] * 20, tone(0.9), tone(0.9))
-    expected = speech.recent_audio(8.0).copy()
+    expected = np.concatenate(FakeTranscriber.last.fed)
     speech.abandon()
     [(audio, meta)] = dump.writes
     np.testing.assert_array_equal(audio, expected)
