@@ -279,3 +279,43 @@ async def test_an_unused_fork_leaves_no_transcript(rig, tmp_path, monkeypatch):
             await j.quiet()
         await j.until(lambda: transcripts() == live() and len(live()) == 1)
     assert len(transcripts()) <= 1
+
+
+@pytest.mark.parametrize("kind", ["typed", "news"])
+async def test_a_tool_running_in_a_turn_without_a_draft_finishes_and_stays(rig, kind):
+    builder = ClaudeCodeSession(rig.config.sessions.registry_dir, rig.config.sessions.projects_dir)
+    rig.set(automation={"terminal": True}, claude={"permissions": "auto"})
+    done = asyncio.Event()
+
+    async def window(*_):
+        await done.wait()
+        return "7"
+
+    rig.mac.rule("do script", window)
+    act = [use("terminal_run", folder=str(rig.config.paths.wiki_dir)), say("It is open.")]
+
+    def answer(query):
+        if "watch the builder" in query.prompt:
+            yield use("watch_session", session_id="builder", until="idle")
+            yield say("Watching.")
+        elif "[Typed]: open" in query.prompt or (REPORT in query.prompt and kind == "news"):
+            for step in act:  # noqa: UP028 - a list takes no send()
+                yield step
+
+    rig.claude.mind = answer
+    async with rig.run() as j:
+        j.say("watch the builder.")
+        await j.until(lambda: "Watching." in j.heard)
+        await j.quiet()
+        if kind == "typed":
+            j.type("open a terminal")
+        else:
+            builder.finish(REPORT)
+        await j.until(lambda: rig.mac.ran("do script"))
+        if kind == "typed":
+            j.stop()
+        j.say("never mind the window.", after=0.1)
+        await j.silence(0.5)
+        done.set()
+        await j.until(lambda: j.claude.asked("never mind"))
+        assert "window 7" in j.claude.asked("never mind")[-1].holds().lower()

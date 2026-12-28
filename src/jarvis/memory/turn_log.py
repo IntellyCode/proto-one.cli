@@ -91,13 +91,12 @@ class TurnLog:
         return self._off_record_in == conversation_id
 
     async def append(self, record: TurnRecord) -> None:
-        """Stores `record` with its indexes, corrections and humour attempts in one transaction.
+        """Stores `record` with its indexes and corrections in one transaction.
 
         The conversation held in memory gains the turn as its row reads back.
 
         Raises:
-            LostWriteError: The stored turn, a correction or a humour attempt
-                differs from its row on read-back.
+            LostWriteError: The stored turn or a correction differs from its row on read-back.
         """
         if self.off_record_in(record.conversation_id):
             record = record.model_copy(update={"off_record": True})

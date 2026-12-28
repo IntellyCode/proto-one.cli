@@ -8,7 +8,7 @@ class Exchange:
     """The lines System 1 read, did and said in one generation, published when it ends.
 
     `context` holds the lines of the turn, `actions` one `[Action]` line per tool call and `said`
-    one `[Said aloud]` line per query. `ExchangeRecorded` is published once, when the generation
+    one `[Said aloud]` line. `ExchangeRecorded` is published once, when the generation
     has ended, `bind()` has given the conversation and turn it answers, and every held query has
     its heard text. An exchange built with `always` false publishes only when something was said
     or done; `published` reads whether the exchange published.
@@ -21,7 +21,6 @@ class Exchange:
         self._ended = False
         self._published = False
         self._published_event = False
-        self._held = 0
         self.context: list[str] = []
         self.actions: list[str] = []
         self.said: list[str] = []
@@ -37,21 +36,12 @@ class Exchange:
         self._publish()
 
     def end(self):
-        """Marks the generation as ended."""
+        """Marks the reply as over."""
         self._ended = True
         self._publish()
 
-    def hold(self):
-        """Holds the publish for the heard text of one cut query."""
-        self._held += 1
-
-    def release(self):
-        """Marks one held cut query's heard text as settled."""
-        self._held -= 1
-        self._publish()
-
     def _publish(self):
-        if self._published or not self._ended or self._where is None or self._held:
+        if self._published or not self._ended or self._where is None:
             return
         self._published = True
         if not (self._always or self.actions or self.said):

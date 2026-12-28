@@ -52,13 +52,13 @@ class Rig:
         await self.time.advance(1.0)
 
 
-async def test_the_turn_jarvis_starts_is_written_as_proactive_and_reported_heard():
+async def test_the_turn_jarvis_starts_is_written_as_proactive_and_reported_ended():
     rig = Rig()
     await rig.deliver()
     assert rig.speech_out.said == ["Told."]
     (turn,) = rig.log.records
     assert (turn.end_of_turn_mode, turn.task_id, turn.channel) == ("proactive", None, "voice")
-    assert rig.responder.heard == 1
+    assert rig.responder.ends == 1
     assert rig.responder.conversations == [turn.conversation_id]
     assert rig.machine.state == "idle"
 
@@ -78,13 +78,13 @@ async def test_a_delivery_after_a_typed_turn_is_recorded_as_text():
     assert turn.channel == "text"
 
 
-async def test_a_nothing_answer_writes_no_turn_and_is_reported_heard():
+async def test_a_nothing_answer_writes_no_turn_and_is_reported_ended():
     rig = Rig()
     rig.responder.inject_reply = ""
     await rig.deliver()
     assert rig.speech_out.said == []
     assert rig.log.records == []
-    assert rig.responder.heard == 1
+    assert rig.responder.ends == 1
     assert rig.machine.state == "idle"
 
 
@@ -101,7 +101,7 @@ async def test_a_failing_delivery_is_logged_and_postpones_the_next():
     logger.remove(sink)
     assert any("mind failed" in error for error in errors)
     assert rig.machine.state == "idle"
-    assert rig.responder.heard == 0
+    assert (rig.responder.ends, rig.responder.cuts) == (0, [None])
     assert not rig.interjection.due(rig.time.now())
     assert rig.interjection.due(rig.time.now() + RETRY_S)
 
@@ -110,7 +110,6 @@ async def test_a_failed_query_postpones_the_next_until_one_completes():
     rig = Rig()
     rig.responder.failing = True
     await rig.deliver()
-    assert rig.responder.heard == 0
     assert not rig.interjection.due(rig.time.now())
     rig.responder.failing = False
     assert rig.interjection.due(rig.time.now())

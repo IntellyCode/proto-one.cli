@@ -13,61 +13,30 @@ ATTEMPTS = 2
 
 
 class Anchor:
-    """The point after the last thing that stands in System 1's session, and the fork waiting there.
+    """The point ahead of the query System 1 has yet to stand by, and the fork waiting there.
 
-    `hold` marks the point ahead of a query that has yet to stand, `add` keeps the lines of the
-    draft it carries, and `settle` or `forget` hands them back once the draft stands or goes.
-    `take` gives a fork at the point, which `prepare` may open ahead of time.
+    `hold` marks the point as a query goes out and `lose` releases it once the query stands or
+    the session is gone. `take` gives a fork at the point, which `prepare` may open ahead of time.
     """
 
     def __init__(self):
         self.session_id: str | None = None
         self.point: tuple[str, str] | None = None
-        self.mark = 0
-        self.said_ids: list[str] = []
-        self._speech: list[str] = []
-        self._caught_up: list[str] = []
         self._opening: asyncio.Task[ResponderSession] | None = None
         self._at: tuple[str, tuple[str, str]] | None = None
         self._closing: set[asyncio.Task[None]] = set()
 
-    def hold(self, session: ResponderSession, mark: int, said_ids: list[str]):
-        """Records a query about to go to `session`.
-
-        `mark` is the speech ledger's mark ahead of its lines and `said_ids` are the turns whose
-        `[Said aloud]` lines it carries.
-        """
+    def hold(self, session: ResponderSession):
+        """Records a query about to go to `session`."""
         self.session_id, self.point = session.session_id, session.point
-        self.mark, self.said_ids = mark, said_ids
-
-    def add(self, speech: list[str], caught_up: list[str]):
-        """Keeps the draft being sent.
-
-        `speech` are its conversation lines and `caught_up` the catch-up lines its message opens
-        with.
-        """
-        self._speech, self._caught_up = speech, caught_up
 
     def holds(self, session: ResponderSession) -> bool:
         """Returns whether `session` carries a query that does not stand."""
         return self.session_id == session.session_id
 
-    def settle(self) -> list[str]:
-        """Lets all the session carries stand; returns the draft's conversation lines."""
-        speech, self._speech = self._speech, []
-        self._caught_up = []
-        self.lose("the reply stands")
-        return speech
-
-    def forget(self) -> list[str]:
-        """Drops the draft; returns the catch-up lines its message opened with."""
-        caught_up, self._caught_up = self._caught_up, []
-        self._speech = []
-        return caught_up
-
     def lose(self, reason: str):
         """Releases the held query, whose session stands or is gone, and the waiting fork."""
-        self.session_id, self.point, self.said_ids = None, None, []
+        self.session_id, self.point = None, None
         self._discard(reason)
 
     @property

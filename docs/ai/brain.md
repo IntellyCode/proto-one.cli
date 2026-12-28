@@ -1,27 +1,30 @@
 # brain: System 1 and what feeds it
 
 **Owns.** System 1, the one Claude session that is Jarvis's mind and voice: `Responder` (listen,
-mind, stop, inject, steer) over `ResponderSession` (the SDK session, Sonnet at `responder.effort`
+answer, ended, stop) over `Conversation` (the session, rewind, handover and lines) and
+`ResponderSession` (the SDK session, Sonnet at `responder.effort`
 medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`SpeakTools`,
-`SpeakStream`, `SpeechLedger`), drafts and the rewind (`Reply`, `Anchor`), context
+`SpeakStream`, `SpeechLedger`), drafts and the rewind (`Generation`, `Anchor`), context
 assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`),
 the handover (`ConversationSummarizer`), the per-exchange tool summary (`ExchangeSummarizer`, Haiku; an exchange inside an open off-the-record span gets none), and Jarvis's own MCP tools
 (`JarvisTools`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
 `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
 
 **Contract.** His words arrive as `Line(text, typed, unsure)`: `listen` takes the whole utterance
-and returns the draft `Reply`, `mind` takes the turn's lines in order, and `unsure` becomes the
-`[Hearing]` line. `ResponderPort` (`listen`, `expect_more`, `drop_draft`, `mind`, `stop`, `inject`,
-`injection_heard`, `drop_injection`, `lines_played`, ...)
+and returns the draft `Generation`, `answer` releases that draft or sends the turn's lines, or the
+waiting notices, and `unsure` becomes the `[Hearing]` line. `ResponderPort` (`listen`,
+`expect_more`, `drop_draft`, `answer`, `ended`, `stop`, `failing`, `connection_line`)
 to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, spoken sentence by
 sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
 `dropped`. `<|nothing|>` alone means stay silent.
 
-**The one rewind (D-573).** A reply the owner did not hear leaves the session: rewind to the point
-before it, then ask. `Anchor` holds that point, the waiting fork and the draft's conversation and
-catch-up lines; `Responder._rewind` is the one method that continues the session from a point, on a fork
-(tried twice) or a fresh session. `expect_more` only opens the fork early; `drop_draft` drops his
-words; `drop_injection` and `stop` use the same method.
+**One query path (D-575).** Every query is a `Generation` run by a task of the responder. Its
+reply ends with `ended` or `stop`, and then its told notices, his words and the words said aloud
+join `Conversation`'s lines. A reply stopped before any sound or finished action is withdrawn: the
+session returns to the point before its query, and the next query carries what it carried.
+`Anchor` holds that point and the waiting fork; `Conversation._rewind` is the one method that
+continues the session from a point, on a fork (tried twice) or a fresh session. `expect_more`
+opens the fork early; `drop_draft` takes his words back.
 
 **Example.** The owner says "what's on my calendar". At the pause `Responder.listen` sends the
 utterance as a draft on a session fork; the reflex injects "Let me check, sir." as a queued speak call;
@@ -31,7 +34,8 @@ the session and rewinds the unheard speech (D-570). A pause he talks over instea
 utterance again, on the session rewound to the anchor.
 
 **Decisions in force.** D-477 lean Jarvis; D-478 the Mac set behind ToolSearch; D-492 unheard
-reply leaves by a rewound fork; D-573 one rewind; D-504, D-523 System 1 holds Claude Code's default tools; D-505 to
+reply leaves by a rewound fork; D-573 one rewind; D-575 one query
+path; D-504, D-523 System 1 holds Claude Code's default tools; D-505 to
 D-507 agents in place of the CLI `Agent` tool; D-508 one transcript on disk; D-512 the prompt
 tree; D-515 every tool call records its action; D-525 prompt rework; D-533 conversation lasts as
 long as the session; D-546 the memory pass reads exchange summaries; D-550 three kinds of turn;

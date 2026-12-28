@@ -14,21 +14,22 @@ from jarvis.contracts import (
     TurnWithdrawn,
 )
 from jarvis.turns.commit_sequence import CommitSequence
-from jarvis.turns.final_words import aligned_end, line_of, normalised
+from jarvis.turns.final_words import line_of, normalised
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 
 if TYPE_CHECKING:
-    from jarvis.brain.reply import Reply
+    from jarvis.brain.generation import Generation
 
 
 class UtteranceTracker:
     """The user's utterance, from its start to the commit of the reply System 1 builds on it.
 
     At each pause, `start_silence_s` after the VAD stop, the whole utterance goes to the
-    responder as a draft when it holds new words. The turn commits once a sentence or a tool call
-    waits in the draft and the silence reaches `commit_silence_s`, or at `silent_close_s`; a
-    `<|nothing|>` draft keeps it open. `drop` abandons the utterance and its draft.
+    responder as a draft when its words differ from the draft's. The turn commits once a sentence
+    or a tool call waits in the draft and the silence reaches `commit_silence_s`, or at
+    `silent_close_s`; a `<|nothing|>` draft keeps it open. `drop` abandons the utterance
+    and its draft.
     `unsure_confidence` is the word confidence below which a word is unsure.
     """
 
@@ -58,7 +59,7 @@ class UtteranceTracker:
         self._start_ts = 0.0
         self._vad_stop_ts: float | None = None
         self._final: FinalTranscript | None = None
-        self._draft: Reply | None = None
+        self._draft: Generation | None = None
         self._sent: list[str] = []
         self._transcript: asyncio.Task[FinalTranscript] | None = None
 
@@ -136,12 +137,12 @@ class UtteranceTracker:
         self._send(final)
 
     def _send(self, final: FinalTranscript) -> bool:
-        """Sends `final` as the draft when it adds words to the one sent; returns whether it did.
+        """Sends `final` as the draft when its words differ from the one sent.
 
-        Words align by their text, so a word re-transcribed in place adds nothing.
+        Words compare lower-cased, by their letters and digits. Returns whether it sent.
         """
-        now = normalised(final)
-        if aligned_end(self._sent, now) >= len(now):
+        now = [word for word in normalised(final) if word]
+        if now == self._sent:
             return False
         self._draft = self._responder.listen(
             line_of(final, self._unsure), final.utterance_id, final.t_end
@@ -199,7 +200,7 @@ class UtteranceTracker:
             return
         waiting = reply.speech_waiting
         if not silent and not waiting:
-            if not reply.ready.is_set():
+            if reply.outcome is None:
                 return
             if reply.outcome == "nothing":
                 if self._machine.state == "user_paused":
@@ -224,6 +225,6 @@ class UtteranceTracker:
         )
         final = self._final
         self._final, self._draft = None, None
-        await self._commits.commit("confident", now, self._vad_stop_ts, final)
+        await self._commits.commit("confident", now, self._vad_stop_ts, final, reply)
         if not waiting:
             self._machine.unanswered = False

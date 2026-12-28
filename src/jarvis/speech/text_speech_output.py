@@ -113,8 +113,8 @@ class TextSpeechOutput:
         return bool(self._written)
 
     def audio_started(self) -> bool:
-        """Returns whether a reply is being written."""
-        return bool(self._written)
+        """Returns whether a reply being written has shown a clause."""
+        return any(self._written.values())
 
     def unplayed_s(self) -> float:
         """Returns 0.0: a written clause appears whole."""

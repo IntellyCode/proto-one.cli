@@ -7,75 +7,66 @@ from jarvis.contracts.records.playback_cut import PlaybackCut
 from jarvis.contracts.records.turn_record import TurnRecord
 
 if TYPE_CHECKING:
-    from jarvis.brain.reply import Reply
+    from jarvis.brain.generation import Generation
 
 
 class ResponderPort(Protocol):
-    """System 1, the conversational self that answers turns and notices."""
+    """System 1, the conversational self that answers turns and notices.
 
-    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> "Reply":
+    A reply is started by `answer` and ends with `ended` or `stop`.
+    """
+
+    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> "Generation":
         """Returns the draft reply to `line`, the utterance `utterance_id` so far.
 
         `line` covers the audio up to `audio_end_ts`. The draft replaces the one before it. Its
-        `ready` is set at its first answer sentence, its first tool call or its end; `outcome`
-        names which. Its tool calls wait for the commit.
+        `outcome` is set at its first answer sentence, its first tool call or its end, and names
+        which. Its tool calls wait for the commit.
         """
         ...
 
     def expect_more(self) -> None:
         """Prepares for the next draft: the owner speaks again during a draft.
 
-        The draft and its reply stay as they are.
+        Returns at once; the draft stays as it is.
         """
         ...
 
     def drop_draft(self) -> None:
         """Drops the owner's words: the draft and its words leave the session.
 
-        The notices the draft carried keep waiting.
+        Returns at once. The notices the draft carried keep waiting.
         """
+        ...
+
+    def answer(
+        self,
+        conversation_id: str,
+        turn: TurnRecord | None = None,
+        lines: list[Line] | None = None,
+        draft: "Generation | None" = None,
+    ) -> AsyncIterator[AnswerUnit]:
+        """Starts a reply in `conversation_id` and streams it as answer sentences.
+
+        `turn` is the stored turn it answers and `lines` the owner's words of that turn, oldest
+        first; `draft` is the draft of its utterance, released while it is the open one. With no
+        `turn` the reply is the one Jarvis starts about the waiting notices. The query runs on
+        when the listener goes away.
+        """
+        ...
+
+    async def ended(self, played_ids: list[str]) -> None:
+        """Ends the reply whose speech ran to its end; `played_ids` are the lines that played."""
         ...
 
     async def stop(self, cut: PlaybackCut | None = None) -> None:
-        """Stops the running reply at a barge-in and rewinds the session to what happened.
+        """Stops the open draft and reply at a barge-in and returns at once.
 
-        `cut` is where playback stopped. A committed reply's tool calls are denied from then on;
-        it is interrupted and the session continues from the latest step that completed an
-        action or whose speech played in full, in a task of the responder that its next query
-        waits for. A draft is cut at once.
-        """
-        ...
-
-    def lines_played(self, speech_ids: list[str]) -> None:
-        """Records that the lines `speech_ids` played in full."""
-        ...
-
-    def mind(
-        self, turn: TurnRecord, lines: list[Line], speech_end_ts: float | None = None
-    ) -> AsyncIterator[AnswerUnit]:
-        """Streams the reply to `turn` as answer sentences.
-
-        `lines` are the speech lines the turn answers, oldest first. `speech_end_ts` is the time
-        the owner's speech ended, or None for a typed turn. A voice turn whose utterance the
-        draft carries releases that draft.
-        """
-        ...
-
-    def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]:
-        """Streams the reply of the turn Jarvis starts in `conversation_id` for the notices."""
-        ...
-
-    async def injection_heard(self) -> None:
-        """Ends the turn Jarvis started, which ran to its end or was cut after its first sound.
-
-        Its notices are told when its query reached Claude.
-        """
-        ...
-
-    def drop_injection(self) -> None:
-        """Drops the turn Jarvis started, cut before its first sound: its query leaves the session.
-
-        Its notices keep waiting.
+        `cut` is where playback stopped, None when nothing played. A reply's tool calls are denied
+        from then on and an executing one finishes. A reply with a sound or a finished action is
+        rewound to the latest step that happened; any other leaves the session, and what it
+        carried goes with the next query. The rewind runs in a task of the responder that its
+        next query waits for.
         """
         ...
 

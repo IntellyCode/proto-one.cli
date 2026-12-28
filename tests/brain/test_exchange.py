@@ -22,20 +22,3 @@ async def test_the_publish_comes_once_after_bind_and_end(order):
     exchange.end()
     exchange.bind("C-2", "T-2")
     assert len(bus.of(ExchangeRecorded)) == 1
-
-
-async def test_the_publish_waits_for_every_cut_query_s_heard_text():
-    bus = RecordingBus()
-    exchange = Exchange(bus, always=True)
-    exchange.said.append("[Said aloud]: part")
-    exchange.bind("C-1", "T-1")
-    exchange.hold()
-    exchange.hold()
-    exchange.end()
-    assert bus.events == []
-    exchange.release()
-    assert bus.events == []
-    exchange.release()
-    [event] = bus.of(ExchangeRecorded)
-    assert (event.conversation_id, event.turn_id) == ("C-1", "T-1")
-    assert event.lines == ["[Said aloud]: part"]

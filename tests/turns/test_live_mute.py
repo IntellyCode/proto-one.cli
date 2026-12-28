@@ -86,7 +86,12 @@ def transcript(scenario: Scenario, start: float, utterance_id: str) -> FinalTran
 async def collect(responder: Responder, turn_record) -> str:
     """Returns System 1's reply to `turn_record` joined from its answer units."""
     return "".join(
-        [unit.text async for unit in responder.mind(turn_record, [Line(text=turn_record.text)])]
+        [
+            unit.text
+            async for unit in responder.answer(
+                turn_record.conversation_id, turn_record, [Line(text=turn_record.text)]
+            )
+        ]
     )
 
 

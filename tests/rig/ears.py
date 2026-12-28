@@ -18,6 +18,8 @@ class Ears:
     def hear(self, audio) -> AlignedResult:
         """The words coded in `audio`, with their times."""
         audio = np.asarray(audio, np.float32).ravel()
+        runs = list(self.voices.runs(self.voices.codes(audio)))
+        runs = [run for run in runs if run[0] not in self.voices.fillers or run is runs[-1]]
         tokens = [
             AlignedToken(
                 id=0,
@@ -26,7 +28,7 @@ class Ears:
                 duration=length / RATE,
                 confidence=0.3 if word in self.voices.unsure else 0.95,
             )
-            for word, start, length in self.voices.runs(self.voices.codes(audio))
+            for word, start, length in runs
         ]
         text = "".join(token.text for token in tokens).strip()
         sentences = [AlignedSentence(text=text, tokens=tokens)] if tokens else []

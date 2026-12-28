@@ -6,7 +6,7 @@
    streams 0.5 s chunks to Parakeet, publishes `SpeechStarted`, `PartialTranscript`,
    `SpeechStopped` at each stop edge.
 2. **Following** (`turns`). `UtteranceTracker`: after `turns.start_silence_s` (0.4 s) the state is
-   `user_paused`; it reads `SpeechInput.transcript()` and, when it holds new words, calls
+   `user_paused`; it reads `SpeechInput.transcript()` and, when its words differ from the draft's, calls
    `Responder.listen` with the whole utterance as a `Line`; words below `audio.unsure_confidence`
    ride along as `[Hearing]`. Speech that resumes during the pause calls `Responder.expect_more`, which
    opens a fork at the anchor (`Anchor`) ahead of the next draft.
@@ -15,21 +15,22 @@
    other than `speak` and `ToolSearch` wait at `CommitGateHook`.
 4. **Commit** (`turns/commit_sequence.py`). Once a sentence or a tool call waits and the silence
    reaches `turns.commit_silence_s`, the turn commits: `answer_speaking`, `SpeechInput.close`,
-   `Responder.mind()` releases the draft (the gate opens its tool calls), `TurnRecorder` writes the
+   `Responder.answer()` releases the draft (the gate opens its tool calls), `TurnRecorder` writes the
    user turn. The reflex clip plays first.
 5. **System 1** streams: `speak` calls become units with speech ids; tools run; `ToolCalled` and
-   `ToolAnswered` go to the UI; `ExchangeRecorded` goes out when the generation ends. A reply of
+   `ToolAnswered` go to the UI; `ExchangeRecorded` goes out when the reply is over. A reply of
    `<|nothing|>` holds the utterance open in `user_thinking` and writes no assistant turn.
 6. **Speech.** `SpokenReply` reads each unit with `ReplyReader` into a `SpokenClause` for
    `SpeechOutput`; the player publishes `PlaybackChanged` where samples reach the device.
 7. **Record.** `CommitSequence` writes the assistant turn through `TurnRecorder.reply`: one row
    with `source` and `opener_text` (the words spoken, latency to first audio); `TurnRecorded` goes
-   out.
+   out. `Responder.ended` adds the reply's lines to the conversation.
 8. **Stop** (D-569, D-570). New words over a committed reply (voice barge-in, the key, addressed
    typed text) stop playback at once; `Responder.stop(cut)` marks what played, closes the reply's
    tool gate, lets an executing call answer (at most `turns.step_wait_s`), interrupts, and resumes
    a fork at `kept_point`, the latest step that completed an action or whose speech played whole.
-   The new words go in after it. A committed reply not yet streaming is cancelled.
+   The new words go in after it. A reply with no sound and no finished action leaves the session,
+   and the next query carries what it carried (D-575).
 9. **News.** A finished session, an agent, a status line or a due intention publishes a
    `Notice`. `Notices` holds it until System 1 has it: one turn of Jarvis's own when the floor is
    free, or with the owner's next query when he speaks first (D-572).

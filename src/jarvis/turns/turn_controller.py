@@ -288,12 +288,8 @@ class TurnController:
         self, source: Literal["key", "voice"], now: float, onset_ts: float | None = None
     ):
         state = self._machine.state
-        if state == "interjecting" and not self._sounding():
-            self._responder.drop_injection()
-        elif state in SPEAKING:
+        if state in SPEAKING and (state != "interjecting" or self._sounding()):
             self._note("cut", f"Reply cut by {'the key' if source == 'key' else 'your voice'}")
-            if state == "interjecting":
-                await self._responder.injection_heard()
         await self._interruption.barge_in(source, now, onset_ts)
 
     async def _take_turn(self, onset_ts: float, offset_ts: float | None, now: float):

@@ -21,13 +21,13 @@ RETRY_S = 60.0
 class Interjection:
     """The turn Jarvis starts for the waiting notices, spoken as the current reply.
 
-    `Responder.inject` answers them in the conversation of `started_ts`, and the voice speaks its
+    `Responder.answer` answers them in the conversation of `started_ts`, and the voice speaks its
     sentences, queued behind any audio that still plays. An answer of `<|nothing|>` is silent and
     leaves the turn log as it is. The assistant turn is written when something was said, with
-    `end_of_turn_mode="proactive"`, on the text channel while `typed.on` is set. A turn that runs
-    to its end is reported heard to the responder; the controller reports a cut one. A turn that
-    fails postpones the next by `RETRY_S`: `due` reads whether Jarvis may start one, which it
-    may as well once a query completes after a failed query. Every turn ends by returning the
+    `end_of_turn_mode="proactive"`, on the text channel while `typed.on` is set. A turn whose
+    speech ran to its end is reported ended to the responder. A turn that fails postpones the
+    next by `RETRY_S`: `due` reads whether Jarvis may start one, which it may
+    as well once a query completes after a failed query. Every turn ends by returning the
     controller to `idle`. Time comes from `now`.
     """
 
@@ -67,9 +67,15 @@ class Interjection:
             conversation_id = await self._recorder.conversation(started_ts)
             if not self._runner.is_current(me):
                 return
-            reply.start(self._responder.inject(conversation_id))
-            await reply.speak()
-            self._responder.lines_played(reply.played_ids)
+            reply.start(self._responder.answer(conversation_id))
+            try:
+                await reply.speak()
+            except Exception:
+                if not self._runner.stopped(me):
+                    await self._responder.stop()
+                raise
+            if not self._runner.stopped(me):
+                await self._responder.ended(reply.played_ids)
             if reply.said and not reply.failed:
                 record = await self._write(reply, source, started_ts)
                 logger.debug("Interjection delivered: turn={}", record and record.turn_id)
@@ -77,8 +83,6 @@ class Interjection:
                 return
             if reply.failed or self._responder.failing:
                 self.postpone(failed=self._responder.failing)
-            else:
-                await self._responder.injection_heard()
         except Exception:
             logger.exception("The turn about the notices failed")
             self.postpone()

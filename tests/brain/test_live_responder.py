@@ -71,7 +71,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     started = time.monotonic()
     timeline = [
         (time.monotonic() - started, event.text)
-        async for event in brain.responder.mind(hard, [Line(text=hard.text)])
+        async for event in brain.responder.answer("C-1", hard, [Line(text=hard.text)])
         if isinstance(event, AnswerUnit)
     ]
     result = brain.responder.last_result
@@ -169,14 +169,12 @@ async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_p
                 answers.append(event)
 
     watcher = asyncio.create_task(record())
+    looked = "Look up the key alpha with the slow_lookup tool."
     units = [
         unit.text
-        async for unit in brain.responder.mind(
-            voice_turn("Look up the key alpha with the slow_lookup tool."),
-            [Line(text="Look up the key alpha with the slow_lookup tool.")],
-            1.0,
-        )
+        async for unit in brain.responder.answer("C-1", voice_turn(looked), [Line(text=looked)])
     ]
+    await brain.responder.ended([])
     await asyncio.sleep(0.5)
     watcher.cancel()
     print(f"{model}: order {ORDER}; units {units!r}")
@@ -188,10 +186,18 @@ async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_p
     assert "42 lighthouses" in answers[0].result
 
 
+async def outcome_of(draft):
+    """Waits until `draft` shows what it does."""
+    async with asyncio.timeout(30):
+        while draft.outcome is None:
+            await asyncio.sleep(0.05)
+
+
 def transcript(brain: Brain) -> str:
     """The messages of System 1's present session, from the transcript the CLI wrote."""
     responder = brain.responder
-    path = responder._files._folder() / f"{responder._handover.session.session_id}.jsonl"
+    session = responder._conversation.session
+    path = responder._conversation._files._folder() / f"{session.session_id}.jsonl"
     entries = [json.loads(line) for line in path.read_text().splitlines()]
     return "\n".join(
         json.dumps(e["message"]) for e in entries if e["type"] in {"user", "assistant"}
@@ -205,7 +211,7 @@ async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path:
     responder = brain.responder
     began = "Tell me a story about a lighthouse keeper named Pineapple."
     first = responder.listen(Line(text=began), "U-1", 1.0)
-    await asyncio.wait_for(first.ready.wait(), 30)
+    await outcome_of(first)
     if ahead:
         responder.expect_more()
         await asyncio.sleep(1.0)
@@ -213,14 +219,14 @@ async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path:
     second = responder.listen(
         Line(text=f"{began} Actually, only tell me what two plus two is."), "U-1", 2.5
     )
-    await asyncio.wait_for(second.ready.wait(), 30)
+    await outcome_of(second)
     took = time.monotonic() - started
+    sums = "What is two plus two?"
     units = [
         unit.text
-        async for unit in responder.mind(
-            voice_turn("What is two plus two?"), [Line(text="What is two plus two?")], 2.5
-        )
+        async for unit in responder.answer("C-1", voice_turn(sums), [Line(text=sums)], second)
     ]
+    await responder.ended([])
     kept = transcript(brain)
     print(f"ahead={ahead} second draft ready after {took:.2f} s: {units!r}")
     assert kept.count("lighthouse keeper named Pineapple") == 1
@@ -229,11 +235,13 @@ async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path:
     assert len(units) and "four" in "".join(units).lower().replace("4", "four")
 
     dropped = responder.listen(Line(text="The secret word is marmalade."), "U-2", 10.0)
-    await asyncio.wait_for(dropped.ready.wait(), 30)
+    await outcome_of(dropped)
     responder.drop_draft()
     await responder.stopped()
     last = voice_turn("What did I ask you to compute?")
-    answer = "".join([unit.text async for unit in responder.mind(last, [Line(text=last.text)])])
+    answer = "".join(
+        [unit.text async for unit in responder.answer("C-1", last, [Line(text=last.text)])]
+    )
     print(f"after the drop: {answer!r}")
     assert "marmalade" not in transcript(brain)
     assert "two" in answer.lower() or "2" in answer

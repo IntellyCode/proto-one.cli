@@ -220,6 +220,11 @@ class ResponderSession:
         return session
 
     @property
+    def job_id(self) -> str:
+        """Returns the job id of the run the session belongs to."""
+        return self._job_id
+
+    @property
     def point(self) -> tuple[str, str] | None:
         """Returns the session id and uuid of the latest transcript point."""
         return self._session.point or self._rewind

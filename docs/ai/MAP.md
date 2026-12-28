@@ -53,7 +53,7 @@ Shell and plumbing:
 ## How they talk
 
 - **Hot path: direct awaited calls.** `turns` owns the sequence: `SpeechInput` events in,
-  `Responder.listen/mind/stop` out, `SpeechOutput.say/stop` for sound. One owner sequences
+  `Responder.listen/answer/stop` out, `SpeechOutput.say/stop` for sound. One owner sequences
   everything that reaches the speaker.
 - **Bus for the rest.** `EventBus` carries perception (`SpeechStarted`, `PartialTranscript`),
   lifecycle (`SystemStatusChanged`), news (`Notice`, `NoticeTold`), UI input and

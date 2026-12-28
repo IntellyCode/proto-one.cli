@@ -58,8 +58,8 @@ async def test_a_word_heard_poorly_in_a_spoken_turn_is_named_to_system_1(rig):
         assert '[Hearing]: heard poorly: "Thursday"' in j.claude.asked("please")[-1].text
 
 
-async def test_a_cough_that_changes_a_word_keeps_the_draft(rig):
-    rig.voices.mishear("it?", as_="at?")
+async def coughed_over_a_question(rig) -> list:
+    """Asks the day, coughs while the draft waits, and returns the queries System 1 received."""
     gate = asyncio.Event()
 
     def answer(query):
@@ -75,8 +75,35 @@ async def test_a_cough_that_changes_a_word_keeps_the_draft(rig):
         await j.silence(0.5)
         gate.set()
         await j.turns_reach(2)
-        assert len(j.claude.asked()) == 1
         assert j.turns() == [("user", "what day is it?"), ("assistant", "Friday.")]
+        return j.claude.asked()
+
+
+async def test_a_cough_that_changes_no_word_keeps_the_draft(rig):
+    assert len(await coughed_over_a_question(rig)) == 1
+
+
+async def test_a_cough_that_changes_a_word_gives_system_1_the_better_word_once(rig):
+    rig.voices.mishear("it?", as_="at?")
+    asked = await coughed_over_a_question(rig)
+    assert len(asked) == 2
+    assert asked[-1].holds().count("what day is it?") == 1
+    assert "at?" not in asked[-1].holds() + asked[-1].text
+
+
+async def test_a_filler_the_recogniser_drops_leaves_the_word_after_it(rig):
+    rig.voices.fillers.add("um")
+    gate = asyncio.Event()
+    rig.claude.mind = lambda query: [wait(gate), say("Sent.")]
+    async with rig.run() as j:
+        j.say("send it to um")
+        await j.until(lambda: j.claude.asked("send it"))
+        j.say("Martin.")
+        await j.silence(0.6)
+        gate.set()
+        await j.turns_reach(2)
+        assert j.turns()[0] == ("user", "send it to Martin.")
+        assert "Martin" in j.claude.asked()[-1].prompt
 
 
 async def test_lines_exchanged_during_a_handover_are_carried_once_over_replaced_drafts(rig):

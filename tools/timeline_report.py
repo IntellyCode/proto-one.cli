@@ -4,12 +4,12 @@ from tools.log_event import LogEvent
 from tools.stored_turn import StoredTurn
 
 LOGGED = (
-    ("committed", re.compile(r"^Committed turn ")),
-    ("first_word", re.compile(r"^Voice turn: first_word ")),
+    ("committed", re.compile(r"^Commit: turn=")),
+    ("first_word", re.compile(r"^Voice turn: first_word_took_s=")),
     ("clause", re.compile(r"^Clause .* (started|ended)$")),
-    ("cut", re.compile(r"^(Playback cut|Barge-in|Resumed within|False commit)")),
+    ("cut", re.compile(r"^(Playback cut|Barge-in:|Resumed before)")),
 )
-FIRST_WORD = re.compile(r"first_word (\S+)")
+FIRST_WORD = re.compile(r"first_word_took_s=(\S+)")
 LABEL_WIDTH = 16
 
 

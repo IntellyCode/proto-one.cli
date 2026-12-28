@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from tests.rig.claude_code import ClaudeCodeSession
 from tests.rig.steps import say, silent, use, wait
 
 STORY = "Once upon a time " + " ".join(f"step{i}" for i in range(60)) + "."
@@ -213,3 +214,42 @@ async def test_words_for_someone_else_stay_without_a_reply(rig):
         j.say("Jarvis are you there?", after=0.6)
         await j.until(lambda: "Yes." in j.heard)
         assert j.heard == "Yes."
+
+
+@pytest.mark.parametrize("writing", [False, True], ids=["written", "writing"])
+@pytest.mark.parametrize("kind", ["typed", "news"])
+async def test_a_typed_reply_or_news_cut_off_keeps_the_heard_sentence(rig, kind, writing):
+    builder = ClaudeCodeSession(rig.config.sessions.registry_dir, rig.config.sessions.projects_dir)
+    gate = asyncio.Event()
+    told = [say(FIRST), say(SECOND), *([wait(gate)] if writing else [])]
+
+    def answer(query):
+        if "watch the builder" in query.prompt:
+            yield use("watch_session", session_id="builder", until="idle")
+            yield say("Watching.")
+        elif "planets" in query.prompt or "parser" in query.prompt.rsplit("\n", 1)[-1]:
+            for step in told:  # noqa: UP028 - a list takes no send()
+                yield step
+        else:
+            yield say("Yes.")
+
+    rig.claude.mind = answer
+    async with rig.run() as j:
+        j.say("watch the builder.")
+        await j.until(lambda: "Watching." in j.heard)
+        await j.quiet()
+        if kind == "typed":
+            j.type("tell me about planets")
+            await j.until(lambda: sum(r[1] == "speak" for r in j.claude.results) == 3)
+            await j.silence(0.3)
+        else:
+            builder.finish("All ninety tests of the parser pass.")
+            await j.until(lambda: "Jupiter" in j.room.heard)
+        if kind == "typed":
+            j.stop()
+        j.say("what comes next?", after=0.1)
+        await j.until(lambda: j.claude.asked("comes next"))
+        spoken = j.claude.asked("comes next")[-1].spoken()
+        assert FIRST in spoken
+        if kind == "news":
+            assert SECOND not in spoken

@@ -312,7 +312,8 @@ class FakeResponder:
 
     `stop` ends the stream; `more` units follow `reply`. Each draft is ready at once
     with `start_outcome`, or waits for the test when it is None.
-    `listen` records each line; `stop` counts and records the cut.
+    `listen` records each line; `stop` counts and records the cut. A turn about the notices
+    tells them once it `ended` without an error, or is stopped after a sound.
     """
 
     def __init__(self, clock: VirtualClock, reply: str):
@@ -320,7 +321,7 @@ class FakeResponder:
         self.reply = reply
         self.delay_s = 0.0
         self.calls: list[TurnRecord] = []
-        self.speech_ends: list[float | None] = []
+        self.drafts: list[FakeReply | None] = []
         self.anticipated: list[Line] = []
         self.asked: list[list[Line]] = []
         self.anticipated_audio: list[float] = []
@@ -330,8 +331,7 @@ class FakeResponder:
         self.start_outcome: str | None = "words"
         self.error: Exception | None = None
         self.injected: list[list[str]] = []
-        self.heard = 0
-        self.dropped = 0
+        self.ends = 0
         self.expected = 0
         self.drafts_dropped = 0
         self.failing = False
@@ -364,35 +364,39 @@ class FakeResponder:
         self.started.append(reply)
         return reply
 
-    def lines_played(self, speech_ids: list[str]):
-        """Records the speech ids of the lines that played in full."""
-        self.lines.extend(speech_ids)
-
     def connection_line(self) -> str:
         """Returns the connection-trouble line."""
         return "The connection dropped."
 
-    async def mind(
-        self, turn: TurnRecord, lines: list[Line], speech_end_ts: float | None = None
+    async def answer(
+        self,
+        conversation_id: str,
+        turn: TurnRecord | None = None,
+        lines: list[Line] | None = None,
+        draft: FakeReply | None = None,
     ) -> AsyncIterator[AnswerUnit]:
-        """Records the call and streams `reply` as one answer unit."""
-        self.calls.append(turn)
-        self.asked.append(lines)
-        self.speech_ends.append(speech_end_ts)
-        async for unit in self._stream(self.reply):
+        """Records the call and streams `reply`, or `inject_reply` with no `turn`."""
+        if turn is None:
+            self._news = self.notices.waiting(self._clock.now()) if self.notices else []
+            self.injected.append([notice.text for notice in self._news])
+            self.conversations.append(conversation_id)
+            reply = self.inject_reply
+        else:
+            self.calls.append(turn)
+            self.asked.append(lines)
+            self.drafts.append(draft)
+            reply = self.reply
+        async for unit in self._stream(reply):
             yield unit
 
-    async def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]:
-        """Records the waiting lines and the conversation, and streams `inject_reply`."""
-        self._news = self.notices.waiting(self._clock.now()) if self.notices else []
-        self.injected.append([notice.text for notice in self._news])
-        self.conversations.append(conversation_id)
-        async for unit in self._stream(self.inject_reply):
-            yield unit
+    async def ended(self, played_ids: list[str]):
+        """Records the lines that played in full and tells the notices of a reply without error."""
+        self.ends += 1
+        self.lines.extend(played_ids)
+        if self.error is None:
+            await self._tell()
 
-    async def injection_heard(self):
-        """Counts the heard turn and tells its notices."""
-        self.heard += 1
+    async def _tell(self):
         news, self._news = self._news, []
         if news:
             await self.notices.told(news)
@@ -405,16 +409,14 @@ class FakeResponder:
         """Records the dropped draft."""
         self.drafts_dropped += 1
 
-    def drop_injection(self):
-        """Counts the dropped turn, whose notices keep waiting."""
-        self.dropped += 1
-        self._news = []
-
     async def stop(self, cut: PlaybackCut | None = None):
         """Counts the stop, records the cut and ends the running stream."""
         self.stops += 1
         self.cuts.append(cut)
         self._interrupted.set()
+        if cut is not None:
+            await self._tell()
+        self._news = []
 
     async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:
         interrupted = self._interrupted = asyncio.Event()

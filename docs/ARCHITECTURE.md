@@ -80,7 +80,7 @@ flowchart LR
 2. After `turns.start_silence_s` of silence the controller enters `user_paused` and sends System 1
    the whole utterance as one draft line (`Responder.listen`, 3.8.3).
 3. On commit `CommitSequence.voice` closes the utterance on the whole transcript and starts
-   `Responder.mind(turn, speech_end_ts)`, which releases the listening reply that carries it.
+   `Responder.answer(conversation_id, turn, lines, draft)`, which releases the draft.
    `TurnRecorder` writes the user turn.
 4. System 1 receives the turn as paradigm lines: the `[Context]` and `[Hearing]` lines and the
    owner's speech line. It replies `<|nothing|>` when the speech is meant for someone else, calls
@@ -240,13 +240,11 @@ the half-duplex path above holds (D-469). Barge-in sources:
 
 Speech that starts while Jarvis holds the floor and nothing plays (between two spoken utterances,
 say, or while System 1 thinks) goes to `BackchannelGuard` (`turns/backchannel_guard.py`), which
-keeps its timing and its latest partial text. Speech that stops within `turns.backchannel_ms`
-(800) is complete once `backchannel_settle_ms` (500) have passed since the stop. Complete words,
-while the responder generates, steer the reply as an `owner_words` injection holding the owner's
-`[Person]` line, and are written as the owner's user turn; System 1 judges them in any language.
-A complete sound without words leaves the turn with Jarvis. Speech that runs past
-`backchannel_ms`, and complete words the reply takes no steer for, are a voice barge-in, or the
-start of an utterance once the reply has ended.
+keeps its timing and its latest partial text. Speech that stops within `turns.backchannel_ms` (800)
+is complete once `backchannel_settle_ms` (500) have passed since the stop. Complete words take the
+floor, as a voice barge-in does. A complete sound without words leaves the turn with Jarvis. Speech
+that runs past `backchannel_ms` is a voice barge-in, or the start of an utterance once the reply has
+ended.
 
 On a confirmed barge-in `TurnController.barge_in()` runs through `Interruption.barge_in`
 (`turns/interruption.py`), with a 100 ms target:
@@ -422,18 +420,17 @@ class FaceSourcePort(Protocol):
     def latest_state(self) -> HumanState | None: ...
 
 class ResponderPort(Protocol):
-    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Reply: ...  # the draft of the utterance
-    async def stop(self, cut: PlaybackCut | None = None) -> None: ...  # a barge-in stops the reply and rewinds the session
-    def mind(self, turn: TurnRecord, lines: list[Line], speech_end_ts: float | None = None) -> AsyncIterator[AnswerUnit]: ...
-    def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...   # the waiting notices
-    async def injection_heard(self) -> None: ...
+    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Generation: ...  # the draft of the utterance
     def expect_more(self) -> None: ...
     def drop_draft(self) -> None: ...
-    def drop_injection(self) -> None: ...
-    async def steer(self, injection: Injection) -> bool: ...    # interrupts and answers as the next query
-    def heard_last(self, text: str) -> None: ...                # what played of the latest finished query
-    async def interrupt(self) -> None: ...
-    # CommitSequence also reads Responder.last_injected_ids, declared on the class
+    def answer(self, conversation_id: str, turn: TurnRecord | None = None,
+               lines: list[Line] | None = None,
+               draft: Generation | None = None) -> AsyncIterator[AnswerUnit]: ...  # no turn: the notices
+    async def ended(self, played_ids: list[str]) -> None: ...            # the speech ran to its end
+    async def stop(self, cut: PlaybackCut | None = None) -> None: ...    # a barge-in
+    @property
+    def failing(self) -> bool: ...
+    def connection_line(self) -> str: ...
 
 
 class TaskPort(Protocol):
@@ -877,8 +874,8 @@ startup. `SpeechRouter.say` (`speech/speech_router.py`, an implementation of `Sp
 is the one show-or-speak switch: while `on`, the clauses of answers, task results and thoughts go
 to `TextSpeechOutput`, which shows each clause in the live area as it arrives and writes the whole
 reply to the transcript as one entry through `ui.write`; a spoken turn sends its clauses to
-Pocket TTS. An injection (a task result, a second thought, a heartbeat
-observation) keeps the mode of the moment. System 1 writes everything in both modes.
+Pocket TTS. The turn about the notices keeps the mode
+of the moment. System 1 writes everything in both modes.
 `is_playing()` reports audio at
 the device, so the microphone stays open while a reply is written, and typing works while the
 microphone is muted. The status bar's audio slot reads `typing` where it reads `speaking` in
@@ -1048,22 +1045,14 @@ class Exchange:                        # exchange.py; the lines of one reply
     def bind(self, conversation_id: str, source_ref: str) -> None: ...
     def end(self) -> None: ...                             # publishes ExchangeRecorded
 
-class Reply:                           # reply.py; one generation of System 1
-    def __init__(self, exchange: Exchange, conversation_id: str | None, state: ReplyState,
-                 utterance_id: str | None = None, audio_end_ts: float = 0.0): ...
-    def piece(self, utterance_id: str | None, audio_end_ts: float) -> None: ...  # clears ready
-    def supersede(self) -> bool: ...                       # drops the waiting units; True if speech
-    def drop_units(self) -> None: ...                      # drop_answer_units(queue)
+class Generation:                      # generation.py; one query of System 1 and its reply
+    def decide(self, committed: bool) -> None: ...         # whether the turn commits
+    async def cleared(self) -> bool: ...                   # waits for that verdict
+    def supersede(self) -> None: ...                       # drops the waiting units
     @property
     def speech_waiting(self) -> bool: ...                  # a speech unit waits in the queue
-    @property
-    def deferred(self) -> bool: ...                        # state != "live": said lines stay out
-    # state in listening, live; exchange, utterance_id, audio_end_ts, started_ts, queue,
-    # released, thoughts, streaming, task, generating, steers, cut, ready, outcome
-
-class SaidLine:                        # said_line.py; one [Said aloud] line of a query
-    def __init__(self, exchange: Exchange, index: int | None, at: int | None, line: str | None): ...
-    def set_heard(self, text: str, lines: list[str]) -> None: ...  # replaces the line, or removes it
+    # lines, earlier, news, caught_up, said_ids, session, mark; queue, units, tool_events,
+    # outcome, opened, acted, failed, cut, committed, task
 
 class ResponderSession:                # responder_session.py; one SdkSession, auto-compaction off
     async def open(self, prompt: SessionPrompt) -> None: ...
@@ -1078,26 +1067,25 @@ class ResponderSession:                # responder_session.py; one SdkSession, a
 class ConversationSummarizer:          # conversation_summarizer.py; Sonnet, one query per handover
     async def summarize(self, summary: str | None, lines: list[str], job_id: str) -> str: ...
 
+class Conversation:                    # conversation.py; System 1's session and the kept lines
+    async def connected(self) -> ResponderSession: ...
+    def expect(self, more: bool) -> None: ...              # forks ahead of the next rewind
+    def begin(self, session) -> list[str]: ...             # marks a query; returns its catch-up lines
+    def join(self, lines: list[str], session) -> None: ... # a reply's lines; its query stands
+    async def withdraw(self, session, caught_up, gone, unsaid) -> None: ...  # nothing came of it
+    async def keep(self, session, played: set[str], lines: dict[str, str]) -> None: ...  # a stopped reply
+    async def drop(self, session) -> None: ...             # a failed session
+    def snapshot(self) -> HandoverState: ...
+    def restore(self, state: HandoverState) -> None: ...
+
 class Responder:                       # responder.py; implements ResponderPort
-    def __init__(self, gateway: ClaudeGateway, context: ContextAssembler, tools: JarvisTools,
-                 summarizer: ConversationSummarizer,
-                 config: ResponderConfig, bus: EventBus, cwd: Path, owner: OwnerName): ...
-    async def start(self) -> SystemPhase: ...         # opens the session for the first conversation
+    async def start(self) -> SystemPhase: ...              # opens the session
     async def close(self) -> None: ...
-    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Reply: ...
-    async def stop(self, cut: PlaybackCut | None = None) -> None: ...
-    def mind(self, turn: TurnRecord, lines: list[Line]) -> AsyncIterator[AnswerUnit]: ...
-    def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
-    async def steer(self, injection: Injection) -> bool: ...
     def record_action(self, name: str, args: dict[str, Any], result: str) -> None: ...
     @property
-    def generating(self) -> bool: ...
-    @property
-    def origin(self) -> tuple[str | None, str | None]: ...   # conversation and turn being answered
+    def origin(self) -> tuple[str | None, str | None]: ...  # conversation and turn being answered
     @property
     def job_id(self) -> str: ...
-    @property
-    def last_injected_ids(self) -> list[str]: ...
     @property
     def context_tokens(self) -> int | None: ...
 
@@ -1196,50 +1184,32 @@ Queries run one at a time under an `asyncio.Lock`.
    names a voice, `correct_speaker` when a person corrects an attribution, and the rest); an
    answer; or `<|nothing|>` with a `mute` call when the speech belongs elsewhere. A passing
    remark to someone else gets `<|nothing|>` alone. `mute` is the only way Jarvis mutes itself.
-3. `mind` yields complete `AnswerUnit`s; `SpokenReply` reads each one with `ReplyReader`
+3. `answer` yields complete `AnswerUnit`s; `SpokenReply` reads each one with `ReplyReader`
    and yields a `SpokenClause`.
-4. The reply joins the conversation's lines; a `<|nothing|>` answer joins as nothing. The
-   assistant turn keeps the spoken words in `text` and the reply's units in `raw_text`.
-5. The reported `context_tokens` feed the
-   handover (3.8.5).
+4. The reply's lines join the conversation's lines when it is over (3.8.3). The assistant turn
+   keeps the spoken words in `text` and the reply's units in `raw_text`.
+5. The reported `context_tokens` feed the handover (3.8.5).
 
-`inject(injection)` sends a signal message that carries no speech: a finished worker task, a
-heartbeat observation or a second thought. Its answer streams as `AnswerUnit`s on the same reply
-and speaks as the turn's own words. `steer(injection)` interrupts the running reply, drains it to
-its aborted result and sends the injection as the next query; the reply to it streams on the
-running `mind()` or `inject()` iterator, and the interrupted query's remaining sentences are
-dropped (3.24). `generating` is true while System 1 writes a `live` reply: a
-query of the running `Reply` streams and the reply is `live`.
+Every query is one `Generation` (`brain/generation.py`): a draft, a typed or held turn and the
+turn about the notices (D-575). A task of the responder runs it and fills its queue, one query at
+a time under the conversation's lock; the listener reads the queue, and a listener that goes away
+leaves the query running. A draft commits when `answer` releases it; every other query is
+committed from its start.
 
-Each generation is one `Reply` (`brain/reply.py`): a turn's reply and an injection's reply start
-`live`; a draft of an utterance starts `listening` and moves to `live` when `mind`
-releases it. The reply holds its exchange, its event
-queue, the units a release yielded, the steers that cut it and its `generating` and `cut` marks;
-its `deferred` property keeps the said lines of a listening reply out of the conversation's
-lines. `Responder` holds three pointers to replies: `_generation` (the listening reply),
-`_draining` (the released reply `mind` drains, whose waiting sentences a steer drops through
-`drop_units`) and `_running` (the reply whose query streams). Each `[Said aloud]` line a cut query wrote is one `SaidLine` (`brain/said_line.py`)
-with its exchange, its index in the exchange's said lines and its position in the
-conversation's lines; `heard(text)` sets the oldest one waiting through `set_heard` and releases
-its exchange, and `heard_last(text)` sets the latest line.
-
-Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and context
-lines the turn carried, one `[Action]` line per tool call with its result, and the
-`[Said aloud]` text. An `inject()` reply publishes it when it said or did something, under its
-first notice's key. A listening reply's exchange is bound to its conversation and utterance,
-carries the lines it answered, ends once its generation ended and its units were
-released or superseded, and publishes when it said or did something; a committed draft's exchange
-that published nothing hands its context lines to the next committed one, and a replaced draft's
-exchange holds no context lines.
+Each reply publishes `ExchangeRecorded` when it is over: the speech and context lines the query
+carried, one `[Action]` line per tool call with its result, and the `[Said aloud]` line. The turn
+about the notices publishes it when it said or did something, under its first notice's key. A
+committed draft's exchange that published nothing hands its context lines to the next committed
+one, and a replaced draft's exchange publishes nothing.
 
 Each tool call of System 1's main thread publishes `ToolCalled` (the call id, the name without the
 `mcp__jarvis__` prefix, the arguments as JSON) as `ResponderSession` hands it to `on_call`, and
 `ToolAnswered` (the call id, the result text with whitespace runs joined, `failed`) as its outcome
 reaches `on_outcome`, a cut query's outcomes included. A call still open when its stream ends is
 answered `Interrupted` with `failed`. `JarvisTui` draws the block at `ToolCalled` and completes it
-at `ToolAnswered`. A tool call of a listening reply holds both events until the reply's verdict:
-they publish in order when the reply is released, and drop when the reply is superseded. A tool
-call of a live reply or an injection publishes at once.
+at `ToolAnswered`. A tool call of a draft holds both events until the draft's verdict: they
+publish in order when it is released, and drop when it is withdrawn. A tool call of a committed
+reply publishes at once.
 
 The prompt is `responder.md`, which includes `jarvis.md` and `paradigm.md` (3.21). It states,
 as positive rules, how System 1 thinks and where it routes (reason hard questions out first,
@@ -1255,46 +1225,36 @@ spoken shape too: short sentences of plain words, one idea each, and a short fir
 #### 3.8.3 Drafts and the rewind
 
 At each pause `UtteranceTracker` calls `Responder.listen(line, utterance_id, audio_end_ts)` with
-the whole utterance when it adds words to the one sent, found by aligning the words of the new
-transcript with those sent (a word re-transcribed in place adds nothing); a pause with no new word
-sends nothing. Every call starts a draft, a `listening` `Reply`, that replaces the draft
-before it: its sentences wait in its queue, its `ready` and `outcome` describe it, and its tool
-calls other than `speak` and `ToolSearch` wait at `CommitGateHook` (D-563).
+the whole utterance when its words, compared by letters and digits, differ from the draft's. Every
+call starts a draft that replaces the draft before it: its sentences wait in its queue, its
+`outcome` names what it does, and its tool calls other than `speak` and `ToolSearch` wait at
+`CommitGateHook` (D-563). `answer` releases the draft of the committed turn: its queued sentences
+stream, then the rest as they arrive, so the first complete sentence plays as the turn's first
+sound.
 
-System 1's session holds exactly what happened (D-570), and one rewind serves every reply the owner
-did not hear (D-573). `Anchor` (`brain/anchor.py`) holds the point after the last thing that stands:
-the session a draft or the turn about the notices went to, and that session's transcript point
-before it. The next draft waits for the rewind to that point and carries the owner's whole utterance
-as one message; a draft that has sent no query leaves nothing to rewind.
-`expect_more()`, called by `UtteranceTracker` at a speech start in a paused state, opens a fork at
-the anchor (`resume`, `resume_session_at`, `fork_session=True`) ahead of that rewind and cuts
-nothing; with the draft's query still to go out, the fork opens as it does. `drop_draft()` (the stop
-key at a pause, `drop_utterance`, mute, a silent close) rewinds the draft and drops its words; its
-notices keep waiting. `drop_injection()` rewinds a turn about the notices cut before its first
-sound. The words of a draft join the conversation's lines when its turn commits, `<|nothing|>`
-included. An unused fork is closed and its transcript deleted (D-508): at the commit, at a
-handover, at a dropped session and at shutdown; a snapshot taken during a draft records the
-anchor.
+A reply ends with `ended(played_ids)`, once its speech ran to its end, or `stop(cut)`, at a
+barge-in (voice, the key, addressed typed text). Then its lines join the conversation's lines in
+this order: the notices it told, the owner's words, and the words said aloud. A notice is told
+when its reply ran to its end or was stopped after its first sound (D-575).
 
-`mind(turn, speech_end_ts)` releases the listening reply whose utterance is the turn's: its queued
-sentences stream, then the rest as they arrive, so the first complete sentence plays as the turn's
-first sound; at the release's end the `[Said aloud]` line holds the released sentences.
-`stop(cut)` (a voice barge-in, a resume, the key, addressed typed text) is the one stop of a
-committed reply, called the moment the owner's words arrive. It marks the lines `cut` shows as
-played and closes the reply's tool gate: every later tool call of the reply is denied. It returns
-then; a responder task waits for the executing tool call, up to `turns.step_wait_s` (60 s; the
-interrupt then cancels the call), interrupts the reply, and rewinds the session to
-`ResponderSession.kept_point(played)`: the latest of `SdkSession.steps` (each completed step with
-the tool calls answered up to it, the prompt echo first) that answered a call other than `speak` or
-whose `speak` calls all played in full, the prompt echo when none qualifies. A committed reply that
-has not reached its stream is cancelled and sends no query. The speech lines after that point leave
-the ledger, and the reply's `[Said aloud]` line holds the words the room heard.
+System 1's session holds exactly what happened (D-570). A reply stopped before any sound or
+finished action is withdrawn: the session returns to the point before its query, which `Anchor`
+(`brain/anchor.py`) holds, and the next query carries its notices, its catch-up lines and, once
+its turn committed, its words. A reply something came of is rewound to
+`ResponderSession.kept_point(played)`: the latest of `SdkSession.steps` that answered a call other
+than `speak` or whose `speak` calls all played in full, the prompt echo when none qualifies.
+`stop` closes the reply's tool gate and returns; a task of the responder waits for the executing
+tool call, up to `turns.step_wait_s` (60 s), interrupts, and rewinds. `drop_draft()` (the stop key
+at a pause, `drop_utterance`, mute, a silent close) withdraws the draft and drops its words.
+`expect_more()`, called at a speech start in a paused state, opens a fork at the anchor (`resume`,
+`resume_session_at`, `fork_session=True`) ahead of the next rewind and cuts nothing. An unused
+fork is closed and its transcript deleted, and one transcript stays on disk (D-508).
 
 Every rewind and stop runs as one queue of tasks that later queries wait for. A fork that fails to
 open is tried once more; after a second failure, or with no point ahead of the session's first
-query, the conversation moves to a fresh session primed from its lines. Every other turn assembles
+query, the conversation moves to a fresh session primed from its lines. Every turn assembles
 its context through `ContextAssembler.for_turn`. `MindActivity` reports each change of "a
-generation runs" or "a tool call runs".
+query runs" or "a tool call runs".
 
 System 1 holds the nine `agent_*` tools of `Agents` (D-505, D-506) and no `Agent` tool; long work
 goes to Jarvis's own agents, which live in Jarvis's process. The responder session holds the

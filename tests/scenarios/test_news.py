@@ -489,3 +489,101 @@ async def test_news_told_off_the_record_is_recorded_off_the_record(rig, builder)
         await j.until(lambda: NEWS in j.heard)
         await j.until(lambda: j.turns()[-1] == ("assistant", NEWS))
         assert j.records()[-1]["off_record"]
+
+
+async def test_news_heard_before_the_connection_drops_is_told(rig, builder):
+    down = [True]
+
+    def answer(query):
+        yield from mind()(query)
+        if REPORT in query.prompt and down[0]:
+            yield lose()
+
+    rig.claude.mind = answer
+    async with rig.run() as j:
+        await watching(j)
+        builder.finish(REPORT)
+        await j.until(lambda: NEWS in j.heard)
+        await j.quiet()
+        down[0] = False
+        await j.silence(2.5)
+        assert j.heard.count(NEWS) == 1
+
+
+async def test_news_cut_by_quitting_stays_told(rig, builder):
+    rig.claude.mind = mind(TOLD)
+    async with rig.run() as j:
+        await watching(j)
+        builder.finish(REPORT)
+        await j.until(lambda: "point3" in j.room.heard)
+    async with rig.run() as j:
+        await j.silence(1.5)
+        assert "point0" not in j.heard
+
+
+async def test_news_unheard_after_a_tool_ran_is_told_after_he_goes_on(rig, builder):
+    gate = asyncio.Event()
+
+    def answer(query):
+        if REPORT in query.prompt and "again" not in query.prompt:
+            yield use("list_intentions")
+            yield wait(gate)
+            yield say("Never heard.")
+        elif REPORT in query.prompt:
+            yield say(NEWS)
+        else:
+            yield from mind()(query)
+
+    rig.claude.mind = answer
+    async with rig.run() as j:
+        await watching(j)
+        await halfway(j, LONG)
+        builder.finish(REPORT)
+        await j.until(lambda: any(r[1] == "list_intentions" for r in j.claude.results))
+        j.say("and tell me again.", after=0.3)
+        await j.until(lambda: j.claude.asked("again"))
+        await j.quiet()
+        await j.silence(2)
+        assert NEWS in j.heard
+
+
+async def test_a_cough_ahead_of_the_news_leaves_it_told_once(rig, builder):
+    rig.set(turns={"silent_close_s": 1.0})
+    gate = asyncio.Event()
+    rig.claude.mind = held_back(gate)
+    async with rig.run() as j:
+        await watching(j)
+        builder.finish(REPORT)
+        await j.until(lambda: told(rig))
+        j.room.cough()
+        gate.set()
+        await j.until(lambda: NEWS in j.heard)
+        await j.quiet()
+        await j.silence(1.5)
+        assert j.heard.count(NEWS) == 1
+        assert kept(told(rig)[-1]) == 1
+
+
+@pytest.mark.parametrize("line", ["Jarvis what is the time?", "check the oven"])
+async def test_a_typed_line_over_news_without_sound_carries_it_once(rig, builder, line):
+    gate = asyncio.Event()
+
+    def answer(query):
+        if REPORT in query.prompt and "[Typed]" not in query.prompt:
+            yield wait(gate)
+            yield say(NEWS)
+        else:
+            yield from mind()(query)
+
+    rig.claude.mind = answer
+    async with rig.run() as j:
+        await watching(j)
+        builder.finish(REPORT)
+        await j.until(lambda: told(rig))
+        j.type(line)
+        await j.silence(0.3)
+        gate.set()
+        word = line.split()[-1]
+        await j.until(lambda: j.claude.asked(word))
+        await j.silence(1.5)
+        assert kept(j.claude.asked(word)[-1]) == 1

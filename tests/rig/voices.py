@@ -12,6 +12,7 @@ class Voices:
         self.words: list[str] = []
         self.misheard: dict[str, str] = {}
         self.unsure: set[str] = set()
+        self.fillers: set[str] = set()
 
     def mishear(self, word: str, as_: str):
         """Has `word` read as `as_` until a further sound follows a silence after it."""

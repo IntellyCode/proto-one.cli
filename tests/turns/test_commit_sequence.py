@@ -20,6 +20,7 @@ from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.turns.fakes import (
     FakeConversationStore,
+    FakeReply,
     FakeResponder,
     FakeSpeechInput,
     FakeSpeechOutput,
@@ -111,7 +112,9 @@ class Rig:
         end = self.final(HEARD)
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
-        await self.sequence.commit("confident", self.time.now(), None, self.speech_in.final)
+        await self.sequence.commit(
+            "confident", self.time.now(), None, self.speech_in.final, FakeReply()
+        )
         return end
 
 
@@ -169,7 +172,9 @@ async def test_voice_reply_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now()))
+    rig.runner.start(
+        rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now(), FakeReply())
+    )
     await rig.runner.stop()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
@@ -181,7 +186,9 @@ async def test_a_resume_cut_before_the_answer_writes_only_the_user_turn():
     rig = Rig()
     rig.final(HEARD)
     rig.machine.enter("answer_speaking", rig.time.now())
-    rig.runner.start(rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now()))
+    rig.runner.start(
+        rig.sequence.voice("T-1", "confident", rig.speech_in.final, rig.time.now(), FakeReply())
+    )
     await rig.runner.stop()
     await rig.time.advance(1.0)
     (user,) = rig.log.records
@@ -201,14 +208,15 @@ async def test_a_typed_turn_writes_its_line_then_the_answer():
     assert rig.machine.state == "idle"
 
 
-async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
+async def test_a_voice_commit_hands_its_draft_to_the_mind():
     rig = Rig()
     end = rig.final(HEARD)
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
-    await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final)
+    draft = FakeReply()
+    await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final, draft)
     await rig.time.advance(2.0)
-    assert rig.responder.speech_ends == [end]
+    assert rig.responder.drafts == [draft]
 
 
 async def test_a_spoken_reply_records_its_assistant_turn_as_voice():

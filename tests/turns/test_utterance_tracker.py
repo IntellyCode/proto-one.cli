@@ -36,7 +36,12 @@ class Commits:
         self.commits: list[tuple[str, float, float | None, str]] = []
 
     async def commit(
-        self, mode: str, now: float, speech_end_ts: float | None, final: FinalTranscript
+        self,
+        mode: str,
+        now: float,
+        speech_end_ts: float | None,
+        final: FinalTranscript,
+        draft: FakeReply,
     ):
         """Records the commit."""
         self.commits.append((mode, now, speech_end_ts, final.text))

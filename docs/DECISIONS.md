@@ -1809,3 +1809,30 @@ words as the unit sent at a pause; `Heard`, `HeardRun`, `IdentityBand`, `Speaker
 better version and System 1 kept the first. `[Hearing]` missed spoken turns, because the final it
 read was published at the commit, after the draft was sent. Every voice is the owner's, so runs
 of speakers carried one person. The humour tags had no reader.
+
+## D-575 One query path, and the conversation's lines join when the reply is over
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Keeps D-570's kept point.
+
+**Decision:** Every query of System 1 (draft, typed or held turn, turn about the notices) is a
+`Generation` run by one task of the responder; its listener reads a queue and going away cancels
+nothing. `Responder.answer` starts or releases it, and `ended(played_ids)` or `stop(cut)` finishes
+it. When the reply is over, its told notices, his words and what was said aloud join the
+conversation's lines in that order. A reply stopped before any sound or finished action leaves the
+session, whatever its kind, and the next query carries its notices, catch-up lines and committed
+words once. A notice is told when its reply runs to its end, or is stopped after its first sound.
+A new draft is sent when its words, compared by letters and digits, differ from the draft's.
+`Conversation` holds the session, the rewind, the handover and the lines.
+
+**Replaces:** in D-570, "a draft is cut at once and rewinds at its next piece" for replies nothing
+came of, which now leave the session at the stop; in D-572, "told when the turn that carried it
+commits" and Claude's receipt as the condition: a notice of a finished action with no sound keeps
+waiting; in D-573, `drop_injection` and "the words his next draft repeats"; in D-574, "at each
+pause that adds words" (a changed word sends a draft) and "words of a committed turn cancelled
+before its query go ahead of the next draft's line": they go ahead of the next query's lines.
+
+**Why:** Three query paths each kept their own account of what the session and the lines held, so
+words and news were lost or carried twice when a reply was cut, failed or overtaken.
+
+**Assumptions:** 16 of 1,368 repeated pauses change a word and add none; each costs one rewind.
+A handover that installs while a reply is open gets that reply's lines with its next message.

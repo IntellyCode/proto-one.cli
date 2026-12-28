@@ -448,7 +448,7 @@ async def test_speech_before_an_interjection_plays_drops_it_and_leaves_its_news(
     rig.start_speech()
     await rig.time.advance(0.1)
     assert rig.controller.state == "user_speaking"
-    assert rig.responder.dropped == 1
+    assert rig.responder.cuts == [None]
     assert rig.of(QueueNoted) == []
     assert told(rig) == []
     assert [n.key for n in rig.notices.waiting(rig.time.now())] == [SESSION_REF]
@@ -498,7 +498,7 @@ async def test_speech_after_an_interjection_s_audio_ended_is_ordinary_speech(mak
     rig.speech_out._sounded.clear()
     rig.start_speech()
     await rig.time.advance(0.05)
-    assert rig.responder.dropped == 0
+    assert rig.responder.cuts == []
     assert rig.of(QueueNoted) == []
 
 

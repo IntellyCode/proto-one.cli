@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
@@ -25,6 +26,9 @@ from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.spoken_reply import SpokenReply
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
+
+if TYPE_CHECKING:
+    from jarvis.brain.generation import Generation
 
 
 class CommitSequence:
@@ -70,10 +74,12 @@ class CommitSequence:
         now: float,
         speech_end_ts: float | None,
         final: FinalTranscript,
+        draft: "Generation",
     ):
         """Commits the paused user turn at `now` as `mode`, on the transcript `final`.
 
-        `speech_end_ts` is the VAD stop time of the speech the turn covers.
+        `speech_end_ts` is the VAD stop time of the speech the turn covers, and `draft` the draft
+        of its utterance.
         """
         turn_id = new_id("T")
         logger.debug(
@@ -86,9 +92,7 @@ class CommitSequence:
         )
         self._machine.enter("answer_speaking", now)
         self._machine.unanswered = True
-        self._runner.start(
-            self.voice(turn_id, mode, final, commit_ts=now, speech_end_ts=speech_end_ts)
-        )
+        self._runner.start(self.voice(turn_id, mode, final, commit_ts=now, draft=draft))
         try:
             await self._recorder.conversation(now)
         except Exception:
@@ -100,7 +104,7 @@ class CommitSequence:
         mode: EndOfTurnMode,
         final: FinalTranscript,
         commit_ts: float,
-        speech_end_ts: float | None = None,
+        draft: "Generation",
     ):
         """Replies to the spoken turn `turn_id` on `final`, committed at `commit_ts` as `mode`."""
         self._typed.on = False
@@ -111,7 +115,7 @@ class CommitSequence:
             started: asyncio.Future[TurnRecord | None] = asyncio.get_running_loop().create_future()
             written = asyncio.create_task(self._written(turn_id, mode, final, commit_ts, started))
             lines = [line_of(final, self._unsure)]
-            reply.start(self._mind(me, started, lines, speech_end_ts))
+            reply.start(self._mind(me, started, lines, draft))
             results = await self._answer(me, turn_id, reply)
             turn = await written
             if turn is None:
@@ -239,13 +243,13 @@ class CommitSequence:
         me: asyncio.Task[None] | None,
         started: Awaitable[TurnRecord | None],
         lines: list[Line],
-        speech_end_ts: float | None = None,
+        draft: "Generation | None" = None,
     ) -> AsyncIterator[AnswerUnit]:
         """Yields the mind's answer sentences for the turn `started` resolves to."""
         turn = await started
         if turn is None or not self._runner.is_current(me):
             return
-        async for unit in self._responder.mind(turn, lines, speech_end_ts):
+        async for unit in self._responder.answer(turn.conversation_id, turn, lines, draft):
             yield unit
 
     async def _answer(
@@ -256,7 +260,8 @@ class CommitSequence:
         except Exception:
             logger.exception("Voice reply to {} failed", turn_id)
             reply.failed = True
-        self._responder.lines_played(reply.played_ids)
+        if not self._runner.stopped(me):
+            await self._responder.ended(reply.played_ids)
         if self._runner.is_current(me):
             if reply.paused is not None and not reply.said:
                 logger.debug("Voice reply paused by usage: turn={}", turn_id)

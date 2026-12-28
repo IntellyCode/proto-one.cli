@@ -33,7 +33,7 @@ class Session:
 
 def held(session: Session) -> Anchor:
     anchor = Anchor()
-    anchor.hold(session, 0, [])
+    anchor.hold(session)
     return anchor
 
 
@@ -48,13 +48,13 @@ async def test_the_waiting_fork_serves_the_rewind():
     assert not fork.closed
 
 
-async def test_an_unused_fork_is_discarded_when_the_words_stand():
+async def test_an_unused_fork_is_discarded_when_the_query_stands():
     session = Session()
     anchor = held(session)
-    anchor.add(["said a line"], [])
     anchor.prepare(session)
     await asyncio.sleep(0)
-    assert anchor.settle() == ["said a line"]
+    anchor.lose("the reply stands")
+    assert not anchor.holds(session)
     await anchor.close()
     assert session.forks[0].discarded
 
@@ -71,10 +71,3 @@ async def test_a_fork_is_tried_twice():
     once, twice = Session(failures=1), Session(failures=2)
     assert await held(once).take(once, once.point) is once.forks[0]
     assert await held(twice).take(twice, twice.point) is None
-
-
-async def test_a_dropped_draft_hands_back_the_catch_up_lines_its_message_opened_with():
-    anchor = held(Session())
-    anchor.add(["said words"], ["caught up"])
-    assert anchor.forget() == ["caught up"]
-    assert anchor.forget() == [] and anchor.settle() == []

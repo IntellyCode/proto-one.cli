@@ -1,5 +1,5 @@
 from jarvis.contracts import FinalTranscript, Word
-from jarvis.turns.final_words import aligned_end, line_of, normalised
+from jarvis.turns.final_words import line_of, normalised
 
 
 def final(*heard: tuple[str, float]) -> FinalTranscript:
@@ -30,10 +30,3 @@ def test_the_line_names_the_words_below_the_confidence_without_their_marks():
 
 def test_words_compare_by_their_letters_and_digits():
     assert normalised(final(("Remind", 0.9), ("me,", 0.9))) == ["remind", "me"]
-
-
-def test_words_align_by_text_when_the_recogniser_moved_and_respelled_them():
-    earlier = ["what", "did", "jilbo", "write"]
-    later = ["what", "did", "gilboa", "write", "about", "it"]
-    assert aligned_end(earlier, later) == 4
-    assert aligned_end([], later) == 0
