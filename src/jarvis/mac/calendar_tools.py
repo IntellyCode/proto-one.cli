@@ -581,13 +581,6 @@ def _holds(event: CalendarEvent, query: str) -> bool:
     return query.casefold() in haystack.casefold()
 
 
-def _when(event: CalendarEvent, local: Callable[[float], datetime]) -> str:
-    moment = local(event.start_ts)
-    if event.all_day:
-        return f"{moment.date().isoformat()} all day"
-    return moment.strftime("%Y-%m-%dT%H:%M")
-
-
 def _calendar_line(row: CalendarInfo) -> str:
     mark = ", default" if row.default else ""
     rights = "writable" if row.writable else "read-only"

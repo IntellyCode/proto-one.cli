@@ -504,8 +504,9 @@ class IWorkTools:
     travels only as argv. The edit
     tools pass the shared table, item and document ops to `content` and the rest to the app's
     document class, and every media file they place passes `readable`. A slideshow belongs to
-    the caller, named by `task()`, that started it: only that caller moves or stops it, and its
-    close of the deck or `end(task_id)` stops it. Reads end at `guard` characters.
+    the one show this set holds: `play start` records its deck, the other play actions and
+    `play stop` act on that deck alone, and closing the deck stops the show. Reads end at `guard`
+    characters.
     `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
@@ -525,7 +526,6 @@ class IWorkTools:
         readable: Callable[[str], Awaitable[str | None]],
         writable: Callable[[str], Awaitable[str | None]],
         guard: int,
-        task: Callable[[], str],
     ):
         self._documents = documents
         self._pages = pages
@@ -536,8 +536,7 @@ class IWorkTools:
         self._readable = readable
         self._writable = writable
         self._guard = guard
-        self._task = task
-        self._shows: dict[str, str] = {}
+        self._show = ""
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns a fresh list of the iWork tools."""
@@ -649,9 +648,9 @@ class IWorkTools:
         self._documents.app(path)
         if not self._documents.opened(path):
             return text(f"{path} stays open: {self._owner} opened it, and it is his to close.")
-        if self._shows.get(self._task()) == path:
+        if self._show == path:
             await self._keynote.edit(path, "play", {"action": "stop"})
-            del self._shows[self._task()]
+            self._show = ""
         if args.get("discard", False):
             saving = "no"
         elif await self._writable(path) is None:
@@ -717,24 +716,16 @@ class IWorkTools:
         logger.debug("iWork password {} the {} document {}", action, app.name, path)
         return text(await self._documents.password(path, password, hint, remove))
 
-    async def end(self, task_id: str):
-        """Stops the slideshow `task_id` started when it still runs."""
-        path = self._shows.pop(task_id, None)
-        if path is not None:
-            await self._keynote.edit(path, "play", {"action": "stop"})
-            logger.debug("Slideshow of {} stopped with task {}", path, task_id)
-
     def _play(self, path: str, action: str) -> str:
         if action not in PLAY_ACTIONS:
             return f"play takes {', '.join(PLAY_ACTIONS)}."
-        task = self._task()
         if action == "start":
-            self._shows[task] = path
+            self._show = path
             return ""
-        if self._shows.get(task) != path:
+        if self._show != path:
             return f"{action} acts on a show you started from {path} with play start."
         if action == "stop":
-            del self._shows[task]
+            self._show = ""
         return ""
 
     async def _new(self, path: str) -> str | None:

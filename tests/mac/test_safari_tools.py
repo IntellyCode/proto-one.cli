@@ -30,10 +30,9 @@ def element(
 
 
 class FakeApp:
-    """Stand-in for `SafariApp` over one tab, recording closes, page code and ownership."""
+    """Stand-in for `SafariApp` over one tab, recording closes, page code and events."""
 
-    def __init__(self, owned: bool = False, page_text: str = "Basket"):
-        self._owned = owned
+    def __init__(self, page_text: str = "Basket"):
         self._page_text = page_text
         self.closed: list[str] = []
         self.codes: list[tuple[str, str]] = []
@@ -57,10 +56,6 @@ class FakeApp:
         """Records the close."""
         self.closed.append(ref)
 
-    def owns(self, tab: SafariTab) -> bool:
-        """Returns the scripted ownership."""
-        return self._owned
-
     async def open(self, url: str) -> SafariTab:
         """Records the address and returns the one tab."""
         self.loaded.append(url)
@@ -70,10 +65,6 @@ class FakeApp:
         """Records the address and returns the one tab."""
         self.loaded.append(url)
         return TAB
-
-    def owns_window(self, window: int) -> bool:
-        """Returns the scripted ownership."""
-        return self._owned
 
     async def source(self, ref: str) -> tuple[SafariTab, str]:
         """Returns the tab and its source."""
@@ -209,11 +200,10 @@ async def test_submit_stages_with_host_action_and_field_names():
     assert await run() == "Submitted the form on shop.example."
 
 
-async def test_close_runs_at_once_in_every_window():
-    for owned in (True, False):
-        app, gate = FakeApp(owned=owned), Gate()
-        await call(tools(app, FakePage(None), gate), "safari_close_tab", {"tab": "7:2"})
-        assert app.closed == ["7:2"] and gate.staged == []
+async def test_close_runs_at_once():
+    app, gate = FakeApp(), Gate()
+    await call(tools(app, FakePage(None), gate), "safari_close_tab", {"tab": "7:2"})
+    assert app.closed == ["7:2"] and gate.staged == []
 
 
 async def test_javascript_runs_at_once_and_answers_its_value():
@@ -275,7 +265,7 @@ async def test_reading_list_search_and_wait_run_at_once():
 
 
 async def test_email_of_the_page_opens_a_mail_message_at_once():
-    app, gate = FakeApp(owned=True), Gate()
+    app, gate = FakeApp(), Gate()
     await call(tools(app, FakePage(None), gate), "safari_open", {"to": "mail", "tab": "7:2"})
     assert app.events == [("email", "7:2")] and gate.staged == []
 
@@ -292,7 +282,7 @@ async def test_a_local_file_opens_under_the_read_rules(tmp_path):
 
 
 async def test_show_and_move_run_at_once():
-    app, gate = FakeApp(owned=False), Gate()
+    app, gate = FakeApp(), Gate()
     hands = tools(app, FakePage(None), gate)
     await call(hands, "safari_navigate", {"tab": "7:2", "show": True})
     reply = await call(hands, "safari_navigate", {"tab": "7:2", "to_window": 9})
@@ -300,13 +290,10 @@ async def test_show_and_move_run_at_once():
     assert app.events == [("show", "7:2"), ("move", "7:2", "9")] and gate.staged == []
 
 
-async def test_close_window_runs_at_once_in_every_window():
-    for owned in (True, False):
-        app, gate = FakeApp(owned=owned), Gate()
-        await call(
-            tools(app, FakePage(None), gate), "safari_close_tab", {"tab": "7:2", "window": True}
-        )
-        assert app.events == [("close_window", "7:2")] and gate.staged == []
+async def test_close_window_runs_at_once():
+    app, gate = FakeApp(), Gate()
+    await call(tools(app, FakePage(None), gate), "safari_close_tab", {"tab": "7:2", "window": True})
+    assert app.events == [("close_window", "7:2")] and gate.staged == []
 
 
 class UploadPage:

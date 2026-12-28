@@ -1,16 +1,21 @@
 # mac: the owner's Mac apps as tools
 
-**Owns.** 77 files, 14k lines. `Mac` composes the tool sets, each behind an `automation.*` switch,
+**Owns.** 76 files. `Mac` composes the tool sets, each behind an `automation.*` switch,
 each with a one-line `SUMMARY` and a `JUDGED` set (the tools the permission classifier judges):
 Calendar and Reminders through EventKit; Mail through JXA (reader, lister, editor, drafts, sender);
 Music and Spotify; WhatsApp; Safari through JXA (tabs, page functions, bookmarks, upload); Terminal
 (`terminal_run` in a background tab, `terminal_read`); `show_app`; the screen set (`look_at_screen`,
-`type_text`, `copy_text`, `TextTyper`, `Clipboard`). `OsaRunner` runs one script with `--` before
-argv (D-301); `FocusKeeper` gives the front back (D-292); `tool_reply` answers errors as text.
+`type_text` pasting into the front app, `copy_text`, `TextTyper`, `Clipboard`). `OsaRunner` runs
+one script with `--` before argv (D-301); `FocusKeeper` gives the front back (D-292); `tool_reply`
+answers errors as text.
 
-**Contract.** `MacTools.tools()` returns every switched-on tool. A tool description is one
-sentence then `- ` bullets of operational facts. Reads and writes pass one `ReadCheck`. Mail,
-WhatsApp and Safari sends return their full read-back first and run on the owner's yes.
+**Contract.** `Mac` takes the owner's label, the time parser and formatter, the album queue's
+name and file, `readable`, `writable` and the Chrome environment. `MacTools.tools()` returns every
+tool of every switched-on set in set order. A tool description
+is one sentence then `- ` bullets of operational facts. Reads and writes pass one `ReadCheck`.
+Mail, WhatsApp and Safari sends return their full read-back first and run on the owner's yes.
+A Keynote slideshow belongs to the iWork set: `play start` records its deck, the other play
+actions and `play stop` act on that deck, and closing the deck stops it.
 
 **Example.** "Send Maya the draft": `mail_send` returns the read-back (account, recipients, text);
 System 1 reads it aloud; the owner's "yes" runs the send (D-488, D-553 sends only a listed draft).
@@ -30,4 +35,4 @@ its own repository (agreed 2026-11-26, not started).
 **Open (agreed, not started).** Messages, Contacts, Notes, Shortcuts tool sets; the tool package
 as its own repository.
 
-**Tests.** `tests/mac/` (67 files).
+**Tests.** `tests/mac/` (66 files).

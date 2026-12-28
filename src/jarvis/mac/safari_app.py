@@ -101,10 +101,9 @@ class SafariApp:
     gives the front back to the app that held it. `search(query)` runs Safari's search provider
     in a new tab of that window, `add_reading_list_item` adds to the owner's reading list, and
     `email(ref)` opens a Mail message with the tab's contents. `source`, `show`, `move` and
-    `close_window` read and arrange tabs and windows. `owns(tab)` holds for the tabs of the
-    windows Jarvis made. Reads of a closed Safari raise `AccessError`, as does Automation turned
-    off. `raise_own()` puts Jarvis's own window at the front of Safari's windows and activates
-    Safari.
+    `close_window` read and arrange tabs and windows. Reads of a closed Safari raise
+    `AccessError`, as does Automation turned off. `raise_own()` puts Jarvis's own window at the
+    front of Safari's windows and activates Safari.
     """
 
     def __init__(self, runner: OsaRunner, launcher: AppLauncher, keeper: FocusKeeper):
@@ -112,7 +111,6 @@ class SafariApp:
         self._launcher = launcher
         self._keeper = keeper
         self._window = ""
-        self._windows: set[int] = set()
 
     async def tabs(self) -> list[SafariTab]:
         """Returns every tab of every Safari window."""
@@ -144,7 +142,6 @@ class SafariApp:
         """Closes the window of the tab named `ref`."""
         window, index = _where(ref)
         await self._ask(CLOSE_WINDOW, window, index)
-        self._windows.discard(int(window))
         if self._window == window:
             self._window = ""
 
@@ -186,7 +183,6 @@ class SafariApp:
         finally:
             await self._keeper.restore(before, BUNDLE)
         self._window = str(tab.window)
-        self._windows.add(tab.window)
         return tab
 
     async def raise_own(self):
@@ -194,14 +190,6 @@ class SafariApp:
         if not self._window:
             raise ValueError("Jarvis has no Safari window of its own; safari_open opens a page.")
         await self._ask(RAISE, self._window)
-
-    def owns(self, tab: SafariTab) -> bool:
-        """Returns whether `tab` lives in a window Jarvis made."""
-        return self.owns_window(tab.window)
-
-    def owns_window(self, window: int) -> bool:
-        """Returns whether window `window` is one Jarvis made."""
-        return window in self._windows
 
     async def _ask(self, script: str, *args: str) -> str:
         try:

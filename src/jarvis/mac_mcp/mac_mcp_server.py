@@ -11,7 +11,6 @@ from jarvis.mac_mcp.mac_mcp_config import MacMcpConfig
 from jarvis.sdk.read_check import ReadCheck
 
 NAME = "jarvis-mac"
-CALLER = "mcp-client"
 
 
 class MacMcpServer:
@@ -34,9 +33,6 @@ class MacMcpServer:
             config.write_folders,
         )
 
-        async def absent() -> str:
-            return ""
-
         def parse(value: str) -> float:
             moment = datetime.fromisoformat(value)
             return (moment if moment.tzinfo else moment.replace(tzinfo=zone)).timestamp()
@@ -48,10 +44,8 @@ class MacMcpServer:
             lambda ts: datetime.fromtimestamp(ts, zone),
             queue_name="Jarvis queue",
             queue_file=config.data_dir / "music_queue.json",
-            absence=absent,
             readable=check.reason,
             writable=check.write_reason,
-            task=lambda: CALLER,
             chrome_env={},
         )
         self._tools = mac.tools.tools()

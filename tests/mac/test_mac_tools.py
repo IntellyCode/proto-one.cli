@@ -24,10 +24,6 @@ from jarvis.mac.whatsapp_tools import WhatsAppTools
 from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
 
 
-async def present() -> str:
-    return ""
-
-
 class FakeTyper:
     """Stand-in for `TextTyper` that records each copy and each paste into the front app."""
 
@@ -66,7 +62,7 @@ def _answer(name: str) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
 
 
 def screen(typer: FakeTyper) -> ScreenTools:
-    return ScreenTools(SimpleNamespace(), SimpleNamespace(), typer, present, "the owner")
+    return ScreenTools(SimpleNamespace(), SimpleNamespace(), typer, "the owner")
 
 
 def test_summary_lists_the_lines_of_the_sets_in_order_and_skips_empty_ones():
@@ -158,7 +154,7 @@ def test_each_call_builds_new_tool_objects():
     assert hands.tools()[0] is not hands.tools()[0]
 
 
-async def test_the_screen_set_serves_look_and_the_quick_type_and_copy():
+async def test_the_screen_set_serves_look_type_text_and_copy_text():
     typer = FakeTyper()
     tools = {definition.name: definition for definition in MacTools([screen(typer)]).tools()}
     assert list(tools) == ["look_at_screen", "type_text", "copy_text"]

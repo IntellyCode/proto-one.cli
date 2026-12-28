@@ -9,11 +9,9 @@ from loguru import logger
 class MacTools:
     """System 1's Mac tools, composed from the app tool sets.
 
-    `tools()` returns a fresh list of every tool of every set switched on; a set that has
-    `quick_tools()` serves those in place of its tools of the same name, so System 1's
-    `type_text` pastes into the app in front and its `copy_text` fills the clipboard. Each call
-    builds new tool objects. `judged()` returns the names the permission classifier judges, the
-    union of the `JUDGED` of the sets.
+    `tools()` returns a fresh list of every tool of every set switched on, in set order. Each
+    call builds new tool objects. `judged()` returns the names the permission classifier judges,
+    the union of the `JUDGED` of the sets.
     """
 
     def __init__(self, sets: list[Any]):
@@ -21,16 +19,7 @@ class MacTools:
 
     def tools(self) -> list[SdkMcpTool[Any]]:
         """Returns a fresh list of every tool of every app switched on."""
-        tools: list[SdkMcpTool[Any]] = []
-        for tools_set in self._sets:
-            quick = {
-                definition.name: definition
-                for definition in getattr(tools_set, "quick_tools", list)()
-            }
-            tools += [
-                _timed(quick.get(definition.name, definition)) for definition in tools_set.tools()
-            ]
-        return tools
+        return [_timed(definition) for tools_set in self._sets for definition in tools_set.tools()]
 
     def judged(self) -> frozenset[str]:
         """Returns the union of the `JUDGED` names of every set."""

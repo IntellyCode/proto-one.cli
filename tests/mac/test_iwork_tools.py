@@ -29,7 +29,6 @@ class Harness:
         self.pages = FakeApp("Pages", replies=replies)
         self.numbers = FakeApp("Numbers", replies={OPEN: "opened"})
         self.keynote = FakeApp("Keynote", replies={OPEN: "opened", KEYNOTE_EDIT: "1\t2\ttrue"})
-        self.task = "T-1"
         self.foundation = FakeFoundation()
         check = ReadCheck([home], [], home, [self.work])
         documents = IWorkDocuments(
@@ -53,9 +52,7 @@ class Harness:
             check.reason,
             check.write_reason,
             guard,
-            lambda: self.task,
         )
-        self.tools_set = tools
         self.tools = {definition.name: definition.handler for definition in tools.tools()}
 
     async def call(self, name: str, **args: Any) -> str:
@@ -169,18 +166,17 @@ async def test_a_password_reaches_only_the_script_argv(tmp_path):
     assert all(secret not in text for text in [reply, *lines])
 
 
-async def test_a_slideshow_moves_only_for_the_task_that_started_it_and_stops_at_its_end(tmp_path):
+async def test_a_slideshow_moves_after_its_start_and_stops_on_its_stop(tmp_path):
     harness = Harness(tmp_path)
     deck = os.path.realpath(harness.work / "d.key")
     refused = await harness.call("keynote_edit", path=deck, op="play", action="next")
     await harness.call("keynote_edit", path=deck, op="play", action="start", n=1)
-    harness.task = "T-2"
-    other = await harness.call("keynote_edit", path=deck, op="play", action="stop")
-    harness.task = "T-1"
-    harness.keynote.calls.clear()
-    await harness.tools_set.end("T-1")
-    assert "acts on a show you started" in refused and "acts on a show" in other
-    assert json.loads(harness.keynote.calls[-1][1][2]) == {"action": "stop"}
+    moved = await harness.call("keynote_edit", path=deck, op="play", action="next")
+    await harness.call("keynote_edit", path=deck, op="play", action="stop")
+    stopped = await harness.call("keynote_edit", path=deck, op="play", action="next")
+    assert "acts on a show you started" in refused and "acts on a show" in stopped
+    assert "acts on a show" not in moved
+    assert any("stop" in str(call) for call in harness.keynote.calls)
 
 
 async def test_a_password_change_opens_the_document_first(tmp_path):

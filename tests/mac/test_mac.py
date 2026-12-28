@@ -64,10 +64,6 @@ async def readable(path: str) -> str | None:
     return None
 
 
-async def present() -> str:
-    return ""
-
-
 class FakeStore:
     """Stand-in for `EventStore` that holds its timeout."""
 
@@ -87,10 +83,8 @@ def make_mac(
         local,
         queue_name="Jarvis queue",
         queue_file=QUEUE_FILE,
-        absence=present,
         readable=readable,
         writable=readable,
-        task=lambda: "T-1",
         chrome_env={},
     )
 

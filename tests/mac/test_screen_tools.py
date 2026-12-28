@@ -48,17 +48,12 @@ class FakeShot:
 
 
 class FakeTyper:
-    """Stand-in for `TextTyper` that records each put and returns the configured sentence."""
+    """Stand-in for `TextTyper` that records each paste and each copy and returns a sentence."""
 
     def __init__(self, line: str = "Typed 17 characters into Mail."):
         self._line = line
         self.calls: list[tuple[str, str | None]] = []
         self.copies: list[str] = []
-
-    async def put(self, text: str, app: str | None) -> str:
-        """Records the call and returns the configured sentence."""
-        self.calls.append((text, app))
-        return self._line
 
     async def put_front(self, text: str) -> str:
         """Records the call with no app and returns the configured sentence."""
@@ -70,37 +65,16 @@ class FakeTyper:
         self.copies.append(text)
 
 
-AWAY = "the latest words in that conversation came from another voice"
-
-
 def screen_tools(
     windows: FakeWindows | None = None,
     shot: FakeShot | None = None,
     typer: FakeTyper | None = None,
-    owner: bool = True,
-    reason: str = AWAY,
 ) -> ScreenTools:
-    async def absence() -> str:
-        return "" if owner else reason
-
-    return ScreenTools(
-        windows or FakeWindows(),
-        shot or FakeShot(),
-        typer or FakeTyper(),
-        absence,
-        "Alex",
-    )
+    return ScreenTools(windows or FakeWindows(), shot or FakeShot(), typer or FakeTyper(), "Alex")
 
 
 def find(screen: ScreenTools, name: str):
     return next(definition for definition in screen.tools() if definition.name == name)
-
-
-def refusal(reason: str = AWAY) -> str:
-    return (
-        "Alex's screen opens on his own words while he is present in the conversation of this "
-        f"task, and {reason}; say so in your report."
-    )
 
 
 async def test_look_at_screen_shows_the_caption_and_the_capture():
@@ -124,60 +98,18 @@ async def test_look_at_screen_shows_the_caption_and_the_capture():
     )
 
 
-async def test_type_text_writes_at_the_caret_and_returns_the_typer_sentence():
+async def test_type_text_pastes_at_the_front_and_the_set_serves_three_tools():
     typer = FakeTyper()
     screen = screen_tools(typer=typer)
-    result = await find(screen, "type_text").handler(
-        {"text": "Yes, Thursday works.", "app": "Mail"}
-    )
-
-    assert typer.calls == [("Yes, Thursday works.", "Mail")]
-    assert result["content"][0]["text"] == "Typed 17 characters into Mail."
-    assert "app" in find(screen, "type_text").input_schema["required"]
-
-
-async def test_copy_text_fills_the_clipboard_and_counts_the_characters():
-    typer = FakeTyper()
-    await find(screen_tools(typer=typer), "copy_text").handler({"text": "hello"})
-
-    assert typer.copies == ["hello"]
-
-
-async def test_look_at_screen_refuses_while_he_is_absent():
-    windows = FakeWindows()
-    shot = FakeShot()
-    screen = screen_tools(windows, shot, owner=False)
-    looked = await find(screen, "look_at_screen").handler({})
-
-    assert looked["content"][0]["text"] == refusal()
-    assert (windows.calls, shot.calls) == (0, [])
-
-
-async def test_type_text_refuses_while_he_is_absent():
-    typer = FakeTyper()
-    screen = screen_tools(typer=typer, owner=False)
-    typed = await find(screen, "type_text").handler({"text": "Hello.", "app": "Mail"})
-
-    assert typed["content"][0]["text"] == refusal()
-    assert typer.calls == []
-
-
-async def test_copy_text_refuses_while_he_is_absent():
-    typer = FakeTyper()
-    screen = screen_tools(typer=typer, owner=False)
-    copied = await find(screen, "copy_text").handler({"text": "hello"})
-
-    assert copied["content"][0]["text"] == refusal()
-    assert typer.copies == []
-
-
-async def test_quick_tools_hold_type_text_and_copy_text_and_skip_the_presence_check():
-    typer = FakeTyper()
-    paste, copy = screen_tools(typer=typer, owner=False).quick_tools()
+    paste = find(screen, "type_text")
     pasted = await paste.handler({"text": "Dear Anna,"})
-    await copy.handler({"text": "hello"})
+    await find(screen, "copy_text").handler({"text": "hello"})
 
-    assert (paste.name, copy.name) == ("type_text", "copy_text")
+    assert [definition.name for definition in screen.tools()] == [
+        "look_at_screen",
+        "type_text",
+        "copy_text",
+    ]
     assert paste.input_schema["required"] == ["text"]
     assert typer.calls == [("Dear Anna,", None)]
     assert pasted["content"][0]["text"] == "Typed 17 characters into Mail."
@@ -188,11 +120,6 @@ def test_both_text_schemas_take_at_least_one_character():
     screen = screen_tools()
     for name in ("type_text", "copy_text"):
         assert find(screen, name).input_schema["properties"]["text"]["minLength"] == 1
-
-
-async def test_a_failed_capture_leaves_the_view_empty():
-    screen = screen_tools(shot=FakeShot(error=RuntimeError("could not create image from window")))
-    assert await screen.view() == []
 
 
 async def test_a_failed_window_look_answers_the_error_line_and_the_tool_stays_usable():

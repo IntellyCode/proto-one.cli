@@ -20,21 +20,18 @@ class Mac:
     The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
     The sends of Mail, WhatsApp and Safari take a `confirm` code through one `SendApproval`: a
     call without it answers the preview and a code, a call with it sends; every other tool runs
-    at once. `queue_name` and `queue_file` name the
-    playlist that plays albums and the file that holds its persistent id. With `screen`, the
-    screen tools join the sets; a look runs while `absence` returns an empty string. Mail alerts
-    of the calendar go to the addresses of Mail's accounts, read through
-    the Mail reader while `mail` is on. `readable` returns None for a readable path and the
-    policy's reason for any other; `mail_draft_open` and `whatsapp_send_file` ask it
-    for each attachment, and the Books tools for every database and book file they open.
-    `writable` returns None for a path inside the write folders and the policy's reason
-    for any other; the iWork tools
-    ask it for every document they create, change, save, export to or move to the Trash,
-    `mail_read` for the folder it saves attachments into, and
-    With any driven app on, `show_app` brings the window Jarvis worked in for an app forward.
-    `task` names the caller of the running tool call. `end(task_id)` stops the slideshow that
-    caller left running. `chrome_env` is the environment the Chrome bridge adds to the bundled
-    CLI's process (the CLI's config folder, when set).
+    at once. `queue_name` and `queue_file` name the playlist that plays albums and the file that
+    holds its persistent id. With `screen`, the screen tools join the sets. Mail alerts of the
+    calendar go to the addresses of Mail's accounts, read through the Mail reader while `mail`
+    is on. `readable` returns None for a readable path and the policy's reason for any other;
+    `mail_draft_open` and `whatsapp_send_file` ask it for each attachment, and the Books tools
+    for every database and book file they open. `writable` returns None for a path inside the
+    write folders and the policy's reason for any other; the iWork tools ask it for every
+    document they create, change, save, export to or move to the Trash, `mail_read` for the
+    folder it saves attachments into. With any driven app on,
+    `show_app` brings the window Jarvis worked in for an app forward. `chrome_env` is the
+    environment the Chrome bridge adds to the bundled CLI's process (the CLI's config folder,
+    when set).
     """
 
     def __init__(
@@ -45,10 +42,8 @@ class Mac:
         local: Callable[[float], datetime],
         queue_name: str,
         queue_file: Path,
-        absence: Callable[[], Awaitable[str]],
         readable: Callable[[str], Awaitable[str | None]],
         writable: Callable[[str], Awaitable[str | None]],
-        task: Callable[[], str],
         chrome_env: Mapping[str, str],
     ):
         approval = SendApproval()
@@ -56,7 +51,6 @@ class Mac:
         launcher = AppLauncher(runner, config.poll_s, config.osa_timeout_s)
         keeper = FocusKeeper(runner)
         sets: list[Any] = []
-        self._iwork = None
         mail = player = typer = safari = terminal = None
         bundles: dict[str, str] = {}
         if config.mail or config.screen:
@@ -253,25 +247,25 @@ class Mac:
                 IWorkApp(runner, launcher, name, config.iwork_timeout_s)
                 for name in ("Pages", "Keynote", "Numbers")
             )
-            self._iwork = IWorkTools(
-                IWorkDocuments(
-                    {".pages": pages, ".key": keynote, ".numbers": numbers},
-                    keeper,
-                    Foundation,
-                    config.poll_s,
-                    config.iwork_timeout_s,
-                ),
-                PagesDocument(pages),
-                KeynoteDocument(keynote),
-                NumbersDocument(numbers),
-                IWorkContent(),
-                owner_label,
-                readable,
-                writable,
-                config.iwork_guard,
-                task,
+            sets.append(
+                IWorkTools(
+                    IWorkDocuments(
+                        {".pages": pages, ".key": keynote, ".numbers": numbers},
+                        keeper,
+                        Foundation,
+                        config.poll_s,
+                        config.iwork_timeout_s,
+                    ),
+                    PagesDocument(pages),
+                    KeynoteDocument(keynote),
+                    NumbersDocument(numbers),
+                    IWorkContent(),
+                    owner_label,
+                    readable,
+                    writable,
+                    config.iwork_guard,
+                )
             )
-            sets.append(self._iwork)
         self.chrome = None
         if config.chrome:
             import claude_agent_sdk
@@ -303,7 +297,6 @@ class Mac:
                     WindowFinder(keeper, Quartz),
                     ScreenShot(runner, Quartz),
                     typer,
-                    absence,
                     owner_label,
                 )
             )
@@ -325,8 +318,3 @@ class Mac:
                 "pages, clicks, forms."
             )
         return lines
-
-    async def end(self, task_id: str):
-        """Stops what the task left running in the apps: its Keynote slideshow."""
-        if self._iwork is not None:
-            await self._iwork.end(task_id)

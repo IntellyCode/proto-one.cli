@@ -112,12 +112,10 @@ async def test_open_makes_jarvis_window_then_adds_tabs_to_it_with_focus_restored
     first = json.dumps({"window": 9, "tab": 1, "url": "https://a.org"})
     second = json.dumps({"window": 9, "tab": 2, "url": "https://b.org"})
     app, runner, keeper = safari([first, second])
-    tab = await app.open("https://a.org")
+    await app.open("https://a.org")
     await app.open("https://b.org")
     assert runner.calls == [(OPEN, ("https://a.org", "")), (OPEN, ("https://b.org", "9"))]
     assert keeper.restored == [((1, "com.apple.Terminal"), BUNDLE)] * 2
-    assert app.owns(tab)
-    assert not app.owns(tab.model_copy(update={"window": 3}))
 
 
 async def test_source_show_move_and_email_send_the_tab_as_argv():
@@ -138,13 +136,12 @@ async def test_source_show_move_and_email_send_the_tab_as_argv():
     ]
 
 
-async def test_closing_a_window_drops_it_from_jarvis_windows():
+async def test_closing_jarvis_window_makes_the_next_open_start_a_new_window():
     opened = json.dumps({"window": 9, "tab": 1, "url": "https://a.org"})
     app, runner, _ = safari([opened, "ok", opened])
     tab = await app.open("https://a.org")
     await app.close_window(tab.ref)
     assert runner.calls[1] == (CLOSE_WINDOW, ("9", "1"))
-    assert not app.owns(tab)
     await app.open("https://a.org")
     assert runner.calls[2] == (OPEN, ("https://a.org", ""))
 
