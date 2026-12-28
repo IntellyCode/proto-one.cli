@@ -4,10 +4,10 @@ from pathlib import Path
 
 import mlx.core as mx
 import numpy as np
+import parakeet_mlx
 import pytest
 from parakeet_mlx import AlignedResult, AlignedSentence, AlignedToken
 
-from jarvis.audio import streaming_transcriber
 from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.streaming_transcriber import StreamingTranscriber
 from jarvis.speech import windowed_pass
@@ -91,7 +91,7 @@ def model(monkeypatch) -> FakeModel:
         model.threads.add(threading.current_thread().name)
         return model
 
-    monkeypatch.setattr(streaming_transcriber, "from_pretrained", load)
+    monkeypatch.setattr(parakeet_mlx, "from_pretrained", load)
     monkeypatch.setattr(windowed_pass, "get_logmel", lambda audio, config: audio)
     return model
 
@@ -284,7 +284,7 @@ def test_load_failure_raises_from_start(monkeypatch):
     def fail(path: str):
         raise FileNotFoundError(path)
 
-    monkeypatch.setattr(streaming_transcriber, "from_pretrained", fail)
+    monkeypatch.setattr(parakeet_mlx, "from_pretrained", fail)
     transcriber = StreamingTranscriber(Path("models/missing"), 0.5, (256, 256))
     with pytest.raises(FileNotFoundError):
         transcriber.start(lambda text, words: None)

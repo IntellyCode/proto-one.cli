@@ -1,7 +1,3 @@
-import ApplicationServices
-import EventKit
-import Quartz
-
 from jarvis.config import JarvisConfig
 
 EVENTKIT_FULL_ACCESS = 3
@@ -34,6 +30,10 @@ class MacPermissions:
 
     def check(self) -> dict[str, bool]:
         """Returns the granted state of each needed, checkable permission, keyed by its name."""
+        import ApplicationServices
+        import EventKit
+        import Quartz
+
         config = self._config
         status = EventKit.EKEventStore.authorizationStatusForEntityType_
         granted: dict[str, bool] = {}

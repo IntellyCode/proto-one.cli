@@ -110,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if pending := DataFolder(config).pending():
         print(f"jarvis: init steps pending ({', '.join(pending)}); run `uv run jarvis init`")
+    for warning in Preflight().warnings(config):
+        print(f"jarvis: {warning}", file=sys.stderr)
     app = JarvisApp(config, mode)
     code = asyncio.run(app.run())
     if code == RELOAD_CODE:

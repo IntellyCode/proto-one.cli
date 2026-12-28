@@ -17,6 +17,7 @@
 # Personal settings and notes
 *.local.*
 *.local
+config/local.yaml
 .env
 .env.*
 

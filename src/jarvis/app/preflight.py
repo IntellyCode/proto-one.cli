@@ -19,11 +19,13 @@ class Preflight:
     Errors: `ANTHROPIC_API_KEY` set in the environment (checked by name only), the folder
     missing, the character preset `config/presets/<preset>.md` missing, the Claude Code CLI
     logged out, a symlink under the data or models directory resolving outside both, a
-    hard-linked file there, the data directory unwritable, the Parakeet directory missing under
-    `models_dir` (the lexicon reads its vocabulary in both modes), and in voice mode the Qwen model
-    folder missing when the engine is Qwen, and the voice of the engine in use: the Qwen voice's
-    clip or words missing
-    from `tts.voices_dir`, or a Pocket voice name outside Pocket TTS's own voice set.
+    hard-linked file there, the data directory unwritable, and in voice mode the Parakeet
+    directory missing under `models_dir`, the Qwen model folder missing when the engine is Qwen,
+    and the voice of the engine in use: the Qwen voice's clip or words missing from
+    `tts.voices_dir`, or a Pocket voice name outside Pocket TTS's own voice set.
+
+    `warnings` lists the settings Jarvis starts without, such as a missing `listen.wake_sound`
+    file; they let the start go on.
 
     `write_locations` lists every place Jarvis writes or runs a Claude session, the Claude
     CLI's own directory and settings file and the Hugging Face and Pocket TTS caches
@@ -56,17 +58,24 @@ class Preflight:
         existing = next(path for path in (data_dir, *data_dir.parents) if path.exists())
         if not os.access(existing, os.W_OK):
             errors.append(f"data directory {paths.data_dir} is unwritable")
-        parakeet = paths.models_dir / PARAKEET_DIR
-        if not parakeet.exists():
-            errors.append(f"{parakeet} is missing; run `uv run jarvis fetch-models`")
-        if mode == "voice" and config.tts.engine == "qwen" and not config.tts.qwen_model.exists():
-            errors.append(
-                f"the Qwen speech model {config.tts.qwen_model} is missing and tts.engine is "
-                "qwen; run `uv run jarvis fetch-models qwen`"
-            )
         if mode == "voice":
+            parakeet = paths.models_dir / PARAKEET_DIR
+            if not parakeet.exists():
+                errors.append(f"{parakeet} is missing; run `uv run jarvis fetch-models`")
+            if config.tts.engine == "qwen" and not config.tts.qwen_model.exists():
+                errors.append(
+                    f"the Qwen speech model {config.tts.qwen_model} is missing and tts.engine is "
+                    "qwen; run `uv run jarvis fetch-models qwen`"
+                )
             errors.extend(self.check_voice(config.tts))
         return errors
+
+    def warnings(self, config: JarvisConfig) -> list[str]:
+        """Returns one line per setting that Jarvis starts without, empty when none applies."""
+        sound = config.listen.wake_sound
+        if sound is not None and not sound.is_file():
+            return [f"listen.wake_sound {sound} is missing; Jarvis starts without the on cue"]
+        return []
 
     def check_voice(self, tts: TtsConfig) -> list[str]:
         """Returns one line when the engine's voice is missing, empty when it is present.

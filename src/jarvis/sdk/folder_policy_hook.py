@@ -1,7 +1,7 @@
 import os
 import unicodedata
 from itertools import takewhile
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from loguru import logger
@@ -12,7 +12,7 @@ WRITE_TOOLS = frozenset({"Write", "Edit", "NotebookEdit"})
 
 
 class FolderPolicyHook:
-    """`PreToolUse` hook for the file tools that bounds reads, writes and credential paths.
+    r"""`PreToolUse` hook for the file tools that bounds reads, writes and credential paths.
 
     `Read`, `Glob` and `Grep` pass when every target lies inside a read root; `Write`, `Edit` and
     `NotebookEdit` pass when their `file_path` (or `notebook_path`) lies inside a write root. A
@@ -41,7 +41,8 @@ class FolderPolicyHook:
 
     `~` in a deny pattern expands to the home directory. A pattern matches with
     `PurePosixPath.full_match`, against both the normalised path and its real path, so `**/`
-    entries match at any depth.
+    entries match at any depth. A spelling in Windows form matches in POSIX form too: its
+    backslashes become separators, so `C:\\Users\\a\\.ssh\\id` matches `C:/Users/a/.ssh/**`.
 
     The deny patterns apply to every target, the folder a `Glob` or `Grep` searches included. A
     call passes through with an empty decision when every target clears the deny patterns and
@@ -107,7 +108,7 @@ class FolderPolicyHook:
 
     def _credential(self, target: str) -> bool:
         return any(
-            PurePosixPath(spelling).full_match(pattern)
+            _matches(spelling, pattern)
             for spelling in (target, os.path.realpath(target))
             for pattern in self._deny
         )
@@ -143,3 +144,16 @@ def _expand(pattern: str) -> str:
     if pattern == "~" or pattern.startswith("~/"):
         return str(Path.home()) + pattern[1:]
     return pattern
+
+
+def _matches(spelling: str, pattern: str) -> bool:
+    r"""Returns whether `spelling` matches the deny `pattern`, each read in POSIX form.
+
+    A POSIX spelling matches as written. A Windows spelling, such as `C:\\Users\\a\\.ssh\\id`,
+    matches as `C:/Users/a/.ssh/id`, and the pattern takes the same form.
+    """
+    if PurePosixPath(spelling).full_match(pattern):
+        return True
+    return PurePosixPath(PureWindowsPath(spelling).as_posix()).full_match(
+        PureWindowsPath(pattern).as_posix()
+    )

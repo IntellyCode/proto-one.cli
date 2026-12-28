@@ -99,9 +99,9 @@ listen:
   muted_pause_s: 1.0
   # The longest stretch of unbroken muted speech one transcription covers.
   muted_window_s: 120.0
-  # The on cue: the name or the mute key opens listening, or transcription starts; null
-  # switches both cues off.
-  wake_sound: /System/Library/Sounds/Glass.aiff
+  # The on cue: the name or the mute key opens listening, or transcription starts; an absolute
+  # path to any sound file, and null switches both cues off.
+  wake_sound: null
   wake_sound_gain_db: 0
   # The off cue: the mute key closes listening, or the transcription key ends transcription;
   # derived is the on cue a minor third lower, or an absolute path to any sound file.
@@ -319,7 +319,6 @@ sessions:
   enabled: true
   registry_dir: ~/.claude/sessions
   projects_dir: ~/.claude/projects
-  poll_s: 5.0  # seconds between registry reads while a sent message waits
   resync_s: 60.0  # seconds between safety reads of the session registry
   debounce_s: 0.2  # seconds of quiet after a registry change before the watcher reads
   start_wait_s: 3.0  # seconds a sent message watches the receiver's status

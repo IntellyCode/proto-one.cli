@@ -1,10 +1,10 @@
 import asyncio
-import resource
 import time
 from collections.abc import Callable
 
 from loguru import logger
 
+from jarvis.app.status_publisher import peak_resident_bytes
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     AgentChanged,
@@ -22,7 +22,8 @@ class HealthBeat:
 
     The line holds the seconds since the beat was made (`up`), the turns recorded (`turns`), the
     exchanges of System 1 that ended (`replies`), the agents running (`agents`), the peak resident
-    memory in MB (`rss_mb`), the lag of the beat's own wake in ms (`loop_lag_ms`), the phases of
+    memory in MB (`rss_mb`, left out where the platform offers no figure), the lag of the beat's
+    own wake in ms (`loop_lag_ms`), the phases of
     the `microphone`, `mind` and voice systems (`audio`, `mind`, `voice`), and whether Claude usage
     is available (`usage`). `run` consumes the bus events that the counts read, so the counts hold
     from the moment the beat is made.
@@ -57,14 +58,16 @@ class HealthBeat:
                 due = self._now() + self._seconds
                 await asyncio.sleep(self._seconds)
                 lag_ms = (self._now() - due) * 1000
+                peak = peak_resident_bytes()
+                rss = "" if peak is None else f" rss_mb={peak / MEGABYTE:.0f}"
                 logger.info(
-                    "Health: up={:.0f} turns={} replies={} agents={} rss_mb={:.0f} "
+                    "Health: up={:.0f} turns={} replies={} agents={}{} "
                     "loop_lag_ms={:.0f} audio={} mind={} voice={} usage={}",
                     self._now() - self._started,
                     self._turns,
                     self._replies,
                     self._agents,
-                    resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / MEGABYTE,
+                    rss,
                     lag_ms,
                     self._phases.get("microphone", "none"),
                     self._phases.get("mind", "none"),

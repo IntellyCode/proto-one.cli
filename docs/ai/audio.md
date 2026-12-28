@@ -12,6 +12,9 @@ lexicon, and publishes `SpeechStarted`, `SpeechStopped`, `PartialTranscript`, `S
 the name). Transcription mode: `Transcription`, `Dictation` (stream, commit stable sentences,
 paste once). Diagnostics: `EchoSpans`, `EchoHealth`, `EchoDump`, `UtteranceDump`.
 
+**Platform.** `StreamingTranscriber` imports `mlx` and `parakeet_mlx` where it calls them, so the
+module loads without them. `words.py` imports `AlignedToken` under `TYPE_CHECKING`.
+
 **Contract.** `SpeechInputPort` (`load`, `open`, `set_muted`, `flush`, `abandon`,
 `transcript()`, ...). Every voice heard is the owner's.
 

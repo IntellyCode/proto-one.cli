@@ -6,6 +6,9 @@ turns, Jarvis's reply growing clause by clause at speaking rate, collapsible too
 `ToolCalled`/`ToolAnswered`); the Tasks page (agent cards and the Recent inbox); the line UI on
 prompt_toolkit; `tools/tui_harness.py` renders screens to SVG without a device.
 
+**Platform.** `TerminalUI` imports `termios` where it reads or restores the terminal mode;
+`JarvisTui` imports `TerminalDriver` (Textual's `LinuxDriver`) when it is built.
+
 **Contract.** The UI learns of everything through bus events and `UiSources`; it calls no
 component directly but the input it publishes (`UserTextSubmitted`, `StopRequested`).
 

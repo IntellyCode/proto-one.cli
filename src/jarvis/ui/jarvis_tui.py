@@ -71,7 +71,6 @@ from jarvis.ui.status_marks import asking
 from jarvis.ui.system_layouts import SystemLayouts
 from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.tasks_pane import TasksPane
-from jarvis.ui.terminal_driver import TerminalDriver
 from jarvis.ui.tool_frame import RUNNING
 from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
 from jarvis.ui.transcript_view import JARVIS, LABEL_WIDTH, TranscriptView
@@ -231,6 +230,8 @@ class JarvisTui(App[None]):
         color_system: str,
         mute: Callable[[bool], Awaitable[None]] | None = None,
     ) -> None:
+        from jarvis.ui.terminal_driver import TerminalDriver
+
         super().__init__(driver_class=TerminalDriver)
         self._mute = mute
         if mute is not None:

@@ -3,7 +3,6 @@ import atexit
 import os
 import platform
 import sys
-import termios
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from functools import partial
@@ -106,6 +105,8 @@ class TerminalUI:
             return
         app = self._view
         if sys.__stdin__.isatty():
+            import termios
+
             self._tty_mode = termios.tcgetattr(sys.__stdin__.fileno())
         app.terminal = self._stack.enter_context(native_output(self._native_log))
         atexit.register(self._restore)
@@ -176,6 +177,8 @@ class TerminalUI:
             self._view.terminal.write(RESET)
             self._view.terminal.flush()
         if self._tty_mode is not None:
+            import termios
+
             termios.tcsetattr(sys.__stdin__.fileno(), termios.TCSANOW, self._tty_mode)
         self._stack.close()
 

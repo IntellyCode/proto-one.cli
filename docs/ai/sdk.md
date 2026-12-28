@@ -8,6 +8,9 @@ turn commits, `ToolFence`, `ChromeHook`), `WorkerPolicy` (the settings file with
 `ReadCheck` (one read boundary for every tool), `SessionFiles`, `RollingHandover`, `PromptEcho`,
 `BudgetLedger`, `UsageGate`, metering into `sdk_runs`.
 
+**Deny matching.** `FolderPolicyHook` matches each deny pattern in POSIX form, against the path
+as written and as a Windows spelling (`C:\Users\a\.ssh\id` matches `C:/Users/a/.ssh/**`).
+
 **Invariants.** Every session opens through `ClientFactory` with
 `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for every
 role but `responder` (its transcript persists for forks and rewinds, one on disk, D-492, D-508) and

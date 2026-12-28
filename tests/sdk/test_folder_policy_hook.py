@@ -1,9 +1,9 @@
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
-from jarvis.sdk.folder_policy_hook import FolderPolicyHook
+from jarvis.sdk.folder_policy_hook import FolderPolicyHook, _matches
 
 
 @pytest.fixture
@@ -305,3 +305,21 @@ async def test_a_grep_inside_a_credential_folder_passes_the_hook(monkeypatch, tm
     (home / ".ssh").mkdir()
     hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
     assert await call(hook, "Grep", home, pattern="x", path=str(home / ".ssh")) == {}
+
+
+@pytest.mark.parametrize(
+    ("spelling", "pattern", "matched"),
+    [
+        (str(PureWindowsPath(r"C:\Users\a\.ssh\id")), "C:/Users/a/.ssh/**", True),
+        (str(PureWindowsPath(r"C:\Users\a\.ssh\id")), r"C:\Users\a/.ssh/**", True),
+        (str(PureWindowsPath(r"C:\Users\a\proj\.env")), "**/.env", True),
+        (str(PureWindowsPath(r"C:\Users\a\proj\notes.md")), "**/.env", False),
+        (str(PureWindowsPath(r"C:\Users\a\other\id")), "C:/Users/a/.ssh/**", False),
+        (str(PurePosixPath("/Users/a/.ssh/id")), "/Users/a/.ssh/**", True),
+        (str(PurePosixPath("/Users/a/proj/.env")), "**/.env", True),
+        (str(PurePosixPath("/Users/a/proj/notes.md")), "**/.env", False),
+        (str(PurePosixPath("/Users/a/.ssh/id")), "C:/Users/a/.ssh/**", False),
+    ],
+)
+def test_deny_patterns_match_posix_and_windows_spellings(spelling, pattern, matched):
+    assert _matches(spelling, pattern) is matched

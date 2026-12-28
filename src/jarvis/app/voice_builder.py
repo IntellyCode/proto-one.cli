@@ -116,7 +116,7 @@ class VoiceBuilder:
                 lambda samples: parts.tts.play_cue(samples),
                 config.listen.transcription_sound,
             )
-            if self._voice and sound is not None
+            if self._voice and sound is not None and sound.is_file()
             else None
         )
         parts.ui = TerminalUI(

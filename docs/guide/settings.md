@@ -89,7 +89,7 @@ to `ask` when a session should check with you first.
 | `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
 | `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
 | `listen.wake_threshold` | `0.5` | the address classifier's probability (0 to 1) at which a sentence holding his name speaks to him: it wakes him from mute, and a typed line during his reply cuts in. Higher wakes him less often by mistake and misses more calls |
-| `listen.wake_sound` | `/System/Library/Sounds/Glass.aiff` | the on sound: his name or the mute key wakes him, or transcription starts. A full path to an existing file, written out from `/`; `null` switches both sounds off |
+| `listen.wake_sound` | `null` | the on sound: his name or the mute key wakes him, or transcription starts. An absolute path to a sound file, for example `/System/Library/Sounds/Glass.aiff` on a Mac; `null` switches both sounds off. A path to a missing file plays nothing and prints one warning at start |
 | `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
 | `listen.transcription_sound` | `true` | `true` plays the on sound when a recording starts and the off sound when the key ends it; `false` plays no sound there, and his listening sounds stay as set |
 | `listen.off_sound` | `derived` | the off sound: the mute key mutes him, or the transcription key ends transcription. `derived` is the on sound a minor third lower, made at every start; a full path plays that file instead |
@@ -170,7 +170,6 @@ responder:
 | `ui.typed_as_spoken` | `false` | in `--text`, each typed line reaches System 1 as a spoken turn: the same framing and context lines, and the voice tool set with `mute`, which in text mode records the request and does nothing else |
 | `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m` | Shortcuts that work from any app and under any keyboard layout, with no macOS permission. Modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by physical position (letters, digits, `space`, `grave`). `grave` is the key left of Z on an ISO keyboard. `transcribe` has no default: binding it (for example `transcribe: ctrl+cmd+z`) switches transcription on. A map with some of the names registers those, and `null` switches all of them off. Control+Option is VoiceOver's modifier pair; the defaults leave it free. |
 | `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
-| `sessions.poll_s` | `5.0` | seconds between looks at the session list while a message you sent waits |
 | `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |
 | `sessions.debounce_s` | `0.2` | seconds of quiet after the session list changes before he reads it |
 | `sessions.start_wait_s` | `3.0` | seconds a message you sent watches whether the session starts its turn |

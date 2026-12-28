@@ -5,17 +5,19 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import mlx.core as mx
 import numpy as np
 from loguru import logger
-from parakeet_mlx import BaseParakeet, StreamingParakeet, from_pretrained
 
 from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.words import tokens_from_aligned, words_from_tokens
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.word import Word
+
+if TYPE_CHECKING:
+    from parakeet_mlx import BaseParakeet, StreamingParakeet
 
 STOP_TIMEOUT_S = 5.0
 MIN_SILENCE_S = 0.2
@@ -175,6 +177,8 @@ class StreamingTranscriber:
             logger.warning("stt thread still running {} s after stop", STOP_TIMEOUT_S)
 
     def _run(self, loaded: Future[None]):
+        from parakeet_mlx import from_pretrained
+
         try:
             self._model: BaseParakeet = from_pretrained(str(self._model_dir))
         except Exception as error:
@@ -238,6 +242,8 @@ class StreamingTranscriber:
             self._stream.__enter__()
             self._stream_generation = generation
             self._stream_samples = 0
+        import mlx.core as mx
+
         self._stream.add_audio(mx.array(chunk))
         self._stream_samples += len(chunk)
         if generation != self._generation:

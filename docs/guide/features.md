@@ -235,8 +235,8 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
   latest reply; a folder limits the list to one project. To continue one, he opens a Terminal in
   the session's folder and runs `claude --resume <id>` there.
 
-Asks for: `sessions.enabled` (on by default). `sessions.poll_s`, `sessions.resync_s`,
-`sessions.debounce_s`, `sessions.start_wait_s` and
+Asks for: `sessions.enabled` (on by default). `sessions.resync_s`, `sessions.debounce_s`,
+`sessions.start_wait_s` and
 `sessions.read_max` tune it; see [Settings](settings.md).
 
 ## Skills

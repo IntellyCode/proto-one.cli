@@ -58,12 +58,22 @@ def test_reports_an_api_key_in_the_environment(
     assert [error for error in Preflight().check(config, "text") if "ANTHROPIC_API_KEY" in error]
 
 
-def test_reports_missing_parakeet_in_both_modes(config: JarvisConfig, parakeet: Path):
+def test_reports_missing_parakeet_in_voice_mode_only(config: JarvisConfig, parakeet: Path):
     assert Preflight().check(config, "text") == []
     parakeet.rmdir()
     missing = [f"{parakeet} is missing; run `uv run jarvis fetch-models`"]
-    assert Preflight().check(config, "text") == missing
+    assert Preflight().check(config, "text") == []
     assert Preflight().check(config, "voice") == missing
+
+
+def test_warns_about_a_wake_sound_file_that_is_missing(config: JarvisConfig, tmp_path: Path):
+    assert Preflight().warnings(config) == []
+    tink = tmp_path / "tink.aiff"
+    listen = config.listen.model_copy(update={"wake_sound": tink})
+    warnings = Preflight().warnings(config.model_copy(update={"listen": listen}))
+    assert warnings == [f"listen.wake_sound {tink} is missing; Jarvis starts without the on cue"]
+    tink.write_bytes(b"")
+    assert Preflight().warnings(config.model_copy(update={"listen": listen})) == []
 
 
 def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):

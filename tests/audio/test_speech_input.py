@@ -5,11 +5,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import parakeet_mlx
 import pytest
 import sounddevice as sd
 from loguru import logger
 
-from jarvis.audio import SpeechInput, speech_input, streaming_transcriber
+from jarvis.audio import SpeechInput, speech_input
 from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
@@ -707,7 +708,7 @@ async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config,
     def denied(**kwargs):
         raise sd.PortAudioError("microphone permission denied")
 
-    monkeypatch.setattr(streaming_transcriber, "from_pretrained", lambda path: object())
+    monkeypatch.setattr(parakeet_mlx, "from_pretrained", lambda path: object())
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
     bus = EventBus(asyncio.get_running_loop())
     speech = SpeechInput(

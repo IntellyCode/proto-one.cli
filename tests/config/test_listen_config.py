@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -18,11 +20,31 @@ def test_every_field_is_required():
         )
 
 
-def test_a_missing_wake_sound_file_is_refused():
+def test_the_wake_sound_takes_null():
     from tests.config.test_jarvis_config import EXPECTED
 
-    with pytest.raises(ValidationError, match="existing file"):
-        ListenConfig(**{**EXPECTED["listen"], "wake_sound": "/nowhere/tink.aiff"})
+    assert ListenConfig(**{**EXPECTED["listen"], "wake_sound": None}).wake_sound is None
+
+
+def test_a_missing_wake_sound_file_is_accepted():
+    from tests.config.test_jarvis_config import EXPECTED
+
+    listen = ListenConfig(**{**EXPECTED["listen"], "wake_sound": "/nowhere/tink.aiff"})
+    assert listen.wake_sound == Path("/nowhere/tink.aiff")
+
+
+def test_the_wake_sound_expands_the_home_folder():
+    from tests.config.test_jarvis_config import EXPECTED
+
+    listen = ListenConfig(**{**EXPECTED["listen"], "wake_sound": "~/sounds/tink.aiff"})
+    assert listen.wake_sound == Path.home() / "sounds" / "tink.aiff"
+
+
+def test_a_relative_wake_sound_is_refused():
+    from tests.config.test_jarvis_config import EXPECTED
+
+    with pytest.raises(ValidationError, match="listen.wake_sound needs an absolute path"):
+        ListenConfig(**{**EXPECTED["listen"], "wake_sound": "sounds/tink.aiff"})
 
 
 def test_a_missing_off_sound_file_is_refused():

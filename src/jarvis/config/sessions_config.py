@@ -12,8 +12,8 @@ class SessionsConfig(BaseModel):
     `registry_dir` holds one `<pid>.json` file per live session and `projects_dir` holds their
     transcripts (`claude.config_dir`, when set, supplies `<config_dir>/projects` in its place).
     The watcher polls the registry when the directory changes, after `debounce_s` seconds of
-    quiet, and every `resync_s` seconds. A sent message polls the registry every `poll_s`
-    seconds and watches the receiver's status for `start_wait_s` seconds.
+    quiet, and every `resync_s` seconds. A sent message watches the receiver's
+    status for up to `start_wait_s` seconds.
     `read_max` caps the messages one `read_session` call returns.
     """
 
@@ -22,7 +22,6 @@ class SessionsConfig(BaseModel):
     enabled: bool = False
     registry_dir: HomePath = Path("~/.claude/sessions")
     projects_dir: HomePath = Path("~/.claude/projects")
-    poll_s: float = Field(default=1.0, gt=0)
     resync_s: float = Field(default=60.0, gt=0)
     debounce_s: float = Field(default=0.2, gt=0)
     start_wait_s: float = Field(default=3.0, gt=0)

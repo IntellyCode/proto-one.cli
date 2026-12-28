@@ -1,12 +1,13 @@
 """Conversion of Parakeet sub-word tokens into wall-clock words and tokens."""
 
 from collections.abc import Sequence
-from typing import Protocol
-
-from parakeet_mlx.alignment import AlignedToken
+from typing import TYPE_CHECKING, Protocol
 
 from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.word import Word
+
+if TYPE_CHECKING:
+    from parakeet_mlx.alignment import AlignedToken
 
 
 class _Token(Protocol):
@@ -39,7 +40,7 @@ def word_groups[TOKEN: _Token](tokens: Sequence[TOKEN]) -> list[list[TOKEN]]:
     return groups
 
 
-def words_from_tokens(tokens: Sequence[AlignedToken], origin_ts: float) -> list[Word]:
+def words_from_tokens(tokens: Sequence["AlignedToken"], origin_ts: float) -> list[Word]:
     """Joins sub-word tokens into words, each carrying the mean confidence of its tokens.
 
     A word's `end_ts` is the end of its last letter token.
@@ -54,7 +55,7 @@ def words_from_tokens(tokens: Sequence[AlignedToken], origin_ts: float) -> list[
     return [_word(group, origin_ts) for group in word_groups(tokens)]
 
 
-def tokens_from_aligned(tokens: Sequence[AlignedToken], origin_ts: float) -> list[Token]:
+def tokens_from_aligned(tokens: Sequence["AlignedToken"], origin_ts: float) -> list[Token]:
     """Returns every Parakeet token with wall-clock times and its confidence.
 
     Args:
@@ -76,7 +77,7 @@ def _opens_word(token: _Token, word_open: bool) -> bool:
     return _has_letters(token) and (token.text.startswith(" ") or not word_open)
 
 
-def _word(group: list[AlignedToken], origin_ts: float) -> Word:
+def _word(group: list["AlignedToken"], origin_ts: float) -> Word:
     letters = [token for token in group if _has_letters(token)] or group
     return Word(
         text="".join(token.text for token in group).strip(),

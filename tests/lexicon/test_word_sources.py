@@ -24,3 +24,11 @@ def test_vocabulary_keys_take_whole_word_pieces_of_two_letters_or_more(tmp_path:
         PhoneticKey.spelling("the"),
         PhoneticKey.spelling("knight"),
     }
+
+
+def test_a_missing_dictionary_gives_no_words(tmp_path: Path):
+    assert dictionary_keys(tmp_path / "absent-words") == frozenset()
+
+
+def test_a_missing_vocabulary_gives_no_words(tmp_path: Path):
+    assert vocabulary_keys(tmp_path / "absent-config.json") == frozenset()
