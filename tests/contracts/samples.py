@@ -22,7 +22,6 @@ from jarvis.contracts import (
     Token,
     TurnRecord,
     TurnView,
-    WikiPage,
     Word,
 )
 
@@ -154,19 +153,6 @@ CORRECTION = Correction(
 TURN_VIEW = TurnView(state="user_thinking")
 
 
-WIKI_PAGE = WikiPage(
-    path="AmbiguityWiki/wiki/sources/knight.md",
-    section="AmbiguityWiki",
-    level="source",
-    title="Risk, Uncertainty and Profit",
-    authors=["Knight, F. H."],
-    year=1921,
-    tags=["knightian-uncertainty"],
-    links=["knightian-uncertainty"],
-    sha256="ab" * 32,
-    text="# Risk, Uncertainty and Profit\n",
-)
-
 LEXICON_TERM = LexiconTerm(
     term_id="L-1",
     term="Knight",
@@ -268,7 +254,6 @@ RECORDS = [
     TOKEN,
     CORRECTION,
     TURN_VIEW,
-    WIKI_PAGE,
     LEXICON_TERM,
     LEXICON_ALIAS,
     TURN_RECORD_V2,

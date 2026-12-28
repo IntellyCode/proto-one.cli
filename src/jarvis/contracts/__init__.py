@@ -111,7 +111,6 @@ from jarvis.contracts.records import (
     TurnRecord,
     TurnView,
     TypedMode,
-    WikiPage,
     Word,
 )
 
@@ -222,6 +221,5 @@ __all__ = [
     "UserTextSubmitted",
     "VadFrame",
     "VoiceBargeIn",
-    "WikiPage",
     "Word",
 ]

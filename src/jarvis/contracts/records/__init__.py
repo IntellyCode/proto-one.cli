@@ -31,7 +31,6 @@ from jarvis.contracts.records.token import Token
 from jarvis.contracts.records.turn_record import TurnRecord
 from jarvis.contracts.records.turn_view import TurnView
 from jarvis.contracts.records.typed_mode import TypedMode
-from jarvis.contracts.records.wiki_page import WikiPage
 from jarvis.contracts.records.word import Word
 
 __all__ = [
@@ -68,6 +67,5 @@ __all__ = [
     "TurnRecord",
     "TurnView",
     "TypedMode",
-    "WikiPage",
     "Word",
 ]
