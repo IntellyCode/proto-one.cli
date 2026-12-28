@@ -1,0 +1,215 @@
+"""Cutting Jarvis off: by voice, by the stop key, and what each leaves behind."""
+
+import asyncio
+
+import pytest
+
+from tests.rig.steps import say, silent, use, wait
+
+STORY = "Once upon a time " + " ".join(f"step{i}" for i in range(60)) + "."
+
+
+@pytest.fixture
+def rig(rig):
+    rig.set(
+        audio={"echo_cancel": True}, automation={"terminal": True}, claude={"permissions": "auto"}
+    )
+    return rig
+
+
+def story_then(reply: str, word: str):
+    """A long story, and `reply` once `word` was said."""
+    return lambda query: [say(reply)] if word in query.prompt else [say(STORY)]
+
+
+async def test_speech_over_a_reply_cuts_it_and_the_record_holds_what_was_heard(rig):
+    rig.claude.mind = story_then("Friday it is.", "Friday")
+    async with rig.run() as j:
+        j.say("tell me a story.")
+        await j.until(lambda: len(j.room.heard) >= 4)
+        j.say("no wait stop make it Friday please.")
+        await j.turns_reach(4)
+        told = j.records()[1]
+        assert told["was_interrupted"]
+        kept = told["text"].rstrip("…").split()
+        assert 4 <= len(kept) < len(STORY.split())
+        assert STORY.startswith(" ".join(kept))
+        assert set(kept[:-1]) <= set(j.room.heard)
+        assert j.turns()[3][1] == "Friday it is."
+
+
+async def test_the_stop_key_ends_a_reply_that_plays(rig):
+    rig.claude.mind = story_then("Friday it is.", "Friday")
+    async with rig.run() as j:
+        j.say("tell me a story.")
+        await j.until(lambda: len(j.room.heard) >= 4)
+        j.stop()
+        await j.turns_reach(2)
+        await j.quiet()
+        assert len(j.room.heard) < len(STORY.split())
+        assert j.records()[1]["was_interrupted"]
+        j.say("make it Friday please.")
+        await j.until(lambda: j.heard.endswith("Friday it is."))
+
+
+async def test_the_stop_key_before_the_first_sound_keeps_the_reply_silent(rig):
+    release = asyncio.Event()
+    rig.claude.mind = lambda query: (
+        [say("Friday it is.")] if "Friday" in query.prompt else [wait(release), say("Too late.")]
+    )
+    async with rig.run() as j:
+        j.say("what day is it?")
+        await j.until(lambda: j.claude.asked("what day"))
+        await j.silence(0.45)
+        j.stop()
+        await j.silence(0.2)
+        release.set()
+        j.say("make it Friday please.", after=0.3)
+        await j.until(lambda: "Friday it is." in j.heard)
+        assert "late." not in j.heard
+
+
+async def test_speech_while_a_tool_runs_lets_it_finish_and_keeps_its_result(rig):
+    done = asyncio.Event()
+
+    async def window(*_):
+        await done.wait()
+        return "7"
+
+    rig.mac.rule("do script", window)
+    rig.claude.mind = lambda query: (
+        [say("Noted.")]
+        if "never mind" in query.prompt
+        else [
+            use("terminal_run", folder=str(rig.config.paths.wiki_dir)),
+            say("The window is open."),
+        ]
+    )
+    async with rig.run() as j:
+        j.say("open a terminal there.")
+        await j.until(lambda: rig.mac.ran("do script"))
+        j.say("never mind the window.")
+        await j.silence(0.45)
+        done.set()
+        await j.until(lambda: j.claude.asked("never mind") and "Noted." in j.heard)
+        held = j.claude.asked("never mind")[-1].holds()
+        assert "window 7" in held.lower()
+        assert "Interrupted" not in held
+        assert len(rig.mac.ran("do script")) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="passes with step 7, a reply waits while he speaks")
+async def test_words_said_as_a_tool_finishes_reach_jarvis(rig):
+    done = asyncio.Event()
+
+    async def window(*_):
+        await done.wait()
+        return "7"
+
+    rig.mac.rule("do script", window)
+    rig.claude.mind = lambda query: (
+        [say("Noted.")]
+        if "never mind" in query.prompt
+        else [
+            use("terminal_run", folder=str(rig.config.paths.wiki_dir)),
+            say("The window is open."),
+        ]
+    )
+    async with rig.run() as j:
+        j.say("open a terminal there.")
+        await j.until(lambda: rig.mac.ran("do script"))
+        j.say("never mind the window.")
+        await j.until(lambda: not j.room.talking)
+        done.set()
+        await j.until(lambda: "Noted." in j.heard)
+
+
+async def test_the_stop_key_while_a_tool_runs_lets_it_finish_and_says_nothing_more(rig):
+    done = asyncio.Event()
+
+    async def window(*_):
+        await done.wait()
+        return "7"
+
+    rig.mac.rule("do script", window)
+    rig.claude.mind = lambda query: (
+        [say("Yes.")]
+        if "again" in query.prompt
+        else [use("terminal_run", folder=str(rig.config.paths.wiki_dir)), say("It is open.")]
+    )
+    async with rig.run() as j:
+        j.say("open a terminal there.")
+        await j.until(lambda: rig.mac.ran("do script"))
+        j.stop()
+        await j.silence(0.2)
+        done.set()
+        j.say("and again please.", after=0.4)
+        await j.until(lambda: "Yes." in j.heard)
+        assert "open." not in j.heard
+        assert "window 7" in j.claude.asked("again")[-1].holds().lower()
+
+
+FIRST, SECOND = "Saturn has rings.", "Jupiter has a great red spot that storms for centuries."
+
+
+@pytest.mark.parametrize(
+    ("steps", "cut_at", "kept", "dropped"),
+    [
+        pytest.param([say(SECOND)], None, [], [SECOND], id="nothing-played"),
+        pytest.param([say(FIRST), say(SECOND)], "Jupiter", [FIRST], [SECOND], id="second-cut"),
+        pytest.param([say(FIRST), say(SECOND)], "", [FIRST, SECOND], [], id="played-whole"),
+    ],
+)
+async def test_after_a_stop_the_session_holds_what_was_heard(rig, steps, cut_at, kept, dropped):
+    gate = asyncio.Event()
+    first = [wait(gate), *steps] if cut_at is None else steps
+    rig.claude.mind = lambda query: [say("Yes.")] if "next" in query.prompt else list(first)
+    async with rig.run() as j:
+        j.say("tell me about planets.")
+        if cut_at is None:
+            await j.until(lambda: j.claude.asked("planets"))
+            await j.silence(0.45)
+        elif cut_at:
+            await j.until(lambda: cut_at in j.room.heard)
+        else:
+            await j.until(lambda: j.heard.endswith("centuries."))
+            await j.quiet()
+        j.stop()
+        await j.silence(0.2)
+        gate.set()
+        j.say("what comes next?", after=0.3)
+        await j.until(lambda: "Yes." in j.heard)
+        session = j.claude.asked("next")[-1]
+        assert [text for text in session.spoken() if text in (FIRST, SECOND)] == kept
+        assert all(text not in session.spoken() for text in dropped)
+
+
+async def test_after_a_stop_a_finished_tool_stays_and_unheard_speech_leaves(rig):
+    gate = asyncio.Event()
+    rig.mac.rule("do script", "7")
+    rig.claude.mind = lambda query: (
+        [say("Yes.")]
+        if "next" in query.prompt
+        else [use("terminal_run", folder=str(rig.config.paths.wiki_dir)), wait(gate), say(FIRST)]
+    )
+    async with rig.run() as j:
+        j.say("open a terminal there.")
+        await j.until(lambda: any(name == "terminal_run" for _, name, *_ in j.claude.results))
+        j.stop()
+        await j.silence(0.2)
+        gate.set()
+        j.say("what comes next?", after=0.3)
+        await j.until(lambda: "Yes." in j.heard)
+        session = j.claude.asked("next")[-1]
+        assert "window 7" in session.holds().lower()
+        assert FIRST not in session.spoken()
+
+
+async def test_words_for_someone_else_stay_without_a_reply(rig):
+    rig.claude.mind = lambda query: [say("Yes.")] if "Jarvis" in query.prompt else [silent()]
+    async with rig.run() as j:
+        j.say("pass me the salt.")
+        await j.until(lambda: j.claude.asked("salt"))
+        j.say("Jarvis are you there?", after=0.6)
+        await j.until(lambda: "Yes." in j.heard)
+        assert j.heard == "Yes."

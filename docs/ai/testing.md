@@ -1,8 +1,20 @@
 # Testing and conventions
 
-**Gate.** `uv run ruff format src tests tools`, `uv run ruff check src tests` clean, `uv run pytest -q` green. `tests/<pkg>/test_<file>.py`
-tests `src/jarvis/<pkg>/<file>.py`; names are sentences of behaviour. `-n 2` workers (D-231, `research/notes/r7_tests_g.md`); 60 s
-per test, 600 s for `models`, `sdk`, `perf` (D-233), which the default run deselects.
+**Gate.** `uv run ruff format src tests tools`, `uv run ruff check src tests` clean, `uv run pytest
+-q` green. `-n 2` workers (D-231, `research/notes/r7_tests_g.md`); 30 s per test, 600 s for
+`models`, `sdk`, `perf` (D-233), which the default run deselects.
+
+**The rule.** Fake what belongs to others: Claude, the room's sound, the speech models, the
+embedder, the Mac's scripting. Test through a package's export or the whole app, and assert what
+the owner sees or what lasts. Name a test file after behaviour; names are sentences of behaviour.
+A pure rule with many cases may be tested as a table on its function. The older
+`tests/<pkg>/test_<file>.py` files follow their source files until their package is redesigned.
+
+**Scenarios.** `tests/scenarios/` drives `JarvisApp` by voice and keyboard through `tests/rig/`.
+`rig.claude.mind` scripts System 1's turns (`say`, `use`, `wait`, `lose`), `rig.mac` answers
+`osascript`, the room decodes the words the speaker plays into `j.heard`. `tests/rig/seams.py`
+holds every name the rig replaces inside `jarvis`. A wanted behaviour that today's code lacks is
+written in full and marked `xfail(strict=True)` with the step that delivers it.
 
 **Waits.** No test sleeps. A wait is a condition (`until`), a loop drain (`drain()` in
 `tests/turns/fakes.py`) or a virtual clock advance. Absence checks drain first, then read the

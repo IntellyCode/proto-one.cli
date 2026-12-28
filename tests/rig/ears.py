@@ -1,0 +1,52 @@
+"""Speech-to-text stand-in: reads the words coded into the audio."""
+
+import numpy as np
+from parakeet_mlx import AlignedResult, AlignedSentence, AlignedToken
+
+RATE = 16_000
+
+
+class Ears:
+    """Plays Parakeet: streaming and batch passes over coded audio."""
+
+    preprocessor_config = None
+
+    def __init__(self, voices):
+        self.voices = voices
+
+    def hear(self, audio) -> AlignedResult:
+        """The words coded in `audio`, with their times."""
+        tokens = [
+            AlignedToken(
+                id=0, text=" " + word, start=start / RATE, duration=length / RATE, confidence=0.95
+            )
+            for word, start, length in self.voices.runs(self.voices.codes(audio))
+        ]
+        text = "".join(token.text for token in tokens).strip()
+        sentences = [AlignedSentence(text=text, tokens=tokens)] if tokens else []
+        return AlignedResult(text=text, sentences=sentences)
+
+    def transcribe_stream(self, context_size, depth=1):
+        """A streaming pass, as Parakeet's."""
+        ears = self
+
+        class Stream:
+            def __enter__(self):
+                self.audio = np.zeros(0, np.float32)
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def add_audio(self, audio):
+                self.audio = np.concatenate([self.audio, np.array(audio)])
+
+            @property
+            def result(self):
+                return ears.hear(self.audio)
+
+        return Stream()
+
+    def generate(self, mel):
+        """A batch pass over one window."""
+        return [self.hear(np.array(mel))]
