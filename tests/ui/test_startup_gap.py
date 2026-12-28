@@ -7,9 +7,7 @@ from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.status_line import loading
 from jarvis.ui.ui_sources import UiSources
 
-CONFIG = UiConfig(
-    show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto"
-)
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 IDLE = TurnView(state="idle")
 
 

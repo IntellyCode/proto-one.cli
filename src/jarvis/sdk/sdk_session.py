@@ -243,11 +243,7 @@ class SdkSession:
             while (message := await self._receive_any()) is not None:
                 async for item in self._translated(message):
                     yield item
-                if (
-                    isinstance(message, ResultMessage)
-                    and self._paused
-                    and self._gate is not None
-                ):
+                if isinstance(message, ResultMessage) and self._paused and self._gate is not None:
                     raise UsagePausedError(self._gate.refusal())
         except CONNECTION_ERRORS as error:
             raise ConnectionTroubleError(str(error)) from error

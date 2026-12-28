@@ -164,7 +164,9 @@ class EchoAnalysis:
         parakeet = self._parakeet()
         names = asyncio.run(self._names(out_dir))
         windowed = WindowedPass(
-            parakeet, SAMPLE_RATE, self._config.audio.final_window_s,
+            parakeet,
+            SAMPLE_RATE,
+            self._config.audio.final_window_s,
             self._config.audio.final_overlap_s,
         )
         lines = ["| Signal | Transcript | Name found |", "|---|---|---|"]

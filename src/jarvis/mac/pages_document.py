@@ -5,12 +5,17 @@ from jarvis.mac.iwork_app import IWorkApp
 from jarvis.mac.iwork_content import colour
 from jarvis.mac.iwork_documents import FIND, ID
 
-READ = FIND + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
+READ = (
+    FIND
+    + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
 const out={sections:[],placeholders:[]};const ss=d.sections();
 for(let i=0;i<ss.length;i++)out.sections.push(ss[i].bodyText());
 try{out.placeholders=d.placeholderTexts.tag()}catch(e){}return JSON.stringify(out)}"""
+)
 
-LOCATE = FIND + """function run(a){const d=doc(Application(a[0]),a[1]);const o=JSON.parse(a[3]);
+LOCATE = (
+    FIND
+    + """function run(a){const d=doc(Application(a[0]),a[1]);const o=JSON.parse(a[3]);
 const ps=d.bodyText.paragraphs();if(a[2]==="append"){if(!ps.length)return JSON.stringify(
 {n:0,text:o.text});return JSON.stringify({n:ps.length,text:ps[ps.length-1]+"\\n"+o.text})}
 const b=d.bodyText();const i=b.indexOf(o.find);
@@ -20,8 +25,11 @@ if(b.indexOf(o.find,i+1)>=0)throw new Error("JARVIS:The passage «"+o.find+
 for(let j=0;j<ps.length;j++){if(ps[j].indexOf(o.find)>=0)return JSON.stringify(
 {n:j+1,text:ps[j].replace(o.find,()=>o.text)})}
 throw new Error("JARVIS:The passage «"+o.find+"» spans paragraphs; quote a passage inside one.")}"""
+)
 
-FORMAT = FIND + """function run(a){const d=doc(Application(a[0]),a[1]);const o=JSON.parse(a[3]);
+FORMAT = (
+    FIND
+    + """function run(a){const d=doc(Application(a[0]),a[1]);const o=JSON.parse(a[3]);
 function nth(els,i,what){const k=els.length;if(!(i>=1&&i<=k))throw new Error("JARVIS:The document "+
 "holds "+what+" 1 to "+k+"; "+what+" "+i+" lies outside them.");return els[i-1]}
 if(a[2]==="set_section"){nth(d.sections,o.section,"sections").bodyText=o.text}
@@ -32,6 +40,7 @@ p[0].tag=o.new_tag}
 else{const p=nth(d.bodyText.paragraphs,o.paragraph,"paragraphs");if(o.font!=null)p.font=o.font;
 if(o.size!=null)p.size=o.size;if(o.color!=null)p.color=o.color}
 return String(d.bodyText().length)}"""
+)
 
 WRITE = """function run(a){const d=Application(a[0]).documents.byId(a[1]);const t=a[2];
 if(t==="body"||t==="0")d.bodyText=a[3];else if(t.startsWith("tag:")){

@@ -16,18 +16,26 @@ function read(t,keys){const out={};for(let i=0;i<keys.length;i++){
 try{out[keys[i]]=plain(t[keys[i]]())}catch(e){}}return out}
 """
 
-LIST = TARGET + """function run(a){const mail=Application("com.apple.mail");
+LIST = (
+    TARGET
+    + """function run(a){const mail=Application("com.apple.mail");
 const keys=JSON.parse(a[1]);const list=mail[a[0]];const out=[];
 for(let i=0;i<list.length;i++){const x=list[i];const item=read(x,keys);
 if(a[0]==="rules"){item.conditions=[];const c=x.ruleConditions;
 for(let j=0;j<c.length;j++){item.conditions.push({ruleType:c[j].ruleType(),
 qualifier:c[j].qualifier(),expression:c[j].expression(),header:c[j].header()});}}
 out.push(item);}return JSON.stringify(out)}"""
+)
 
-READ = TARGET + """function run(a){const mail=Application("com.apple.mail");
+READ = (
+    TARGET
+    + """function run(a){const mail=Application("com.apple.mail");
 return JSON.stringify(read(target(mail,a[1],a[0]),JSON.parse(a[2])))}"""
+)
 
-SAVE = TARGET + """function run(a){const mail=Application("com.apple.mail");
+SAVE = (
+    TARGET
+    + """function run(a){const mail=Application("com.apple.mail");
 const lists={rule:"rules",signature:"signatures",ldap:"ldapServers"};
 const make={rule:"Rule",signature:"Signature",ldap:"LdapServer"};
 if(a[3]==="new"){mail[lists[a[1]]].push(mail[make[a[1]]]({name:a[0]}));}
@@ -42,14 +50,22 @@ const c=JSON.parse(a[4]);if(c!==null){const list=t.ruleConditions;
 for(let i=list.length-1;i>=0;i--){mail.delete(list[i]);}
 for(let i=0;i<c.length;i++){list.push(mail.RuleCondition(c[i]));}}
 if("name" in p){t.name=p.name;}return "ok"}"""
+)
 
-DELETE = TARGET + """function run(a){const mail=Application("com.apple.mail");
+DELETE = (
+    TARGET
+    + """function run(a){const mail=Application("com.apple.mail");
 mail.delete(target(mail,a[1],a[0]));return "ok"}"""
+)
 
-APPLY = LOCATE + TARGET + """function run(a){const mail=Application("com.apple.mail");
+APPLY = (
+    LOCATE
+    + TARGET
+    + """function run(a){const mail=Application("com.apple.mail");
 const b=box(mail,a[0],a[1]);const ids=JSON.parse(a[2]);
 const msgs=ids.map(function(id){return message(b,id)});
 mail.performMailActionWithMessages(msgs,{forRule:target(mail,"rule",a[3])});return "ok"}"""
+)
 
 RULE_PROPS = (
     "name",
@@ -226,9 +242,7 @@ def _snake(item: dict[str, Any]) -> dict[str, Any]:
 def _camel_props(kind: str, props: dict[str, Any]) -> dict[str, Any]:
     unknown = [key for key in props if key not in PROPS[kind]]
     if unknown:
-        raise ValueError(
-            f"{', '.join(unknown)}: the {kind} props are {', '.join(PROPS[kind])}."
-        )
+        raise ValueError(f"{', '.join(unknown)}: the {kind} props are {', '.join(PROPS[kind])}.")
     return {_camel(key): value for key, value in props.items()}
 
 

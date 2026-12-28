@@ -46,9 +46,17 @@ def build(v3: Path, v31: Path) -> None:
             if "label_v31" in s:
                 r["label_v31"], r["label"], r["family"] = r["label"], s["label"], s["family"]
                 stt_changed[(r["label_v31"], r["label"])] += 1
-    (v31 / "synth_sharp.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    (v31 / "synth_sharp.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    )
     print(dict(kinds), "changed", sum(changed.values()), changed.most_common())
-    print("stt", sum(stt_changed.values()), "outside pairs", sum(outside.values()), outside.most_common(8))
+    print(
+        "stt",
+        sum(stt_changed.values()),
+        "outside pairs",
+        sum(outside.values()),
+        outside.most_common(8),
+    )
 
 
 def main(argv: list[str] | None = None) -> None:

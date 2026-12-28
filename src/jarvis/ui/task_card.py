@@ -82,14 +82,26 @@ class TaskCard(Static):
         timer = f" {elapsed}" if record.live else ""
         width = max((self.size.width or 50) - 4, 8)
         lines = (
-            self._expanded_lines(record, width) if self.expanded
+            self._expanded_lines(record, width)
+            if self.expanded
             else self._summaries.glance(record, width)
         )
         room = EXPANDED_LINES if self.expanded else CARD_LINES
         self.scroll = min(self.scroll, max(len(lines) - room, 0)) if self.expanded else 0
         self.set_class(asking(record), "-asking")
-        key = (record.core, record.heading, color, word, timer, tuple(lines), self.expanded,
-               self.has_class("-selected"), width, self.scroll, room)
+        key = (
+            record.core,
+            record.heading,
+            color,
+            word,
+            timer,
+            tuple(lines),
+            self.expanded,
+            self.has_class("-selected"),
+            width,
+            self.scroll,
+            room,
+        )
         if key == self._shown and not force:
             return
         self._shown = key
@@ -129,12 +141,15 @@ class TaskCard(Static):
         if question is not None:
             out += [("question", line) for line in wrap_words(question, width, 1000)]
         full = (
-            self._summaries.full_thought(record) if record.live
+            self._summaries.full_thought(record)
+            if record.live
             else self._summaries.full_result(record)
         )
         for paragraph in full.split("\n\n"):
-            out += [("body" if record.live else "result", line)
-                    for line in wrap_words(paragraph, width, 1000)] + [("body", "")]
+            out += [
+                ("body" if record.live else "result", line)
+                for line in wrap_words(paragraph, width, 1000)
+            ] + [("body", "")]
         return out[:-1] if out and out[-1] == ("body", "") else out
 
     def _window(self, lines: list[tuple[str, str]], width: int, room: int) -> list[Text]:

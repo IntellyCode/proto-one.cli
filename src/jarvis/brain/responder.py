@@ -570,9 +570,7 @@ class Responder:
             and generation.conversation_id in (None, turn.conversation_id)
         )
 
-    async def inject(
-        self, injection: Injection, conversation_id: str
-    ) -> AsyncIterator[AnswerUnit]:
+    async def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
         """Streams System 1's reply to `injection` in `conversation_id`, signal lines only.
 
         A `<|nothing|>` reply yields nothing and joins the conversation's lines as nothing. A
@@ -659,9 +657,7 @@ class Responder:
         if reply is None or session is None:
             return
         self._played_by(cut)
-        if not reply.generating and not any(
-            line.status == "queued" for line in self._lines(reply)
-        ):
+        if not reply.generating and not any(line.status == "queued" for line in self._lines(reply)):
             return
         logger.debug("Reply stops: gen={} generating={}", reply.gen, reply.generating)
         self._opener_played = False
@@ -1138,9 +1134,9 @@ class Responder:
         )
         if state != self._activity:
             self._activity = state
-            self._bus.publish(MindActivity(
-                    ts=time.time(), generating=state[0], tool=state[1], agents=state[2]
-                ))
+            self._bus.publish(
+                MindActivity(ts=time.time(), generating=state[0], tool=state[1], agents=state[2])
+            )
 
     async def _exchange(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
         await self._clear_generation()
@@ -1152,9 +1148,7 @@ class Responder:
             speech = self._context.speech(turn, heard)
             lines = self._context.speakers(turn)
             text = "\n".join([*lines, *speech])
-            context = await self._context.for_turn(
-                turn.conversation_id, turn.t_start, self._prompt
-            )
+            context = await self._context.for_turn(turn.conversation_id, turn.t_start, self._prompt)
             context = self._hearing.annotate(context, turn.utterance_id)
             if self._prompt is not None:
                 self._prompt.said.update(context.said_ids)
@@ -1366,9 +1360,7 @@ class Responder:
     async def _cleared(self) -> bool:
         """Returns whether a tool call of the running query may run: committed and not cut."""
         generation = self._running
-        return generation is None or (
-            await generation.cleared() and not generation.cut
-        )
+        return generation is None or (await generation.cleared() and not generation.cut)
 
     def _received(self):
         """Publishes `TurnReceived` for the utterance of the running reply."""
@@ -1377,9 +1369,7 @@ class Responder:
             return
         self._bus.publish(TurnReceived(ts=time.time(), utterance_id=generation.utterance_id))
 
-    async def _summarise(
-        self, summary: str | None, aged: list[str], job_id: str
-    ) -> str | None:
+    async def _summarise(self, summary: str | None, aged: list[str], job_id: str) -> str | None:
         if self._learn is not None:
             self._learn()
         return await self._summarizer.summarize(summary, aged, job_id)
@@ -1398,8 +1388,8 @@ class Responder:
         result = session.result
         if result is not None:
             logger.debug(
-            "Responder warm-up: session={} cost_usd={:.4f}", session.session_id, result.cost_usd
-        )
+                "Responder warm-up: session={} cost_usd={:.4f}", session.session_id, result.cost_usd
+            )
 
     async def _prime(self, session: ResponderSession):
         async for _ in session.stream(PRIME, EMPTY):

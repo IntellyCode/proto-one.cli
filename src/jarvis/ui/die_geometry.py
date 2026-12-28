@@ -110,7 +110,10 @@ class DieGeometry:
             self.frames[(row, c0)] = ("│", i)
             self.frames[(row, c1)] = ("│", i)
         for (row, col), char in (
-            ((r0, c0), "╭"), ((r0, c1), "╮"), ((r1, c0), "╰"), ((r1, c1), "╯"),
+            ((r0, c0), "╭"),
+            ((r0, c1), "╮"),
+            ((r1, c0), "╰"),
+            ((r1, c1), "╯"),
         ):
             self.frames[(row, col)] = (char, i)
 

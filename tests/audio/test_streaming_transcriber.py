@@ -105,9 +105,7 @@ def partials() -> queue.Queue:
 def transcriber(model, partials):
     transcriber = StreamingTranscriber(Path("models/parakeet-tdt-0.6b-v3"), 0.5, (256, 256))
     transcriber.start(
-        lambda text, words, tokens, audio_end_ts: partials.put(
-            (text, words, tokens, audio_end_ts)
-        )
+        lambda text, words, tokens, audio_end_ts: partials.put((text, words, tokens, audio_end_ts))
     )
     yield transcriber
     transcriber.stop()

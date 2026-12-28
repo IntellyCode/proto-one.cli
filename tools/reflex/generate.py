@@ -72,8 +72,13 @@ async def run_call(entry: dict, index: int, call: int, system: Path, v3: Path, s
             with (v3 / "synth_raw.jsonl").open("a") as fh:
                 for item in kept:
                     row = {f: item[f] for f in FIELDS}
-                    row.update(brief=entry["brief"], call=call, persona=persona,
-                               conversation=conversation, assistant_style=style)
+                    row.update(
+                        brief=entry["brief"],
+                        call=call,
+                        persona=persona,
+                        conversation=conversation,
+                        assistant_style=style,
+                    )
                     fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         with (v3 / "gen.log").open("a") as fh:
             fh.write(f"{time.strftime('%H:%M:%S')} {msg}\n")

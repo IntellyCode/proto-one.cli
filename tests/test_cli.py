@@ -244,9 +244,7 @@ def test_init_asks_on_a_terminal_and_adds_the_section_on_a_yes(monkeypatch, tmp_
     assert init_with(monkeypatch, tmp_path, [], True, "no") == [False]
 
 
-def test_init_without_a_terminal_cannot_ask_and_the_flag_adds_without_asking(
-    monkeypatch, tmp_path
-):
+def test_init_without_a_terminal_cannot_ask_and_the_flag_adds_without_asking(monkeypatch, tmp_path):
     assert init_with(monkeypatch, tmp_path, [], False) == [None]
     assert init_with(monkeypatch, tmp_path, ["--claude-md-section"], False) == [True]
     assert init_with(monkeypatch, tmp_path, ["--claude-md-section"], True, "n") == [True]

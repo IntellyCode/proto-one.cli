@@ -14,7 +14,9 @@ from jarvis.mac.mail_app import (
 )
 from jarvis.mac.osa_error import OsaError
 
-MARK = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+MARK = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
 if(a[3]){m.readStatus=(a[3]==="true");}
 if(a[4]){m.flaggedStatus=(a[4]==="true");}
@@ -22,6 +24,7 @@ if(a[5]){m.flagIndex=parseInt(a[5]);}
 if(a[6]){m.junkMailStatus=(a[6]==="true");}
 if(a[7]){m.backgroundColor=a[7];}
 return "ok"}"""
+)
 
 TO_BOX = """function toBox(mail,acc,name){const special={inbox:"inbox",sent:"sentMailbox",
 drafts:"draftsMailbox",trash:"trashMailbox",junk:"junkMailbox"};
@@ -33,7 +36,9 @@ const b=a.mailboxes.byName(name);if(!b.exists())throw new Error("NO_TO_MAILBOX")
 
 TRASH_NAMES = {"trash", "deleted messages", "deleted items", "bin"}
 
-IS_TRASH = TO_BOX + """function run(a){const mail=Application("com.apple.mail");
+IS_TRASH = (
+    TO_BOX
+    + """function run(a){const mail=Application("com.apple.mail");
 const names=JSON.parse(a[5]);const dest=toBox(mail,a[0],a[1]);const trash=mail.trashMailbox;
 const home=function(box){try{return box.account().name()}catch(e){return ""}};
 const up=function(box){try{const c=box.container();c.name();return c}catch(e){return null}};
@@ -45,13 +50,22 @@ if(names.indexOf(name.toLowerCase())>=0){return "true";}
 if(name===trash.name()&&acc===home(trash)){return "true";}
 for(let i=0;i<kids.length;i++){if(kids[i].name()===name&&home(kids[i])===acc){return "true";}}}
 return "false"}"""
+)
 
-MOVE = LOCATE + TO_BOX + """function run(a){const mail=Application("com.apple.mail");
+MOVE = (
+    LOCATE
+    + TO_BOX
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);mail.move(m,{to:toBox(mail,a[3],a[4])});return "ok"}"""
+)
 
-COPY = LOCATE + TO_BOX + """function run(a){const mail=Application("com.apple.mail");
+COPY = (
+    LOCATE
+    + TO_BOX
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
 mail.duplicate(m,{to:toBox(mail,a[3],a[4])});return "ok"}"""
+)
 
 OPENED = """function opened(mail,m){return JSON.stringify({draft:mail.outgoingMessages.length,
 subject:m.subject()})}
@@ -61,9 +75,14 @@ TWIN = """function twin(mail,subject){const all=mail.outgoingMessages;
 for(let i=0;i<all.length;i++){if(all[i].subject()===subject)return i+1}return null}
 """
 
-OPEN_DRAFT = OUTGOING + OPENED + TWIN + """function run(a){const mail=Application("com.apple.mail");
+OPEN_DRAFT = (
+    OUTGOING
+    + OPENED
+    + TWIN
+    + """function run(a){const mail=Application("com.apple.mail");
 const at=twin(mail,a[3]);if(at!==null)return JSON.stringify({twin:a[3],draft:at});
 return opened(mail,outgoing(mail,a,true))}"""
+)
 
 UNIQUE = """function unique(mail,m,before){const subject=m.subject();
 const all=mail.outgoingMessages;let same=0;
@@ -75,22 +94,38 @@ return JSON.stringify({twin:subject,draft:at})}
 return opened(mail,m)}
 """
 
-OPEN_REPLY = LOCATE + OPENED + UNIQUE + """function run(a){const mail=Application("com.apple.mail");
+OPEN_REPLY = (
+    LOCATE
+    + OPENED
+    + UNIQUE
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);const before=mail.outgoingMessages.length;
 const r=mail.reply(m,{openingWindow:true,replyToAll:(a[3]==="true")});
 return unique(mail,r,before)}"""
+)
 
-OPEN_FORWARD = LOCATE + OPENED + UNIQUE + """function run(a){
+OPEN_FORWARD = (
+    LOCATE
+    + OPENED
+    + UNIQUE
+    + """function run(a){
 const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);const before=mail.outgoingMessages.length;
 const r=mail.forward(m,{openingWindow:true});const to=JSON.parse(a[3]);
 for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]}));}
 return unique(mail,r,before)}"""
+)
 
-CHECK_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+CHECK_DRAFT = (
+    FIND_DRAFT
+    + """function run(a){const mail=Application("com.apple.mail");
 draft(mail,a[0],a[1]);return "ok"}"""
+)
 
-DRAFT = FIND_DRAFT + SAVED_DRAFTS + """function run(a){const mail=Application("com.apple.mail");
+DRAFT = (
+    FIND_DRAFT
+    + SAVED_DRAFTS
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=draft(mail,a[0],a[1]);const before=savedDrafts(mail).map(function(s){return s.id});
 mail.save(m);let fresh=[];
 for(let t=0;t<20&&fresh.length===0;t++){delay(0.25);
@@ -104,8 +139,12 @@ const copy=savedDraft(mail,id);
 return JSON.stringify({id:id,sender:m.sender(),subject:m.subject(),body:copy.content(),
 to:m.toRecipients.address(),cc:m.ccRecipients.address(),bcc:m.bccRecipients.address(),
 attachments:m.content.attachments.length})}"""
+)
 
-SAVE_DRAFT = FIND_DRAFT + SAVED_DRAFTS + """function run(a){
+SAVE_DRAFT = (
+    FIND_DRAFT
+    + SAVED_DRAFTS
+    + """function run(a){
 const mail=Application("com.apple.mail");
 const m=draft(mail,a[0],a[1]);const before=savedDrafts(mail).map(function(s){return s.id});
 mail.save(m);let fresh=[];
@@ -115,8 +154,12 @@ if(fresh.length!==1)return JSON.stringify({id:null,open:true});
 const id=fresh[0].id;
 try{mail.delete(m)}catch(e){return JSON.stringify({id:id,open:true})}
 return JSON.stringify({id:id,open:false})}"""
+)
 
-DISCARD_DRAFT = FIND_DRAFT + SAVED_DRAFTS + """function run(a){
+DISCARD_DRAFT = (
+    FIND_DRAFT
+    + SAVED_DRAFTS
+    + """function run(a){
 const mail=Application("com.apple.mail");
 const m=draft(mail,a[0],a[1]);
 if(a[2]){const saved=savedDraft(mail,parseInt(a[2]));
@@ -124,9 +167,13 @@ if(saved.subject()!==a[1])throw new Error("NOT_OWNED");mail.delete(saved);
 try{mail.delete(m)}catch(e){return JSON.stringify({open:true})}}
 else{mail.delete(m)}
 return JSON.stringify({open:false})}"""
+)
 
-DELETE_DRAFT = SAVED_DRAFTS + """function run(a){const mail=Application("com.apple.mail");
+DELETE_DRAFT = (
+    SAVED_DRAFTS
+    + """function run(a){const mail=Application("com.apple.mail");
 mail.delete(savedDraft(mail,parseInt(a[0])));return "ok"}"""
+)
 
 LIST_DRAFTS = """function run(a){const mail=Application("com.apple.mail");
 const open=[];const all=mail.outgoingMessages();
@@ -155,12 +202,18 @@ if(!to)throw new Error("WRONG_COMPOSE_WINDOW");
 if(body===null)throw new Error("NO_BODY");
 body.focused=true;return "ok"}"""
 
-ATTACHMENT_NAMES = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+ATTACHMENT_NAMES = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 return JSON.stringify(message(box(mail,a[0],a[1]),a[2]).mailAttachments.name())}"""
+)
 
-SAVE_ATTACHMENTS = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+SAVE_ATTACHMENTS = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 const files=message(box(mail,a[0],a[1]),a[2]).mailAttachments();const paths=JSON.parse(a[3]);
 for(let i=0;i<paths.length;i++){mail.save(files[i],{in:Path(paths[i])});}return "ok"}"""
+)
 
 CHECK = """function run(a){const mail=Application("com.apple.mail");
 if(!a[0]){mail.checkForNewMail();return "ok"}
@@ -172,11 +225,18 @@ ADD_MAILBOX = """function run(a){const mail=Application("com.apple.mail");
 const acc=mail.accounts.byName(a[0]);if(!acc.exists())throw new Error("NO_ACCOUNT");
 acc.mailboxes.push(mail.Mailbox({name:a[1]}));return "ok"}"""
 
-RENAME_MAILBOX = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+RENAME_MAILBOX = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 box(mail,a[0],a[1]).name=a[2];return "ok"}"""
+)
 
-MOVE_MAILBOX = LOCATE + TO_BOX + """function run(a){const mail=Application("com.apple.mail");
+MOVE_MAILBOX = (
+    LOCATE
+    + TO_BOX
+    + """function run(a){const mail=Application("com.apple.mail");
 mail.move(box(mail,a[0],a[1]),{to:toBox(mail,a[3],a[4])});return "ok"}"""
+)
 
 IMPORT_MAILBOX = """function run(a){const mail=Application("com.apple.mail");
 mail.importMailMailbox({at:Path(a[0])});return "ok"}"""
@@ -321,9 +381,7 @@ class MailEditor:
         await self._ask(RENAME_MAILBOX, account, name, new_name)
         return f"Renamed the mailbox {name} of {account} to {new_name}."
 
-    async def move_mailbox(
-        self, account: str, name: str, to_account: str, to_mailbox: str
-    ) -> str:
+    async def move_mailbox(self, account: str, name: str, to_account: str, to_mailbox: str) -> str:
         """Moves a mailbox into another mailbox and returns a line naming where it went."""
         await self._ask(MOVE_MAILBOX, account, name, "", to_account, to_mailbox)
         return f"Moved the mailbox {name} of {account} into {to_account}/{to_mailbox}."
@@ -360,16 +418,12 @@ class MailEditor:
         )
         return opened["draft"]
 
-    async def open_reply(
-        self, message_id: int, account: str, mailbox: str, reply_all: bool
-    ) -> str:
+    async def open_reply(self, message_id: int, account: str, mailbox: str, reply_all: bool) -> str:
         """Opens Mail's reply to one message in a window in front, the original quoted."""
         opened = await self._open(OPEN_REPLY, account, mailbox, str(message_id), _flag(reply_all))
         return opened_line(opened["draft"], opened["subject"])
 
-    async def open_forward(
-        self, message_id: int, account: str, mailbox: str, to: list[str]
-    ) -> str:
+    async def open_forward(self, message_id: int, account: str, mailbox: str, to: list[str]) -> str:
         """Opens Mail's forward of one message to `to` in a window in front, the original below."""
         opened = await self._open(OPEN_FORWARD, account, mailbox, str(message_id), json.dumps(to))
         return opened_line(opened["draft"], opened["subject"])
@@ -387,9 +441,7 @@ class MailEditor:
         """
         await self._app.ask(FOCUS_BODY, subject)
 
-    async def draft(
-        self, draft: int, subject: str, previous: int | None = None
-    ) -> dict[str, Any]:
+    async def draft(self, draft: int, subject: str, previous: int | None = None) -> dict[str, Any]:
         """Saves an open draft in Drafts, keeping its window open, and returns it for a send.
 
         The keys are `id`, the saved copy's message id, `sender`, `to`, `cc`, `bcc`, `subject`,
@@ -474,9 +526,7 @@ class MailEditor:
         for name in names:
             paths.append(_free(folder, name, paths))
         if paths:
-            await self._ask(
-                SAVE_ATTACHMENTS, account, mailbox, str(message_id), json.dumps(paths)
-            )
+            await self._ask(SAVE_ATTACHMENTS, account, mailbox, str(message_id), json.dumps(paths))
         return paths
 
     async def _open(self, script: str, *args: str) -> dict[str, Any]:

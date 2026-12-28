@@ -78,8 +78,6 @@ def test_a_voice_final_keeps_its_marks():
     assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: Today."
 
 
-
-
 def test_the_owner_label_is_the_printers_argument():
     assert TranscriptPrinter("You").live_label(None) == "You"
 

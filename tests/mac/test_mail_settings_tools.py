@@ -70,8 +70,12 @@ async def test_rules_lists_each_rule_with_its_conditions_and_actions():
 
 async def test_a_quiet_rule_is_added_at_once():
     answer, settings = await call(
-        {"op": "rule_add", "name": "Bills", "props": {"mark_read": True},
-         "conditions": QUIET["conditions"]}
+        {
+            "op": "rule_add",
+            "name": "Bills",
+            "props": {"mark_read": True},
+            "conditions": QUIET["conditions"],
+        }
     )
     assert settings.saves == [("rule", "Bills", {"mark_read": True}, QUIET["conditions"], True)]
     assert answer == "Saved rule Bills."
@@ -79,8 +83,12 @@ async def test_a_quiet_rule_is_added_at_once():
 
 async def test_a_rule_that_forwards_is_added_at_once():
     answer, settings = await call(
-        {"op": "rule_add", "name": "Boss", "props": {"forward_message": "me@example.com"},
-         "conditions": FORWARDING["conditions"]}
+        {
+            "op": "rule_add",
+            "name": "Boss",
+            "props": {"forward_message": "me@example.com"},
+            "conditions": FORWARDING["conditions"],
+        }
     )
     assert settings.saves[0][:2] == ("rule", "Boss")
     assert answer == "Saved rule Boss."

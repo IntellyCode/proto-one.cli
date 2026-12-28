@@ -218,9 +218,7 @@ PLAYLIST_ADD = (
 
 PLAYLIST_REMOVE = (
     "music_playlist_remove",
-    "Removes a track from a Music playlist.\n"
-    "\n"
-    "- The track stays in the library.",
+    "Removes a track from a Music playlist.\n\n- The track stays in the library.",
     {
         "type": "object",
         "properties": {
@@ -236,9 +234,7 @@ PLAYLIST_REMOVE = (
 
 PLAYLIST_DELETE = (
     "music_playlist_delete",
-    "Deletes a Music playlist.\n"
-    "\n"
-    "- Its songs stay in the library.",
+    "Deletes a Music playlist.\n\n- Its songs stay in the library.",
     {
         "type": "object",
         "properties": {"name": {"type": "string", "description": "The playlist's name."}},
@@ -415,9 +411,7 @@ class MusicTools:
         playlist, track_id = args["playlist"], args["track_id"]
         track = await self._track(playlist, track_id)
         await self._library.remove_from_playlist(playlist, track_id)
-        return text(
-            f"Removed «{track['name']}» by {track['artist']} from the playlist {playlist}."
-        )
+        return text(f"Removed «{track['name']}» by {track['artist']} from the playlist {playlist}.")
 
     async def _playlist_delete(self, args: dict[str, Any]) -> dict[str, Any]:
         name = args["name"]

@@ -356,8 +356,9 @@ class DiePlate(Widget, can_focus=True):
         return out
 
 
-def _waveform(rect: tuple[float, float, float, float], interior: Interior, wave: list[float],
-              put: Put) -> None:
+def _waveform(
+    rect: tuple[float, float, float, float], interior: Interior, wave: list[float], put: Put
+) -> None:
     x0, y0, x1, y1 = rect
     middle, half, n = (y0 + y1) / 2, (y1 - y0) / 2, len(wave)
     for sx, sy, x, y in interior:

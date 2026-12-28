@@ -44,4 +44,3 @@ class PromptLibrary:
 
     def _included(self, line: re.Match[str]) -> str:
         return (self._prompts_dir / f"{line[1]}.md").read_text().strip()
-

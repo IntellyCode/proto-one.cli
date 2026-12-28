@@ -272,9 +272,7 @@ async def test_arrows_select_down_through_the_cards_into_recent_and_back():
     ids = {r.name: r.agent_id for r in agents.records}
     async with running(agents, size=(90, 60)) as (_, app, pilot, _):
         order = app.tasks.table.row_ids
-        assert [agents.record(i).name for i in order] == [
-            "alpha", "beta", "gamma", "old", "older"
-        ]
+        assert [agents.record(i).name for i in order] == ["alpha", "beta", "gamma", "old", "older"]
         assert selected(app) == ids["alpha"]
         await pilot.press("down", "down", "down")
         assert selected(app) == ids["old"]
@@ -323,7 +321,9 @@ async def test_the_summary_follows_the_agents_output():
             AgentOutput(
                 ts=TS,
                 agent_id=alpha,
-                entry=entry("tool_call", tool="safari_read_page", arguments={"url": "https://t.co"}),
+                entry=entry(
+                    "tool_call", tool="safari_read_page", arguments={"url": "https://t.co"}
+                ),
             )
         )
         await quiet(app, pilot)
@@ -509,9 +509,7 @@ async def test_the_tasks_tab_is_brass_while_an_agent_runs():
     async with running(agents, "brain") as (bus, app, pilot, _):
         tab = app.query_one("#tab-tasks")
         assert not tab.has_class("-working")
-        bus.publish(
-            AgentChanged(ts=TS, agent_id="a", core=1, status="running", running_count=1)
-        )
+        bus.publish(AgentChanged(ts=TS, agent_id="a", core=1, status="running", running_count=1))
         await settle(pilot)
         assert tab.has_class("-working")
         assert tab.styles.color.hex.lower() == BRASS.lower()
@@ -559,9 +557,7 @@ async def test_the_transcript_holds_no_agent_lines_and_names_cores_in_tool_block
     alpha = agents.records[0]
     async with running(agents, "transcript") as (bus, app, pilot, _):
         bus.publish(
-            AgentChanged(
-                ts=TS, agent_id=alpha.agent_id, core=1, status="starting", running_count=1
-            )
+            AgentChanged(ts=TS, agent_id=alpha.agent_id, core=1, status="starting", running_count=1)
         )
         await settle(pilot)
         assert app.transcript.printed == []
@@ -586,13 +582,9 @@ async def test_the_transcript_holds_no_agent_lines_and_names_cores_in_tool_block
         await settle(pilot)
         printed = "\n".join(app.transcript.printed)
         assert "Core 1 finished" in printed and "runs: alpha" not in printed
+        bus.publish(ToolCalled(ts=TS, call_id="k9", name="agent_read", args='{"agent": "Core 1"}'))
         bus.publish(
-            ToolCalled(ts=TS, call_id="k9", name="agent_read", args='{"agent": "Core 1"}')
-        )
-        bus.publish(
-            ToolAnswered(
-                ts=TS, call_id="k9", result="Report: the tea is green", failed=False
-            )
+            ToolAnswered(ts=TS, call_id="k9", result="Report: the tea is green", failed=False)
         )
         await settle(pilot)
         app.transcript.toggle_all_tools()
@@ -668,8 +660,10 @@ async def test_an_interruption_marker_draws_as_a_dim_system_line_without_a_label
 async def test_a_click_on_the_brief_folds_it_alone_and_ctrl_o_folds_everything():
     agents = alpha_beta()
     agents.records[0].task = "brief words " * 60
-    agents.entry_list = [entry("tool_call", tool="Read", call_id="c1"),
-                         entry("tool_result", tool="Read", call_id="c1", text="result text")]
+    agents.entry_list = [
+        entry("tool_call", tool="Read", call_id="c1"),
+        entry("tool_result", tool="Read", call_id="c1", text="result text"),
+    ]
     async with running(agents, size=(200, 60)) as (_, app, pilot, _):
         await open_selected(app, pilot)
         await relayout(pilot)

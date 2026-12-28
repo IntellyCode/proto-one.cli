@@ -58,9 +58,7 @@ def main() -> None:
             try:
                 guards, streams = _open_separate(spec, play, frames, anomalies, cue, channel)
             except (sd.PortAudioError, ValueError) as separate_error:
-                channel.failed(
-                    f"duplex stream: {duplex_error}; separate streams: {separate_error}"
-                )
+                channel.failed(f"duplex stream: {duplex_error}; separate streams: {separate_error}")
                 sys.exit(1)
             channel.ready(mode="separate", reason=str(duplex_error))
         gc.collect()

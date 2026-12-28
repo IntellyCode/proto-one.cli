@@ -23,6 +23,4 @@ def config(base_config: JarvisConfig, tmp_path: Path) -> JarvisConfig:
     )
     responder = config.responder.model_copy(update={"warm_at_start": False})
     audio = config.audio.model_copy(update={"echo_cancel": False})
-    return config.model_copy(
-        update={"paths": paths, "responder": responder, "audio": audio}
-    )
+    return config.model_copy(update={"paths": paths, "responder": responder, "audio": audio})

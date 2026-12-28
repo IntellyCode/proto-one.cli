@@ -229,8 +229,6 @@ async def test_a_mute_after_a_false_wake_ends_the_wake(live):
     assert not listening.woken_by_name
 
 
-
-
 async def test_transcription_and_a_resumed_mute_close_the_gate_with_their_reasons(live):
     _, _, recorder, _, listening, muted, _ = live
     listening.mute_for_transcription()

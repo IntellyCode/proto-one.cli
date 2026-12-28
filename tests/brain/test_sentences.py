@@ -38,9 +38,7 @@ def test_decimals_and_abbreviations_stay_inside_their_sentence():
     """
     subject = Sentences()
     assert subject.feed("It grew 3.") == []
-    assert subject.feed("2 percent, e.g. in May. Done") == [
-        "It grew 3.2 percent, e.g. in May. "
-    ]
+    assert subject.feed("2 percent, e.g. in May. Done") == ["It grew 3.2 percent, e.g. in May. "]
     assert subject.flush() == ["Done"]
 
 

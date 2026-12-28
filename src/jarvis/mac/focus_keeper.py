@@ -3,11 +3,15 @@ from loguru import logger
 from jarvis.mac.osa_error import OsaError
 from jarvis.mac.osa_runner import OsaRunner
 
-FRONT = ('function run(a){const p=Application("System Events").processes.whose('
-         '{frontmost:true});if(!p.length)return "";'
-         'return String(p[0].unixId())+"\\t"+String(p[0].bundleIdentifier())}')
-RAISE = ('function run(a){Application("System Events").processes.whose('
-         '{unixId:parseInt(a[0])})[0].frontmost=true;return "ok"}')
+FRONT = (
+    'function run(a){const p=Application("System Events").processes.whose('
+    '{frontmost:true});if(!p.length)return "";'
+    'return String(p[0].unixId())+"\\t"+String(p[0].bundleIdentifier())}'
+)
+RAISE = (
+    'function run(a){Application("System Events").processes.whose('
+    '{unixId:parseInt(a[0])})[0].frontmost=true;return "ok"}'
+)
 
 
 class FocusKeeper:

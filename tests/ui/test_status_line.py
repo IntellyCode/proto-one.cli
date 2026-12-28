@@ -31,8 +31,16 @@ def test_the_word_follows_playback_and_the_reply():
     assert phase("idle", False, {}) == "LISTENING"
     assert phase("idle", True, UP, typing=True) == "TYPING"
     assert set(LOOK) == {
-        "LOADING", "LISTENING", "HEARING", "HOLDING", "IDLE", "THINKING", "SPEAKING", "TYPING",
-        "MUTED", "CLOSING",
+        "LOADING",
+        "LISTENING",
+        "HEARING",
+        "HOLDING",
+        "IDLE",
+        "THINKING",
+        "SPEAKING",
+        "TYPING",
+        "MUTED",
+        "CLOSING",
     }
 
 
@@ -45,8 +53,13 @@ def test_a_pause_with_a_provisional_turn_reads_thinking():
 def test_the_slots_name_the_audio_the_mind_and_the_hands():
     def words(turn_state="idle", playing=False, **fields):
         flags = dict(
-            muted=False, hearing=False, closing=False, typing=False, generating=False,
-            working=False, transcribing=False,
+            muted=False,
+            hearing=False,
+            closing=False,
+            typing=False,
+            generating=False,
+            working=False,
+            transcribing=False,
         )
         return slots(turn_state, playing, **{**flags, **fields})
 
@@ -63,8 +76,14 @@ def test_the_slots_name_the_audio_the_mind_and_the_hands():
     assert words(playing=True, typing=True) == ("typing", "", "")
     assert words(closing=True) == ("closing", "", "")
     assert set(WORD_LOOK) == {
-        "closing", "speaking", "typing", "listening", "transcribing", "quiet", "thinking",
-        "working", "asks", "idle",
+        "closing",
+        "speaking",
+        "typing",
+        "listening",
+        "transcribing",
+        "quiet",
+        "thinking",
+        "working",
+        "asks",
+        "idle",
     }
-
-

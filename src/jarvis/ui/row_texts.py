@@ -84,9 +84,7 @@ class RowTexts:
             paragraphs.append(list(range(row, len(rows))))
         picked = []
         for paragraph in paragraphs:
-            chosen = [
-                rows[index] for index in paragraph if first <= block.first + index <= last
-            ]
+            chosen = [rows[index] for index in paragraph if first <= block.first + index <= last]
             if chosen:
                 picked.append(" ".join([chosen[0].rstrip(), *(c.strip() for c in chosen[1:])]))
         return "\n".join(picked)

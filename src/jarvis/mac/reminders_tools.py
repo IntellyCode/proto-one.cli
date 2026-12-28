@@ -470,7 +470,8 @@ class RemindersTools:
         if args.get("query"):
             words = args["query"].casefold()
             reminders = [
-                reminder for reminder in reminders
+                reminder
+                for reminder in reminders
                 if words in f"{reminder.title} {reminder.notes}".casefold()
             ]
         if not reminders:
@@ -491,12 +492,8 @@ class RemindersTools:
             args.get("account"),
         )
         if not reminders:
-            return text(
-                f"No reminders were completed between {args['from']} and {args['to']}."
-            )
-        return text(
-            "\n".join(self._line(reminder) for reminder in reminders[: _count(args)])
-        )
+            return text(f"No reminders were completed between {args['from']} and {args['to']}.")
+        return text("\n".join(self._line(reminder) for reminder in reminders[: _count(args)]))
 
     async def _add(self, args: dict[str, Any]) -> dict[str, Any]:
         record = await self._book.add(
@@ -574,8 +571,7 @@ class RemindersTools:
         if reminder.location:
             line += f", at {reminder.location}"
         alerts = [
-            f"{self._local(ts):%Y-%m-%dT%H:%M}" for ts in reminder.alarm_ts
-            if ts != reminder.due_ts
+            f"{self._local(ts):%Y-%m-%dT%H:%M}" for ts in reminder.alarm_ts if ts != reminder.due_ts
         ]
         alerts += [f"{minutes} min before due" for minutes in reminder.alarms_min]
         alerts += reminder.alarm_places
@@ -644,9 +640,7 @@ def _one_list(rows: list[CalendarInfo], name: str, account: str | None) -> tuple
     ]
     if len(matches) > 1:
         pairs = ", ".join(f"{row.title} ({row.account})" for row in matches)
-        raise ValueError(
-            f"More than one reminder list is named {name}; name the account: {pairs}."
-        )
+        raise ValueError(f"More than one reminder list is named {name}; name the account: {pairs}.")
     if not matches:
         titles = ", ".join(row.title for row in rows)
         raise ValueError(f"No reminder list is named {name}; the lists are {titles}.")

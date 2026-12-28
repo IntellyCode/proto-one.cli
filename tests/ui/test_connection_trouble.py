@@ -11,9 +11,7 @@ from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.palette import WARM
 from jarvis.ui.ui_sources import UiSources
 
-CONFIG = UiConfig(
-    show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto"
-)
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 SIZE = (130, 42)
 IDLE = TurnView(state="idle")
 
@@ -36,9 +34,7 @@ def ear(app: JarvisTui) -> Caption:
 
 async def test_the_status_and_the_ear_caption_show_trouble_until_it_clears():
     trouble = [True]
-    app = JarvisTui(
-        EventBus(asyncio.get_running_loop()), CONFIG, sources(trouble), "truecolor"
-    )
+    app = JarvisTui(EventBus(asyncio.get_running_loop()), CONFIG, sources(trouble), "truecolor")
     async with app.run_test(size=SIZE) as pilot:
         app._poll()
         await pilot.pause()

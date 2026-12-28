@@ -24,7 +24,6 @@ def test_the_body_ends_with_the_send_line_when_a_sending_area_is_on():
     assert body.endswith("A send waits for your yes to my read-back.")
 
 
-
 def test_the_workspace_sentence_follows_auto_permissions():
     def home(permissions: str) -> str:
         claude = CONFIG.claude.model_copy(update={"permissions": permissions})

@@ -148,9 +148,7 @@ async def test_the_pause_opens_after_the_start_silence_and_starts_the_reply_on_t
     await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
     assert machine.state == "user_paused"
     assert pause.opened == [NOW + 1.0]
-    assert [(text, end) for text, end, _ in responder.started] == [
-        ("what is the plan", NOW + 1.0)
-    ]
+    assert [(text, end) for text, end, _ in responder.started] == [("what is the plan", NOW + 1.0)]
 
 
 async def test_a_ready_reply_commits_on_the_transcript_it_started_on():

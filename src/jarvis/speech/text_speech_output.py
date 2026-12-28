@@ -38,9 +38,7 @@ class TextSpeechOutput:
         self._cuts: dict[str, PlaybackCut] = {}
         self._feeds: set[asyncio.Task[None]] = set()
 
-    async def say(
-        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
-    ) -> SpokenResult:
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
         """Shows each clause as it arrives and writes the reply as one entry when it ends.
 
         Returns once the stream ends or `stop()` has cut the reply. After a stop the remaining
@@ -168,9 +166,7 @@ class TextSpeechOutput:
             utterance_id,
         )
         self._bus.publish(
-            PlaybackChanged(
-                ts=time.time(), playing=playing, utterance_id=utterance_id, typed=True
-            )
+            PlaybackChanged(ts=time.time(), playing=playing, utterance_id=utterance_id, typed=True)
         )
 
 

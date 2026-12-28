@@ -388,7 +388,10 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
         app.write("Noted.")
         await settle(pilot)
         assert app.transcript.printed == [
-            "You: hi", "Jarvis:", '▸ note({"text": "milk"})', "Jarvis: Noted.",
+            "You: hi",
+            "Jarvis:",
+            '▸ note({"text": "milk"})',
+            "Jarvis: Noted.",
         ]
         await pilot.press("ctrl+o")
         await settle(pilot)
@@ -402,7 +405,13 @@ async def test_the_brain_view_comes_first_and_shows_the_parts_that_remain():
     async with running() as (_, app, pilot, _):
         assert VIEWS == ["brain", "transcript", "tasks"] and current(app) == "brain"
         assert set(app.plate.geometry().anchor) == {
-            "responder", "hands", "memory", "self", "ear", "voice", "sleep",
+            "responder",
+            "hands",
+            "memory",
+            "self",
+            "ear",
+            "voice",
+            "sleep",
         }
 
 
@@ -453,7 +462,10 @@ async def test_a_pending_jarvis_block_fills_under_the_owner_turn_that_precedes_i
 
 def clause(utterance_id: str, index: int, text: str) -> ClauseStarted:
     return ClauseStarted(
-        ts=TS, utterance_id=utterance_id, clause_id=f"{utterance_id}-{index}", text=text,
+        ts=TS,
+        utterance_id=utterance_id,
+        clause_id=f"{utterance_id}-{index}",
+        text=text,
         seconds=1e-9,
     )
 
@@ -566,5 +578,5 @@ async def test_the_live_reply_lays_out_its_paragraphs_as_the_recorded_turn_does(
         bus.publish(spoken("assistant", recorded, "t1"))
         await settle(pilot)
         assert app.transcript.printed[-1] == f"Jarvis: {recorded}"
-        assert [line.text.rstrip() for line in app.transcript.lines][-len(live):] == live
+        assert [line.text.rstrip() for line in app.transcript.lines][-len(live) :] == live
         assert "" in live[-4:-1]

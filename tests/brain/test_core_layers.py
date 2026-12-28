@@ -12,9 +12,7 @@ from tests.memory.samples import memory_file
 def layers(config, memory, tmp_path: Path) -> CoreLayers:
     folder = MemoryFolder(tmp_path / "memory", tmp_path / "skills", 400)
     standing = StandingSections(folder, tmp_path / "preferences.md", owner())
-    return CoreLayers(
-        Personality(config, memory, owner()), standing, Skills(Path("/absent"), None)
-    )
+    return CoreLayers(Personality(config, memory, owner()), standing, Skills(Path("/absent"), None))
 
 
 async def test_the_enclave_is_the_whole_essay_with_its_placeholders_filled(

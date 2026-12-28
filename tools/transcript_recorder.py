@@ -4,9 +4,7 @@ from pathlib import Path
 
 from tools.transcript_line import TranscriptLine
 
-ANSI = re.compile(
-    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[()][A-Za-z0-9]|[=>])"
-)
+ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[()][A-Za-z0-9]|[=>])")
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 SPEECH = "Jarvis: "
 
@@ -67,9 +65,7 @@ class TranscriptRecorder:
 
     def speech_between(self, start: float, end: float) -> list[TranscriptLine]:
         """The spoken lines whose arrival time lies in `[start, end)`."""
-        return [
-            line for line in self.lines if start <= line.t < end and SPEECH in line.text
-        ]
+        return [line for line in self.lines if start <= line.t < end and SPEECH in line.text]
 
     def write(self, path: Path) -> None:
         r"""Writes every line as `<seconds>\t<text>`, seconds measured from `base`."""

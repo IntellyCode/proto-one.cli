@@ -7,10 +7,7 @@ from typing import Any
 from loguru import logger
 
 GLOB_CHARS = frozenset("*?[{")
-JS_WHITESPACE = (
-    "\t\n\v\f\r \xa0            "
-    "    　﻿"
-)
+JS_WHITESPACE = "\t\n\v\f\r \xa0                　﻿"
 WRITE_TOOLS = frozenset({"Write", "Edit", "NotebookEdit"})
 
 

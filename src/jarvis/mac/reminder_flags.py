@@ -10,7 +10,7 @@ BUNDLE = "com.apple.reminders"
 FLAG = (
     'function run(a){const app=Application("com.apple.reminders");'
     'const l=app.lists.byName(a[1]);if(!l.exists())throw new Error("NO_REMINDER");'
-    'const rs=l.reminders.whose({name:a[2]});const ids=rs.id();'
+    "const rs=l.reminders.whose({name:a[2]});const ids=rs.id();"
     'const i=ids.indexOf("x-apple-reminder://"+a[0]);if(i<0)throw new Error("NO_REMINDER");'
     'const r=rs[i];r.flagged=(a[3]==="true");return String(r.flagged())}'
 )
@@ -42,9 +42,7 @@ class ReminderFlags:
         reply = await self._ask(FLAGGED)
         return {identifier.removeprefix(PREFIX) for identifier in json.loads(reply)}
 
-    async def set(
-        self, reminder_id: str, list_name: str, title: str, flagged: bool
-    ) -> bool:
+    async def set(self, reminder_id: str, list_name: str, title: str, flagged: bool) -> bool:
         """Sets the reminder's flag and returns whether Reminders shows it."""
         value = "true" if flagged else "false"
         try:

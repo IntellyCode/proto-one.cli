@@ -447,8 +447,7 @@ class FakeStore:
     def calendarItemsWithExternalIdentifier_(self, external_id: str) -> list[FakeEvent]:
         """Returns the events whose external identifier is `external_id`."""
         return [
-            event for event in self.events
-            if event.calendarItemExternalIdentifier() == external_id
+            event for event in self.events if event.calendarItemExternalIdentifier() == external_id
         ]
 
     def predicateForEventsWithStartDate_endDate_calendars_(self, start, end, calendars):
@@ -543,8 +542,12 @@ async def test_calendars_come_by_account_with_writability_and_the_default():
     work = FakeCalendar("Work", "Google", writable=False)
     book, door = make_book(FakeStore(calendars=(home, work), default=home))
     rows = await book.calendars()
-    shared = {"color": "#0000FF", "kind": "caldav", "entities": ["events"],
-              "availabilities": ["busy", "free"]}
+    shared = {
+        "color": "#0000FF",
+        "kind": "caldav",
+        "entities": ["events"],
+        "availabilities": ["busy", "free"],
+    }
     assert rows == [
         CalendarInfo(title="Work", account="Google", writable=False, default=False, **shared),
         CalendarInfo(title="Home", account="iCloud", writable=True, default=True, **shared),

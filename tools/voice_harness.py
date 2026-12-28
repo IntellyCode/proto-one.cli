@@ -105,8 +105,9 @@ async def _run(
         output_stream=SilentSink,
     )
     terminal = io.StringIO()
-    with create_pipe_input() as pipe, create_app_session(
-        input=pipe, output=PlainTextOutput(terminal)
+    with (
+        create_pipe_input() as pipe,
+        create_app_session(input=pipe, output=PlainTextOutput(terminal)),
     ):
         run = asyncio.create_task(app.run())
         await _until(lambda: finished.is_set(), run, args.startup_timeout + len(waveform) / 16_000)
@@ -143,9 +144,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", type=Path, help="scratch copy of the data directory")
     parser.add_argument("--config", type=Path, help="YAML file overriding config/jarvis.yaml")
     parser.add_argument("--lead", type=float, default=1.0, help="silence before the first item")
-    parser.add_argument(
-        "--gap", type=float, default=0.5, help="silence between two files in a row"
-    )
+    parser.add_argument("--gap", type=float, default=0.5, help="silence between two files in a row")
     parser.add_argument("--heartbeat", action="store_true", help="run with the heartbeat")
     parser.add_argument(
         "--startup-timeout", type=float, default=240.0, help="seconds allowed for loading"

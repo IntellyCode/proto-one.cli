@@ -15,9 +15,7 @@ class LogRetention:
     instance after each rotation with the files of its sink, and the instance sweeps the folder.
     """
 
-    def __init__(
-        self, folder: Path, keep_days: int, max_total_mb: int, live_names: frozenset[str]
-    ):
+    def __init__(self, folder: Path, keep_days: int, max_total_mb: int, live_names: frozenset[str]):
         self._folder = folder
         self._keep_s = keep_days * DAY_S
         self._budget = max_total_mb * MEGABYTE

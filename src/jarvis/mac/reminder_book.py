@@ -51,9 +51,7 @@ class ReminderBook:
 
     async def sources(self, refresh: bool = False) -> list[tuple[str, str]]:
         """Returns each account as `(title, type)`, after a refresh of them with `refresh`."""
-        return await self._door.call(
-            REMINDER, "sources", source_rows, self._door.store, refresh
-        )
+        return await self._door.call(REMINDER, "sources", source_rows, self._door.store, refresh)
 
     async def open(
         self,
@@ -73,19 +71,19 @@ class ReminderBook:
             calendars = self._calendars(list_name, account)
             start = None if from_ts is None else ns_date(from_ts)
             end = None if until_ts is None else ns_date(until_ts)
+            store = self._door.store
             if include_completed:
-                predicate = self._door.store.predicateForRemindersInCalendars_(calendars)
+                predicate = store.predicateForRemindersInCalendars_(calendars)
             else:
-                predicate = (
-                    self._door.store
-                    .predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(
-                        start, end, calendars
-                    )
+                incomplete = (
+                    store.predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_
                 )
+                predicate = incomplete(start, end, calendars)
             found = self._door.fetch_reminders(predicate)
             if include_completed and (from_ts is not None or until_ts is not None):
                 found = [
-                    reminder for reminder in found
+                    reminder
+                    for reminder in found
                     if _due_between(due_ts(reminder), from_ts, until_ts)
                 ]
             reminders = sorted(
@@ -109,11 +107,12 @@ class ReminderBook:
         """Returns the reminders completed between `start_ts` and `end_ts`."""
 
         def work() -> list[ReminderItem]:
-            predicate = (
-                self._door.store
-                .predicateForCompletedRemindersWithCompletionDateStarting_ending_calendars_(
-                    ns_date(start_ts), ns_date(end_ts), self._calendars(list_name, account)
-                )
+            store = self._door.store
+            completed = (
+                store.predicateForCompletedRemindersWithCompletionDateStarting_ending_calendars_
+            )
+            predicate = completed(
+                ns_date(start_ts), ns_date(end_ts), self._calendars(list_name, account)
             )
             reminders = sorted(
                 self._door.fetch_reminders(predicate),

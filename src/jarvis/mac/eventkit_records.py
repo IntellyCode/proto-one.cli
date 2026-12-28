@@ -57,8 +57,12 @@ _FREQUENCIES = {
     "monthly": "EKRecurrenceFrequencyMonthly",
     "yearly": "EKRecurrenceFrequencyYearly",
 }
-_FREQUENCY_NAMES = {0: ("daily", "days"), 1: ("weekly", "weeks"), 2: ("monthly", "months"),
-                    3: ("yearly", "years")}
+_FREQUENCY_NAMES = {
+    0: ("daily", "days"),
+    1: ("weekly", "weeks"),
+    2: ("monthly", "months"),
+    3: ("yearly", "years"),
+}
 _WEEKDAYS = {"sun": 1, "mon": 2, "tue": 3, "wed": 4, "thu": 5, "fri": 6, "sat": 7}
 _DAY_NAMES = {number: name for name, number in _WEEKDAYS.items()}
 _RECURRENCE_SELECTOR = (
@@ -315,9 +319,7 @@ def priority_name(value: int) -> str:
 def _day_of_week(text: str) -> Any:
     position, name = text[:-3], text[-3:]
     if position:
-        return EventKit.EKRecurrenceDayOfWeek.dayOfWeek_weekNumber_(
-            _WEEKDAYS[name], int(position)
-        )
+        return EventKit.EKRecurrenceDayOfWeek.dayOfWeek_weekNumber_(_WEEKDAYS[name], int(position))
     return EventKit.EKRecurrenceDayOfWeek.dayOfWeek_(_WEEKDAYS[name])
 
 
@@ -386,10 +388,7 @@ def _zone_name(time_zone: Any) -> str:
 
 def _due_all_day(reminder: Any) -> bool:
     components = reminder.dueDateComponents()
-    return (
-        components is not None
-        and components.hour() == Foundation.NSUndefinedDateComponent
-    )
+    return components is not None and components.hour() == Foundation.NSUndefinedDateComponent
 
 
 def _url(url: Any) -> str:

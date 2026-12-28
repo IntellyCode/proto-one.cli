@@ -78,9 +78,7 @@ def responder(permissions: str = "safe", **kwargs):
 
 def test_options_match_the_sdk_topology():
     for role, (model, effort, kwargs) in ROLES.items():
-        options = ClientFactory(CONFIG.claude).options(
-            role, effort, system_prompt=PROMPT, **kwargs
-        )
+        options = ClientFactory(CONFIG.claude).options(role, effort, system_prompt=PROMPT, **kwargs)
         tools = kwargs.get("tools", [])
         mcp_tools = [f"mcp__jarvis__{name}" for name in kwargs.get("mcp_tools", [])]
         assert options.model == model, role
@@ -293,9 +291,7 @@ def test_request_timeout_and_retries_reach_the_responder_env():
 )
 def test_options_reject_a_relative_system_prompt_or_cwd(system_prompt: Path, cwd: Path):
     with pytest.raises(ValueError, match="relative path"):
-        ClientFactory(CONFIG.claude).options(
-            "summary", "low", system_prompt=system_prompt, cwd=cwd
-        )
+        ClientFactory(CONFIG.claude).options("summary", "low", system_prompt=system_prompt, cwd=cwd)
 
 
 def test_the_responder_runs_on_a_full_model_id_with_thinking_disabled():
@@ -395,9 +391,7 @@ def test_an_agent_holds_the_write_tools_only_with_writes(tmp_path):
 
 
 def test_a_writing_agent_holds_each_write_tool_once_over_its_write_roots(tmp_path):
-    options = agent(
-        tools=["Read", "Bash"], write_roots=[tmp_path], writes=True, add_dirs=[WIKI]
-    )
+    options = agent(tools=["Read", "Bash"], write_roots=[tmp_path], writes=True, add_dirs=[WIKI])
     assert sorted(options.tools) == sorted(["Read", "Bash", "Write", "Edit", "NotebookEdit"])
     assert options.disallowed_tools == LONG_WORK_TOOLS
     assert options.add_dirs == [tmp_path, WIKI]
@@ -412,9 +406,7 @@ def test_an_agent_resumes_a_persisted_session_under_its_own_id():
 
 def test_fenced_tools_carry_a_pre_tool_use_hook_over_every_server():
     options = agent(fenced_tools=["mail_send", "safari_click"])
-    matcher = next(
-        m for m in options.hooks["PreToolUse"] if isinstance(m.hooks[0], ToolFence)
-    )
+    matcher = next(m for m in options.hooks["PreToolUse"] if isinstance(m.hooks[0], ToolFence))
     assert matcher.matcher == "mcp__.*__(mail_send|safari_click)"
     assert agent().hooks["PreToolUse"][0].matcher == HOOK_MATCHER
 

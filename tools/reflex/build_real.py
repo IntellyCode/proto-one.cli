@@ -41,7 +41,15 @@ REFLEX_LINE = re.compile(
     r"Reflex: utt=(\S+) text=(.*?) (?:speak=(\S+) )?class=(\S+) p=(\S+) (?:fired=(\w+) )?phrase=(.*?) took_s="
 )
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-CONTEXT_LABELS = {"statement", "go_ahead", "stop_enough", "understood", "good_night", "goodbye", "thanks"}
+CONTEXT_LABELS = {
+    "statement",
+    "go_ahead",
+    "stop_enough",
+    "understood",
+    "good_night",
+    "goodbye",
+    "thanks",
+}
 MAYBE_SYMPATHY = {"pushback", "correction", "silence_not_for_me", "clarify"}
 SHORT_WORDS = 6
 TROUBLE = re.compile(
@@ -68,7 +76,9 @@ def mask_prev(text: str, address: re.Pattern) -> str:
 
 def address_pattern(owner: str | None) -> re.Pattern:
     """Returns the pattern of the forms of address: `sir` and the owner's first name."""
-    return re.compile(r"\b(?:" + "|".join(["sir", *([re.escape(owner)] if owner else [])]) + r")\b", re.I)
+    return re.compile(
+        r"\b(?:" + "|".join(["sir", *([re.escape(owner)] if owner else [])]) + r")\b", re.I
+    )
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -137,7 +147,9 @@ def played_classes(data: Path) -> dict[str, list[str]]:
     return out
 
 
-def row_of(item_id: str, source: str, group: str, prev: str | None, user: str, label: str | None, **extra) -> dict:
+def row_of(
+    item_id: str, source: str, group: str, prev: str | None, user: str, label: str | None, **extra
+) -> dict:
     """Returns a v3 row of the owner's voice."""
     return {
         "id": item_id, "source": source, "group": group, "prev": prev, "user": user, "others": [],
@@ -154,8 +166,12 @@ def convert(data: Path, db: sqlite3.Connection, address: re.Pattern) -> list[dic
     votes_all = json.loads((reflex / "votes_real.json").read_text())
     vote_of = {row["turn_id"]: votes_all[f"r{i}"][:3] for i, row in enumerate(first)}
     prev_of = prev_lines(db)
-    utt_turn = dict(db.execute("SELECT utterance_id, turn_id FROM turns WHERE utterance_id IS NOT NULL"))
-    utt_conv = dict(db.execute("SELECT utterance_id, conversation_id FROM turns WHERE utterance_id IS NOT NULL"))
+    utt_turn = dict(
+        db.execute("SELECT utterance_id, turn_id FROM turns WHERE utterance_id IS NOT NULL")
+    )
+    utt_conv = dict(
+        db.execute("SELECT utterance_id, conversation_id FROM turns WHERE utterance_id IS NOT NULL")
+    )
     draft_key: dict[tuple[str, str], str] = {}
     for utt, text in draft_reads(data):
         draft_key.setdefault((utt_conv.get(utt, utt), text), utt)
@@ -167,7 +183,9 @@ def convert(data: Path, db: sqlite3.Connection, address: re.Pattern) -> list[dic
         else:
             turn = utt_turn.get(draft_key.get((item["conversation_id"], item["text"])))
             prev, source = (prev_of.get(turn) if turn else None), "real_draft"
-        votes = ["presence_check" if v == "vocative" else v for v in vote_of.get(item["turn_id"], [])]
+        votes = [
+            "presence_check" if v == "vocative" else v for v in vote_of.get(item["turn_id"], [])
+        ]
         rows.append(
             row_of(
                 item["turn_id"], source, item["conversation_id"],
@@ -178,11 +196,14 @@ def convert(data: Path, db: sqlite3.Connection, address: re.Pattern) -> list[dic
     return rows
 
 
-def live_rows(data: Path, db: sqlite3.Connection, rows: list[dict], address: re.Pattern) -> list[dict]:
+def live_rows(
+    data: Path, db: sqlite3.Connection, rows: list[dict], address: re.Pattern
+) -> list[dict]:
     """Returns the owner turns and drafts after the newest labelled turn, without labels."""
     prev_of = prev_lines(db)
     cutoff = db.execute(
-        "SELECT t_start FROM turns WHERE turn_id=?", (max(r["id"] for r in rows if r["source"] == "real"),)
+        "SELECT t_start FROM turns WHERE turn_id=?",
+        (max(r["id"] for r in rows if r["source"] == "real"),),
     ).fetchone()[0]
     known = {r["id"] for r in rows}
     turns = db.execute(
@@ -190,8 +211,12 @@ def live_rows(data: Path, db: sqlite3.Connection, rows: list[dict], address: re.
         "AND off_record=0 AND t_start>? ORDER BY t_start",
         (cutoff,),
     ).fetchall()
-    utt_conv = dict(db.execute("SELECT utterance_id, conversation_id FROM turns WHERE utterance_id IS NOT NULL"))
-    utt_turn = dict(db.execute("SELECT utterance_id, turn_id FROM turns WHERE utterance_id IS NOT NULL"))
+    utt_conv = dict(
+        db.execute("SELECT utterance_id, conversation_id FROM turns WHERE utterance_id IS NOT NULL")
+    )
+    utt_turn = dict(
+        db.execute("SELECT utterance_id, turn_id FROM turns WHERE utterance_id IS NOT NULL")
+    )
     played = played_classes(data)
     live = []
     for tid, conv, text in turns:
@@ -228,11 +253,17 @@ def render(row: dict) -> str:
     if prev and len(prev) > 600:
         prev = "[...] " + prev[-600:]
     words = row["user"].split()
-    user = row["user"] if len(words) <= 300 else " ".join(words[:100]) + " [...] " + " ".join(words[-200:])
+    user = (
+        row["user"]
+        if len(words) <= 300
+        else " ".join(words[:100]) + " [...] " + " ".join(words[-200:])
+    )
     return f"id {row['id']}\nprev: {json.dumps(prev, ensure_ascii=False)}\nuser: {json.dumps(user, ensure_ascii=False)}\n"
 
 
-async def vote(rows: list[dict], seed: int, system: Path, batch: int = 40, parallel: int = 3) -> dict[str, str]:
+async def vote(
+    rows: list[dict], seed: int, system: Path, batch: int = 40, parallel: int = 3
+) -> dict[str, str]:
     """Returns one blind vote per row id, in shuffled batches of about `batch`."""
     shuffled = rows[:]
     random.Random(seed).shuffle(shuffled)
@@ -326,7 +357,13 @@ def main(argv: list[str] | None = None) -> None:
     unlabelled = [r for r in rows if r["label"] is None]
     rows = [r for r in rows if r["label"] is not None]
     write_jsonl(v3 / "real.jsonl", rows)
-    print(len(rows), Counter(r["source"] for r in rows), "rows;", len(unlabelled), "live rows without a label")
+    print(
+        len(rows),
+        Counter(r["source"] for r in rows),
+        "rows;",
+        len(unlabelled),
+        "live rows without a label",
+    )
     disagree = [i for i, v in context.items() if majority(v) != by_id[i]["label"] and i not in hand]
     print(len(disagree), "context disagreements without a hand label")
 

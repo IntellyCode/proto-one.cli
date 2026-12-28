@@ -37,19 +37,30 @@ class PlateView(Static, can_focus=True):
         return text
 
     @staticmethod
-    def table(columns: list[str], rows: list[tuple[str, ...]], accent: int | None = None,
-              color: str = WARM) -> Table:
+    def table(
+        columns: list[str],
+        rows: list[tuple[str, ...]],
+        accent: int | None = None,
+        color: str = WARM,
+    ) -> Table:
         """Returns a borderless table of `rows`; column `accent` draws in `color`.
 
         A cell wider than its column wraps onto further lines.
         """
-        table = Table(box=None, pad_edge=False, show_edge=False, expand=True,
-                      header_style=f"bold {INK_DIM}", style=f"{INK} on {BG}")
+        table = Table(
+            box=None,
+            pad_edge=False,
+            show_edge=False,
+            expand=True,
+            header_style=f"bold {INK_DIM}",
+            style=f"{INK} on {BG}",
+        )
         for column in columns:
             table.add_column(column, overflow="fold")
         for row in rows:
-            table.add_row(*[Text(cell, style=color if k == accent else INK)
-                            for k, cell in enumerate(row)])
+            table.add_row(
+                *[Text(cell, style=color if k == accent else INK) for k, cell in enumerate(row)]
+            )
         return table
 
     @staticmethod

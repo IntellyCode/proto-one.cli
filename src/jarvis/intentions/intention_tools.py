@@ -21,9 +21,7 @@ HOLD_INTENTION_SCHEMA = {
         },
         "at": {
             "type": "string",
-            "description": (
-                "The local time to do it, ISO 8601, for example 2026-11-14T09:30."
-            ),
+            "description": ("The local time to do it, ISO 8601, for example 2026-11-14T09:30."),
         },
     },
     "required": ["text", "at"],
@@ -107,8 +105,7 @@ class IntentionTools:
             return text("You hold nothing for later.")
         return text(
             "\n".join(
-                f"{intention.intention_id} | {intention.text} | "
-                f"{_when(intention, self._time_text)}"
+                f"{intention.intention_id} | {intention.text} | {_when(intention, self._time_text)}"
                 for intention in intentions
             )
         )

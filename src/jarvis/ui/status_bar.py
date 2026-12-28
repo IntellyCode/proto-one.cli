@@ -16,6 +16,8 @@ MEDIUM = 120
 def margin_for(width: int) -> int:
     """Returns the side margin for a window `width` cells wide: 6 from 160, 3 from 120, else 1."""
     return MARGIN if width >= WIDE else 3 if width >= MEDIUM else 1
+
+
 SEPARATOR = " · "
 MUTED_MARK = "⠒⠒⠒ "
 
@@ -88,9 +90,7 @@ class StatusBar(Static):
         right = Text()
         if state.user_muted or state.transcribing:
             right.append(MUTED_MARK, style=INK_FAINT)
-            right.append(
-                "TRANSCRIBING" if state.transcribing else "MUTED", style=f"bold {INK_DIM}"
-            )
+            right.append("TRANSCRIBING" if state.transcribing else "MUTED", style=f"bold {INK_DIM}")
         if state.connection_trouble:
             right.append("   " * bool(right) + "TROUBLE", style=f"bold {WARM}")
         for system in state.systems.values():

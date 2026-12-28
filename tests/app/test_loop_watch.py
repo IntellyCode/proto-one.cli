@@ -54,5 +54,3 @@ async def test_a_healthy_loop_writes_nothing(tmp_path):
             await task
         watch.stop()
     assert not dump_path.exists()
-
-

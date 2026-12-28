@@ -25,7 +25,12 @@ async def accept(proposal: SpeechProposal) -> str:
 
 async def test_held_lists_the_open_clock_intentions_as_time_and_text(database: Database):
     intentions = Intentions(
-        database, accept, parse, time_text, lambda: ("C-1", "T-4"), Delivered(),
+        database,
+        accept,
+        parse,
+        time_text,
+        lambda: ("C-1", "T-4"),
+        Delivered(),
         clock=lambda: 5_000.0,
     )
     tools = {definition.name: definition for definition in intentions.tools()}

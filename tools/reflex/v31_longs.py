@@ -71,7 +71,11 @@ async def gen(v31: Path) -> None:
     system = stage_prompt("gen_system.md", v31)
     sem, lock = asyncio.Semaphore(16), asyncio.Lock()
     await asyncio.gather(
-        *(gen_call(entry, c, system, raw, sem, lock) for c in range(entry["calls"]) if c not in done)
+        *(
+            gen_call(entry, c, system, raw, sem, lock)
+            for c in range(entry["calls"])
+            if c not in done
+        )
     )
 
 
@@ -103,7 +107,9 @@ def dedup(v31: Path, test: Path) -> None:
         else:
             seen.add(key)
             kept.append(row)
-    (v31 / "longs_dedup.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (v31 / "longs_dedup.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+    )
     stats["kept"] = len(kept)
     print(dict(stats))
 
@@ -142,8 +148,14 @@ def build(v31: Path) -> None:
         if kind == "relabel":
             row["label_gen"] = gen_label
         out.append(row)
-    (v31 / "synth_long.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out))
-    print(dict(outcome), {"kept": len(out), "valid": len(rows)}, dict(Counter(r["label"] for r in out)))
+    (v31 / "synth_long.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out)
+    )
+    print(
+        dict(outcome),
+        {"kept": len(out), "valid": len(rows)},
+        dict(Counter(r["label"] for r in out)),
+    )
 
 
 def main(argv: list[str] | None = None) -> None:

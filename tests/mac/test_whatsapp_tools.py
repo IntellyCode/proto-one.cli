@@ -139,9 +139,7 @@ async def test_scroll_runs_at_once_on_the_named_area():
 
 async def test_send_stages_the_readback_and_sends_only_after_the_yes():
     app, gate = FakeApp(), Gate()
-    reply = await call(
-        build(app, gate), "whatsapp_send", {"chat": "Anna", "message": "Hi\nthere"}
-    )
+    reply = await call(build(app, gate), "whatsapp_send", {"chat": "Anna", "message": "Hi\nthere"})
     assert reply.startswith("Staged as A-1")
     readback, run = gate.staged[0]
     assert readback == "Send WhatsApp message to Anna: «Hi\nthere»"

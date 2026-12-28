@@ -51,7 +51,9 @@ def dedup(test: Path) -> None:
             continue
         seen.add(key)
         kept.append(row)
-    (test / "test_dedup.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (test / "test_dedup.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+    )
     stats["kept"] = len(kept)
     print(dict(stats))
     (test / "stats.json").write_text(json.dumps({"dedup": dict(stats)}))
@@ -67,7 +69,9 @@ def load_votes(test: Path) -> dict[int, list[str]]:
 
 
 async def vote_batch(batch: list[dict], system: Path, path: Path, sem, lock) -> int:
-    items = [{"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)]
+    items = [
+        {"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)
+    ]
     text = await ask(system, json.dumps(items, ensure_ascii=False), MODEL, "low", sem)
     try:
         answer = json_in(text) if text else None
@@ -145,7 +149,9 @@ def decide(test: Path) -> None:
         per_trap={k: dict(c) for k, c in per_trap.items()},
     )  # fmt: skip
     (test / "stats.json").write_text(json.dumps(stats, indent=1))
-    (test / "test_valid.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (test / "test_valid.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+    )
     print(json.dumps({k: stats[k] for k in ("outcome", "valid")}))
 
 

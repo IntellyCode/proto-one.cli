@@ -83,7 +83,7 @@ class LineUI:
         subscription = self._bus.subscribe(
             TurnRecorded,
             PartialTranscript,
-                                        )
+        )
         with patch_stdout():
             printer = asyncio.create_task(self._print(subscription, session))
             try:

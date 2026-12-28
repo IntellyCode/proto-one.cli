@@ -23,9 +23,7 @@ class EchoSpans:
     to a `dump`, and calls `on_close`.
     """
 
-    def __init__(
-        self, dump: EchoDump | None, on_close: Callable[[], None] | None = None
-    ) -> None:
+    def __init__(self, dump: EchoDump | None, on_close: Callable[[], None] | None = None) -> None:
         self._dump = dump
         self._on_close = on_close
         self._health = EchoHealth()
@@ -33,9 +31,7 @@ class EchoSpans:
         self._waiting: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         self._first_dropouts = 0
 
-    def add(
-        self, near: np.ndarray, far: np.ndarray, cleaned: np.ndarray, dropouts: int
-    ) -> None:
+    def add(self, near: np.ndarray, far: np.ndarray, cleaned: np.ndarray, dropouts: int) -> None:
         """Adds one block."""
         if far.any():
             if self._span is None:

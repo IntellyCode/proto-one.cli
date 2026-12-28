@@ -10,6 +10,14 @@ from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 
 SdkMessage = (
-    TextDelta | ThinkingStarted | ThinkingDelta | ToolStarted | ToolInputDelta | ToolCall
-    | AssistantText | PromptEcho | ToolOutcome | RunResult
+    TextDelta
+    | ThinkingStarted
+    | ThinkingDelta
+    | ToolStarted
+    | ToolInputDelta
+    | ToolCall
+    | AssistantText
+    | PromptEcho
+    | ToolOutcome
+    | RunResult
 )

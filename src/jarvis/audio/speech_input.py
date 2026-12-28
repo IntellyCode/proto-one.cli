@@ -313,12 +313,8 @@ class SpeechInput:
     def _on_block(self, block: np.ndarray, ts: float):
         self._loop.call_soon_threadsafe(self._process, block, ts)
 
-    def _on_partial(
-        self, text: str, words: list[Word], tokens: list[Token], audio_end_ts: float
-    ):
-        self._loop.call_soon_threadsafe(
-            self._publish_partial, text, words, tokens, audio_end_ts
-        )
+    def _on_partial(self, text: str, words: list[Word], tokens: list[Token], audio_end_ts: float):
+        self._loop.call_soon_threadsafe(self._publish_partial, text, words, tokens, audio_end_ts)
 
     def _drain_skipped(self) -> bool:
         """Returns whether a stop edge leaves the stream's pending audio to the batch final.
@@ -600,9 +596,7 @@ class SpeechInput:
             self._silences_between(start_ts, cut_ts),
         )
         self._fixing = (future, cut_ts)
-        future.add_done_callback(
-            lambda done: self._loop.call_soon_threadsafe(self._fixed, done)
-        )
+        future.add_done_callback(lambda done: self._loop.call_soon_threadsafe(self._fixed, done))
         self._transcriber.begin(utterance_id, cut_ts)
         self._transcriber.feed(self._buffer.between(cut_ts, self._audio_end()))
         logger.debug(

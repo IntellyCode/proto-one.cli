@@ -1,4 +1,3 @@
-
 from jarvis.mac.music_tools import MusicTools
 from jarvis.mac.now_playing import NowPlaying
 

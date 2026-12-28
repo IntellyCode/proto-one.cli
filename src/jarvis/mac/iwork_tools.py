@@ -510,8 +510,7 @@ class IWorkTools:
     """
 
     SUMMARY = (
-        "Pages, Keynote and Numbers: list, read, create, save, export, close and delete "
-        "documents."
+        "Pages, Keynote and Numbers: list, read, create, save, export, close and delete documents."
     )
     JUDGED: frozenset[str] = frozenset({"iwork_delete"})
 

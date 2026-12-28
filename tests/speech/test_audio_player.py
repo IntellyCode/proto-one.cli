@@ -18,9 +18,7 @@ def tone(value: float, n: int = BLOCK) -> np.ndarray:
     return np.full(n, value, np.float32)
 
 
-def player(
-    bus: RecordingBus | None = None, lead: int = 0
-) -> tuple[AudioPlayer, FakeStream]:
+def player(bus: RecordingBus | None = None, lead: int = 0) -> tuple[AudioPlayer, FakeStream]:
     streams: list[FakeStream] = []
     audio_player = AudioPlayer(
         None,

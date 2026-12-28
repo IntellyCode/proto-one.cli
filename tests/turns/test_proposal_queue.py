@@ -95,7 +95,11 @@ async def test_load_restores_the_delivered_refs():
 async def test_a_finished_session_proposes_one_session_line_through_the_gate():
     proposals, _, bus, _ = queue()
     event = SessionFinished(
-        ts=NOW, session_id="025775a3-aaaa", name="s1-60", cwd="/work", stage="both",
+        ts=NOW,
+        session_id="025775a3-aaaa",
+        name="s1-60",
+        cwd="/work",
+        stage="both",
         report="Tests pass.",
     )
     proposal = proposals.from_session(event, NOW)
@@ -139,8 +143,7 @@ async def test_an_agent_stopped_by_a_restart_proposes_one_line_and_a_delivered_o
     made = proposals.from_agent_stopped(event, NOW)
     assert made.source_ref == f"agent-stopped@{'a' * 32}:5"
     assert made.injection.lines == [
-        "[Agent tea]: stopped by the restart while working on 'Read mails'; "
-        "a message continues it"
+        "[Agent tea]: stopped by the restart while working on 'Read mails'; a message continues it"
     ]
     await proposals.propose(made, NOW)
     proposals.delivered(made, NOW + 1)

@@ -54,9 +54,7 @@ def test_a_piece_holds_the_later_words_and_keeps_nothing():
     speakers = SpeakerRuns(owner())
     whole = final("one two three four five six seven eight nine ten")
     piece = speakers.piece(whole, whole.words[4].end_ts)
-    assert [(run.display, run.text) for run in piece.runs] == [
-        ("Alex", "six seven eight nine ten")
-    ]
+    assert [(run.display, run.text) for run in piece.runs] == [("Alex", "six seven eight nine ten")]
     assert speakers.of("U-1") is None
 
 

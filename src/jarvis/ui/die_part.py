@@ -27,12 +27,18 @@ class DiePart(BaseModel):
 
 
 PARTS = [
-    DiePart(function="responder", label="P-CORES", rect=(7, 9, 29, 27), texture="cores",
-            tiles=(2, 2)),
+    DiePart(
+        function="responder", label="P-CORES", rect=(7, 9, 29, 27), texture="cores", tiles=(2, 2)
+    ),
     DiePart(function="hands", label="GPU", rect=(31, 9, 53, 33), texture="tiles", tiles=(4, 4)),
     DiePart(function="memory", label="SYSTEM CACHE", rect=(7, 29, 29, 45), texture="sram"),
-    DiePart(function="memory", label="LPDDR PHY", rect=(7, 59.5, 53, 62.5), texture="sram",
-            primary=False),
+    DiePart(
+        function="memory",
+        label="LPDDR PHY",
+        rect=(7, 59.5, 53, 62.5),
+        texture="sram",
+        primary=False,
+    ),
     DiePart(function="self", label="ENCLAVE", rect=(31, 35, 53, 45), texture="logic"),
     DiePart(function="ear", label="ADC", rect=(7, 47, 18, 57), texture="analog"),
     DiePart(function="voice", label="DAC", rect=(20, 47, 31, 57), texture="analog"),

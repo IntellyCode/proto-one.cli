@@ -137,7 +137,7 @@ def test_a_silence_class_with_phrases_is_refused(tmp_path):
 
 def test_a_file_without_all_three_fallbacks_is_refused(tmp_path):
     path = tmp_path / "reflex.yaml"
-    path.write_text(FIXTURE.replace("  wait: \"One moment, sir.\"\n", ""))
+    path.write_text(FIXTURE.replace('  wait: "One moment, sir."\n', ""))
     with pytest.raises(ValueError, match="wait"):
         ReflexPhrases(path, LONG_WORDS)
 

@@ -188,9 +188,7 @@ async def test_a_tool_call_of_a_listening_reply_runs_before_the_commit(tmp_path:
 
 @pytest.mark.sdk
 @pytest.mark.parametrize("model", ["sonnet"])
-async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(
-    tmp_path: Path, model
-):
+async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_path: Path, model):
     brain, memory, bus = await live_brain(tmp_path, model, extra=[slow_lookup])
     ORDER.clear()
     answers: list[ToolAnswered] = []

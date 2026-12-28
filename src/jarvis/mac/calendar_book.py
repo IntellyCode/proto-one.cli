@@ -126,8 +126,16 @@ class CalendarBook:
         def work() -> CalendarEvent:
             moments = alarm_at or []
             self._check_add(
-                start, end, all_day, availability, alarm_kind, alarm_email, recurrence,
-                time_zone, moments, bool(alarms_min or moments or alarm_place),
+                start,
+                end,
+                all_day,
+                availability,
+                alarm_kind,
+                alarm_email,
+                recurrence,
+                time_zone,
+                moments,
+                bool(alarms_min or moments or alarm_place),
             )
             target = self._calendar(calendar, account)
             self._writable(target)
@@ -148,7 +156,12 @@ class CalendarBook:
             if url:
                 event.setURL_(Foundation.NSURL.URLWithString_(url))
             for alarm in self._alarms(
-                alarms_min or [], moments, alarm_place, alarm_on, alarm_kind, alarm_sound,
+                alarms_min or [],
+                moments,
+                alarm_place,
+                alarm_on,
+                alarm_kind,
+                alarm_sound,
                 alarm_email,
             ):
                 event.addAlarm_(alarm)
@@ -186,9 +199,7 @@ class CalendarBook:
             EVENT, "delete", self._delete, event_id, occurrence, span, write=True
         )
 
-    async def create(
-        self, name: str, account: str | None = None, color: str | None = None
-    ) -> str:
+    async def create(self, name: str, account: str | None = None, color: str | None = None) -> str:
         """Adds a calendar in the account named, or in the first account that takes new ones.
 
         The default calendar's account comes first, then iCloud, then a local source, then the
@@ -369,8 +380,7 @@ class CalendarBook:
             (
                 source
                 for source in self._door.store.sources()
-                if source.sourceType() not in CLOSED_SOURCES
-                and source.title() != default.title()
+                if source.sourceType() not in CLOSED_SOURCES and source.title() != default.title()
             ),
             key=_preference,
         )
@@ -491,7 +501,8 @@ class CalendarBook:
         if calendar is not None:
             return [self._calendar(calendar, account)]
         calendars = [
-            item for item in self._door.store.calendarsForEntityType_(EVENT)
+            item
+            for item in self._door.store.calendarsForEntityType_(EVENT)
             if account is None or _account(item) == account
         ]
         if not calendars and account is not None:
@@ -508,7 +519,8 @@ class CalendarBook:
 
     def _matching(self, name: str, account: str | None) -> list[Any]:
         matches = [
-            item for item in self._door.store.calendarsForEntityType_(EVENT)
+            item
+            for item in self._door.store.calendarsForEntityType_(EVENT)
             if item.title() == name and (account is None or _account(item) == account)
         ]
         if not matches:
@@ -532,7 +544,8 @@ class CalendarBook:
         if calendar.allowsContentModifications():
             return
         writable = ", ".join(
-            item.title() for item in self._door.store.calendarsForEntityType_(EVENT)
+            item.title()
+            for item in self._door.store.calendarsForEntityType_(EVENT)
             if item.allowsContentModifications()
         )
         raise ValueError(

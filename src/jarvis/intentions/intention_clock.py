@@ -94,9 +94,7 @@ class IntentionClock:
             source="intention",
             source_ref=intention.intention_id,
             priority=2,
-            injection=Injection(
-                kind="intention", lines=[line], source_ref=intention.intention_id
-            ),
+            injection=Injection(kind="intention", lines=[line], source_ref=intention.intention_id),
             evidence_ids=[],
             created_ts=now,
             expires_ts=now + PROPOSAL_S,

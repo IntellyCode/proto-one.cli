@@ -127,9 +127,7 @@ async def test_a_capture_past_its_limit_raises_a_sentence():
 
 
 async def test_a_refused_window_capture_logs_its_facts_and_asks_for_a_retry():
-    runner = FakeRunner(
-        window_error=OsaError("could not create image from window", returncode=1)
-    )
+    runner = FakeRunner(window_error=OsaError("could not create image from window", returncode=1))
     lines: list[str] = []
     sink = logger.add(lambda message: lines.append(message.record["message"]), level="WARNING")
     try:

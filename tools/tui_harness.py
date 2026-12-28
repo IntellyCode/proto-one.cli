@@ -105,10 +105,22 @@ AGENT_RUNS = [
     ("probe", "claude-haiku-4-5", "low", 0.001),
 ]
 SCREENS = frozenset(word for word, _, _ in LOOKS.values() if word) | frozenset(VIEWS)
-EVENTS = frozenset({
-    "register", "ready", "closing", "fade", "agents", "history", "listening", "listening_long",
-    "thinking", "speaking", "speaking_long", "idle",
-})
+EVENTS = frozenset(
+    {
+        "register",
+        "ready",
+        "closing",
+        "fade",
+        "agents",
+        "history",
+        "listening",
+        "listening_long",
+        "thinking",
+        "speaking",
+        "speaking_long",
+        "idle",
+    }
+)
 
 
 @dataclass
@@ -171,9 +183,17 @@ def _agents(harness: _Harness) -> None:
     publish = harness.bus.publish
     for role, model, effort, cost in AGENT_RUNS:
         record = SdkRunRecord(
-            run_id=f"S-{role}", role=role, model=model, effort=effort, job_id="J-1",
-            started_ts=ts - 90, finished_ts=ts - 30, num_turns=6, cost_usd=cost,
-            stop_reason="end_turn", is_error=False,
+            run_id=f"S-{role}",
+            role=role,
+            model=model,
+            effort=effort,
+            job_id="J-1",
+            started_ts=ts - 90,
+            finished_ts=ts - 30,
+            num_turns=6,
+            cost_usd=cost,
+            stop_reason="end_turn",
+            is_error=False,
         )
         publish(SdkRunRecorded(ts=ts, record=record))
 
@@ -282,9 +302,7 @@ async def _run_step(harness: _Harness, step: str, timeout: float) -> None:
             harness.checkpoints.append((value, path))
             print(f"checkpoint {value}: {path}")
         case _:
-            raise SystemExit(
-                f"unknown step {verb!r}; use wait, key, event, advance or shot"
-            )
+            raise SystemExit(f"unknown step {verb!r}; use wait, key, event, advance or shot")
 
 
 async def _drive(out: Path, steps: list[str], timeout: float) -> _Harness:
@@ -298,9 +316,7 @@ async def _drive(out: Path, steps: list[str], timeout: float) -> _Harness:
     app = JarvisTui(bus, CONFIG, _sources(clause), COLOR_SYSTEM, mute)
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
-        harness = _Harness(
-            app=app, bus=bus, pilot=pilot, clause=clause, mutes=mutes, out=out
-        )
+        harness = _Harness(app=app, bus=bus, pilot=pilot, clause=clause, mutes=mutes, out=out)
         for step in steps:
             await _run_step(harness, step, timeout)
         if harness.fading is not None:

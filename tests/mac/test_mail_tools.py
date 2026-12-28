@@ -202,9 +202,7 @@ class FakeEditor:
         self.mailbox_calls.append(("rename", account, name, new_name))
         return f"Renamed {name} to {new_name}."
 
-    async def move_mailbox(
-        self, account: str, name: str, to_account: str, to_mailbox: str
-    ) -> str:
+    async def move_mailbox(self, account: str, name: str, to_account: str, to_mailbox: str) -> str:
         """Records the move and returns a line."""
         self.mailbox_calls.append(("move", account, name, to_account, to_mailbox))
         return f"Moved {name}."
@@ -296,9 +294,7 @@ class FakeEditor:
     async def drafts(self) -> dict[str, list[dict[str, Any]]]:
         """Returns one open draft and one saved draft."""
         return {
-            "open": [
-                {"draft": 7, "subject": "Test", "to": ["anna@example.com"], "body": "Hi"}
-            ],
+            "open": [{"draft": 7, "subject": "Test", "to": ["anna@example.com"], "body": "Hi"}],
             "saved": [
                 {
                     "id": 12,
@@ -439,8 +435,7 @@ def staged_line(readback: str) -> str:
 
 def _addressed(headers: list[MailHeader], account: str, mailbox: str) -> list[MailHeader]:
     return [
-        header.model_copy(update={"account": account, "mailbox": mailbox})
-        for header in headers
+        header.model_copy(update={"account": account, "mailbox": mailbox}) for header in headers
     ]
 
 
@@ -477,8 +472,7 @@ async def test_mail_unread_lists_the_unified_inbox_newest_first():
     result = await find(mail_tools(reader), "mail_unread").handler({"n": 5})
     assert reader.unread_calls == [(5, "", "inbox")]
     assert result["content"][0]["text"] == (
-        "3 unread.\n"
-        "id:7 inbox Sat 14 Nov 09:30 from Maya <maya@example.com>: Quarterly plan"
+        "3 unread.\nid:7 inbox Sat 14 Nov 09:30 from Maya <maya@example.com>: Quarterly plan"
     )
 
 
@@ -698,9 +692,7 @@ async def test_mail_draft_open_refuses_a_relative_attachment_path():
     result = await find(mail_tools(editor=editor), "mail_draft_open").handler(
         {"to": ["anna@example.com"], "subject": "Notes", "attachments": ["notes.pdf"]}
     )
-    assert result["content"][0]["text"] == (
-        "Give notes.pdf as an absolute path starting with /."
-    )
+    assert result["content"][0]["text"] == ("Give notes.pdf as an absolute path starting with /.")
     assert editor.open_calls == []
 
 
@@ -763,17 +755,14 @@ async def test_mail_read_refuses_a_folder_outside_the_write_rules(tmp_path):
         {"message_id": 7, "save_attachments_to": folder}
     )
     assert result["content"][0]["text"] == (
-        f"Attachments are saved into the write folders: {folder} lies outside the "
-        "write folders."
+        f"Attachments are saved into the write folders: {folder} lies outside the write folders."
     )
     assert editor.saved == []
 
 
 async def test_mail_mark_passes_the_background_colour():
     editor = FakeEditor()
-    await find(mail_tools(editor=editor), "mail_mark").handler(
-        {"message_id": 7, "color": "yellow"}
-    )
+    await find(mail_tools(editor=editor), "mail_mark").handler({"message_id": 7, "color": "yellow"})
     assert editor.colors == ["yellow"]
 
 
@@ -874,9 +863,7 @@ async def test_mail_draft_text_pastes_through_the_typer_for_every_kind_of_draft(
     editor = FakeEditor()
     typer = FakeTyper()
     text_tool = find(mail_tools(editor=editor, typer=typer), "mail_draft_text")
-    reply = await text_tool.handler(
-        {"draft": 9, "subject": "Re: Plans", "body": "Friday works."}
-    )
+    reply = await text_tool.handler({"draft": 9, "subject": "Re: Plans", "body": "Friday works."})
     new = await text_tool.handler({"draft": 3, "subject": "Slides", "body": "Hello."})
     assert editor.draft_calls == [
         ("check", 9, "Re: Plans"),
@@ -975,9 +962,7 @@ async def test_mail_send_confirm_passes_the_saved_copy_id_its_preview_named():
     staged = await send.handler({"draft": 4, "subject": "Slides"})
     assert "Saved copy id:12;" in staged["content"][0]["text"]
     code = re.search(r"Code: (\w+),", staged["content"][0]["text"]).group(1)
-    result = await send.handler(
-        {"draft": 4, "subject": "Slides", "previous": 12, "confirm": code}
-    )
+    result = await send.handler({"draft": 4, "subject": "Slides", "previous": 12, "confirm": code})
     assert editor.reads == [(4, "Slides", None), (4, "Slides", 12)]
     assert result["content"][0]["text"] == "Sent the draft draft:4 «Slides»."
 
@@ -1003,12 +988,13 @@ async def test_mail_send_of_a_draft_asks_for_its_subject():
 
 async def test_a_draft_with_an_unreadable_body_reads_back_the_window_and_the_quote():
     stage = FakeStage()
-    await find(
-        mail_tools(editor=FakeEditor(draft_body=""), stage=stage), "mail_send"
-    ).handler({"draft": 9, "subject": "Re: Plans"})
+    await find(mail_tools(editor=FakeEditor(draft_body=""), stage=stage), "mail_send").handler(
+        {"draft": 9, "subject": "Re: Plans"}
+    )
     assert "body «" not in stage.readbacks[0]
-    assert "the text is whatever the draft window shows, with Mail's quoted original" in (
-        stage.readbacks[0]
+    assert (
+        "the text is whatever the draft window shows, with Mail's quoted original"
+        in (stage.readbacks[0])
     )
 
 
@@ -1022,9 +1008,7 @@ async def test_mail_mailboxes_lists_each_mailbox_with_its_counts():
     )
     result = await find(mail_tools(lister=lister), "mail_mailboxes").handler({})
     assert result["content"][0]["text"] == (
-        "All Inboxes: 3 unread\n"
-        "iCloud/INBOX: 2 unread\n"
-        "On My Mac/Outbox: 0 unread"
+        "All Inboxes: 3 unread\niCloud/INBOX: 2 unread\nOn My Mac/Outbox: 0 unread"
     )
 
 

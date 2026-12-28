@@ -22,9 +22,7 @@ async def test_summarize_folds_the_lines_into_the_summary_in_one_sonnet_query(
     )
     lines = ["Alex: What about maxmin?", "Jarvis: It takes the worst prior."]
     summarizer = ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd)
-    summary = await summarizer.summarize(
-        "Alex asked about Ellsberg.", lines, "responder-1"
-    )
+    summary = await summarizer.summarize("Alex asked about Ellsberg.", lines, "responder-1")
     assert summary == "Alex compares models."
     [options] = gateway.opens
     assert (options["role"], options["effort"], options["job_id"]) == (

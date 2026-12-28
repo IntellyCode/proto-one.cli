@@ -98,9 +98,7 @@ async def test_mark_sets_every_state_given():
     assert runner.calls == [
         (MARK, ("work", "inbox", "12", "true", "true", "3", "false", "red"), None)
     ]
-    assert line == (
-        "Message 12: read, flagged, the green flag, cleared of junk, background red."
-    )
+    assert line == ("Message 12: read, flagged, the green flag, cleared of junk, background red.")
 
 
 async def test_move_passes_the_destination():
@@ -146,8 +144,13 @@ async def test_copy_runs_the_copy_script_with_the_destination():
 async def test_open_draft_creates_a_message_without_a_body_in_a_window_in_front():
     runner = FakeRunner([json.dumps({"draft": 3, "subject": "Plans"})])
     draft = await editor(runner).open_draft(
-        ["ann@example.com"], ["cc@example.com"], [], "Plans",
-        sender="me@example.com", attachments=["/tmp/slides.pdf"], signature="Work",
+        ["ann@example.com"],
+        ["cc@example.com"],
+        [],
+        "Plans",
+        sender="me@example.com",
+        attachments=["/tmp/slides.pdf"],
+        signature="Work",
     )
     assert runner.calls[0][:2] == (
         OPEN_DRAFT,
@@ -179,7 +182,8 @@ async def test_open_reply_and_forward_answer_the_position_and_subject():
     runner = FakeRunner([json.dumps({"draft": 10, "subject": "Fwd: Plans"})])
     await editor(runner).open_forward(12, "", "inbox", ["bo@example.com"])
     assert runner.calls[0][:2] == (
-        OPEN_FORWARD, ("", "inbox", "12", json.dumps(["bo@example.com"]))
+        OPEN_FORWARD,
+        ("", "inbox", "12", json.dumps(["bo@example.com"])),
     )
 
 
@@ -345,8 +349,7 @@ async def test_discard_draft_names_the_open_draft_when_only_the_copy_was_deleted
     runner = FakeRunner([json.dumps({"open": True})])
     line = await editor(runner).discard_draft(4, "Plans", 12)
     assert line == (
-        "Deleted the saved copy id:12, but its window is still open: "
-        "draft:4 «Plans» remains open."
+        "Deleted the saved copy id:12, but its window is still open: draft:4 «Plans» remains open."
     )
 
 
@@ -384,7 +387,9 @@ async def test_save_attachments_keeps_names_and_numbers_a_taken_one(tmp_path):
     ]
     assert paths == expected
     assert runner.calls[1] == (
-        SAVE_ATTACHMENTS, ("work", "inbox", "12", json.dumps(expected)), None
+        SAVE_ATTACHMENTS,
+        ("work", "inbox", "12", json.dumps(expected)),
+        None,
     )
     assert (tmp_path / "report.pdf").read_text() == "old"
 

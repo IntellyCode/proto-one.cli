@@ -162,9 +162,7 @@ class MindBuilder:
                 ReflexHead(WEIGHTS),
                 ReflexInput(
                     config.listen.name,
-                    Preset(
-                        preset_path(config.paths.config_dir, config.personality.preset)
-                    ).aliases,
+                    Preset(preset_path(config.paths.config_dir, config.personality.preset)).aliases,
                 ),
                 ReflexFeatures(),
                 ReflexPhrases(
@@ -209,9 +207,7 @@ class MindBuilder:
                 *LexiconTools(parts.lexicon).tools,
                 *OwnerTools(parts.owner).tools,
                 *parts.intentions.tools(),
-                *ThreadTools(
-                    ThreadFolder(config.paths.data_dir / "memory" / "threads")
-                ).tools,
+                *ThreadTools(ThreadFolder(config.paths.data_dir / "memory" / "threads")).tools,
                 *parts.agents.tools,
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],

@@ -79,6 +79,7 @@ conversations against a new version.
 
 ## Developing
 
-`uv run ruff check src tests` and `uv run pytest -q` (two workers, 60 s per test) are the gate.
+`uv run ruff format src tests tools`, `uv run ruff check src tests` and `uv run pytest -q` (two
+workers, 30 s per test) are the gate.
 `uv run jarvis --text --data-dir <scratch>` runs the real app on typed input. Conventions, test
 fakes and the voice harness: [testing](testing.md).

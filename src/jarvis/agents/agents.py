@@ -185,9 +185,7 @@ class Agents:
                     )
                 )
             events += [
-                AgentAsked(
-                    ts=self._clock(), agent_id=record.agent_id, name=record.name, question=q
-                )
+                AgentAsked(ts=self._clock(), agent_id=record.agent_id, name=record.name, question=q)
                 for q in record.questions
                 if q.answer is None
             ]
@@ -216,31 +214,34 @@ class Agents:
             ValueError: No agent or several agents match.
         """
         ref = ref.strip()
-        matches = [
-            agent.record.agent_id
-            for agent in self._agents.values()
-            if ref.lower() in (agent.record.agent_id, agent.record.name.lower())
-        ] or [
-            agent.record.agent_id
-            for agent in self._agents.values()
-            if agent.record.heading.lower() == ref.lower()
-        ] or [
-            agent.record.agent_id
-            for agent in self._agents.values()
-            if (core := re.fullmatch(r"(?:core\s*)?(\d+)", ref, re.IGNORECASE))
-            and agent.record.core == int(core.group(1))
-        ] or [
-            agent.record.agent_id
-            for agent in self._agents.values()
-            if len(ref) >= 4 and agent.record.agent_id.startswith(ref.lower())
-        ]
+        matches = (
+            [
+                agent.record.agent_id
+                for agent in self._agents.values()
+                if ref.lower() in (agent.record.agent_id, agent.record.name.lower())
+            ]
+            or [
+                agent.record.agent_id
+                for agent in self._agents.values()
+                if agent.record.heading.lower() == ref.lower()
+            ]
+            or [
+                agent.record.agent_id
+                for agent in self._agents.values()
+                if (core := re.fullmatch(r"(?:core\s*)?(\d+)", ref, re.IGNORECASE))
+                and agent.record.core == int(core.group(1))
+            ]
+            or [
+                agent.record.agent_id
+                for agent in self._agents.values()
+                if len(ref) >= 4 and agent.record.agent_id.startswith(ref.lower())
+            ]
+        )
         if len(matches) != 1:
             raise ValueError(f"{ref!r} names {len(matches)} agents")
         return matches[0]
 
-    async def start(
-        self, task: str, name: str | None = None, title: str = ""
-    ) -> AgentRecord:
+    async def start(self, task: str, name: str | None = None, title: str = "") -> AgentRecord:
         """Starts an agent on `task` on the configured model and effort and returns its record.
 
         `title` is the few words that say what the agent is for.

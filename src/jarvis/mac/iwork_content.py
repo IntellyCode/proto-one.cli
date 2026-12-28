@@ -42,7 +42,10 @@ if(!(i>=0&&i<els.length))throw new Error("JARVIS:That place holds "+els.length+"
 " items; item "+(i+1)+" lies outside them.");return els[i]}
 """
 
-EDIT = FIND + PLACE + """function styled(it,p){const st={};for(const k of ["font","size","color"]){
+EDIT = (
+    FIND
+    + PLACE
+    + """function styled(it,p){const st={};for(const k of ["font","size","color"]){
 if(p[k]!=null){st[k]=p[k];delete p[k]}}if(p.text!=null){it.objectText=p.text;delete p.text}
 setAll(it,p);for(const k in st)it.objectText[k]=st[k]}
 function run(a){const app=Application(a[0]);const d=doc(app,a[1]);const op=a[2];
@@ -83,8 +86,12 @@ else if(op==="delete_columns"){for(let i=0;i<(o.count||1);i++)app.delete(t.colum
 else if(op==="row_height"){t.rows[o.row-1].height=o.height}
 else if(op==="column_width"){t.columns[o.column].width=o.width}
 return "table "+t.name()+", "+t.rowCount()+" rows by "+t.columnCount()+" columns"}"""
+)
 
-OUTLINE = FIND + PLACE + """function txt(f){
+OUTLINE = (
+    FIND
+    + PLACE
+    + """function txt(f){
 try{const v=f();return v==null?"":String(v)}catch(e){return ""}}
 function run(a){const app=Application(a[0]);const d=doc(app,a[1]);const kind=a[2];const out=[];
 const places=kind==="Keynote"?d.slides():kind==="Numbers"?d.sheets():d.pages();
@@ -95,6 +102,7 @@ for(const k in KINDS){const els=c[KINDS[k][0]]();for(let j=0;j<els.length;j++){
 entry.items.push({item:k,index:j+1,position:txt(()=>els[j].position().x+","+els[j].position().y),
 size:txt(()=>els[j].width()+"x"+els[j].height()),text:txt(()=>els[j].objectText())})}}
 out.push(entry)}return JSON.stringify(out)}"""
+)
 
 
 class IWorkContent:

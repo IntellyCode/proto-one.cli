@@ -79,10 +79,20 @@ def held_out(
 
 def report(name: str, truth: np.ndarray, guesses: list[np.ndarray], log: np.ndarray) -> None:
     """Prints the scores of the first shuffle and the mean F1 over the shuffles."""
-    mean_log = np.mean([precision_recall_fscore_support(truth[log], g[log], average="binary",
-                                                        zero_division=0)[2] for g in guesses])
-    mean_all = np.mean([precision_recall_fscore_support(truth, g, average="binary",
-                                                        zero_division=0)[2] for g in guesses])
+    mean_log = np.mean(
+        [
+            precision_recall_fscore_support(truth[log], g[log], average="binary", zero_division=0)[
+                2
+            ]
+            for g in guesses
+        ]
+    )
+    mean_all = np.mean(
+        [
+            precision_recall_fscore_support(truth, g, average="binary", zero_division=0)[2]
+            for g in guesses
+        ]
+    )
     print(f"{name:28s} log {scores(truth[log], guesses[0][log])} (mean F1 {mean_log:.3f}) | "
           f"all {scores(truth, guesses[0])} (mean F1 {mean_all:.3f})")  # fmt: skip
 

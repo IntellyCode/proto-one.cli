@@ -48,7 +48,9 @@ def exact(v31: Path, test: Path) -> None:
         if len(key.split()) >= MIN_WORDS and key in train:
             continue
         kept.append(r)
-    (test / "test_exact.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (test / "test_exact.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+    )
     stats = json.loads((test / "stats.json").read_text())
     stats["novelty_exact"] = {"in": len(rows), "dropped": len(rows) - len(kept), "kept": len(kept)}
     (test / "stats.json").write_text(json.dumps(stats, indent=1))
@@ -77,7 +79,9 @@ def embed(v31: Path, test: Path, models: Path) -> None:
     print("saved", test / "novelty_emb.npz")
 
 
-def neighbours(rows: list[dict], test: Path, models: Path) -> tuple[np.ndarray, np.ndarray, list[str]]:
+def neighbours(
+    rows: list[dict], test: Path, models: Path
+) -> tuple[np.ndarray, np.ndarray, list[str]]:
     cache = np.load(test / "novelty_emb.npz")
     users, train = list(cache["users"]), cache["vectors"].astype(np.float32)
     vectors = embed_texts([render(r["user"]) for r in rows], models)
@@ -100,20 +104,39 @@ def cut(v31: Path, test: Path, models: Path) -> None:
             dropped[r["brief"][:2]] += 1
             continue
         kept.append(r)
-    (test / "test_novel.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (test / "test_novel.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+    )
     table = {}
     for b, vals in sorted(per_brief.items()):
         long = np.array([s for s, is_long in vals if is_long])
-        table[b] = {"rows": len(vals), "long": len(long),
-                    "median": round(float(np.median(long)), 3) if len(long) else None,
-                    "p95": round(float(np.percentile(long, 95)), 3) if len(long) else None,
-                    "max": round(float(long.max()), 3) if len(long) else None,
-                    "dropped": dropped[b]}
+        table[b] = {
+            "rows": len(vals),
+            "long": len(long),
+            "median": round(float(np.median(long)), 3) if len(long) else None,
+            "p95": round(float(np.percentile(long, 95)), 3) if len(long) else None,
+            "max": round(float(long.max()), 3) if len(long) else None,
+            "dropped": dropped[b],
+        }
     stats = json.loads((test / "stats.json").read_text())
-    stats["novelty_cos"] = {"in": len(rows), "dropped": len(rows) - len(kept),
-                            "kept": len(kept), "per_brief": table,
-                            "short_rows_median": round(float(np.median(
-                                [s for r, s in zip(rows, best, strict=True) if len(r["user"].split()) < MIN_WORDS])), 3)}
+    stats["novelty_cos"] = {
+        "in": len(rows),
+        "dropped": len(rows) - len(kept),
+        "kept": len(kept),
+        "per_brief": table,
+        "short_rows_median": round(
+            float(
+                np.median(
+                    [
+                        s
+                        for r, s in zip(rows, best, strict=True)
+                        if len(r["user"].split()) < MIN_WORDS
+                    ]
+                )
+            ),
+            3,
+        ),
+    }
     (test / "stats.json").write_text(json.dumps(stats, indent=1))
     print(json.dumps({k: v for k, v in stats["novelty_cos"].items() if k != "per_brief"}))
 
@@ -133,8 +156,13 @@ async def judge(v31: Path, test: Path, models: Path) -> None:
     users = sorted(train)
     items = []
     for k, i in enumerate(pick):
-        items.append({"i": k, "test_row": line(rows[i]),
-                      "training_rows": [line(train[users[j]]) for j in top[k]]})
+        items.append(
+            {
+                "i": k,
+                "test_row": line(rows[i]),
+                "training_rows": [line(train[users[j]]) for j in top[k]],
+            }
+        )
     sem = asyncio.Semaphore(10)
     batches = [items[i : i + 10] for i in range(0, len(items), 10)]
 
@@ -151,18 +179,31 @@ async def judge(v31: Path, test: Path, models: Path) -> None:
         for obj in answer:
             if isinstance(obj, dict) and isinstance(obj.get("i"), int):
                 k = obj["i"]
-                out.append({**obj, "n": rows[pick[k]]["n"], "id_pick": pick[k],
-                            "test_row": items[k]["test_row"], "brief": rows[pick[k]]["brief"],
-                            "label": rows[pick[k]]["label"],
-                            "cos": rows[pick[k]]["novelty_cos"]})
-    (test / "judge.jsonl").write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in out))
+                out.append(
+                    {
+                        **obj,
+                        "n": rows[pick[k]]["n"],
+                        "id_pick": pick[k],
+                        "test_row": items[k]["test_row"],
+                        "brief": rows[pick[k]]["brief"],
+                        "label": rows[pick[k]]["label"],
+                        "cos": rows[pick[k]]["novelty_cos"],
+                    }
+                )
+    (test / "judge.jsonl").write_text(
+        "".join(json.dumps(o, ensure_ascii=False) + "\n" for o in out)
+    )
     same = sum(1 for o in out if o.get("same_dataset") is True)
     para = sum(1 for o in out if o.get("paraphrase") is True)
     print({"judged": len(out), "same_dataset": same, "paraphrase": para})
     stats = json.loads((test / "stats.json").read_text())
-    stats["judge"] = {"judged": len(out), "same_dataset": same, "paraphrase": para,
-                      "same_rate": round(same / max(len(out), 1), 3),
-                      "paraphrase_rate": round(para / max(len(out), 1), 3)}
+    stats["judge"] = {
+        "judged": len(out),
+        "same_dataset": same,
+        "paraphrase": para,
+        "same_rate": round(same / max(len(out), 1), 3),
+        "paraphrase_rate": round(para / max(len(out), 1), 3),
+    }
     (test / "stats.json").write_text(json.dumps(stats, indent=1))
 
 

@@ -153,9 +153,7 @@ async def test_the_gateway_closes_on_error(config, prompt, tmp_path):
     assert StubClient.instances[0].disconnected
 
 
-async def test_usage_paused_closes_the_session_and_the_error_passes_on(
-    config, prompt, tmp_path
-):
+async def test_usage_paused_closes_the_session_and_the_error_passes_on(config, prompt, tmp_path):
     StubClient.messages = [LIMIT]
     gateway = build(config)
     with pytest.raises(UsagePausedError):
@@ -164,9 +162,7 @@ async def test_usage_paused_closes_the_session_and_the_error_passes_on(
     assert not gateway.available
 
 
-async def test_the_budget_cap_result_is_returned_and_the_session_closes(
-    config, prompt, tmp_path
-):
+async def test_the_budget_cap_result_is_returned_and_the_session_closes(config, prompt, tmp_path):
     StubClient.messages = [TEXT, CAPPED]
     text, result = await ask(build(config), prompt, tmp_path / "summary")
     assert text == "An answer."
@@ -176,9 +172,7 @@ async def test_the_budget_cap_result_is_returned_and_the_session_closes(
     assert StubClient.instances[0].disconnected
 
 
-async def test_every_converted_role_keeps_the_sdk_session_invariants(
-    config, prompt, tmp_path
-):
+async def test_every_converted_role_keeps_the_sdk_session_invariants(config, prompt, tmp_path):
     for role in CONVERTED_ROLES:
         StubClient.messages = [RESULT]
         StubClient.instances = []

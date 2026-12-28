@@ -567,7 +567,13 @@ async def _barging_speech(monkeypatch, config, matcher):
     events = Recorder(bus)
     playing = SimpleNamespace(on=False)
     speech = SpeechInput(
-        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: playing.on,
+        audio,
+        config.listen,
+        Path("models"),
+        bus,
+        matcher,
+        matcher,
+        lambda: playing.on,
         lambda: False,
         lambda text: True,
     )
@@ -641,7 +647,13 @@ async def test_a_voice_at_the_opening_of_a_playback_span_publishes_a_voice_barge
     events = Recorder(bus)
     playing = SimpleNamespace(on=False)
     speech = SpeechInput(
-        audio, config.listen, Path("models"), bus, matcher, matcher, lambda: playing.on,
+        audio,
+        config.listen,
+        Path("models"),
+        bus,
+        matcher,
+        matcher,
+        lambda: playing.on,
         lambda: False,
         lambda text: True,
     )
@@ -679,7 +691,6 @@ async def gated(monkeypatch, config, matcher):
     speech.open()
     yield speech, events
     await speech.stop()
-
 
 
 async def test_an_admitted_utterance_leaves_the_floor_at_the_room(gated):
@@ -771,8 +782,7 @@ def tail_input(tail: int) -> SpeechInput:
 def test_a_two_word_term_keeps_its_correction_as_it_settles(spoken: str):
     speech = tail_input(3)
     every = [
-        Word(text=text, start_ts=float(i), end_ts=i + 0.5)
-        for i, text in enumerate(spoken.split())
+        Word(text=text, start_ts=float(i), end_ts=i + 0.5) for i, text in enumerate(spoken.split())
     ]
     for end in range(1, len(every) + 1):
         text, corrections = speech._correct_partial(every[:end])
@@ -888,8 +898,10 @@ async def test_a_dictation_takes_every_block_and_its_partials_and_returns_its_te
     transcriber = FakeTranscriber.last
     assert transcriber.began[-1][1] == pytest.approx(100.0)
     assert [len(audio) for audio in transcriber.fed[-3:]] == [BLOCK_SIZE] * 3
-    words = [Word(text="Hi.", start_ts=100.0, end_ts=100.04), Word(text="Then", start_ts=100.05,
-             end_ts=100.08)]
+    words = [
+        Word(text="Hi.", start_ts=100.0, end_ts=100.04),
+        Word(text="Then", start_ts=100.05, end_ts=100.08),
+    ]
     for _ in range(2):
         transcriber.on_partial("Hi. Then", words, [], 100.1)
     await asyncio.sleep(0)

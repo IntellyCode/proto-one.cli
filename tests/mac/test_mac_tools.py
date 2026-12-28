@@ -135,9 +135,7 @@ def test_the_judged_tools_are_the_deletes_the_sends_the_calls_and_the_code_runne
 
 
 def test_judged_is_the_union_of_the_judged_names_of_the_sets():
-    hands = MacTools(
-        [FakeSet("a", "b", judged=("b",)), FakeSet("c", judged=("c",)), FakeSet("d")]
-    )
+    hands = MacTools([FakeSet("a", "b", judged=("b",)), FakeSet("c", judged=("c",)), FakeSet("d")])
     assert hands.judged() == {"b", "c"}
     assert MacTools([]).judged() == frozenset()
 

@@ -24,9 +24,7 @@ class SpeechRouter:
         self._text = text
         self._mode = mode
 
-    async def say(
-        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
-    ) -> SpokenResult:
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
         """Speaks or writes the clauses of one reply, by the current mode."""
         output = self._text if self._mode.on else self._speech
         return await output.say(clauses, utterance_id)

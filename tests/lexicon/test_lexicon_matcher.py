@@ -54,9 +54,7 @@ def test_fillers_and_their_timestamps_stay_untouched(matcher: LexiconMatcher):
     assert corrected.tokens == heard.tokens
 
 
-def test_a_known_term_protects_its_spelling(
-    lexicon_config: LexiconConfig, ordinary: OrdinaryWords
-):
+def test_a_known_term_protects_its_spelling(lexicon_config: LexiconConfig, ordinary: OrdinaryWords):
     matcher = LexiconMatcher(lexicon_config, ordinary)
     heard = final("Read me the one by Mukherjee.")
     matcher.load([term("Mukerji")], [])

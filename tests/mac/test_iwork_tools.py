@@ -65,9 +65,7 @@ class Harness:
 
 async def test_an_edit_outside_the_write_folders_answers_the_policy_and_runs_nothing(tmp_path):
     harness = Harness(tmp_path)
-    reply = await harness.call(
-        "pages_edit", path=str(tmp_path / "a.pages"), op="append", text="x"
-    )
+    reply = await harness.call("pages_edit", path=str(tmp_path / "a.pages"), op="append", text="x")
     assert "outside the folders this session may write" in reply
     assert harness.pages.calls == []
 

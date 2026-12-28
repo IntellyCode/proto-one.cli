@@ -184,7 +184,8 @@ class TaskPicker(VerticalScroll, can_focus=True):
         present = {r.agent_id: r.core is None for r in records}
         stack_of = {r.agent_id: self._stack_index(r) for r in live}
         for agent_id in [
-            a for a in self._rows
+            a
+            for a in self._rows
             if self._sections.get(a) != present.get(a)
             or (present.get(a) is False and self._placed.get(a) != stack_of.get(a))
         ]:
@@ -205,8 +206,7 @@ class TaskPicker(VerticalScroll, can_focus=True):
         self._live_ids = [r.agent_id for r in live]
         self._recent_ids = [r.agent_id for r in recent]
         self._columns = [
-            [r.agent_id for r in live if stack_of[r.agent_id] == k]
-            for k in range(self.columns)
+            [r.agent_id for r in live if stack_of[r.agent_id] == k] for k in range(self.columns)
         ]
         wanted = [
             (self.live.stacks[k], [self._rows[i] for i in self._columns[k]])

@@ -23,7 +23,10 @@ class MessageBox(TextArea):
 
     def __init__(self, placeholder: str, disabled: bool, id: str) -> None:
         super().__init__(
-            placeholder=placeholder, compact=True, show_line_numbers=False, disabled=disabled,
+            placeholder=placeholder,
+            compact=True,
+            show_line_numbers=False,
+            disabled=disabled,
             id=id,
         )
 

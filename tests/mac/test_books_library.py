@@ -39,8 +39,11 @@ def write_library(directory: Path) -> sqlite3.Connection:
     )
     db.executemany(
         "INSERT INTO ZBKCOLLECTION VALUES (?, ?, ?, 0)",
-        [(1, "Library", "All_Collection_ID"), (2, "PDFs", "Pdfs_Collection_ID"),
-         (3, "Finished", "Finished_Collection_ID")],
+        [
+            (1, "Library", "All_Collection_ID"),
+            (2, "PDFs", "Pdfs_Collection_ID"),
+            (3, "Finished", "Finished_Collection_ID"),
+        ],
     )
     db.executemany(
         "INSERT INTO ZBKCOLLECTIONMEMBER VALUES (?, ?)", [(1, 1), (1, 2), (2, 2), (3, 3)]

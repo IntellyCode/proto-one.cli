@@ -7,18 +7,26 @@ from jarvis.mac.mail_app import BUNDLE, LOCATE, MailApp
 from jarvis.mac.mail_header import MailHeader
 from jarvis.mac.mail_search_result import MailSearchResult
 
-UNREAD = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+UNREAD = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 const b=box(mail,a[0],a[1]);const msgs=b.messages.whose({readStatus:false});
 const want=parseInt(a[2]);const out=[];const n=Math.min(msgs.length,want);
 for(let i=0;i<n;i++){const m=msgs[i];out.push({id:m.id(),from:m.sender(),
 subject:m.subject(),date:m.dateReceived().toISOString(),
 read:m.readStatus(),flagged:m.flaggedStatus()});}
 return JSON.stringify(out)}"""
+)
 
-COUNT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+COUNT = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 return String(box(mail,a[0],a[1]).unreadCount())}"""
+)
 
-BODY = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+BODY = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);const f=m.mailAttachments;
 const names=f.name(),sizes=f.fileSize(),loaded=f.downloaded();
 const files=names.map(function(n,i){return {name:n,size:sizes[i],downloaded:loaded[i]}});
@@ -30,16 +38,20 @@ if(a[3]==="true"){out.headers=m.allHeaders();}
 if(a[4]==="true"){out.source=m.source();}
 if(a[5]==="true"){mail.open(m);mail.activate();}
 return JSON.stringify(out)}"""
+)
 
 SIGNATURES = """function run(a){const list=Application("com.apple.mail").signatures;
 return JSON.stringify(list.length?list.name():[])}"""
 
-HEADER = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+HEADER = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
 const by=(function(){try{return m.mailbox().account().name()}catch(e){return a[0]}})();
 return JSON.stringify({id:m.id(),from:m.sender(),subject:m.subject(),
 date:m.dateReceived().toISOString(),received_by:by,
 to:m.toRecipients.address(),cc:m.ccRecipients.address()})}"""
+)
 
 INBOXES = """function run(a){const mail=Application("com.apple.mail");const out=[];
 const accounts=mail.accounts();
@@ -48,7 +60,9 @@ for(let j=0;j<list.length;j++){const name=list[j].name();
 if(name.toLowerCase()==="inbox"){out.push([accounts[i].name(),name]);}}}
 return JSON.stringify(out)}"""
 
-SEARCH = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+SEARCH = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 const q=a[2];const want=parseInt(a[3]);const boxes=[box(mail,a[0],a[1])];
 const since=new Date(Date.now()-parseFloat(a[5])*86400000);
 const parts=[{_or:[{subject:{_contains:q}},{sender:{_contains:q}}]},
@@ -65,6 +79,7 @@ for(let i=0;i<n;i++){const m=r[i];out.push({id:m.id(),from:m.sender(),subject:m.
 date:m.dateReceived().toISOString(),account:account,mailbox:name});}}
 out.sort(function(x,y){return y.date<x.date?-1:(y.date>x.date?1:0)});
 return JSON.stringify(out.slice(0,want))}"""
+)
 
 ADDRESSES = (
     'function run(a){return JSON.stringify(Application("com.apple.mail")'
@@ -200,7 +215,13 @@ class MailReader:
             await self._app.start()
             if account or mailbox.lower() != "inbox":
                 listed = await self._app.ask(
-                    SEARCH, account, mailbox, query, str(n), flag, window,
+                    SEARCH,
+                    account,
+                    mailbox,
+                    query,
+                    str(n),
+                    flag,
+                    window,
                     timeout_s=self.search_box_s,
                 )
                 return MailSearchResult(headers=_headers(listed, account, mailbox))
@@ -211,7 +232,13 @@ class MailReader:
                     break
                 try:
                     listed = await self._app.ask(
-                        SEARCH, name, inbox, query, str(n), flag, window,
+                        SEARCH,
+                        name,
+                        inbox,
+                        query,
+                        str(n),
+                        flag,
+                        window,
                         timeout_s=self.search_box_s,
                     )
                 except TimeoutError:
@@ -243,9 +270,7 @@ class MailReader:
             finally:
                 await self._keeper.restore(before, BUNDLE)
             self._addresses = {
-                address.strip().lower()
-                for account in json.loads(listed)
-                for address in account
+                address.strip().lower() for account in json.loads(listed) for address in account
             }
         return set(self._addresses)
 

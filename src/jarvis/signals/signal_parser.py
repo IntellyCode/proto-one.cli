@@ -10,9 +10,7 @@ TAGS_BY_HEAD = {HEADS.get(tag, tag): tag for tag in SIGNAL_TAGS}
 LINE = re.compile(
     r"^\[(?:Person: (?P<person>[^\]]+)|Guest (?P<guest>\d+)|Approval (?P<approval>[^\]]+)|"
     r"Session (?P<session>[^\]]+)|Agent (?P<agent>[^\]]+)|"
-    r"(?P<head>"
-    + "|".join(re.escape(head) for head in TAGS_BY_HEAD)
-    + r"))\]: ?(?P<text>.*)$"
+    r"(?P<head>" + "|".join(re.escape(head) for head in TAGS_BY_HEAD) + r"))\]: ?(?P<text>.*)$"
 )
 
 

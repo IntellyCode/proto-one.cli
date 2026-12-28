@@ -70,9 +70,7 @@ class AppLifecycle:
         if parts.listening is not None:
             parts.tasks.append(asyncio.create_task(parts.listening.run(), name="listening"))
         if parts.transcription is not None:
-            parts.tasks.append(
-                asyncio.create_task(parts.transcription.run(), name="transcription")
-            )
+            parts.tasks.append(asyncio.create_task(parts.transcription.run(), name="transcription"))
         if parts.cues is not None:
             parts.tasks.append(asyncio.create_task(parts.cues.run(), name="cues"))
         self._terminal = asyncio.create_task(parts.ui.run(), name="terminal")
@@ -88,9 +86,7 @@ class AppLifecycle:
             name="reload",
         )
         self._shutdown_watch = asyncio.create_task(
-            parts.shutdown_trigger.run(
-                lambda: parts.controller.view.state == "idle"
-            ),
+            parts.shutdown_trigger.run(lambda: parts.controller.view.state == "idle"),
             name="shut_down",
         )
         parts.startup.register("embedder", parts.embedder.load_async, parts.embedder.close)
@@ -98,9 +94,7 @@ class AppLifecycle:
             parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
             parts.startup.register(SYSTEMS[config.tts.engine], parts.tts.start, parts.tts.close)
         parts.startup.register("mind", self._start_mind)
-        parts.startup.register_open(
-            "input", opened.set, partial(parts.controller.barge_in, "key")
-        )
+        parts.startup.register_open("input", opened.set, partial(parts.controller.barge_in, "key"))
         if parts.speech_in is not None:
             parts.startup.register_open(
                 "microphone", parts.speech_in.open, partial(parts.speech_in.set_muted, True)
@@ -147,9 +141,7 @@ class AppLifecycle:
             return_when=asyncio.FIRST_COMPLETED,
         )
         self._reloading = reload_watch in done
-        stopped = [
-            task for task in done if task not in (terminal, reload_watch, shutdown_watch)
-        ]
+        stopped = [task for task in done if task not in (terminal, reload_watch, shutdown_watch)]
         for task in stopped:
             logger.opt(exception=task.exception()).error("{} stopped", task.get_name())
         terminal.cancel()

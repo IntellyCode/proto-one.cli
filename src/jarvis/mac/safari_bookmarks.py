@@ -31,11 +31,7 @@ class SafariBookmarks:
         except PermissionError as error:
             raise AccessError(FULL_DISK_ACCESS) from error
         needle = query.lower()
-        found = [
-            entry
-            for entry in _walk(root, "")
-            if needle in " ".join(entry).lower()
-        ]
+        found = [entry for entry in _walk(root, "") if needle in " ".join(entry).lower()]
         return found[:limit]
 
 

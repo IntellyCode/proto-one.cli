@@ -61,9 +61,7 @@ class NameGate:
         self._searched = 0
         self._judged_ts = None
 
-    def match_new(
-        self, tokens: list[Token], source: str = "streaming"
-    ) -> NameHit | None:
+    def match_new(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
         """Searches a growing partial from the first token of the previous search's last word.
 
         The search takes `wake_back_s` of earlier tokens as context, so the punctuation before
@@ -81,16 +79,12 @@ class NameGate:
         while start > 0 and tokens[start - 1].start_ts >= floor_ts:
             start -= 1
         self._searched = _last_word_start(tokens)
-        hit, judged_ts = self._judge(
-            tokens[start:], source, self._judged_ts, settled_only=True
-        )
+        hit, judged_ts = self._judge(tokens[start:], source, self._judged_ts, settled_only=True)
         if judged_ts is not None:
             self._judged_ts = judged_ts
         return hit
 
-    def match(
-        self, tokens: list[Token], source: str = "streaming"
-    ) -> NameHit | None:
+    def match(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
         """Returns the first name hit in `tokens`, or None when the name is absent.
 
         `source` names the pass that produced the tokens, `streaming` or `batch`, in the log.
@@ -134,11 +128,7 @@ class NameGate:
             (start, size)
             for start, size in self._windows(spans, corrections)
             if (judged_ts is None or spans[start + size - 1][2] > judged_ts)
-            and not (
-                settled_only
-                and start + size == len(spans)
-                and spans[-1][0][-1:].isalnum()
-            )
+            and not (settled_only and start + size == len(spans) and spans[-1][0][-1:].isalnum())
         ]
         confident = [
             (start, size)

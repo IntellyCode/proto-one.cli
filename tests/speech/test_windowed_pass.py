@@ -103,9 +103,7 @@ class SilenceSensitiveModel:
 
 def test_a_trailing_silence_is_trimmed_before_the_pass():
     model = SilenceSensitiveModel()
-    audio = np.concatenate(
-        [np.ones(RATE, dtype=np.float32), np.zeros(2 * RATE, dtype=np.float32)]
-    )
+    audio = np.concatenate([np.ones(RATE, dtype=np.float32), np.zeros(2 * RATE, dtype=np.float32)])
     pass_ = WindowedPass(model, RATE, 30.0, 2.0)
     text, words, _ = pass_.run(audio, 1000.0, silences=[(1001.0, 1003.0)])
     assert model.lengths == [round(1.25 * RATE)]

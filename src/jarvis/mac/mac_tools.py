@@ -28,8 +28,7 @@ class MacTools:
                 for definition in getattr(tools_set, "quick_tools", list)()
             }
             tools += [
-                _timed(quick.get(definition.name, definition))
-                for definition in tools_set.tools()
+                _timed(quick.get(definition.name, definition)) for definition in tools_set.tools()
             ]
         return tools
 

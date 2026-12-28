@@ -172,9 +172,7 @@ class MutedNameSearch:
     def _roll(self, end_ts: float):
         """Starts a new transcription `wake_back_s` before `end_ts` and queues its batch pass."""
         audio, start_ts = self._retained()
-        silences = [
-            (start, end) for start, end in self._open_silences(end_ts) if end > start_ts
-        ]
+        silences = [(start, end) for start, end in self._open_silences(end_ts) if end > start_ts]
         new_start = end_ts - self._back_s
         self._gate.reset()
         self._start_ts = new_start

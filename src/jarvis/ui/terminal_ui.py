@@ -112,9 +112,7 @@ class TerminalUI:
         self._app_run = asyncio.create_task(app.run_async())
         quit_requested = asyncio.create_task(app.quit_requested.wait())
         try:
-            await asyncio.wait(
-                [self._app_run, quit_requested], return_when=asyncio.FIRST_COMPLETED
-            )
+            await asyncio.wait([self._app_run, quit_requested], return_when=asyncio.FIRST_COMPLETED)
         finally:
             quit_requested.cancel()
 

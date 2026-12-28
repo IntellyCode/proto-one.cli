@@ -1,8 +1,26 @@
 from html.parser import HTMLParser
 
 BLOCKS = {
-    "p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr", "blockquote", "section",
-    "article", "pre", "dt", "dd", "figcaption", "hr", "table",
+    "p",
+    "div",
+    "br",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "li",
+    "tr",
+    "blockquote",
+    "section",
+    "article",
+    "pre",
+    "dt",
+    "dd",
+    "figcaption",
+    "hr",
+    "table",
 }
 HIDDEN = {"script", "style", "head"}
 

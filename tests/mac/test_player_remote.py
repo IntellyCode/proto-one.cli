@@ -138,9 +138,7 @@ async def test_a_player_slow_to_start_answers_with_the_starting_line():
     launcher = FakeLauncher([False], starts=False)
     with pytest.raises(AccessError) as error:
         await player(runner, launcher).act("spotify", "play")
-    assert str(error.value) == (
-        "Spotify is still starting; the request can run again in a moment."
-    )
+    assert str(error.value) == ("Spotify is still starting; the request can run again in a moment.")
 
 
 async def test_spotify_duration_is_read_in_milliseconds():
@@ -227,10 +225,7 @@ async def test_set_music_writes_the_fields_as_one_json_argv():
     assert runner.jxa_calls == [
         (
             SETTINGS_MUSIC,
-            (
-                '{"volume": 40, "shuffle": true, "repeat": "all", "position": 12.5, '
-                '"mute": null}',
-            ),
+            ('{"volume": 40, "shuffle": true, "repeat": "all", "position": 12.5, "mute": null}',),
         )
     ]
     assert record.state == "playing"

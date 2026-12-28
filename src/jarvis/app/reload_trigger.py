@@ -14,9 +14,7 @@ class ReloadTrigger:
     and False for a keyboard request. `clear` clears both events, ready for the next request.
     """
 
-    def __init__(
-        self, ui_wait: Callable[[], Awaitable[Any]], ui_clear: Callable[[], None]
-    ) -> None:
+    def __init__(self, ui_wait: Callable[[], Awaitable[Any]], ui_clear: Callable[[], None]) -> None:
         self._ui_wait = ui_wait
         self._ui_clear = ui_clear
         self._requested = asyncio.Event()

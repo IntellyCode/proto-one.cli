@@ -444,8 +444,9 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
 
     rig.gateway.script("responder", [])
     resumed = io.StringIO()
-    with create_pipe_input() as pipe, create_app_session(
-        input=pipe, output=PlainTextOutput(resumed)
+    with (
+        create_pipe_input() as pipe,
+        create_app_session(input=pipe, output=PlainTextOutput(resumed)),
     ):
         run = asyncio.create_task(JarvisApp(config, "text").run())
         await until(
@@ -462,9 +463,7 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
         assert rig.brains[1].snapshot().lines == saved.mind.lines
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
-    assert [e.conversation_id for e in of_type(events, ConversationEnded)] == [
-        user.conversation_id
-    ]
+    assert [e.conversation_id for e in of_type(events, ConversationEnded)] == [user.conversation_id]
 
 
 async def test_a_failing_preflight_keeps_the_running_jarvis_and_shows_the_error(
@@ -488,4 +487,3 @@ async def test_a_failing_preflight_keeps_the_running_jarvis_and_shows_the_error(
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
     assert len(of_type(events, ConversationEnded)) == 1
-

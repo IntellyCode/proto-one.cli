@@ -61,6 +61,7 @@ def fake_engine(config: TtsConfig) -> FakeEngine:
     """Builds a `FakeEngine` from the voice and trailing frames of `config`."""
     return FakeEngine(config.voice, config.frames_after_eos)
 
+
 Rig = tuple[SpeechOutput, FakeEngine, FakeStream]
 
 
@@ -354,17 +355,13 @@ async def test_stop_during_bridge_cuts_bridge_and_answer_reports_nothing_spoken(
     output, engine, stream = await speech(False)
     bridge_say = asyncio.create_task(
         output.say(
-            clauses(
-                SpokenClause(text="Right, one moment.", lane="bridge", opener=True)
-            ),
+            clauses(SpokenClause(text="Right, one moment.", lane="bridge", opener=True)),
             "B-1",
         )
     )
     answer_say = asyncio.create_task(
         output.say(
-            clauses(
-                SpokenClause(text="The answer is four.", lane="answer")
-            ),
+            clauses(SpokenClause(text="The answer is four.", lane="answer")),
             "A-1",
         )
     )
@@ -611,9 +608,7 @@ async def test_a_stop_during_the_synthesis_of_a_later_clause_cuts_inside_it(spee
     gate = threading.Event()
     holding(engine, "World again", gate, 1)
     say = asyncio.create_task(
-        output.say(
-            clauses(spoken("Hello there", "answer"), spoken("World again", "answer")), "U-1"
-        )
+        output.say(clauses(spoken("Hello there", "answer"), spoken("World again", "answer")), "U-1")
     )
     try:
         await until(lambda: "U-1-1" in output._player.states())
@@ -812,7 +807,6 @@ async def test_a_stop_inside_a_group_cuts_at_the_group_clause(speech):
     finally:
         gate.set()
         await until(lambda: not output._feeds)
-
 
 
 async def test_unplayed_s_counts_the_characters_of_clauses_not_yet_played(speech):

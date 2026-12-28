@@ -42,8 +42,11 @@ DIGIT_WORDS = {v: k for k, v in NUMBER_WORDS.items()}
 
 
 def tokens(text: str) -> list[re.Match]:
-    return [m for m in re.finditer(r"[A-Za-z']+", text)
-            if not (text[: m.start()].endswith("{") and text[m.end() :].startswith("}"))]
+    return [
+        m
+        for m in re.finditer(r"[A-Za-z']+", text)
+        if not (text[: m.start()].endswith("{") and text[m.end() :].startswith("}"))
+    ]
 
 
 def name_error(user: str, rng: random.Random) -> str | None:
@@ -109,12 +112,20 @@ def homophone(user: str, rng: random.Random) -> str | None:
         return None
     m = rng.choice(hits)
     new = HOMOPHONES[m.group().lower()]
-    return user[: m.start()] + (new.capitalize() if m.group()[0].isupper() else new) + user[m.end() :]
+    return (
+        user[: m.start()] + (new.capitalize() if m.group()[0].isupper() else new) + user[m.end() :]
+    )
 
 
 def number(user: str, rng: random.Random) -> str | None:
-    hits = [m for m in re.finditer(r"\b(\d{1,2})\b|\b(" + "|".join(NUMBER_WORDS) + r")\b", user, re.I)]
-    hits = [m for m in hits if (m.group(1) in DIGIT_WORDS) or (m.group(2) and m.group(2).lower() in NUMBER_WORDS)]
+    hits = [
+        m for m in re.finditer(r"\b(\d{1,2})\b|\b(" + "|".join(NUMBER_WORDS) + r")\b", user, re.I)
+    ]
+    hits = [
+        m
+        for m in hits
+        if (m.group(1) in DIGIT_WORDS) or (m.group(2) and m.group(2).lower() in NUMBER_WORDS)
+    ]
     if not hits:
         return None
     m = rng.choice(hits)
@@ -127,8 +138,13 @@ def drop_stop(user: str, rng: random.Random) -> str | None:
 
 
 def split_word(user: str, rng: random.Random) -> str | None:
-    pairs = {"deepseek": "deep seek", "subagent": "sub agent", "everyone": "every one",
-             "anyone": "any one", "cannot": "can not"}
+    pairs = {
+        "deepseek": "deep seek",
+        "subagent": "sub agent",
+        "everyone": "every one",
+        "anyone": "any one",
+        "cannot": "can not",
+    }
     for k, v in pairs.items():
         if re.search(k, user, re.I):
             return re.sub(k, v, user, count=1, flags=re.I)
@@ -183,8 +199,22 @@ def build(test: Path) -> None:
     def add(base: dict, **extra) -> dict:
         nonlocal count
         count += 1
-        keep = ("source", "group", "prev", "user", "others", "persona", "conversation",
-                "assistant_style", "scenario", "trap", "label", "family", "votes", "brief")
+        keep = (
+            "source",
+            "group",
+            "prev",
+            "user",
+            "others",
+            "persona",
+            "conversation",
+            "assistant_style",
+            "scenario",
+            "trap",
+            "label",
+            "family",
+            "votes",
+            "brief",
+        )
         row = {"id": f"t-{count:06d}", **{k: base[k] for k in keep if k in base}}
         row["source"] = "synth_test"
         row.update(extra)
@@ -196,7 +226,9 @@ def build(test: Path) -> None:
 
     for r in rows:
         brief = r["brief"].split("_")[0]
-        r["group"] = f"g-v31t-{brief}-{r['call']}-{re.sub(r'[^a-z0-9]+', '-', r['scenario'].lower()).strip('-')[:40]}"
+        r["group"] = (
+            f"g-v31t-{brief}-{r['call']}-{re.sub(r'[^a-z0-9]+', '-', r['scenario'].lower()).strip('-')[:40]}"
+        )
         r["source"] = "synth_test"
         add(r)
         made = make_stt(r, rng)
@@ -208,25 +240,49 @@ def build(test: Path) -> None:
         if rng.random() < 0.07:
             cut = cut_final(r, rng)
             if cut:
-                add(r, user=cut, user_clean=r["user"], stt=["cut_final"], label="silence_unfinished",
-                    family="silence", trap="cut_final")
+                add(
+                    r,
+                    user=cut,
+                    user_clean=r["user"],
+                    stt=["cut_final"],
+                    label="silence_unfinished",
+                    family="silence",
+                    trap="cut_final",
+                )
                 stats["cut_final"] += 1
         if rng.random() < 0.01:
-            add(r, user=rng.choice(PHANTOMS), prev=None, others=[], stt=["phantom"],
-                label="silence_not_for_me", family="silence", trap="phantom_stt",
-                user_clean="", scenario="phantom sentence", votes=[])
+            add(
+                r,
+                user=rng.choice(PHANTOMS),
+                prev=None,
+                others=[],
+                stt=["phantom"],
+                label="silence_not_for_me",
+                family="silence",
+                trap="phantom_stt",
+                user_clean="",
+                scenario="phantom sentence",
+                votes=[],
+            )
             stats["phantom"] += 1
     for row in final:
         assert row["family"] == FAMILY[row["label"]]
-    (test / "test.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in final))
+    (test / "test.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in final)
+    )
     clean = [r for r in final if "stt" not in r]
     per_class = Counter(r["label"] for r in clean)
     per_class_stt = Counter(r["label"] for r in final if "stt" in r)
     stt_types = Counter(k for r in final if "stt" in r for k in r["stt"])
     stats_all = json.loads((test / "stats.json").read_text())
-    stats_all["final"] = {"total": len(final), "clean": len(clean), "stt": len(final) - len(clean),
-                          "per_class_clean": dict(per_class), "per_class_stt": dict(per_class_stt),
-                          "stt_types": dict(stt_types)}
+    stats_all["final"] = {
+        "total": len(final),
+        "clean": len(clean),
+        "stt": len(final) - len(clean),
+        "per_class_clean": dict(per_class),
+        "per_class_stt": dict(per_class_stt),
+        "stt_types": dict(stt_types),
+    }
     (test / "stats.json").write_text(json.dumps(stats_all, indent=1))
     print(json.dumps(stats_all["final"]))
 

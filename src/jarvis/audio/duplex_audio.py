@@ -369,4 +369,3 @@ def _input_status(flags: int) -> sd.CallbackFlags:
     status.input_overflow = bool(flags & INPUT_OVERFLOW)
     status.input_underflow = bool(flags & INPUT_UNDERFLOW)
     return status
-

@@ -43,9 +43,7 @@ class AudioOutput:
         """Returns the unplayed seconds the test sets."""
         return self.unplayed
 
-    async def say(
-        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
-    ) -> SpokenResult:
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
         """Records each clause as played."""
         async for clause in clauses:
             self.played.append(clause.text)

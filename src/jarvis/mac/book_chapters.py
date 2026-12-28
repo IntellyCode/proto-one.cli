@@ -48,9 +48,7 @@ class BookChapters:
         self._read = read
         self._guard = guard
 
-    async def candidates(
-        self, exclude: set[str], limit: int, subject: str = ""
-    ) -> list[BookPick]:
+    async def candidates(self, exclude: set[str], limit: int, subject: str = "") -> list[BookPick]:
         """Returns up to `limit` unread chapters, one per book."""
         await self._access.allow(self._library.database)
         await self._access.allow(self._notes.database)

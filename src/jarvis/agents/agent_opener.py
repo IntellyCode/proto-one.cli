@@ -128,9 +128,7 @@ class AgentOpener:
             replay=True,
             resume=record.session_id if resume else None,
         )
-        added = {
-            pid: rss for pid, rss in (await self._rss.children()).items() if pid not in before
-        }
+        added = {pid: rss for pid, rss in (await self._rss.children()).items() if pid not in before}
         logger.info(
             "Agent {} opened on {} at {} effort: {} new process, {:.0f} MiB resident",
             record.name,

@@ -117,9 +117,7 @@ async def test_the_pipe_fallback_publishes_typed_lines_and_stops(monkeypatch, tm
     assert [type(event) for event in events] == [UserTextSubmitted, StopRequested]
 
 
-async def test_the_line_ui_sends_native_writes_to_the_log_and_restores_fd_2(
-    monkeypatch, tmp_path
-):
+async def test_the_line_ui_sends_native_writes_to_the_log_and_restores_fd_2(monkeypatch, tmp_path):
     tty(monkeypatch, False)
     log = tmp_path / "logs" / "native.log"
     before = os.fstat(2).st_ino

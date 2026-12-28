@@ -40,8 +40,7 @@ class TurnBlock:
         label.truncate(self._label_width, overflow="ellipsis", pad=True)
         empty = isinstance(self._words, Text) and not self._words.plain
         lines = (
-            [[Segment(" " * room)]] if empty
-            else console.render_lines(self._words, inner, pad=True)
+            [[Segment(" " * room)]] if empty else console.render_lines(self._words, inner, pad=True)
         )
         for index, line in enumerate(lines):
             if index == 0:

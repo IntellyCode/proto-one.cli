@@ -72,8 +72,9 @@ class BrainReducer:
                 state.wave.append(_level(event.rms))
                 state.heard = True
                 state.muted = event.muted
-            case PartialTranscript(utterance_id=utterance_id) | TurnProvisional(
-                utterance_id=utterance_id
+            case (
+                PartialTranscript(utterance_id=utterance_id)
+                | TurnProvisional(utterance_id=utterance_id)
             ) if state.transcribing or utterance_id in state.dictated:
                 state.dictated.add(utterance_id)
             case PartialTranscript(utterance_id=utterance_id) if (

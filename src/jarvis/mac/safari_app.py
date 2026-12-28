@@ -21,34 +21,65 @@ return [w,t];}
 function info(w,t){return {window:w.id(),tab:t.index(),title:t.name()||"",url:t.url()||"",
 current:w.currentTab.index()===t.index()};}
 """
-TABS = HEAD + """const out=[];for(const w of s.windows()){let names;
+TABS = (
+    HEAD
+    + """const out=[];for(const w of s.windows()){let names;
 try{names=w.tabs.name();}catch(e){continue;}
 const urls=w.tabs.url();const id=w.id();const cur=w.currentTab.index();
 for(let i=0;i<names.length;i++){out.push({window:id,tab:i+1,title:names[i]||"",url:urls[i]||"",
 current:cur===i+1});}}return JSON.stringify(out)}"""
+)
 TAB = WHERE + HEAD + "const [w,t]=where(s,a);return JSON.stringify(info(w,t))}"
-TEXT = WHERE + HEAD + """const [w,t]=where(s,a);const r=info(w,t);r.text=t.text()||"";
+TEXT = (
+    WHERE
+    + HEAD
+    + """const [w,t]=where(s,a);const r=info(w,t);r.text=t.text()||"";
 return JSON.stringify(r)}"""
-SOURCE = WHERE + HEAD + """const [w,t]=where(s,a);const r=info(w,t);r.text=t.source()||"";
+)
+SOURCE = (
+    WHERE
+    + HEAD
+    + """const [w,t]=where(s,a);const r=info(w,t);r.text=t.source()||"";
 return JSON.stringify(r)}"""
+)
 SHOW = WHERE + HEAD + "const [w,t]=where(s,a);w.currentTab=t;return JSON.stringify(info(w,t))}"
-MOVE = WHERE + HEAD + """const [w,t]=where(s,a);const d=s.windows.byId(parseInt(a[2]));
+MOVE = (
+    WHERE
+    + HEAD
+    + """const [w,t]=where(s,a);const d=s.windows.byId(parseInt(a[2]));
 if(!d.exists())throw new Error("Safari has no window "+a[2]+"; safari_tabs lists its tabs.");
 s.move(t,{to:d});const n=d.tabs.length;return JSON.stringify(info(d,d.tabs[n-1]))}"""
+)
 CLOSE_WINDOW = WHERE + HEAD + 'const [w,t]=where(s,a);w.close();return "ok"}'
-READING_LIST = HEAD + """const o={};if(a[1]!=="")o.withTitle=a[1];
+READING_LIST = (
+    HEAD
+    + """const o={};if(a[1]!=="")o.withTitle=a[1];
 if(a[2]!=="")o.andPreviewText=a[2];s.addReadingListItem(a[0],o);return "ok"}"""
-SEARCH = WHERE + HEAD + """const [w,t]=where(s,a);s.searchTheWeb({in:t,for:a[2]});
+)
+SEARCH = (
+    WHERE
+    + HEAD
+    + """const [w,t]=where(s,a);s.searchTheWeb({in:t,for:a[2]});
 return JSON.stringify(info(w,t))}"""
+)
 EMAIL = WHERE + HEAD + 'const [w,t]=where(s,a);s.emailContents({of:t});return "ok"}'
-PAGE = WHERE + HEAD + """const [w,t]=where(s,a);const r=s.doJavaScript(a[2],{in:t});
+PAGE = (
+    WHERE
+    + HEAD
+    + """const [w,t]=where(s,a);const r=s.doJavaScript(a[2],{in:t});
 return (r===undefined||r===null)?"":String(r)}"""
+)
 NAVIGATE = WHERE + HEAD + "const [w,t]=where(s,a);t.url=a[2];return JSON.stringify(info(w,t))}"
 CLOSE = WHERE + HEAD + 'const [w,t]=where(s,a);t.close();return "ok"}'
-RAISE = HEAD + """const w=s.windows.byId(parseInt(a[0]));
+RAISE = (
+    HEAD
+    + """const w=s.windows.byId(parseInt(a[0]));
 if(!w.exists())throw new Error("Jarvis's Safari window is closed; safari_open opens a page.");
 w.index=1;s.activate();return "ok"}"""
-OPEN = HEAD + """let w=null;if(a[1]!==""){const m=s.windows.byId(parseInt(a[1]));if(m.exists())w=m;}
+)
+OPEN = (
+    HEAD
+    + """let w=null;if(a[1]!==""){const m=s.windows.byId(parseInt(a[1]));if(m.exists())w=m;}
 if(w===null){const known=s.windows.id();s.documents.push(s.Document({url:a[0]}));
 const me=Application.currentApplication();me.includeStandardAdditions=true;
 for(let i=0;i<50&&w===null;i++){w=s.windows().find(x=>!known.includes(x.id()))||null;
@@ -57,6 +88,7 @@ if(w===null)throw new Error("Safari opened no new window.");
 return JSON.stringify({window:w.id(),tab:w.currentTab.index(),url:a[0]});}
 w.tabs.push(s.Tab({url:a[0]}));
 return JSON.stringify({window:w.id(),tab:w.tabs.length,url:a[0]})}"""
+)
 
 
 class SafariApp:

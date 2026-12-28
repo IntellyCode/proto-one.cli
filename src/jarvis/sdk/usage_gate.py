@@ -105,9 +105,7 @@ class UsageGate:
         """Records a failed probe and doubles the wait to the next one."""
         if self._pause is None:
             return
-        interval = min(
-            self._pause.interval_s * 2, self._config.probe_max_interval_s
-        )
+        interval = min(self._pause.interval_s * 2, self._config.probe_max_interval_s)
         pause = self._pause.model_copy(
             update={
                 "last_probe_ts": self._now(),

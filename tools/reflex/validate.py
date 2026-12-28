@@ -61,7 +61,9 @@ def mask_names(text: str | None, others: list[str]) -> tuple[str | None, int]:
 
 
 def dedup(v3: Path) -> None:
-    real = {norm(r["user"]) for r in read_jsonl(v3 / "real.jsonl") if len(norm(r["user"]).split()) >= 4}
+    real = {
+        norm(r["user"]) for r in read_jsonl(v3 / "real.jsonl") if len(norm(r["user"]).split()) >= 4
+    }
     seen, kept, stats = set(), [], Counter()
     for n, row in enumerate(read_jsonl(v3 / "synth_raw.jsonl")):
         row["n"] = n
@@ -78,7 +80,9 @@ def dedup(v3: Path) -> None:
             stats["real_match"] += 1
             continue
         kept.append(row)
-    (v3 / "synth_dedup.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (v3 / "synth_dedup.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+    )
     stats["kept"] = len(kept)
     print(dict(stats))
     (v3 / "synth_stats.json").write_text(json.dumps({"dedup": dict(stats)}))
@@ -98,7 +102,9 @@ def load_votes(v3: Path) -> dict[int, list[str]]:
 
 
 async def vote_batch(batch: list[dict], labels: set, system: Path, v3: Path, sem, lock) -> int:
-    items = [{"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)]
+    items = [
+        {"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)
+    ]
     text = await ask(system, json.dumps(items, ensure_ascii=False), MODEL, "low", sem)
     try:
         answer = json_in(text) if text else None
@@ -126,7 +132,8 @@ async def votes(v3: Path) -> None:
         for attempt in range(4):
             have = load_votes(v3)
             todo = [
-                r for r in rows
+                r
+                for r in rows
                 if len(have.get(r["n"], [])) == rnd - 1
                 and (rnd == 1 or have[r["n"]][0] != r["label"])
             ]
@@ -160,8 +167,17 @@ def stt_variants(user: str, rng: random.Random) -> tuple[str, str] | None:
         options.append((8, "no_final_stop", user[:-1]))
     parts = re.split(r"(?<=[.!?]) ", user)
     if len(parts) >= 2:
-        options.append((3, "run_on", (", ".join(p.rstrip(".!?") if i < len(parts) - 1 else p
-                                                for i, p in enumerate(parts))).lower()))
+        options.append(
+            (
+                3,
+                "run_on",
+                (
+                    ", ".join(
+                        p.rstrip(".!?") if i < len(parts) - 1 else p for i, p in enumerate(parts)
+                    )
+                ).lower(),
+            )
+        )
     commas = [m.end() for m in re.finditer(",", user) if m.end() <= len(user) * 2 / 3]
     if commas:
         at = rng.choice(commas)
@@ -228,16 +244,28 @@ def build(v3: Path) -> None:
         variant = stt_variants(row["user"], rng)
         if variant:
             count += 1
-            stt.append({**row, "id": f"s-{count:06d}", "user": variant[1], "stt": variant[0],
-                        "words": len(variant[1].split())})
+            stt.append(
+                {
+                    **row,
+                    "id": f"s-{count:06d}",
+                    "user": variant[1],
+                    "stt": variant[0],
+                    "words": len(variant[1].split()),
+                }
+            )
     stats.update(
-        outcome=dict(outcome), pairs=pairs.most_common(40), final=len(final), stt=len(stt),
+        outcome=dict(outcome),
+        pairs=pairs.most_common(40),
+        final=len(final),
+        stt=len(stt),
         per_class={k: dict(c) for k, c in per_class.items()},
         per_trap={k: dict(c) for k, c in per_trap.items()},
         stt_kinds=dict(Counter(r["stt"] for r in stt)),
     )
     (v3 / "synth_stats.json").write_text(json.dumps(stats, indent=1))
-    (v3 / "synth.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in final + stt))
+    (v3 / "synth.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in final + stt)
+    )
     print(json.dumps({k: stats[k] for k in ("outcome", "final", "stt", "stt_kinds")}))
 
 

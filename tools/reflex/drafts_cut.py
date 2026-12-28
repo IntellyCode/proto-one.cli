@@ -35,7 +35,11 @@ def cut_prefix(user: str, rng: random.Random) -> str | None:
     left = [min(e for e in sentence_end if e >= i) - i for i in range(n)]
     start = int(rng.uniform(*CUT_RANGE) * n)
     for last in range(min(start, n) - 1, CUT_MIN_PREFIX - 2, -1):
-        if _word(words[last]) in FUNCTION_WORDS and words[last][-1] not in ".!?" and left[last] >= 2:
+        if (
+            _word(words[last]) in FUNCTION_WORDS
+            and words[last][-1] not in ".!?"
+            and left[last] >= 2
+        ):
             return " ".join(words[: last + 1]).rstrip(".,;:!?-\"' ")
     return None
 
@@ -48,8 +52,16 @@ def cut_rows(rows: list[dict]) -> list[dict]:
             continue
         prefix = cut_prefix(row["user"], random.Random(row["id"]))
         if prefix:
-            cut.append({**row, "id": f"cut-{row['id']}", "user": prefix, "words": len(prefix.split()),
-                        "label": "silence_unfinished", "family": "silence"})
+            cut.append(
+                {
+                    **row,
+                    "id": f"cut-{row['id']}",
+                    "user": prefix,
+                    "words": len(prefix.split()),
+                    "label": "silence_unfinished",
+                    "family": "silence",
+                }
+            )
     return cut
 
 
@@ -59,7 +71,9 @@ def main(argv: list[str] | None = None) -> None:
     v3 = v3_dir(parser.parse_args(argv).data)
     rows = [json.loads(line) for line in (v3 / "synth.jsonl").read_text().splitlines()]
     cut = cut_rows(rows)
-    (v3 / "synth_cut.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in cut))
+    (v3 / "synth_cut.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in cut)
+    )
     print(len(cut), "cut rows of", len(rows))
 
 

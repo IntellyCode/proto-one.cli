@@ -44,12 +44,16 @@ ALARMS = {
     "items": {"type": "integer", "minimum": 0},
     "description": "The minutes before the start of each alert, for example [10, 60].",
 }
-ALARM_KIND = {"type": "string", "enum": ["display", "sound", "mail"],
-              "description": "How each alert in alarms_min reaches the owner: a notice on "
-              "screen, a notice with a sound, or an email to himself; display when left out."}
-ALARM_SOUND = {"type": "string",
-               "description": "The sound of a sound alert, a system sound name such as "
-               "'Basso' or 'Glass'."}
+ALARM_KIND = {
+    "type": "string",
+    "enum": ["display", "sound", "mail"],
+    "description": "How each alert in alarms_min reaches the owner: a notice on "
+    "screen, a notice with a sound, or an email to himself; display when left out.",
+}
+ALARM_SOUND = {
+    "type": "string",
+    "description": "The sound of a sound alert, a system sound name such as 'Basso' or 'Glass'.",
+}
 ALARM_EMAIL = {
     "type": "string",
     "description": "One of the owner's own addresses, for example 'alex@example.com', which "
@@ -173,13 +177,11 @@ CALENDAR_ADD = (
             "title": {"type": "string", "description": "The event's title."},
             "start": {
                 "type": "string",
-                "description": "The start, an ISO local date-time, for example "
-                "'2026-11-15T09:00'.",
+                "description": "The start, an ISO local date-time, for example '2026-11-15T09:00'.",
             },
             "end": {
                 "type": "string",
-                "description": "The end, an ISO local date-time, for example "
-                "'2026-11-15T10:00'.",
+                "description": "The end, an ISO local date-time, for example '2026-11-15T10:00'.",
             },
             "all_day": {
                 "type": "boolean",
@@ -476,9 +478,7 @@ class CalendarTools:
             if key in args:
                 changes[key] = _place(args[key])
         span: Literal["this", "future"] = args.get("span", "this")
-        record = await self._book.edit(
-            args["event_id"], args.get("occurrence"), span, **changes
-        )
+        record = await self._book.edit(args["event_id"], args.get("occurrence"), span, **changes)
         return text(f"Edited: {self._line(record)}. {ALREADY}")
 
     async def _check_alert(self, args: dict[str, Any]):
@@ -502,9 +502,7 @@ class CalendarTools:
         return text(f"Deleted {label}.")
 
     async def _create(self, args: dict[str, Any]) -> dict[str, Any]:
-        return text(
-            await self._book.create(args["name"], args.get("account"), args.get("color"))
-        )
+        return text(await self._book.create(args["name"], args.get("account"), args.get("color")))
 
     async def _rename(self, args: dict[str, Any]) -> dict[str, Any]:
         return text(
@@ -526,10 +524,7 @@ class CalendarTools:
             line = f"{head} {start:%a %d %b} all day {event.title} ({event.calendar})"
         else:
             end = self._local(event.end_ts)
-            line = (
-                f"{head} {start:%a %d %b %H:%M}-{end:%H:%M} "
-                f"{event.title} ({event.calendar})"
-            )
+            line = f"{head} {start:%a %d %b %H:%M}-{end:%H:%M} {event.title} ({event.calendar})"
         if event.location:
             line += f", {event.location}"
         if event.status != "none":
@@ -597,8 +592,7 @@ def _calendar_line(row: CalendarInfo) -> str:
     mark = ", default" if row.default else ""
     rights = "writable" if row.writable else "read-only"
     marks = "".join(
-        f", {word}" for word, on in (("subscribed", row.subscribed), ("fixed", row.immutable))
-        if on
+        f", {word}" for word, on in (("subscribed", row.subscribed), ("fixed", row.immutable)) if on
     )
     holds = "+".join(row.entities)
     takes = "/".join(row.availabilities) or "no availabilities"

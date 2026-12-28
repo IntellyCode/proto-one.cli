@@ -50,14 +50,26 @@ class FakeBook:
     def __init__(self, item: CalendarEvent | None = None):
         self.rows = [
             CalendarInfo(
-                title="Work", account="iCloud", writable=True, default=True, color="#1BADF8",
-                kind="caldav", entities=["events"],
+                title="Work",
+                account="iCloud",
+                writable=True,
+                default=True,
+                color="#1BADF8",
+                kind="caldav",
+                entities=["events"],
                 availabilities=["busy", "free", "tentative", "unavailable"],
             ),
             CalendarInfo(
-                title="Holidays", account="iCloud", writable=False, default=False,
-                color="#63DA38", kind="subscription", subscribed=True, immutable=True,
-                entities=["events"], availabilities=["busy"],
+                title="Holidays",
+                account="iCloud",
+                writable=False,
+                default=False,
+                color="#63DA38",
+                kind="subscription",
+                subscribed=True,
+                immutable=True,
+                entities=["events"],
+                availabilities=["busy"],
             ),
         ]
         self.external_ids: list[str] = []
@@ -165,9 +177,7 @@ class FakeBook:
         self.deleted.append((event_id, occurrence, span))
         return f"{self.one.title}, {self.one.calendar}"
 
-    async def create(
-        self, name: str, account: str | None = None, color: str | None = None
-    ) -> str:
+    async def create(self, name: str, account: str | None = None, color: str | None = None) -> str:
         """Records the calendar and returns its line."""
         self.created.append((name, account, color))
         return f"Added the calendar {name}."
@@ -327,8 +337,7 @@ async def test_an_all_day_event_prints_its_date():
         {"from": "2026-11-15T00:00", "to": "2026-11-16T00:00"},
     )
     assert result == (
-        "id:e2 @ 2026-11-15T00:00 Sun 15 Nov all day Offsite (Work), Main Street | "
-        "Bring the card."
+        "id:e2 @ 2026-11-15T00:00 Sun 15 Nov all day Offsite (Work), Main Street | Bring the card."
     )
 
 
@@ -488,8 +497,7 @@ async def test_events_filter_by_query_and_show_the_rule_and_details():
     result = await answer(
         hands(book).tools(),
         "calendar_events",
-        {"from": "2026-11-15T00:00", "to": "2026-11-16T00:00", "query": "REVIEW",
-         "details": True},
+        {"from": "2026-11-15T00:00", "to": "2026-11-16T00:00", "query": "REVIEW", "details": True},
     )
     assert result == (
         "id:e2 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:30 Review (Work), Main Street, repeats "
@@ -536,8 +544,7 @@ async def test_an_edit_passes_a_cleared_place_and_a_floating_zone():
         {"event_id": "e1", "place": None, "time_zone": None, "alarm_at": ["2026-11-09T18:00"]},
     )
     assert book.edits == [
-        ("e1", None, "this", {"alarm_at": ["2026-11-09T18:00"], "time_zone": None,
-                              "place": None})
+        ("e1", None, "this", {"alarm_at": ["2026-11-09T18:00"], "time_zone": None, "place": None})
     ]
 
 
@@ -555,7 +562,5 @@ async def test_a_calendar_remove_runs_at_once():
 
 
 async def test_a_calendar_that_does_not_exist_names_the_calendars():
-    result = await answer(
-        hands().tools(), "calendar_remove", {"name": "Nowhere"}
-    )
+    result = await answer(hands().tools(), "calendar_remove", {"name": "Nowhere"})
     assert result == "No calendar is named Nowhere; the calendars are Work, Holidays."

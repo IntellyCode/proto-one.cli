@@ -71,9 +71,7 @@ def test_load_prepares_the_reference_once_and_warms_up(base_config, tmp_path, mo
     assert call["ref_text"] == "Reference words."
 
 
-def test_load_logs_the_memory_the_peak_and_the_warm_up_factor(
-    base_config, tmp_path, monkeypatch
-):
+def test_load_logs_the_memory_the_peak_and_the_warm_up_factor(base_config, tmp_path, monkeypatch):
     model = FakeModel()
     monkeypatch.setattr(mlx_audio.tts.utils, "load_model", lambda path: model)
     config = qwen_config(base_config, tmp_path)

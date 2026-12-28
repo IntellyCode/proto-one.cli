@@ -67,9 +67,7 @@ async def test_an_exchange_with_tool_calls_stores_one_summary(
     assert gateway.sessions[0].prompts == ["[Said aloud]: Found it.\n" + ACTION]
 
 
-async def test_an_exchange_without_tool_calls_asks_nothing(
-    bus, gateway, prompts, memory, config
-):
+async def test_an_exchange_without_tool_calls_asks_nothing(bus, gateway, prompts, memory, config):
     install_prompt(config)
     gateway.script("exchange", [TextDelta(text="Done."), RESULT])
     summarizer = ExchangeSummarizer(

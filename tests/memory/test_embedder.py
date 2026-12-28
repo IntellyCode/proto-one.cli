@@ -25,9 +25,7 @@ class StubModel:
         return type("Output", (), {"text_embeds": [[0.0] * 768]})()
 
 
-def test_the_pinned_snapshot_is_preferred_when_present(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
-):
+def test_the_pinned_snapshot_is_preferred_when_present(monkeypatch: pytest.MonkeyPatch, tmp_path):
     snapshot = tmp_path / EMBED_SNAPSHOT
     snapshot.mkdir(parents=True)
     loaded = []

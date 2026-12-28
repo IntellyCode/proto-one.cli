@@ -121,9 +121,7 @@ class RollingHandover[SESSION, EXTRA]:
             self._force_at,
         )
         if tokens >= self._force_at and (self._forcing is None or self._forcing.done()):
-            logger.warning(
-                "{} {} at {} tokens forces a handover", self._label, self.job_id, tokens
-            )
+            logger.warning("{} {} at {} tokens forces a handover", self._label, self.job_id, tokens)
             self._forcing = self._spawn(forced=True)
         elif tokens >= self._handover_at and self._tried != self.job_id:
             logger.debug(
@@ -186,8 +184,7 @@ class RollingHandover[SESSION, EXTRA]:
         try:
             if aged and forced:
                 logger.warning(
-                    "{} forced from {} carries {} lines and leaves {} earlier lines "
-                    "unsummarised",
+                    "{} forced from {} carries {} lines and leaves {} earlier lines unsummarised",
                     self._label,
                     source,
                     len(carried),

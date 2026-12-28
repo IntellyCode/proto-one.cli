@@ -150,9 +150,7 @@ class Gate:
         return text(f"Staged as A-{len(self.staged)}")
 
 
-def tools(
-    app: FakeApp, page: FakePage, gate: Gate, root: Path = Path("/granted")
-) -> SafariTools:
+def tools(app: FakeApp, page: FakePage, gate: Gate, root: Path = Path("/granted")) -> SafariTools:
     """Builds `SafariTools` over the fakes; the rules grant the paths under `root`."""
 
     async def readable(path: str) -> str | None:

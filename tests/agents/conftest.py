@@ -63,7 +63,7 @@ class Rig:
         self.gateway = FakeAgentGateway()
         self.conversation = "C1"
         self.config = AgentsConfig(**config)
-        self.skills = Skills(Path('/absent'), None)
+        self.skills = Skills(Path("/absent"), None)
         self.tool_timeout_s = 60.0
         self.make()
 

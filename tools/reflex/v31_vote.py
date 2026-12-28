@@ -47,7 +47,9 @@ def load(path: Path) -> dict[str, list[str]]:
 
 
 async def vote_batch(batch, system, path, sem, lock) -> None:
-    items = [{"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)]
+    items = [
+        {"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)
+    ]
     text = await ask(system, json.dumps(items, ensure_ascii=False), MODEL, "low", sem)
     try:
         answer = json_in(text) if text else None
@@ -58,7 +60,9 @@ async def vote_batch(batch, system, path, sem, lock) -> None:
     lines = [
         json.dumps({"key": batch[o["i"]]["key"], "label": o["label"]})
         for o in answer
-        if isinstance(o, dict) and isinstance(o.get("i"), int) and 0 <= o["i"] < len(batch)
+        if isinstance(o, dict)
+        and isinstance(o.get("i"), int)
+        and 0 <= o["i"] < len(batch)
         and o.get("label") in LABELS
     ]
     async with lock:
@@ -80,7 +84,10 @@ async def run(v3: Path, v31: Path) -> None:
                 break
             random.Random(rnd * 100 + attempt).shuffle(todo)
             await asyncio.gather(
-                *(vote_batch(todo[i : i + BATCH], system, path, sem, lock) for i in range(0, len(todo), BATCH))
+                *(
+                    vote_batch(todo[i : i + BATCH], system, path, sem, lock)
+                    for i in range(0, len(todo), BATCH)
+                )
             )
     print("done", flush=True)
 

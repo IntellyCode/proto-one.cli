@@ -70,5 +70,3 @@ def test_a_block_goes_dark_when_its_systems_close():
         REDUCER.apply(state, status(name, "closed", 0.1), 4.0)
     levels, dark = stages(state, FUNCTIONS, 4.0)
     assert set(levels.values()) == {LIT} and dark == FUNCTIONS
-
-

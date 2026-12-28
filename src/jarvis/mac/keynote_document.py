@@ -12,14 +12,21 @@ function layout(d,name){const l=d.slideLayouts.byName(name);if(!l.exists())throw
 return l}
 """
 
-READ = FIND + SLIDE + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
+READ = (
+    FIND
+    + SLIDE
+    + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
 const ss=d.slides();const out=[];for(let i=0;i<ss.length;i++){const s=ss[i];out.push({n:i+1,
 layout:txt(()=>s.baseLayout.name()),title:txt(()=>s.defaultTitleItem.objectText()),
 body:txt(()=>s.defaultBodyItem.objectText()),notes:txt(()=>s.presenterNotes()),
 skipped:s.skipped(),transition:txt(()=>s.transitionProperties().transitionEffect)})}
 return JSON.stringify({layouts:d.slideLayouts.name(),slides:out})}"""
+)
 
-EDIT = FIND + SLIDE + """function fill(d,s,o){if(o.layout!=null)s.baseLayout=layout(d,o.layout);
+EDIT = (
+    FIND
+    + SLIDE
+    + """function fill(d,s,o){if(o.layout!=null)s.baseLayout=layout(d,o.layout);
 if(o.title_showing!=null)s.titleShowing=o.title_showing;
 if(o.body_showing!=null)s.bodyShowing=o.body_showing;
 if(o.title!=null)s.defaultTitleItem.objectText=o.title;
@@ -49,6 +56,7 @@ else if(op==="duplicate_slide"){const s=slide(d,n);const at=slide(d,o.to!=null?o
 app.duplicate(s,{to:at.after});n=(o.to!=null?o.to:n)+1}
 else{slide(d,n);slide(d,o.to)}
 return String(n)+"\\t"+String(d.slides.length)}"""
+)
 
 ARRANGE = """on run argv
 	set {bundle, docId, n, target} to argv

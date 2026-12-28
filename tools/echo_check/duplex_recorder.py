@@ -28,9 +28,7 @@ class DuplexRecorder:
     `stream_factory` builds the stream and takes the keyword arguments of `sounddevice.Stream`.
     """
 
-    def __init__(
-        self, samplerate: int, stream_factory: Callable[..., Any] = sd.Stream
-    ) -> None:
+    def __init__(self, samplerate: int, stream_factory: Callable[..., Any] = sd.Stream) -> None:
         self._rate = samplerate
         self._stream_factory = stream_factory
 

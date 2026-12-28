@@ -28,11 +28,14 @@ class WindowFinder:
             return None
         pid, bundle_id = front
         quartz = self._quartz
-        windows = await asyncio.to_thread(
-            quartz.CGWindowListCopyWindowInfo,
-            quartz.kCGWindowListOptionOnScreenOnly | quartz.kCGWindowListExcludeDesktopElements,
-            quartz.kCGNullWindowID,
-        ) or []
+        windows = (
+            await asyncio.to_thread(
+                quartz.CGWindowListCopyWindowInfo,
+                quartz.kCGWindowListOptionOnScreenOnly | quartz.kCGWindowListExcludeDesktopElements,
+                quartz.kCGNullWindowID,
+            )
+            or []
+        )
         for entry in windows:
             if entry.get(quartz.kCGWindowOwnerPID) != pid:
                 continue

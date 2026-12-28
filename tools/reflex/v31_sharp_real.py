@@ -42,7 +42,9 @@ def build(v31: Path) -> None:
             r["label_v31"], r["label"], r["family"] = r["label"], new, FAMILY[new]
     if seen != set(SET):
         raise ValueError(f"unmatched ids {set(SET) - seen}")
-    (v31 / "real_sharp.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    (v31 / "real_sharp.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    )
     print(sum(changed.values()), changed.most_common())
 
 

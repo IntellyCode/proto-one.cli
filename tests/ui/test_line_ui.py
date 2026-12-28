@@ -36,9 +36,7 @@ CORRECTION = Correction(
     end=10,
 )
 
-CONFIG = UiConfig(
-    show_partials=True, status_line=True, mode="lines", fps=15, color_system="auto"
-)
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="lines", fps=15, color_system="auto")
 
 
 def view(state: str) -> TurnView:
@@ -155,5 +153,3 @@ async def test_the_final_prints_the_corrected_span_styled(monkeypatch):
         bus.publish(final("ask Jarvis", [CORRECTION]))
         await until(lambda: bool(printed))
     assert printed[0] == [("", "You: "), ("", "ask "), ("class:corrected", "Jarvis")]
-
-

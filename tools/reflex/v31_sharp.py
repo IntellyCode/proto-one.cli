@@ -47,7 +47,11 @@ def main(argv: list[str] | None = None) -> None:
     v31 = v31_dir(args.data)
     system = stage_prompt("teacher_sharp.md", v31)
     if args.step == "real":
-        rows = [{**r, "key": f"r:{r['id']}"} for r in read_jsonl(v31 / "real.jsonl") if r["label"] in CLASSES]
+        rows = [
+            {**r, "key": f"r:{r['id']}"}
+            for r in read_jsonl(v31 / "real.jsonl")
+            if r["label"] in CLASSES
+        ]
         asyncio.run(run(rows, v31 / "sharp_real_votes.jsonl", system, (1, 2, 3), False))
     else:
         rows = [{**r, "key": f"s:{r['id']}"} for r in read_jsonl(v31 / "synth.jsonl")

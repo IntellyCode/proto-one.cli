@@ -62,9 +62,10 @@ async def test_close_after_a_failed_start_cancels_the_background_and_runs_every_
     await asyncio.wait_for(AppLifecycle(config, False, parts).close(), 5.0)
     assert parts.tasks[0].cancelled()
     assert closed == ["database"]
-    assert [
-        (system, status.status) for system, status in parts.shutdown.systems.items()
-    ] == [("background", "closed"), ("database", "closed")]
+    assert [(system, status.status) for system, status in parts.shutdown.systems.items()] == [
+        ("background", "closed"),
+        ("database", "closed"),
+    ]
 
 
 async def test_wait_returns_zero_after_a_shutdown_request(config: JarvisConfig):

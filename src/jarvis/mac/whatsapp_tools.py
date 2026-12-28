@@ -139,8 +139,7 @@ class WhatsAppTools:
     """
 
     SUMMARY = (
-        "WhatsApp: find and open chats, read and scroll them, send messages and files, "
-        "start calls."
+        "WhatsApp: find and open chats, read and scroll them, send messages and files, start calls."
     )
     JUDGED: frozenset[str] = frozenset({"whatsapp_send", "whatsapp_send_file", "whatsapp_call"})
 

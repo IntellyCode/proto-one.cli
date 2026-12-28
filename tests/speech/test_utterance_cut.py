@@ -117,9 +117,7 @@ def test_a_cut_in_a_clause_without_a_speech_id_has_no_speech_prefix():
 
 
 def test_a_stop_between_two_calls_names_the_finished_lines_as_played():
-    cut = utterance_cut(
-        "U-1", TEXTS, [DONE, DONE], False, POCKET, ["S1", "S2"]
-    )
+    cut = utterance_cut("U-1", TEXTS, [DONE, DONE], False, POCKET, ["S1", "S2"])
     assert cut is not None
     assert (cut.speech_id, cut.speech_prefix) == (None, "")
     assert cut.played_ids == ["S1", "S2"]

@@ -12,10 +12,7 @@ def test_the_owner_s_recorded_echo_falls_30_db_in_the_second_half():
     canceller = EchoCanceller(False, True)
     whole = len(mic) // BLOCK * BLOCK
     cleaned = np.concatenate(
-        [
-            canceller.process(mic[i : i + BLOCK], ref[i : i + BLOCK])
-            for i in range(0, whole, BLOCK)
-        ]
+        [canceller.process(mic[i : i + BLOCK], ref[i : i + BLOCK]) for i in range(0, whole, BLOCK)]
     )
 
     assert second_half_db(mic) - second_half_db(cleaned) >= 30.0

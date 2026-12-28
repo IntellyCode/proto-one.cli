@@ -172,4 +172,3 @@ def _tail(segments: list[tuple[str, str]], length: int) -> list[tuple[str, str]]
         kept.append((style, piece))
         length -= len(piece)
     return kept[::-1]
-

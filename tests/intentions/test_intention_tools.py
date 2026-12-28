@@ -21,9 +21,7 @@ def time_text(ts: float) -> str:
 
 
 def make_tools(store: IntentionStore) -> IntentionTools:
-    return IntentionTools(
-        store, lambda: ("C-1", "T-4"), parse, time_text, lambda: 5_000.0
-    )
+    return IntentionTools(store, lambda: ("C-1", "T-4"), parse, time_text, lambda: 5_000.0)
 
 
 def by_name(tools: IntentionTools, name: str):
@@ -71,13 +69,9 @@ async def test_list_and_drop(database: Database):
     [held] = await store.open()
     listed = await by_name(tools, "list_intentions").handler({})
     assert text_of(listed) == f"{held.intention_id} | ask about the draft | at <{DUE:.0f}>"
-    dropped = await by_name(tools, "drop_intention").handler(
-        {"intention_id": held.intention_id}
-    )
+    dropped = await by_name(tools, "drop_intention").handler({"intention_id": held.intention_id})
     assert text_of(dropped) == f"Dropped {held.intention_id}."
-    dropped = await by_name(tools, "drop_intention").handler(
-        {"intention_id": held.intention_id}
-    )
+    dropped = await by_name(tools, "drop_intention").handler({"intention_id": held.intention_id})
     assert text_of(dropped) == f"No open intention {held.intention_id}."
 
 

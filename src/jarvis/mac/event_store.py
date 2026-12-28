@@ -88,9 +88,7 @@ class EventStore:
 
         self._store.fetchRemindersMatchingPredicate_completion_(predicate, handler)
         if not done.wait(self._timeout_s):
-            raise TimeoutError(
-                f"EventKit returned no reminders within {self._timeout_s} seconds."
-            )
+            raise TimeoutError(f"EventKit returned no reminders within {self._timeout_s} seconds.")
         return found[0]
 
     async def _ensure_access(self, kind: int, write: bool = False):

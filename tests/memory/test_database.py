@@ -116,4 +116,3 @@ async def test_run_rolls_back_when_fn_raises(database: Database):
         lambda connection: connection.execute("SELECT COUNT(*) FROM kv").fetchone()[0]
     )
     assert count == 0
-

@@ -128,9 +128,7 @@ def reader(
 ):
     """Builds a `MailReader` over the fakes with the configured limits."""
     clock = FakeClock() if clock is None else clock
-    app = MailApp(
-        runner, launcher or FakeLauncher(), timeout_s=timeout_s, poll_s=0.01, clock=clock
-    )
+    app = MailApp(runner, launcher or FakeLauncher(), timeout_s=timeout_s, poll_s=0.01, clock=clock)
     return MailReader(
         app,
         keeper or FakeKeeper(),
@@ -255,8 +253,16 @@ async def test_a_search_past_its_limit_raises_timeout():
 
 async def test_header_parses_one_message():
     runner = FakeRunner(
-        [json.dumps({"id": 12, "from": "Ann <ann@example.com>", "subject": "Plans",
-                     "date": "2026-11-14T09:30:00Z"})]
+        [
+            json.dumps(
+                {
+                    "id": 12,
+                    "from": "Ann <ann@example.com>",
+                    "subject": "Plans",
+                    "date": "2026-11-14T09:30:00Z",
+                }
+            )
+        ]
     )
     header = await reader(runner).header("12")
     assert header.message_id == 12
@@ -324,7 +330,8 @@ async def test_read_asks_for_headers_and_source_and_adds_them_cut_at_the_guard()
     text = await reader(runner, guard=20).read(7, "work", "Archive", headers=True, source=True)
     assert runner.calls[0][1] == ("work", "Archive", "7", "true", "true", "false")
     assert text.endswith(
-        "[Headers]\nFrom: a\nTo: b\n[Source]\n" + "x" * 20
+        "[Headers]\nFrom: a\nTo: b\n[Source]\n"
+        + "x" * 20
         + "\n[The source continues for 10 more characters.]"
     )
 

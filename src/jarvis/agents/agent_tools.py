@@ -70,8 +70,7 @@ class AgentTools:
     """
 
     SUMMARY = (
-        "- Agents: your own agents: start, list, read, message, answer, interrupt, stop and "
-        "delete."
+        "- Agents: your own agents: start, list, read, message, answer, interrupt, stop and delete."
     )
 
     def __init__(self, agents: "Agents", config: AgentsConfig):
@@ -120,9 +119,7 @@ class AgentTools:
 
     async def _start(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
-            record = await self._agents.start(
-                args["task"], args.get("name"), args["title"]
-            )
+            record = await self._agents.start(args["task"], args.get("name"), args["title"])
             if record.status == "failed":
                 return f"{record.label} failed to start: {record.error}"
             return f"{record.label} (id {record.agent_id}) runs: {record.heading}"

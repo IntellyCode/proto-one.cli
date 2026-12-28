@@ -106,10 +106,7 @@ class ScreenShot:
         _, ids, count = quartz.CGGetActiveDisplayList(MAX_DISPLAYS, None, None)
         for display in ids[:count]:
             left, top, display_width, display_height = self._bounds(display)
-            if (
-                left <= centre_x < left + display_width
-                and top <= centre_y < top + display_height
-            ):
+            if left <= centre_x < left + display_width and top <= centre_y < top + display_height:
                 return display
         return quartz.CGMainDisplayID()
 

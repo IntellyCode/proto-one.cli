@@ -27,9 +27,7 @@ def embedder() -> FakeEmbedder:
 
 
 @pytest.fixture
-async def database(
-    migrated_database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+async def database(migrated_database: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path = tmp_path / "jarvis.db"
     database = Database()
     with preopened(migrated_database, path, monkeypatch):

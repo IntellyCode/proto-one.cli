@@ -304,9 +304,7 @@ UPLOAD = (
 
 CLOSE = (
     "safari_close_tab",
-    "Closes a Safari tab.\n"
-    "\n"
-    "- `window` closes the whole window that holds the tab.",
+    "Closes a Safari tab.\n\n- `window` closes the whole window that holds the tab.",
     {
         "type": "object",
         "properties": {

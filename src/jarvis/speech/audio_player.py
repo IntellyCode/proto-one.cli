@@ -383,9 +383,7 @@ class AudioPlayer:
                 busy = bool(self._lanes[lane]) or (
                     self._current is not None and self._current[0] == lane
                 )
-                self._idle_from[lane] = (
-                    None if busy else (self._idle_from[lane] or now)
-                )
+                self._idle_from[lane] = None if busy else (self._idle_from[lane] or now)
             drained = filled == 0 and self._current is None and not self._open
             if drained and self._playing is not None and not any(self._lanes.values()):
                 notices.append(("idle", None, self._playing, time.time(), None))
@@ -435,4 +433,3 @@ class AudioPlayer:
 
     def _next_lane(self) -> Lane | None:
         return next((lane for lane in LANE_ORDER if self._lanes[lane]), None)
-

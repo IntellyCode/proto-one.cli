@@ -3,17 +3,26 @@ import json
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mail_app import BUNDLE, FIND_DRAFT, LOCATE, MailApp
 
-REDIRECT = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+REDIRECT = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 const m=message(box(mail,a[0],a[1]),a[2]);
 const r=mail.redirect(m,{openingWindow:false});const to=JSON.parse(a[3]);
 for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]}));}
 r.send();return "ok"}"""
+)
 
-SEND_DRAFT = FIND_DRAFT + """function run(a){const mail=Application("com.apple.mail");
+SEND_DRAFT = (
+    FIND_DRAFT
+    + """function run(a){const mail=Application("com.apple.mail");
 draft(mail,a[0],a[1]).send();return "ok"}"""
+)
 
-TRASH = LOCATE + """function run(a){const mail=Application("com.apple.mail");
+TRASH = (
+    LOCATE
+    + """function run(a){const mail=Application("com.apple.mail");
 mail.delete(message(box(mail,a[0],a[1]),a[2]));return "ok"}"""
+)
 
 DELETE_MAILBOX = """function run(a){const mail=Application("com.apple.mail");
 const acc=mail.accounts.byName(a[0]);if(!acc.exists())throw new Error("NO_ACCOUNT");

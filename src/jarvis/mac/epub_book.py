@@ -33,9 +33,7 @@ class EpubBook:
         rootfile = self._xml(CONTAINER).find(".//{*}rootfile").get("full-path")
         package = self._xml(rootfile)
         base = posixpath.dirname(rootfile)
-        manifest = {
-            item.get("id"): item for item in package.iterfind(".//{*}manifest/{*}item")
-        }
+        manifest = {item.get("id"): item for item in package.iterfind(".//{*}manifest/{*}item")}
         spine = package.find(".//{*}spine")
         self._spine = [
             _join(base, manifest[ref.get("idref")].get("href"))

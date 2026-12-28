@@ -9,9 +9,7 @@ from jarvis.contracts.records.spoken_result import SpokenResult
 class SpeechOutputPort(Protocol):
     """Speech synthesis and playback on the answer lane."""
 
-    async def say(
-        self, clauses: AsyncIterator[SpokenClause], utterance_id: str
-    ) -> SpokenResult:
+    async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
         """Speaks the clauses on their lanes and returns what was spoken."""
         ...
 

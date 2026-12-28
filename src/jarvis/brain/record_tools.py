@@ -37,9 +37,7 @@ class RecordTools:
     A new conversation starts on the record.
     """
 
-    def __init__(
-        self, turns: TurnLog, origin: Callable[[], tuple[str | None, str | None]]
-    ) -> None:
+    def __init__(self, turns: TurnLog, origin: Callable[[], tuple[str | None, str | None]]) -> None:
         self._turns = turns
         self._origin = origin
 
@@ -77,6 +75,4 @@ class RecordTools:
                 "Off the record, with the turn before this one, until the owner asks to go back "
                 "on or this conversation ends."
             )
-        return text(
-            "Off the record until the owner asks to go back on or this conversation ends."
-        )
+        return text("Off the record until the owner asks to go back on or this conversation ends.")

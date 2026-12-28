@@ -13,9 +13,7 @@ from jarvis.ui.palette import BRASS
 from jarvis.ui.ui_sources import UiSources
 from tests.contracts.samples import TS, TURN_RECORD
 
-CONFIG = UiConfig(
-    show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto"
-)
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 SIZE = (130, 42)
 CORRECTION = Correction(
     raw_span="Jervis",
@@ -68,6 +66,4 @@ async def test_the_transcript_marks_a_corrected_voice_user_turn():
     words = "".join(segment.text for segment in segments).split()
     words = [w for w in words if not re.fullmatch(r"\d\d:\d\d", w)]
     assert words == ["You", "ask", "Jarvis", "now"]
-    assert any(
-        "Jarvis" in segment.text and BRASS in str(segment.style) for segment in segments
-    )
+    assert any("Jarvis" in segment.text and BRASS in str(segment.style) for segment in segments)

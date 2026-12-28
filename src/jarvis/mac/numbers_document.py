@@ -5,13 +5,19 @@ from jarvis.mac.iwork_app import IWorkApp
 from jarvis.mac.iwork_content import PLACE, address, column_name, rows
 from jarvis.mac.iwork_documents import FIND
 
-READ = FIND + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);const out=[];
+READ = (
+    FIND
+    + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);const out=[];
 const sh=d.sheets();for(let i=0;i<sh.length;i++){const ts=[];const tb=sh[i].tables();
 for(let j=0;j<tb.length;j++){ts.push({name:tb[j].name(),rows:tb[j].rows.cells.formattedValue(),
 formulas:a[2]==="1"?tb[j].rows.cells.formula():null})}
 out.push({name:sh[i].name(),tables:ts})}return JSON.stringify(out)}"""
+)
 
-EDIT = FIND + PLACE + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
+EDIT = (
+    FIND
+    + PLACE
+    + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
 const op=a[2];const o=JSON.parse(a[3]);
 if(op==="add_sheet"){d.sheets.push(app.Sheet({name:o.name}));return "sheet "+o.name+" added"}
 const s=place(d,o,"Numbers");
@@ -24,6 +30,7 @@ else{const at=t.ranges.byName(o.cell);if(op==="add_row_above")app.addRowAbove(at
 else if(op==="add_row_below")app.addRowBelow(at);
 else if(op==="add_column_before")app.addColumnBefore(at);else app.addColumnAfter(at)}
 return "table "+t.name()+", "+t.rowCount()+" rows by "+t.columnCount()+" columns"}"""
+)
 
 
 class NumbersDocument:
@@ -71,4 +78,3 @@ class NumbersDocument:
             fields["column"] = address(f"{fields['column']}1")[0]
         reply = await self._app.ask(EDIT, path, op, json.dumps(fields))
         return f"Numbers {op} done: {reply}."
-

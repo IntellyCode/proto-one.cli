@@ -9,7 +9,7 @@ def call() -> SpeakCall:
 def test_sentences_leave_as_the_text_streams_and_the_closing_fragment_ends_the_paragraph():
     speak = call()
     assert speak.feed('{"text": "One. Tw') == ["One. "]
-    assert speak.feed('o. Three') == ["Two. "]
+    assert speak.feed("o. Three") == ["Two. "]
     assert speak.feed('."}') == ["Three.\n\n"]
 
 

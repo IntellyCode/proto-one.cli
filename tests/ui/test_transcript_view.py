@@ -198,12 +198,17 @@ async def test_a_tool_block_draws_on_one_line_and_opens_to_its_result():
         view.add_turn("Jarvis", "done")
         await pilot.pause()
         assert view.printed == [
-            "You: draft a mail", '▸ mail_draft({"to": "a@b.c"})', "Jarvis: done",
+            "You: draft a mail",
+            '▸ mail_draft({"to": "a@b.c"})',
+            "Jarvis: done",
         ]
         view.toggle_tool()
         await pilot.pause()
         assert view.printed == [
-            "You: draft a mail", '▾ mail_draft({"to": "a@b.c"})', "draft saved", "Jarvis: done",
+            "You: draft a mail",
+            '▾ mail_draft({"to": "a@b.c"})',
+            "draft saved",
+            "Jarvis: done",
         ]
         view.toggle_tool()
         await pilot.pause()

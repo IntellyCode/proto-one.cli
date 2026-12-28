@@ -33,6 +33,7 @@ class MacMcpServer:
             Path.home(),
             config.write_folders,
         )
+
         async def absent() -> str:
             return ""
 

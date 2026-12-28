@@ -78,7 +78,8 @@ async def test_redirect_passes_the_recipients_as_json():
     runner = FakeRunner()
     line = await sender(runner).redirect(12, "work", "inbox", ["bo@example.com"])
     assert runner.calls[0][:2] == (
-        REDIRECT, ("work", "inbox", "12", json.dumps(["bo@example.com"]))
+        REDIRECT,
+        ("work", "inbox", "12", json.dumps(["bo@example.com"])),
     )
     assert line == "Redirected message 12 to bo@example.com."
 

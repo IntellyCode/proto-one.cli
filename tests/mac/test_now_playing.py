@@ -28,9 +28,7 @@ def test_a_playing_track_reads_as_one_line():
         position_s=65.0,
         duration_s=185.0,
     )
-    assert playing_line(record) == (
-        "Nocturne by Alex, from Dusk: playing, 1:05 of 3:05."
-    )
+    assert playing_line(record) == ("Nocturne by Alex, from Dusk: playing, 1:05 of 3:05.")
 
 
 def test_clock_reads_minutes_and_a_two_digit_count_of_seconds():

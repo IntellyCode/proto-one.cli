@@ -239,9 +239,7 @@ class ClientFactory:
             *(name for name in DISALLOWED_TOOLS if writing and name not in tools),
         ]
         mcp_names = [
-            f"mcp__jarvis__{name}"
-            for name in mcp_tools
-            if not auto or name not in judged_tools
+            f"mcp__jarvis__{name}" for name in mcp_tools if not auto or name not in judged_tools
         ]
         allowed_tools = (
             [

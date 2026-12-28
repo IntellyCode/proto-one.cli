@@ -19,9 +19,9 @@ class FakeClaudeGateway:
     """
 
     def __init__(self):
-        self._scripts: defaultdict[
-            Role, deque[list[list[SdkMessage | Hold | RunTool]]]
-        ] = defaultdict(deque)
+        self._scripts: defaultdict[Role, deque[list[list[SdkMessage | Hold | RunTool]]]] = (
+            defaultdict(deque)
+        )
         self.opens: list[dict[str, Any]] = []
         self.sessions: list[FakeSdkSession] = []
         self.denied: set[Role] = set()

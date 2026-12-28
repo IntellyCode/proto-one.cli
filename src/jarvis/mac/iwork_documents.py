@@ -21,10 +21,13 @@ LIST = """function run(a){const app=Application(a[0]);const out=[];const ds=app.
 for(let i=0;i<ds.length;i++){let f="";try{f=ds[i].file()?ds[i].file().toString():""}catch(e){}
 out.push({name:ds[i].name(),path:f,modified:ds[i].modified()})}return JSON.stringify(out)}"""
 
-OPEN = FIND + """function run(a){const app=Application(a[0]);if(find(app,a[1]))return "open";
+OPEN = (
+    FIND
+    + """function run(a){const app=Application(a[0]);if(find(app,a[1]))return "open";
 app.open(Path(a[1]));
 if(!find(app,a[1]))throw new Error("JARVIS:"+a[1]+" stays closed after the open.");
 return "opened"}"""
+)
 
 ID = FIND + """function run(a){return doc(Application(a[0]),a[1]).id()}"""
 
@@ -42,22 +45,34 @@ if(a[2]==="save")app.save(d);else if(a[2]==="save_in")app.save(d,{in:Path(a[3])}
 else app.close(d,{saving:"yes"});return "sent"}"""
 SEND_WAIT_S = 2.0
 
-EXPORT = FIND + """function run(a){const app=Application(a[0]);const o=JSON.parse(a[4]);
+EXPORT = (
+    FIND
+    + """function run(a){const app=Application(a[0]);const o=JSON.parse(a[4]);
 const special={pdf_image_quality:"PDFImageQuality",raw_kpf:"rawKPF"};const p={};
 for(const k in o)p[special[k]||k.replace(/_(\\w)/g,(m,c)=>c.toUpperCase())]=o[k];
 const args={to:Path(a[2]),as:a[3]};if(Object.keys(p).length)args.withProperties=p;
 app.export(doc(app,a[1]),args);return "exported"}"""
+)
 
-CLOSE = FIND + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
+CLOSE = (
+    FIND
+    + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
 if(a[2]==="unmodified"&&d.modified())throw new Error("JARVIS:"+a[1]+
 " holds unsaved changes and stays open.");app.close(d,{saving:"no"});return "closed"}"""
+)
 
-DISCARD = FIND + """function run(a){const app=Application(a[0]);const d=find(app,a[1]);
+DISCARD = (
+    FIND
+    + """function run(a){const app=Application(a[0]);const d=find(app,a[1]);
 if(d)app.close(d,{saving:"no"});return "closed"}"""
+)
 
-PASSWORD = FIND + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
+PASSWORD = (
+    FIND
+    + """function run(a){const app=Application(a[0]);const d=doc(app,a[1]);
 if(a[2]==="set")app.setPassword(a[3],{to:d,hint:a[4],savingInKeychain:false});
 else app.removePassword(a[3],{from:d});return String(d.passwordProtected())}"""
+)
 
 TEMPLATES = {
     ".pages": ("templates", "documentTemplate"),

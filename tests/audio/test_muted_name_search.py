@@ -47,9 +47,7 @@ class FakeGate:
         self.sources: list[str] = []
         self.resets = 0
 
-    def match(
-        self, tokens: list[Token], source: str = "streaming"
-    ) -> NameHit | None:
+    def match(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
         """Returns a hit at the first token for `NAME`, otherwise None."""
         self.sources.append(source)
         if tokens != NAME:
@@ -63,9 +61,7 @@ class FakeGate:
             confidence=1.0,
         )
 
-    def match_new(
-        self, tokens: list[Token], source: str = "streaming"
-    ) -> NameHit | None:
+    def match_new(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
         """Matches the whole list, as the growing partial of a test segment."""
         return self.match(tokens, source)
 
@@ -273,9 +269,7 @@ def test_ten_minutes_of_unbroken_speech_stay_inside_the_window():
     starts = run.transcriber.began
     for previous, current in zip(starts, starts[1:], strict=False):
         assert current[1] == pytest.approx(previous[1] + window_s - back_s, abs=BLOCK_S)
-    assert len(run.search._buffer.slice(0.0)) <= (
-        run.listen.wake_window_s + BLOCK_S
-    ) * SAMPLE_RATE
+    assert len(run.search._buffer.slice(0.0)) <= (run.listen.wake_window_s + BLOCK_S) * SAMPLE_RATE
     for audio, _, _ in run.transcriber.batches:
         assert len(audio) <= (run.listen.wake_window_s + BLOCK_S) * SAMPLE_RATE
 

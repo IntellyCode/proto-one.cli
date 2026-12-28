@@ -59,10 +59,14 @@ async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(
     assert {"mail_send", "safari_click", "whatsapp_send"} <= set(opened["fenced_tools"])
     assert opened["resume"] is None
     assert opened["cwd"] == rig.paths.data_dir / "run" / "agents"
-    assert opened["read_roots"] == opened["add_dirs"] == [
+    assert (
+        opened["read_roots"]
+        == opened["add_dirs"]
+        == [
             rig.paths.wiki_dir,
             rig.paths.workspace_dir,
         ]
+    )
 
 
 async def test_an_agent_session_receives_the_write_roots_of_agents(rig: Rig):
@@ -433,9 +437,7 @@ async def test_unsettled_names_each_agent_the_load_stopped_mid_work(rig: Rig):
     await rig.agents.close()
     rig.make()
     stopped = [e for e in rig.agents.unsettled(0.0) if isinstance(e, AgentStopped)]
-    assert [(e.agent_id, e.name, e.task) for e in stopped] == [
-        (working.agent_id, "tea", "Task")
-    ]
+    assert [(e.agent_id, e.name, e.task) for e in stopped] == [(working.agent_id, "tea", "Task")]
     assert stopped[0].stopped_ts == rig.agents.record(working.agent_id).ended_ts
     rig.make()
     assert not [e for e in rig.agents.unsettled(0.0) if isinstance(e, AgentStopped)]
@@ -471,7 +473,6 @@ async def test_output_events_carry_each_entry(rig: Rig):
     record = await rig.agents.start("Task")
     await until(lambda: record.status == "idle")
     assert [e.entry.text for e in found] == ["hi"]
-
 
 
 async def test_a_question_open_across_a_reload_is_answered_by_resuming_the_agent(rig: Rig):

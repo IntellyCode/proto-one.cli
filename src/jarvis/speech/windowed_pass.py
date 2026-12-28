@@ -93,9 +93,7 @@ class WindowedPass:
             groups = word_groups(result.tokens)
             window_words = words_from_tokens(result.tokens, origin)
             keep = [
-                index
-                for index, word in enumerate(window_words)
-                if word.start_ts >= previous_end
+                index for index, word in enumerate(window_words) if word.start_ts >= previous_end
             ]
             if keep:
                 kept_tokens = [token for index in keep for token in groups[index]]
@@ -111,9 +109,7 @@ class WindowedPass:
             mx.clear_cache()
             if cut >= len(audio):
                 break
-            position = cut if cut < window_end else max(
-                cut - self._overlap_samples, position + 1
-            )
+            position = cut if cut < window_end else max(cut - self._overlap_samples, position + 1)
         return " ".join(word.text for word in words), words, tokens
 
     def _cut(

@@ -79,8 +79,13 @@ class DieCaptions(Widget):
             ink = INK_FAINT if faint else INK_DIM
             self._trace(grid, anchor, row, gutter, width, ink)
             _put(grid, row, left, heading, INK_FAINT if faint else WARM)
-            _put(grid, row, left + max(len(heading) + 1, room - len(word)), word,
-                 INK_FAINT if faint else color)
+            _put(
+                grid,
+                row,
+                left + max(len(heading) + 1, room - len(word)),
+                word,
+                INK_FAINT if faint else color,
+            )
             if function == self._plate.selected:
                 bold.add(row)
             self._blocks[row] = function

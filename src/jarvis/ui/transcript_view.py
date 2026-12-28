@@ -203,7 +203,9 @@ class TranscriptView(FollowingLog):
         head.append(title, style=INK_DIM)
         self.printed.append(f"{glyph} {name}({args})")
         self._write_measured(
-            self._tool_row(head, label=label, stamp=stamp), head, LABEL_WIDTH + GAP,
+            self._tool_row(head, label=label, stamp=stamp),
+            head,
+            LABEL_WIDTH + GAP,
             STAMP_WIDTH + 1,
         )
         if expanded:
@@ -211,7 +213,9 @@ class TranscriptView(FollowingLog):
             self.printed.append(shown)
             body = Text(shown, style=INK_DIM)
             self._write_measured(
-                self._tool_row(body, TOOL_INDENT), body, LABEL_WIDTH + GAP + TOOL_INDENT,
+                self._tool_row(body, TOOL_INDENT),
+                body,
+                LABEL_WIDTH + GAP + TOOL_INDENT,
                 STAMP_WIDTH + 1,
             )
 
@@ -234,13 +238,14 @@ class TranscriptView(FollowingLog):
         self._rows_stale |= not self._size_known
         if self._size_known:
             self._rows.add(
-                first, len(self.lines) - first, words, left + offset,
+                first,
+                len(self.lines) - first,
+                words,
+                left + offset,
                 left + min(MEASURE, width or MEASURE) - reserved,
             )
 
-    def _tool_row(
-        self, text: Text, indent: int = 0, label: str = "", stamp: str = ""
-    ) -> Table:
+    def _tool_row(self, text: Text, indent: int = 0, label: str = "", stamp: str = "") -> Table:
         grid = Table.grid(expand=True, padding=(0, 2, 0, 0))
         grid.add_column(width=LABEL_WIDTH)
         if indent:
@@ -250,7 +255,10 @@ class TranscriptView(FollowingLog):
         name.truncate(LABEL_WIDTH, overflow="ellipsis", pad=True)
         grid.add_column(width=STAMP_WIDTH - 1, justify="right")
         grid.add_row(
-            name, *([""] if indent else []), text, Text(stamp, style=INK_DIM, no_wrap=True),
+            name,
+            *([""] if indent else []),
+            text,
+            Text(stamp, style=INK_DIM, no_wrap=True),
         )
         return grid
 
@@ -261,8 +269,10 @@ class TranscriptView(FollowingLog):
         it carries.
         """
         self._entries.append(("line", line, dim))
-        text = _clean_text(line) if isinstance(line, Text) else Text(
-            clean(line), style=INK_DIM if dim else _style(line)
+        text = (
+            _clean_text(line)
+            if isinstance(line, Text)
+            else Text(clean(line), style=INK_DIM if dim else _style(line))
         )
         self.printed.append(text.plain)
         self._write_measured(text, text)
@@ -328,9 +338,7 @@ class TranscriptView(FollowingLog):
 
     def remove_reply(self, utterance_id: str) -> None:
         """Removes the reply in progress of `utterance_id`."""
-        kept = [
-            entry for entry in self._entries if entry[0] != "reply" or entry[1] != utterance_id
-        ]
+        kept = [entry for entry in self._entries if entry[0] != "reply" or entry[1] != utterance_id]
         if len(kept) != len(self._entries):
             self._entries = kept
             self._replay(lambda shown, _: shown)
@@ -381,8 +389,12 @@ class TranscriptView(FollowingLog):
         index = None if utterance_id is None else self._provisional_index(utterance_id)
         if index is not None and index < len(self._entries) - 1:
             self._entries[index] = (
-                "turn", label, words, [] if turn_id is None else [turn_id],
-                None if span is None else span[1], stamp,
+                "turn",
+                label,
+                words,
+                [] if turn_id is None else [turn_id],
+                None if span is None else span[1],
+                stamp,
             )
             self._replay(lambda shown, _: shown)
             return
@@ -407,9 +419,7 @@ class TranscriptView(FollowingLog):
         self._entries.append(("turn", label, words, ids, t_end, stamp))
         self._show_turn(label, words, stamp)
 
-    def _show_turn(
-        self, label: str, words: str | Text | MarkdownWords, stamp: str = ""
-    ) -> None:
+    def _show_turn(self, label: str, words: str | Text | MarkdownWords, stamp: str = "") -> None:
         text = _text(words)
         if self._turn_precedes(label):
             self.write(Text(""), width=self._render_width())

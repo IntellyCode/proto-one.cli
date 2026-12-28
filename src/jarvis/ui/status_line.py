@@ -168,4 +168,3 @@ def _state(view: TurnView, playing: bool, systems: dict[str, SystemStatus]) -> s
     if closing:
         parts[0] += f" {tally(systems)}"
     return " · ".join(parts)
-

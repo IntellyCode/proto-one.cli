@@ -25,9 +25,7 @@ def sentence(text: str, t_start: float, t_end: float, confidence: float = 1.0) -
 
 def test_a_cut_lands_in_the_gap_after_the_latest_mark_a_word_follows():
     fixer = SentenceFixer()
-    live = words(
-        ("One.", 0.0, 0.4), ("Two", 0.6, 0.8), ("three?", 0.8, 1.2), ("Four", 1.5, 1.7)
-    )
+    live = words(("One.", 0.0, 0.4), ("Two", 0.6, 0.8), ("three?", 0.8, 1.2), ("Four", 1.5, 1.7))
     assert fixer.cut(live) == pytest.approx(1.35)
 
 

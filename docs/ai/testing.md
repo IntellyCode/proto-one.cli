@@ -1,6 +1,6 @@
 # Testing and conventions
 
-**Gate.** `uv run ruff check src tests` clean, `uv run pytest -q` green. `tests/<pkg>/test_<file>.py`
+**Gate.** `uv run ruff format src tests tools`, `uv run ruff check src tests` clean, `uv run pytest -q` green. `tests/<pkg>/test_<file>.py`
 tests `src/jarvis/<pkg>/<file>.py`; names are sentences of behaviour. `-n 2` workers (D-231, `research/notes/r7_tests_g.md`); 60 s
 per test, 600 s for `models`, `sdk`, `perf` (D-233), which the default run deselects.
 

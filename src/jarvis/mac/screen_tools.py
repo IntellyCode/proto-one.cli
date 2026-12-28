@@ -241,9 +241,7 @@ class ScreenTools:
         await self._typer.copy(args["text"])
         return text(f"On the clipboard: {len(args['text'])} characters.")
 
-    def _caption(
-        self, window: WindowInfo | None, scope: str, width: int, height: int
-    ) -> str:
+    def _caption(self, window: WindowInfo | None, scope: str, width: int, height: int) -> str:
         if window is None:
             return (
                 f"The main display, {width} by {height} pixels; the front app is unknown. "
@@ -252,8 +250,7 @@ class ScreenTools:
         title = f" with the window «{window.title}»" if window.title else ""
         if scope == "window" and window.window_id is not None:
             return (
-                f"{window.app} is in front{title}; this is its window, {width} by {height} "
-                "pixels."
+                f"{window.app} is in front{title}; this is its window, {width} by {height} pixels."
             )
         return (
             f"{window.app} is in front{title}; this is the whole display, {width} by {height} "

@@ -121,8 +121,13 @@ PLACEHOLDER = "type to Jarvis · empty Enter stops speech"
 NOW_WIDTH = 100
 NARROW = 120
 MARGINED = (
-    ("#top", 0), ("#status", 0), ("#brain", 0), ("#transcript", 1), ("#prompt", 0),
-    ("#keys", 0), ("#tasks", 1),
+    ("#top", 0),
+    ("#status", 0),
+    ("#brain", 0),
+    ("#transcript", 1),
+    ("#prompt", 0),
+    ("#keys", 0),
+    ("#tasks", 1),
 )
 SLIDE_S = 0.15
 FADE_S = 1.0

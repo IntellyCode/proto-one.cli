@@ -162,6 +162,7 @@ MAIL_UNREAD = (
     READ_ONLY,
 )
 
+
 def mail_search(window_days: int) -> tuple:
     """Returns the `mail_search` tool definition stating the `window_days` default window."""
     return (
@@ -202,6 +203,7 @@ def mail_search(window_days: int) -> tuple:
         },
         READ_ONLY,
     )
+
 
 MAIL_READ = (
     "mail_read",
@@ -720,9 +722,7 @@ class MailTools:
         return text("\n".join(lines))
 
     async def _unread(self, args: dict[str, Any]) -> dict[str, Any]:
-        count, headers = await self._reader.unread(
-            _count(args), _account(args), _mailbox(args)
-        )
+        count, headers = await self._reader.unread(_count(args), _account(args), _mailbox(args))
         self._remember(headers)
         return text("\n".join([f"{count} unread.", *map(self._line, headers)]))
 
@@ -788,9 +788,7 @@ class MailTools:
         return self._lister.places.get(args["message_id"], ("", "inbox"))
 
     async def _folder(self, path: str) -> str:
-        real = await _real(
-            path, self._writable, "Attachments are saved into the write folders"
-        )
+        real = await _real(path, self._writable, "Attachments are saved into the write folders")
         if not os.path.isdir(real):
             raise ValueError(f"{path} names no folder; attachments go into an existing folder.")
         return real
@@ -921,9 +919,7 @@ class MailTools:
         return [await self._attachment(path) for path in paths]
 
     async def _attachment(self, path: str) -> str:
-        real = await _real(
-            path, self._readable, "Mail attachments come from the readable folders"
-        )
+        real = await _real(path, self._readable, "Mail attachments come from the readable folders")
         if not os.path.isfile(real):
             raise ValueError(f"Mail attaches single files; {path} is a folder or missing.")
         return real
@@ -1011,6 +1007,7 @@ class MailTools:
             f"Redirect from {sender} to {_names(args['to'])} «{header.subject}» from "
             f"{header.sender}; the message keeps its original sender."
         )
+
         async def run() -> str:
             return await logged(
                 "redirect",
@@ -1023,9 +1020,7 @@ class MailTools:
         return await self._approval.send("mail_redirect", args, readback, run)
 
     async def _header(self, args: dict[str, Any]) -> MailHeader:
-        return await self._reader.header(
-            str(args["message_id"]), _account(args), _mailbox(args)
-        )
+        return await self._reader.header(str(args["message_id"]), _account(args), _mailbox(args))
 
     def _remember(self, headers: list[MailHeader]):
         for header in headers:
@@ -1039,9 +1034,7 @@ class MailTools:
         )
 
     def _line(self, header: MailHeader) -> str:
-        where = (
-            f"{header.account}/{header.mailbox}" if header.account else header.mailbox
-        )
+        where = f"{header.account}/{header.mailbox}" if header.account else header.mailbox
         moment = self._local(header.received_ts)
         return (
             f"id:{header.message_id} {where} {moment:%a %d %b %H:%M} "
@@ -1083,8 +1076,7 @@ def _names(values: list[str]) -> str:
 def _open_draft_line(draft: dict[str, Any]) -> str:
     begins = " ".join(draft["body"].split())[:80]
     return (
-        f"draft:{draft['draft']} «{draft['subject']}» to {_names(draft['to'])}; "
-        f"begins «{begins}»"
+        f"draft:{draft['draft']} «{draft['subject']}» to {_names(draft['to'])}; begins «{begins}»"
     )
 
 

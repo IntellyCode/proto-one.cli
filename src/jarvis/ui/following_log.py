@@ -43,7 +43,11 @@ class FollowingLog(RichLog):
     ) -> "FollowingLog":
         """Writes `content` and scrolls to the end when `following` is set."""
         super().write(
-            content, width, expand, shrink, self.following if scroll_end is None else scroll_end,
+            content,
+            width,
+            expand,
+            shrink,
+            self.following if scroll_end is None else scroll_end,
             animate,
         )
         return self

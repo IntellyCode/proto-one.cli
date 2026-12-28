@@ -478,9 +478,7 @@ async def test_completed_reads_the_reminders_of_its_range(kit):
         FakeReminder("open", "Open"),
     )
     store = FakeStore(Access(), reminders=reminders)
-    records = await build(store).completed(
-        parse("2026-11-15T00:00"), parse("2026-11-16T00:00")
-    )
+    records = await build(store).completed(parse("2026-11-15T00:00"), parse("2026-11-16T00:00"))
     assert [record.reminder_id for record in records] == ["early", "late"]
 
 
@@ -508,9 +506,7 @@ async def test_add_with_a_due_date_sets_a_day_without_an_alarm(kit):
 async def test_add_with_remind_at_alerts_at_that_moment(kit):
     remind_at = "2026-11-14T20:00"
     store = FakeStore(Access())
-    record = await build(store).add(
-        "Call the garage", due_date="2026-11-15", remind_at=[remind_at]
-    )
+    record = await build(store).add("Call the garage", due_date="2026-11-15", remind_at=[remind_at])
     saved = store.saved_reminders[0]
     assert [epoch(alarm.absoluteDate()) for alarm in saved.alarms()] == [parse(remind_at)]
     assert record.alarm_ts == [parse(remind_at)]

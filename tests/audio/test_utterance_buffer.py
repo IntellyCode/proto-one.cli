@@ -65,4 +65,3 @@ def test_the_ring_keeps_its_last_seconds():
     audio = buffer.slice(0.0)
     assert len(audio) == 32 * BLOCK_SIZE
     assert audio[0] == 8.0
-

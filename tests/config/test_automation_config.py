@@ -8,4 +8,3 @@ from tests.config.test_jarvis_config import EXPECTED
 def test_a_poll_of_zero_is_refused():
     with pytest.raises(ValidationError):
         AutomationConfig.model_validate({**EXPECTED["automation"], "poll_s": 0})
-

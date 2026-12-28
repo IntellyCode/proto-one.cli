@@ -57,9 +57,7 @@ SCENARIOS = (
         woken_by_name=True,
     ),
     Scenario(2, "nothing_mute", "Yes, I can do Thursday. No, the invoice went out on Monday."),
-    Scenario(
-        4, "nothing_mute", "Dear team, following up on our call, the numbers are attached."
-    ),
+    Scenario(4, "nothing_mute", "Dear team, following up on our call, the numbers are attached."),
     Scenario(6, "answer", "Jarvis, what was the paper's main result?"),
     Scenario(7, "words_mute", "Jarvis, stop listening for a while."),
 )

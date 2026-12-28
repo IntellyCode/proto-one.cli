@@ -32,4 +32,3 @@ def test_words_heard_floors_an_unsealed_clause_and_rounds_a_sealed_one():
     assert words_heard(0.95, 1, True) == 0
     assert words_heard(0.95, 6, False) == 6
     assert words_heard(0.5, 4, False) == 2
-

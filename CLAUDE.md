@@ -188,8 +188,8 @@ them missed.
 
 ## Checks
 
-- `uv run ruff check src tests` is clean and `uv run pytest -q` is green before work is reported
-  as done.
+- `uv run ruff format src tests tools` formats the code, `uv run ruff check src tests` is clean and
+  `uv run pytest -q` is green before work is reported as done.
 - Model and tool behaviour is measured on realistic inputs on this machine before a design rests
   on it; only quick mechanical measurements run, and the rest take a stated default Denis tunes.
 - A feature defined by coverage (an sdef, an API) uses its source as the checklist; the plan

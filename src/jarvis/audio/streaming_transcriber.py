@@ -128,9 +128,7 @@ class StreamingTranscriber:
         the queue; the pass leaves the stream and the generation untouched.
         """
         future: Future[list[Token]] = Future()
-        self._jobs.put(
-            partial(self._batch, self._generation, start_ts, audio, future, silences)
-        )
+        self._jobs.put(partial(self._batch, self._generation, start_ts, audio, future, silences))
         return future
 
     def final(
@@ -201,9 +199,7 @@ class StreamingTranscriber:
         """Returns whether `job` is a queued partial transcription, a four-argument job."""
         return isinstance(job, partial) and len(job.args) == 4
 
-    def _merge_partials(
-        self, first: partial
-    ) -> tuple[np.ndarray, Callable[[], None] | None, bool]:
+    def _merge_partials(self, first: partial) -> tuple[np.ndarray, Callable[[], None] | None, bool]:
         """Joins `first` with the partial jobs queued ahead of any other job.
 
         Returns the joined audio, the first job after the partial run, and whether the stop
@@ -329,9 +325,9 @@ class StreamingTranscriber:
         """Returns the windowed transcript of `audio` on the utterance's clock."""
         from jarvis.speech.windowed_pass import WindowedPass
 
-        return WindowedPass(
-            self._model, SAMPLE_RATE, self._window_s, self._overlap_s
-        ).run(audio, start_ts, silences)
+        return WindowedPass(self._model, SAMPLE_RATE, self._window_s, self._overlap_s).run(
+            audio, start_ts, silences
+        )
 
     def _close_stream(self):
         if self._stream is not None:

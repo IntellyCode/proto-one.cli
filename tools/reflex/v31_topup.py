@@ -59,7 +59,11 @@ async def gen(v31: Path) -> None:
     system = stage_prompt("gen_system.md", v31)
     sem, lock = asyncio.Semaphore(16), asyncio.Lock()
     await asyncio.gather(
-        *(gen_call(entry, c, system, raw, sem, lock) for c in range(entry["calls"]) if c not in done)
+        *(
+            gen_call(entry, c, system, raw, sem, lock)
+            for c in range(entry["calls"])
+            if c not in done
+        )
     )
 
 
@@ -87,7 +91,9 @@ def dedup(v3: Path, v31: Path) -> None:
             continue
         seen.add(key)
         kept.append(row)
-    (v31 / "topup_dedup.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept))
+    (v31 / "topup_dedup.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept)
+    )
     print({"raw": len(raw), "kept": len(kept), "existing_pairs": existing})
 
 
@@ -100,7 +106,9 @@ def load(path: Path) -> dict[int, list[str]]:
 
 
 async def vote_batch(batch, system, path: Path, sem, lock) -> None:
-    items = [{"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)]
+    items = [
+        {"i": i, "prev": show(r["prev"]), "user": show(r["user"])} for i, r in enumerate(batch)
+    ]
     text = await ask(system, json.dumps(items, ensure_ascii=False), MODEL, "low", sem)
     try:
         answer = json_in(text) if text else None

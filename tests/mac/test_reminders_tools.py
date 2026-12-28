@@ -44,8 +44,13 @@ def reminder(
 def list_info(title: str, account: str, default: bool, color: str) -> CalendarInfo:
     """Returns one writable CalDAV reminder list."""
     return CalendarInfo(
-        title=title, account=account, writable=True, default=default, color=color,
-        kind="caldav", entities=["reminders"],
+        title=title,
+        account=account,
+        writable=True,
+        default=default,
+        color=color,
+        kind="caldav",
+        entities=["reminders"],
     )
 
 
@@ -191,9 +196,7 @@ class FakeFlags:
         """Returns the scripted flagged ids."""
         return set(self.ids)
 
-    async def set(
-        self, reminder_id: str, list_name: str, title: str, flagged: bool
-    ) -> bool:
+    async def set(self, reminder_id: str, list_name: str, title: str, flagged: bool) -> bool:
         """Records the flag and returns it."""
         self.calls.append((reminder_id, list_name, title, flagged))
         return flagged
@@ -357,9 +360,7 @@ async def test_editing_a_reminder_passes_only_the_changes():
 
 async def test_a_reminder_is_marked_done():
     book = FakeBook()
-    result = await answer(
-        hands(book).tools(), "reminder_done", {"reminder_id": "r1"}
-    )
+    result = await answer(hands(book).tools(), "reminder_done", {"reminder_id": "r1"})
     assert book.completed_ids == ["r1"]
     assert result == (
         "Done: id:r1 Call the garage, due 2026-11-15T17:00, list Errands. "
@@ -441,12 +442,8 @@ async def test_two_lists_with_one_name_ask_for_the_account():
 
 
 async def test_a_list_that_does_not_exist_names_the_lists():
-    result = await answer(
-        hands().tools(), "reminders_list_delete", {"name": "Nowhere"}
-    )
-    assert result == (
-        "No reminder list is named Nowhere; the lists are Errands, Work."
-    )
+    result = await answer(hands().tools(), "reminders_list_delete", {"name": "Nowhere"})
+    assert result == ("No reminder list is named Nowhere; the lists are Errands, Work.")
 
 
 async def test_open_searches_bounds_and_marks_flags_and_completed():
@@ -468,8 +465,7 @@ async def test_open_searches_bounds_and_marks_flags_and_completed():
     result = await answer(
         hands(book, FakeFlags({"r1"})).tools(),
         "reminders_open",
-        {"from": "2026-11-01T00:00", "query": "GARAGE", "include_completed": True,
-         "flags": True},
+        {"from": "2026-11-01T00:00", "query": "GARAGE", "include_completed": True, "flags": True},
     )
     assert book.open_bounds == (parse("2026-11-01T00:00"), True)
     assert result == (
@@ -522,8 +518,11 @@ async def test_an_edit_passes_the_alert_list_and_the_start():
     await answer(
         hands(book).tools(),
         "reminder_edit",
-        {"reminder_id": "r1", "remind_at": ["2026-11-14T18:00", "2026-11-15T08:00"],
-         "clear_start": True},
+        {
+            "reminder_id": "r1",
+            "remind_at": ["2026-11-14T18:00", "2026-11-15T08:00"],
+            "clear_start": True,
+        },
     )
     assert book.edits == [
         ("r1", {"clear_start": True, "remind_at": ["2026-11-14T18:00", "2026-11-15T08:00"]})
