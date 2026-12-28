@@ -70,7 +70,7 @@ async def test_a_due_reminder_is_proposed_once_while_its_proposal_lives(database
         assert proposal.priority == 2
         assert proposal.injection.kind == "intention"
         assert proposal.injection.lines == [
-            "[Task]: a reminder you held is due: ask about the draft"
+            "[Status]: a reminder you held is due: ask about the draft"
         ]
         assert (proposal.created_ts, proposal.expires_ts) == (START, START + 1800)
         assert len(await store.open()) == 1
@@ -113,7 +113,7 @@ async def test_an_unheard_reminder_stays_open_and_is_proposed_again(database: Da
         await clock.advance(15)
         assert len(proposals.made) == 2
         assert proposals.made[1].injection.lines == [
-            "[Task]: a reminder you held is due: ask about the draft "
+            "[Status]: a reminder you held is due: ask about the draft "
             f"(it was due at {time_text(START)})"
         ]
         assert len(await store.open()) == 1
@@ -135,7 +135,7 @@ async def test_a_reminder_set_during_the_run_is_due_on_time(database: Database):
         await clock.advance(15)
         await clock.advance(30)
         assert proposals.made[0].injection.lines == [
-            "[Task]: a reminder you held is due: ask about the draft"
+            "[Status]: a reminder you held is due: ask about the draft"
         ]
     finally:
         await stop(task)

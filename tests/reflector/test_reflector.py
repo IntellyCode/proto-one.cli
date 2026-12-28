@@ -1,6 +1,7 @@
 import datetime
 import shutil
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from loguru import logger
@@ -79,6 +80,12 @@ def plugin(tmp_path):
     return root
 
 
+def new_york_time(text: str) -> float:
+    """Reads a `YYYY-MM-DD HH:MM` local time in the America/New_York zone."""
+    moment = datetime.datetime.fromisoformat(text)
+    return moment.replace(tzinfo=ZoneInfo("America/New_York")).timestamp()
+
+
 @pytest.fixture
 async def learner(
     config, memory, gateway, prompts, folder, settings, character, plugin, defaults
@@ -109,6 +116,7 @@ async def learner(
         character,
         plugin,
         defaults,
+        new_york_time,
     )
 
 
@@ -215,6 +223,7 @@ async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_w
         character,
         plugin,
         defaults,
+        new_york_time,
     )
     messages = []
     sink = logger.add(lambda message: messages.append(message.record), level="WARNING")
@@ -275,6 +284,7 @@ async def test_a_switched_off_pass_runs_never(
         character,
         plugin,
         defaults,
+        new_york_time,
     )
     learner.start()
     await learner.close()
@@ -357,6 +367,7 @@ async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
         character,
         plugin,
         defaults,
+        new_york_time,
     )
     gateway.script("memory", [Hold()])
     await cut.close()
@@ -643,7 +654,10 @@ async def test_a_timed_intention_block_is_stored_as_an_open_clock_intention(
     (held,) = await IntentionStore(memory.database).open()
     assert held.text == "Ask Anna whether the quote came in."
     assert held.trigger == "clock"
-    assert held.due_ts == datetime.datetime(2026, 3, 9, 9, 0).timestamp()
+    assert (
+        held.due_ts
+        == datetime.datetime(2026, 3, 9, 9, 0, tzinfo=ZoneInfo("America/New_York")).timestamp()
+    )
 
 
 async def test_a_new_intention_block_for_a_slug_replaces_the_open_one_it_held(
@@ -744,3 +758,13 @@ async def test_a_close_block_leaving_an_invalid_thread_is_skipped_and_the_run_st
         "Reflector skips closing thread threads/open/legacy.md: "
         "The thread has no text under ## Summary." in messages
     )
+
+
+async def test_an_exchange_summary_of_an_off_the_record_turn_is_left_out(learner, gateway, memory):
+    await memory.exchanges.append(
+        ExchangeSummary(ref="T-1", conversation_id="C-1", ts=1_002.5, summary="searched the mail")
+    )
+    await memory.turns.set_off_record("T-1")
+    gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
+    await learner.run()
+    assert "searched the mail" not in gateway.sessions[0].prompts[0]

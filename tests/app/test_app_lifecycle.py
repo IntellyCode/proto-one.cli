@@ -100,6 +100,7 @@ def test_a_reload_saves_the_mind_and_the_requesting_turn(config: JarvisConfig):
         listening=None,
         typed=SimpleNamespace(on=False),
         trigger=SimpleNamespace(requester_turn_id="T-7", by_mind=True),
+        memory=SimpleNamespace(turns=SimpleNamespace(off_record_in=lambda conversation_id: False)),
     )
     AppLifecycle(config, False, parts)._save_reload_state(HEARD)
     assert store.state is not None
@@ -255,3 +256,31 @@ async def test_a_normal_close_deletes_the_transcripts_and_runs_the_reflector(
     await lifecycle._close_mind()
     assert store.state is None
     assert (brain.deleted, brain.closed) == (1, [False])
+
+
+def test_a_reload_saves_an_open_off_the_record_span(config: JarvisConfig):
+    store = SavingStore()
+    mind = HandoverState(summary=None, lines=[], pending=[])
+    spans = SimpleNamespace(off_record_in=lambda conversation_id: conversation_id == "C-1")
+    parts = SimpleNamespace(
+        reload_store=store,
+        clock=SimpleNamespace(conversation_id="C-1", started_ts=1.0, last_ts=2.0),
+        brain=SimpleNamespace(snapshot=lambda: mind),
+        listening=None,
+        typed=SimpleNamespace(on=False),
+        trigger=SimpleNamespace(requester_turn_id=None, by_mind=False),
+        memory=SimpleNamespace(turns=spans),
+    )
+    AppLifecycle(config, False, parts)._save_reload_state(None)
+    assert store.state is not None
+    assert store.state.off_record is True
+
+
+async def test_a_resume_reopens_the_off_the_record_span_of_its_conversation(config: JarvisConfig):
+    parts = resuming_parts(resume_state(conversation_id="C-1", off_record=True))
+    opened: list[str] = []
+    parts.memory.turns.begin_off_record = opened.append
+    parts.clock = SimpleNamespace(resume=lambda *args: None)
+    parts.ui = SimpleNamespace(show_history=lambda turns: None)
+    await AppLifecycle(config, False, parts)._resume()
+    assert opened == ["C-1"]

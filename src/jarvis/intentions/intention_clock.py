@@ -88,7 +88,7 @@ class IntentionClock:
             text += f" (it was due at {due_at}, before you last started)"
         elif intention.intention_id in self._live:
             text += f" (it was due at {due_at})"
-        line = SignalRenderer().render([SignalLine(tag="Task", label=None, text=text)])
+        line = SignalRenderer().render([SignalLine(tag="Status", label=None, text=text)])
         proposal = SpeechProposal(
             proposal_id=new_id("Q"),
             source="intention",

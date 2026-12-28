@@ -7,6 +7,7 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.contracts import ExchangeRecorded, ExchangeSummary
 from jarvis.memory.exchange_log import ExchangeLog
+from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
 
@@ -38,9 +39,11 @@ class ExchangeSummarizer:
         gateway: ClaudeGateway,
         prompts: PromptLibrary,
         log: ExchangeLog,
+        turns: TurnLog,
         max_budget_usd: float,
     ):
         self._bus = bus
+        self._turns = turns
         self._gateway = gateway
         self._prompts = prompts
         self._log = log
@@ -53,7 +56,9 @@ class ExchangeSummarizer:
         self._subscription = self._bus.subscribe(ExchangeRecorded)
         try:
             async for event in self._subscription:
-                if any(line.startswith("[Action]") for line in event.lines):
+                if any(line.startswith("[Action]") for line in event.lines) and not (
+                    self._turns.off_record_in(event.conversation_id)
+                ):
                     task = asyncio.create_task(self._summarize(event))
                     self._tasks.add(task)
                     task.add_done_callback(self._tasks.discard)

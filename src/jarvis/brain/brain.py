@@ -117,6 +117,7 @@ class Brain:
             gateway,
             prompts,
             memory.exchanges,
+            memory.turns,
             config.responder.exchange_budget_usd,
         )
         folder = MemoryFolder(
@@ -150,6 +151,7 @@ class Brain:
             self.personality.core,
             BUNDLED_PLUGIN,
             default_preferences_path(config.paths.config_dir, config.personality.preset),
+            self.personality.time.parse,
         )
         self.responder = Responder(
             gateway,

@@ -191,6 +191,8 @@ class AppLifecycle:
         await asyncio.sleep(0)
         if resume.conversation_id is not None:
             parts.clock.resume(resume.conversation_id, resume.started_ts, resume.last_ts)
+            if resume.off_record:
+                parts.memory.turns.begin_off_record(resume.conversation_id)
         if parts.listening is not None and resume.muted:
             parts.listening.restore_muted()
         parts.typed.on = resume.typed
@@ -226,6 +228,8 @@ class AppLifecycle:
                 requester_turn_id=parts.trigger.requester_turn_id,
                 requester_heard=requester_heard,
                 by_mind=parts.trigger.by_mind,
+                off_record=parts.clock.conversation_id is not None
+                and parts.memory.turns.off_record_in(parts.clock.conversation_id),
             )
         )
         logger.info("Reload state saved for {}", parts.clock.conversation_id)

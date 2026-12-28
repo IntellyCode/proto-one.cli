@@ -1,3 +1,4 @@
+import json
 import stat
 from pathlib import Path
 
@@ -38,3 +39,13 @@ def test_the_reload_file_is_private(tmp_path: Path):
     ReloadStore(path).save(state())
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
+def test_a_file_written_before_the_off_record_field_loads_with_the_span_closed(tmp_path: Path):
+    path = tmp_path / "reload.json"
+    data = state().model_dump(mode="json")
+    data.pop("off_record")
+    path.write_text(json.dumps(data))
+    loaded = ReloadStore(path).take(110.0)
+    assert loaded is not None
+    assert loaded.off_record is False

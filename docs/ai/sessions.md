@@ -8,7 +8,8 @@ until)` fires once on the next reply or the busy-to-idle flip and publishes `Ses
 `sessions_recent`, `read_session`, `watch_session`, `message_session`, `interrupt_session`).
 
 **Rule.** Data another program owns (Claude Code's registry and transcripts) is read statelessly
-each time; offsets and caches only on data Jarvis owns.
+each time; offsets and caches only on data Jarvis owns. `SessionMessenger` reads the receiver's
+status at once, then every 0.25 s until `sessions.start_wait_s` (3 s).
 
 **Decisions.** D-451, D-453 entrypoint `sdk-py-jarvis`, D-459, D-527 messages go at once, D-541
 one tool sends, one tool watches.

@@ -9,22 +9,21 @@ from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_registry import SessionRegistry
 
 PEER_LABEL = "jarvis"
+LOOK_S = 0.25
 
 
 class SessionMessenger:
     """Writes peer messages to a session's socket and watches the receiver's status.
 
     Each message opens with the header `Message from Jarvis, for <owner>:` on its own line, the
-    transport header that the owner's CLAUDE.md section recognises.
+    transport header that the owner's CLAUDE.md section recognises. The status is read at once
+    and then every `LOOK_S` seconds for up to `start_wait_s` seconds.
     """
 
-    def __init__(
-        self, registry: SessionRegistry, owner: str, start_wait_s: float, poll_s: float
-    ) -> None:
+    def __init__(self, registry: SessionRegistry, owner: str, start_wait_s: float) -> None:
         self._registry = registry
         self._owner = owner
         self._start_wait_s = start_wait_s
-        self._poll_s = poll_s
 
     async def send(self, session: ClaudeSession, text: str, interrupt: bool) -> str:
         """Writes one message line to the session's socket.
@@ -117,8 +116,9 @@ class SessionMessenger:
 
     async def _watch(self, session: ClaudeSession, done: Callable[[ClaudeSession], bool]) -> bool:
         deadline = time.monotonic() + self._start_wait_s
-        while time.monotonic() < deadline:
-            await asyncio.sleep(self._poll_s)
+        while True:
             if done(await self._registry.find(session.session_id)):
                 return True
-        return False
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(LOOK_S)

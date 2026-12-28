@@ -31,7 +31,7 @@ class Sessions:
         claude_config_dir: Path | None,
     ) -> None:
         registry = SessionRegistry(config.registry_dir, ProcessCheck())
-        messenger = SessionMessenger(registry, owner_label, config.start_wait_s, config.poll_s)
+        messenger = SessionMessenger(registry, owner_label, config.start_wait_s)
         projects_dir = claude_config_dir / "projects" if claude_config_dir else config.projects_dir
         transcript = SessionTranscript(projects_dir)
         self._watcher = SessionWatcher(

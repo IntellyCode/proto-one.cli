@@ -12,10 +12,12 @@ an intention) live in `config/prompts/reflector.md`.
 default preferences, `MEMORY.md`, the owned skills, every thread whole, `# Review today` (each open
 thread's slug, last change and Open questions), `# Held for later` (each open clock intention as
 `<local time> | <text>`), the owner's other skills named in the conversation, and the earliest
-`max_turns` turns after the watermark with their exchange summaries. Out: `NOTHING NEW`, or one
+`max_turns` turns after the watermark with their exchange summaries (off-the-record ones left out). Out: `NOTHING NEW`, or one
 `=== <path>` block per changed file. A block `=== close threads/open/<slug>.md` closes the thread
 with its reason appended to Where it stands. A block `=== intentions/<slug>.md` opens a clock
-intention, its first line `due: YYYY-MM-DD HH:MM`. Code validates each thread, applies the edits,
+intention, its first line `due: YYYY-MM-DD HH:MM`, read in the configured time zone through the
+`parse` the brain passes in. Exchange summaries whose turn is off the record, silent turns included,
+are left out of the message. Code validates each thread, applies the edits,
 stores the files through `MemoryFolder` and `ThreadFolder`, and moves `memory_pass.last_ts` to the
 last turn read. A failed run logs and leaves its turns for the next run.
 

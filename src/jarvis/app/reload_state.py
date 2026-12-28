@@ -10,7 +10,8 @@ class ReloadState(BaseModel):
     `conversation_id` None when none is open. `mind` is the carried history of the responder,
     `muted` is the microphone gate, `typed` is the typed-mode flag, and `requester_turn_id` is
     the turn that asked for the reload, with `requester_heard` its runs. `by_mind` is True when
-    System 1's `reload` tool asked for the reload and False for a keyboard reload.
+    System 1's `reload` tool asked for the reload and False for a keyboard reload. `off_record`
+    is True when `conversation_id` is inside an off-the-record span.
     """
 
     saved_ts: float
@@ -23,3 +24,4 @@ class ReloadState(BaseModel):
     requester_turn_id: str | None = None
     requester_heard: Heard | None = None
     by_mind: bool = False
+    off_record: bool = False

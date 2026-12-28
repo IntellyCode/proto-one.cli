@@ -37,7 +37,7 @@ async def test_an_exchange_with_tool_calls_stores_one_summary(
         [TextDelta(text="Jarvis searched mail. "), TextDelta(text="Alex wrote about it."), RESULT],
     )
     summarizer = ExchangeSummarizer(
-        bus, gateway, prompts, memory.exchanges, config.responder.exchange_budget_usd
+        bus, gateway, prompts, memory.exchanges, memory.turns, config.responder.exchange_budget_usd
     )
     task = asyncio.create_task(summarizer.run())
     await asyncio.sleep(0)
@@ -71,7 +71,7 @@ async def test_an_exchange_without_tool_calls_asks_nothing(bus, gateway, prompts
     install_prompt(config)
     gateway.script("exchange", [TextDelta(text="Done."), RESULT])
     summarizer = ExchangeSummarizer(
-        bus, gateway, prompts, memory.exchanges, config.responder.exchange_budget_usd
+        bus, gateway, prompts, memory.exchanges, memory.turns, config.responder.exchange_budget_usd
     )
     task = asyncio.create_task(summarizer.run())
     await asyncio.sleep(0)
@@ -89,7 +89,7 @@ async def test_an_error_reply_stores_nothing(bus, gateway, prompts, memory, conf
     install_prompt(config)
     gateway.script("exchange", [RESULT.model_copy(update={"is_error": True})])
     summarizer = ExchangeSummarizer(
-        bus, gateway, prompts, memory.exchanges, config.responder.exchange_budget_usd
+        bus, gateway, prompts, memory.exchanges, memory.turns, config.responder.exchange_budget_usd
     )
     task = asyncio.create_task(summarizer.run())
     await asyncio.sleep(0)
@@ -108,7 +108,7 @@ async def test_drain_waits_for_a_running_summary(bus, gateway, prompts, memory, 
     install_prompt(config)
     gateway.script("exchange", [TextDelta(text="Searched mail."), RESULT])
     summarizer = ExchangeSummarizer(
-        bus, gateway, prompts, memory.exchanges, config.responder.exchange_budget_usd
+        bus, gateway, prompts, memory.exchanges, memory.turns, config.responder.exchange_budget_usd
     )
     task = asyncio.create_task(summarizer.run())
     await asyncio.sleep(0)
@@ -117,3 +117,28 @@ async def test_drain_waits_for_a_running_summary(bus, gateway, prompts, memory, 
     await summarizer.drain()
     task.cancel()
     assert [item.summary for _, item in await memory.exchanges.after(0)] == ["Searched mail."]
+
+
+async def test_an_exchange_inside_an_off_the_record_span_stores_no_summary(
+    bus, gateway, prompts, memory, config
+):
+    install_prompt(config)
+    gateway.script("exchange", [TextDelta(text="Searched."), RESULT])
+    memory.turns.begin_off_record("C-1")
+    summarizer = ExchangeSummarizer(
+        bus, gateway, prompts, memory.exchanges, memory.turns, config.responder.exchange_budget_usd
+    )
+    task = asyncio.create_task(summarizer.run())
+    await asyncio.sleep(0)
+    bus.publish(
+        ExchangeRecorded(
+            ts=100.0,
+            conversation_id="C-1",
+            turn_id="T-1",
+            lines=["[Said aloud]: Found it.", ACTION],
+        )
+    )
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert gateway.opens == []
+    assert await memory.exchanges.after(0) == []

@@ -7,9 +7,15 @@ reload and shutdown triggers, sessions, listening, riders, the brain with every 
 `VoiceBuilder`: speech in and out, UI, the turn controller) and `AppLifecycle` (start, wait, reload,
 close). `Startup` (load steps, readiness per system; input opens once mind and voice are ready),
 `Shutdown` (close steps in reverse), `Preflight` (startup guard, write list), `ModelFetcher` (pinned
-revisions, SHA-256), `Initializer` (`jarvis init`, safe to rerun), the Ctrl+R reload (`ReloadState`,
+revisions, SHA-256), `Initializer` (`jarvis init`, safe to rerun), the Ctrl+R reload (`ReloadState` with `off_record`, which reopens the conversation's off-the-record span,
 `ReloadPreflight` runs `uv sync` and an import check first), `LoopWatch`, `LogSetup` (`jarvis.log`
 INFO health, `debug.log` DEBUG record, rotation and retention), `HealthBeat`.
+
+**Platform.** `jarvis.cli` imports with Apple libraries, MLX, `termios` and `resource` absent;
+`tests/app/test_platform_imports.py` holds that boundary. Each Apple, MLX, `termios` and
+`resource` import sits at its use. The memory figure in `StatusPublisher` and `HealthBeat` is left
+out where `resource` is missing. `Preflight.check` requires the Parakeet folder in voice mode only,
+and `Preflight.warnings` lists settings Jarvis starts without.
 
 **Adding a component** touches each place once: the package and its tests, a contract in
 `contracts/`, a config section with defaults in `config/jarvis.yaml`, a `Role` for a Claude call,

@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from loguru import logger
@@ -118,8 +119,10 @@ class Reflector:
         character: CoreCharacter,
         plugin: Path,
         defaults: Path,
+        parse: Callable[[str], float],
     ):
         self._gateway = gateway
+        self._parse = parse
         self._prompts = prompts
         self._turns = turns
         self._exchanges = exchanges
@@ -183,7 +186,7 @@ class Reflector:
         rows = await self._exchanges.after(int(await self._kv.get(EXCHANGE_CURSOR) or 0))
         self._folder.record_owner_edits()
         files, quotes, summaries = await self._ask(
-            await self._message(turns, [summary for _, summary in rows])
+            await self._message(turns, await self._kept_summaries(rows))
         )
         closes = {
             path.removeprefix(CLOSE): text for path, text in files.items() if path.startswith(CLOSE)
@@ -238,6 +241,17 @@ class Reflector:
         )
         logger.debug("Reflector overrides={}", self._folder.memory().count(OVERRIDES))
 
+    async def _kept_summaries(
+        self, rows: list[tuple[int, ExchangeSummary]]
+    ) -> list[ExchangeSummary]:
+        """Returns the summaries whose turn is not off the record, silent turns included."""
+        summaries = []
+        for _, summary in rows:
+            turn = await self._turns.get(summary.ref)
+            if turn is None or not turn.off_record:
+                summaries.append(summary)
+        return summaries
+
     async def _hold(self, blocks: dict[str, str]) -> list[str]:
         """Stores each timed intention block as an open clock intention; returns the paths stored.
 
@@ -265,7 +279,7 @@ class Reflector:
                     intention_id=intention_id,
                     text=text.strip(),
                     trigger="clock",
-                    due_ts=datetime.datetime.strptime(moment[1], "%Y-%m-%d %H:%M").timestamp(),
+                    due_ts=self._parse(moment[1]),
                     cue=None,
                     status="open",
                     created_ts=datetime.datetime.now().timestamp(),
