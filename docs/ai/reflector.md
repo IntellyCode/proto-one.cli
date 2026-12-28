@@ -4,8 +4,7 @@
 medium, that reads the turns since `memory_pass.last_ts` and returns the changes to `MEMORY.md`,
 the threads, the skills the pass owns and the timed intentions. `ReplyBlocks` parses the
 `=== <path>` blocks of the reply. `TranscriptLines` renders the turns and exchange summaries as the
-reflector reads them. `MemorySeed` (`reflector/memory_seed.py`) writes the first `MEMORY.md` from
-the owner's earlier memories, once. The routing rules (what goes to memory, a thread, a skill or
+reflector reads them. The routing rules (what goes to memory, a thread, a skill or
 an intention) live in `config/prompts/reflector.md`.
 
 **Contract.** In: the message holds today's date, the character essay, the responder brief, the
@@ -19,7 +18,10 @@ intention, its first line `due: YYYY-MM-DD HH:MM`, read in the configured time z
 `parse` the brain passes in. Exchange summaries whose turn is off the record, silent turns included,
 are left out of the message. Code validates each thread, applies the edits,
 stores the files through `MemoryFolder` and `ThreadFolder`, and moves `memory_pass.last_ts` to the
-last turn read. A failed run logs and leaves its turns for the next run.
+last turn read. A failed run logs and leaves its turns for the next run. With no stored
+`memory_pass.last_ts`, a run reads the earliest `max_turns` turns of the database: an empty
+database makes no model call and stores no position, and a database with turns folds from its
+oldest turn, one `max_turns` batch per run.
 
 **Example.** The reflector reads a reply that opened with a reflex opener. Its transcript shows two
 rows:
@@ -53,5 +55,4 @@ unchanged from `personality`.
 the repair). Whether the thread format holds for practical threads with few sections.
 
 **Tests.** `tests/reflector/` (`test_reflector.py`, `test_reply_blocks.py`,
-`test_transcript_lines.py`, `test_memory_seed.py`). Prompt: `config/prompts/reflector.md`; seed
-prompt: `config/prompts/memory_seed.md`.
+`test_transcript_lines.py`). Prompt: `config/prompts/reflector.md`.

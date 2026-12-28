@@ -25,7 +25,6 @@ from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.reflector import Reflector
-from jarvis.reflector.memory_seed import MemorySeed
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.signals.reply_reader import ReplyReader
@@ -125,17 +124,7 @@ class Brain:
             config.owner_skills_dir,
             config.memory_file.max_chars,
         )
-        self.memory_seed = MemorySeed(
-            gateway,
-            prompts,
-            memory.turns,
-            memory.kv,
-            folder,
-            config.memory_file,
-            owner,
-            config.listen.name,
-            config.paths.data_dir / "jarvis.db",
-        )
+        self._folder = folder
         self.reflector = Reflector(
             gateway,
             prompts,
@@ -177,13 +166,13 @@ class Brain:
             learn=self.reflector.start,
             reflex=reflex,
         )
-        self._seed = config.memory_file.enabled
+        self._keeps_memory = config.memory_file.enabled
         self._restored = False
         self._listening: asyncio.Task[None] | None = None
         self._summaries: asyncio.Task[None] | None = None
 
     async def start(self) -> SystemPhase:
-        """Starts hearing notes and exchange summaries, seeds a missing memory file, opens System 1.
+        """Starts hearing and exchange summaries, creates a missing memory file, opens System 1.
 
         A start that restored no reload state also runs the reflector's catch-up in the
         background.
@@ -193,8 +182,8 @@ class Brain:
         """
         self._listening = asyncio.create_task(self.hearing.run())
         self._summaries = asyncio.create_task(self.exchanges.run())
-        if self._seed:
-            await self.memory_seed.run()
+        if self._keeps_memory:
+            self._folder.create()
         if not self._restored:
             self.reflector.start()
         return await self.responder.start()

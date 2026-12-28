@@ -18,7 +18,9 @@ paragraphs. Further sections follow in this order: `## Kind` (one line), `## Vis
 `## How`, `## Examples`, `## Where it stands`, `## Open questions`, and `## Said` last. A subject
 omits the sections it lacks. `ThreadFolder.check` requires the subheading and a non-empty
 Summary. `MEMORY.md` holds the four sections `## Facts`, `## Standing preferences`, `## Recent` and
-`## Mistakes`, in that order. Code builds the thread index; the model writes only text.
+`## Mistakes`, in that order. A start without `MEMORY.md` writes the file with those four
+headings and no entries (`MemoryFolder.create`), and an existing file of any content stays as it
+is. Code builds the thread index; the model writes only text.
 
 **Example.** A reply that opened with "Let me check, sir." is one row: `source` `system1`,
 `opener_text` "Let me check, sir.", `text` "Let me check, sir. You have the lab at two.". The

@@ -46,5 +46,5 @@ first text, 2026-12-05).
 (the `mute` replies), `held_lines_study.md`.
 
 **Tests.** `tests/brain/` (25 files); live: `tests/brain/test_live_*.py` (`-m sdk`). Prompts:
-`config/prompts/responder.md`, `handover_summary.md`, `exchange_summary.md`. The reflector and its
-seed are documented in [reflector](reflector.md).
+`config/prompts/responder.md`, `handover_summary.md`, `exchange_summary.md`. The reflector is
+documented in [reflector](reflector.md).

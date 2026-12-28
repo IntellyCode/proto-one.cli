@@ -1000,9 +1000,8 @@ turn commits when the reply is ready; barge-in under 100 ms.
 Responsibility: System 1, the quick self (D-084). One responder session per conversation with its
 rolling handover, its reply started at the pause and adopted at the commit, the `Voice` that reads
 each answer sentence into a spoken clause, the per-session, per-turn and per-task context in
-paradigm lines, and the custom tools it calls. The memory pass (`Reflector`), its reply parser and
-the memory seed live in `jarvis.reflector` (`reflector/reflector.py`, `memory_seed.py`), with the
-dossier [reflector](ai/reflector.md); the brain package holds System 1 and what feeds it.
+paradigm lines, and the custom tools it calls. The memory pass (`Reflector`) and its reply parser
+live in `jarvis.reflector` (`reflector/reflector.py`), with the dossier [reflector](ai/reflector.md); the brain package holds System 1 and what feeds it.
 
 ```python
 class ContextAssembler:                # context_assembler.py

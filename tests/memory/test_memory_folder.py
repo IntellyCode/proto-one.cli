@@ -76,3 +76,22 @@ def test_write_refuses_a_file_outside_its_contract_and_writes_nothing(
     with pytest.raises(ValueError, match=match):
         folder.write({"MEMORY.md": memory_file("- kept\n"), **files}, set())
     assert folder.memory() == ""
+
+
+def test_create_writes_the_headings_and_no_entries_on_an_absent_file(
+    folder: MemoryFolder, tmp_path: Path
+):
+    folder.create()
+    text = (tmp_path / "memory" / "MEMORY.md").read_text()
+    assert text == "## Facts\n\n## Standing preferences\n\n## Recent\n\n## Mistakes\n"
+    assert folder.memory() == text
+    assert folder.write({"MEMORY.md": text}, set()) == []
+
+
+@pytest.mark.parametrize("existing", ["", "- kept\n", "No headings here.\r\n"])
+def test_create_leaves_an_existing_file_as_it_is(folder: MemoryFolder, tmp_path: Path, existing):
+    path = tmp_path / "memory" / "MEMORY.md"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(existing.encode())
+    folder.create()
+    assert path.read_bytes() == existing.encode()

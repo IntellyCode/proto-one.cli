@@ -139,3 +139,35 @@ async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
     await brain.start()
     await brain.close(True)
     assert log.calls == []
+
+
+@pytest.mark.parametrize("existing", [None, "", "- kept\n"])
+async def test_a_start_with_the_memory_file_on_creates_it_or_leaves_it_as_it_is(
+    config: JarvisConfig, gateway, memory, bus, policy, existing
+):
+    gateway.script("responder")
+    memory_config = config.memory_file.model_copy(update={"enabled": True})
+    brain = Brain(
+        config.model_copy(update={"memory_file": memory_config}),
+        gateway,
+        memory,
+        bus,
+        owner(),
+        lambda: 0.0,
+        policy=policy,
+        tool_summary="",
+        held=no_held,
+    )
+    path = config.paths.data_dir / "memory" / "MEMORY.md"
+    if existing is not None:
+        path.parent.mkdir(parents=True)
+        path.write_text(existing)
+    await brain.start()
+    await brain.close(False)
+    if existing is None:
+        assert (
+            path.read_text() == "## Facts\n\n## Standing preferences\n\n## Recent\n\n## Mistakes\n"
+        )
+    else:
+        assert path.read_text() == existing
+    assert [options["role"] for options in gateway.opens] == ["responder"]

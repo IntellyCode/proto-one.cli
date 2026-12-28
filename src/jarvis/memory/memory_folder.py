@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -15,6 +16,7 @@ PREFERENCES = "## Standing preferences"
 RECENT = "## Recent"
 MISTAKES = "## Mistakes"
 HEADINGS = (FACTS, PREFERENCES, RECENT, MISTAKES)
+EMPTY = "\n\n".join(HEADINGS) + "\n"
 
 
 class MemoryFolder:
@@ -40,6 +42,17 @@ class MemoryFolder:
     def memory(self) -> str:
         """Returns the text of `MEMORY.md`, empty while the file is absent."""
         return _text(self.root / MEMORY)
+
+    def create(self):
+        """Writes `MEMORY.md` with its four headings and no entries while the file is absent.
+
+        The file is created exclusively, so an existing file, of any content and including a
+        symlink or an empty file, stays as it is.
+        """
+        path = self.root / MEMORY
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileExistsError), path.open("x") as file:
+            file.write(EMPTY)
 
     def excess(self, text: str) -> str | None:
         """Returns how `text` exceeds the memory file's caps, or None when it is within them."""

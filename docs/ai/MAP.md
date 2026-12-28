@@ -30,7 +30,7 @@ The conversation:
 - [brain](brain.md) `Brain`: System 1's session, the speak tool, context assembly, summaries,
   Jarvis's own tools. 4.7k.
 - [reflector](reflector.md) `Reflector`: the memory pass. One background Sonnet query folds the
-  turns into `MEMORY.md`, the threads, skills and intentions; the memory seed.
+  turns into `MEMORY.md`, the threads, skills and intentions.
 - [intentions](intentions.md) `Intentions`: timed things Jarvis holds to say later.
 - [personality](personality.md) `Personality`: character essay, preset, prompt library, time sense.
 
