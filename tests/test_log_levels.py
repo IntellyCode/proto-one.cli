@@ -18,7 +18,7 @@ INFO_CALLS = {
     ("jarvis.app.core_builder", "Closed orphaned conversations {}"),
     (
         "jarvis.app.health_beat",
-        "Health: up={:.0f} turns={} replies={} agents={} rss_mb={:.0f} loop_lag_ms={:.0f} "
+        "Health: up={:.0f} turns={} replies={} agents={}{} loop_lag_ms={:.0f} "
         "audio={} mind={} voice={} usage={}",
     ),
     ("jarvis.app.log_setup", "Jarvis starting: run={} pid={} data_dir={} debug={}"),
@@ -35,6 +35,14 @@ INFO_CALLS = {
     ("jarvis.brain.responder_session", "Responder session open: session={} effort={} judged={}"),
     ("jarvis.cli", "Reloading: {}"),
     ("jarvis.helpers.helper", "{} helper ready (pid {})"),
+    (
+        "jarvis.lexicon.word_sources",
+        "No Parakeet vocabulary at {}; ordinary words come from the dictionary alone",
+    ),
+    (
+        "jarvis.lexicon.word_sources",
+        "No dictionary at {}; ordinary words come from Parakeet alone",
+    ),
     ("jarvis.mac.calendar_tools", "Calendar delete: id={}"),
     ("jarvis.mac.calendar_tools", "Calendar remove"),
     ("jarvis.mac.chrome_opener", "Chrome ready in {:.1f} s (socket {:.1f} s, bridge {:.1f} s)"),

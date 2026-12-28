@@ -17,7 +17,7 @@ def clean_logs():
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    rig = SimpleNamespace(apps=[], fetched=[], errors=[])
+    rig = SimpleNamespace(apps=[], fetched=[], errors=[], warnings=[])
 
     class FakeApp:
         def __init__(self, config, mode, **options):
@@ -33,6 +33,9 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
 
         def check_writes(self, config) -> list[str]:
             return rig.errors
+
+        def warnings(self, config) -> list[str]:
+            return rig.warnings
 
     class FakeFetcher:
         def __init__(self, config):
@@ -67,6 +70,13 @@ def test_plain_run_starts_voice_mode(rig, tmp_path: Path):
     assert (app.mode, app.options) == ("voice", {})
     assert app.config.paths.data_dir == tmp_path
     assert (tmp_path / "logs" / "jarvis.log").exists()
+
+
+def test_a_warning_is_printed_and_jarvis_starts(rig, capsys, tmp_path: Path):
+    rig.warnings = ["the word list is missing"]
+    assert main(["--data-dir", str(tmp_path)]) == 0
+    assert "jarvis: the word list is missing" in capsys.readouterr().err
+    assert len(rig.apps) == 1
 
 
 def test_every_flag_reaches_the_app(rig, tmp_path: Path):
