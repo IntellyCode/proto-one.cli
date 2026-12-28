@@ -49,3 +49,11 @@ def test_a_file_written_before_the_off_record_field_loads_with_the_span_closed(t
     loaded = ReloadStore(path).take(110.0)
     assert loaded is not None
     assert loaded.off_record is False
+
+
+def test_a_file_that_carries_the_requesters_words_still_loads(tmp_path: Path):
+    path = tmp_path / "reload.json"
+    data = state().model_dump(mode="json")
+    data["requester_heard"] = {"runs": [], "typed": False}
+    path.write_text(json.dumps(data))
+    assert ReloadStore(path).take(110.0) == state()

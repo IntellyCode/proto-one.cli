@@ -1,11 +1,10 @@
 from jarvis.contracts import (
     ConversationRecord,
     Correction,
-    Heard,
-    HeardRun,
     Intention,
     LexiconAlias,
     LexiconTerm,
+    Line,
     Memory,
     Notice,
     Person,
@@ -171,16 +170,7 @@ REPLY = Reply(text="It was Landau?", humour=["deadpan_number"], nothing=False)
 PERSON = Person(person_id="P-1", name=None, guest_number=1, created_ts=TS, last_spoken_ts=TS + 30.0)
 
 
-HEARD_RUN = HeardRun(
-    person_id=None,
-    display="Guest 1",
-    band="unknown",
-    text="I think it was Landau.",
-    start_ts=TS,
-    end_ts=TS + 1.4,
-)
-
-HEARD = Heard(runs=[HEARD_RUN])
+LINE = Line(text="I think it was Landau.", unsure=["Landau"])
 
 SYSTEM_STATUS = SystemStatus(system="parakeet", status="ready", detail=None, took_s=1.2)
 
@@ -221,8 +211,7 @@ RECORDS = [
     SIGNAL_LINE,
     REPLY,
     PERSON,
-    HEARD_RUN,
-    HEARD,
+    LINE,
     SYSTEM_STATUS,
     SPOKEN_CLAUSE,
     NOTICE,

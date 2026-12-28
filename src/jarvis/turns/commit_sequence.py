@@ -1,5 +1,4 @@
 import asyncio
-import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from loguru import logger
@@ -9,7 +8,7 @@ from jarvis.contracts import (
     Channel,
     EndOfTurnMode,
     FinalTranscript,
-    Heard,
+    Line,
     ResponderPort,
     SpeechInputPort,
     SpeechOutputPort,
@@ -20,10 +19,9 @@ from jarvis.contracts import (
 )
 from jarvis.ids import new_id
 from jarvis.signals.reply_reader import NOTHING
-from jarvis.turns.final_slice import final_since
+from jarvis.turns.final_words import line_of
 from jarvis.turns.queued_speech import QueuedItem, QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.spoken_reply import SpokenReply
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
@@ -32,36 +30,12 @@ from jarvis.turns.turn_state_machine import TurnStateMachine
 class CommitSequence:
     """The reply to a committed user turn, run as the current reply.
 
-    A voice commit enters `answer_speaking` with the turn `unanswered`, starts the reply and marks
-    activity on the conversation.
-    The reply closes the speech input's utterance on the whole transcript, and the responder's
-    `mind` releases the listening reply that carries the utterance. The words of the turn,
-    `final_since` the commit's `since_ts`, become the committed turn, one run of the owner: its
-    preview starts the mind at once on the last of them, and the user turn is written right
-    after. The voice speaks the answer sentences as the mind wrote them,
-    while the reply is current. The reply's end marks the turn answered.
-
-    The assistant turn holds the words of the utterance, with the mind's sentences in
-    `raw_text`, and addresses the person of the user turn it answers. A turn whose answer is
-    `<|nothing|>` speaks nothing, writes no assistant turn and marks the user turns it answered
-    off the record, which keeps speech meant for someone else out of memory. A reply cut before
-    any word played writes no assistant turn. A reply that raises is logged at ERROR and recorded as
-    interrupted with what was spoken. A mind error leaves the turn silent when nothing played.
-    A reply a usage limit refuses or cuts before any answer speaks the gate's
-    line. A mind that loses its
-    connection speaks the responder's connection line through speech output and records the
-    assistant turn as failed. Every reply ends by returning the controller to `idle`. A typed
-    turn writes the owner's user turn and runs the same reply on one run of the owner marked
-    typed; it sets `typed.on`, and the next spoken turn clears it. A reply written as text
-    records its assistant turn on the text channel. Time comes from `now` and waits from
-    `sleep`.
-
-    A typed turn takes the speech `held` during the replies before it: each held utterance and
-    typed line becomes its own user turn, oldest first, written before the turn the reply
-    answers, and the mind answers them all in one query that reads the runs of every one of
-    them, in order, as the words of its turn. A voice commit leaves the held items in the hold.
-    A write that fails returns its held speech to the hold. `queued` replies to the held speech
-    alone, and `write_held` writes it with no reply.
+    `commit` answers a spoken turn and `text` a typed line, both writing the turns and returning
+    the controller to `idle` when the reply ends. A typed line first writes the speech `held`
+    during earlier replies, one user turn per item, and answers them all in one query. `queued`
+    answers the held speech alone and `write_held` writes it with no reply. A `<|nothing|>`
+    answer records no assistant turn and marks the answered turns off the record.
+    `unsure_confidence` is the word confidence below which System 1 is told a word is unsure.
     """
 
     def __init__(
@@ -70,7 +44,7 @@ class CommitSequence:
         runner: ReplyRunner,
         recorder: TurnRecorder,
         speech_in: SpeechInputPort | None,
-        runs: SpeakerRuns,
+        unsure_confidence: float,
         speech_out: SpeechOutputPort,
         typed: TypedMode,
         responder: ResponderPort,
@@ -83,7 +57,7 @@ class CommitSequence:
         self._runner = runner
         self._recorder = recorder
         self._speech_in = speech_in
-        self._runs = runs
+        self._unsure = unsure_confidence
         self._speech_out = speech_out
         self._typed = typed
         self._responder = responder
@@ -96,12 +70,10 @@ class CommitSequence:
         now: float,
         speech_end_ts: float | None,
         final: FinalTranscript,
-        since_ts: float,
     ):
         """Commits the paused user turn at `now` as `mode`, on the transcript `final`.
 
-        `speech_end_ts` is the VAD stop time of the speech the turn covers. The turn holds the
-        words of `final` said since `since_ts`.
+        `speech_end_ts` is the VAD stop time of the speech the turn covers.
         """
         turn_id = new_id("T")
         logger.debug(
@@ -115,14 +87,7 @@ class CommitSequence:
         self._machine.enter("answer_speaking", now)
         self._machine.unanswered = True
         self._runner.start(
-            self.voice(
-                turn_id,
-                mode,
-                final,
-                commit_ts=now,
-                speech_end_ts=speech_end_ts,
-                since_ts=since_ts,
-            )
+            self.voice(turn_id, mode, final, commit_ts=now, speech_end_ts=speech_end_ts)
         )
         try:
             await self._recorder.conversation(now)
@@ -136,48 +101,23 @@ class CommitSequence:
         final: FinalTranscript,
         commit_ts: float,
         speech_end_ts: float | None = None,
-        since_ts: float = -math.inf,
     ):
         """Replies to the spoken turn `turn_id` on `final`, committed at `commit_ts` as `mode`."""
         self._typed.on = False
         me = asyncio.current_task()
         reply = self._reply()
         try:
-            finals: list[FinalTranscript] = []
-            turns: list[TurnRecord] = []
-            broken: list[BaseException] = []
             self._speech_in.close(final)
             started: asyncio.Future[TurnRecord | None] = asyncio.get_running_loop().create_future()
-            written = asyncio.create_task(
-                self._written(
-                    turn_id,
-                    mode,
-                    final,
-                    since_ts,
-                    commit_ts,
-                    finals,
-                    turns,
-                    broken,
-                    started,
-                )
-            )
-            reply.start(self._mind(me, started, speech_end_ts))
+            written = asyncio.create_task(self._written(turn_id, mode, final, commit_ts, started))
+            lines = [line_of(final, self._unsure)]
+            reply.start(self._mind(me, started, lines, speech_end_ts))
             results = await self._answer(me, turn_id, reply)
-            await written
-            if broken:
-                raise broken[0]
-            if not finals:
+            turn = await written
+            if turn is None:
                 return
-            final = finals[0]
             last_word_end = final.words[-1].end_ts if final.words else final.t_end
-            await self._record(
-                reply,
-                results,
-                commit_ts,
-                last_word_end,
-                turns[-1].person_id,
-                turns,
-            )
+            await self._record(reply, results, commit_ts, last_word_end, turn.person_id, [turn])
         except Exception:
             logger.exception("Voice reply to {} failed", turn_id)
         finally:
@@ -191,12 +131,10 @@ class CommitSequence:
         me = asyncio.current_task()
         reply = self._reply()
         try:
-            _, heards = await self._write_held(self._held.take(), now)
-            user_turn = await self._recorder.text_user(text, now, new_id("U") if heards else None)
-            if heards:
-                typed = self._runs.owner_heard(text, now, typed=True)
-                self._runs.join(user_turn.utterance_id, [*heards, typed])
-            await self._turn_reply(me, reply, user_turn, now)
+            _, lines = await self._write_held(self._held.take(), now)
+            user_turn = await self._recorder.text_user(text, now)
+            lines.append(Line(text=text, typed=True))
+            await self._turn_reply(me, reply, user_turn, lines, now)
         except Exception:
             logger.exception("Text reply failed")
         finally:
@@ -208,14 +146,13 @@ class CommitSequence:
         me = asyncio.current_task()
         reply = self._reply()
         try:
-            turns, heards = await self._write_held(self._held.take(), now)
+            turns, lines = await self._write_held(self._held.take(), now)
             turn = turns[-1]
-            self._runs.join(turn.utterance_id, heards)
             self._typed.on = turn.channel == "text"
             logger.debug(
                 "Held turns answered in one query: count={} turn={}", len(turns), turn.turn_id
             )
-            await self._turn_reply(me, reply, turn, now)
+            await self._turn_reply(me, reply, turn, lines, now)
         except Exception:
             logger.exception("Queued reply failed")
         finally:
@@ -223,10 +160,15 @@ class CommitSequence:
             self._runner.finish(me)
 
     async def _turn_reply(
-        self, me: asyncio.Task[None] | None, reply: SpokenReply, turn: TurnRecord, now: float
+        self,
+        me: asyncio.Task[None] | None,
+        reply: SpokenReply,
+        turn: TurnRecord,
+        lines: list[Line],
+        now: float,
     ) -> TurnRecord | None:
-        """Answers the written `turn` at `now` and records the reply on its channel."""
-        reply.start(self._mind(me, _prepared(turn)))
+        """Answers `lines`, the words of the written `turn`, and records the reply."""
+        reply.start(self._mind(me, _prepared(turn), lines))
         results = await self._answer(me, turn.turn_id, reply)
         return await self._record(
             reply,
@@ -240,26 +182,25 @@ class CommitSequence:
 
     async def _write_held(
         self, items: list[QueuedItem], now: float
-    ) -> tuple[list[TurnRecord], list[Heard]]:
-        """Writes one user turn per held item and returns the turns and their runs.
+    ) -> tuple[list[TurnRecord], list[Line]]:
+        """Writes one user turn per held item and returns the turns and their speech lines.
 
         A write that raises returns `items` to the hold.
         """
         turns: list[TurnRecord] = []
-        heards: list[Heard] = []
+        lines: list[Line] = []
         try:
             for item in items:
                 if isinstance(item, str):
-                    turns.append(await self._recorder.text_user(item, now, new_id("U")))
-                    heards.append(self._runs.owner_heard(item, now, typed=True))
+                    turns.append(await self._recorder.text_user(item, now))
+                    lines.append(Line(text=item, typed=True))
                 else:
-                    final, heard = item
-                    turns += await self._recorder.voice_user(new_id("T"), None, final, heard)
-                    heards.append(heard)
+                    turns.append(await self._recorder.voice_user(new_id("T"), None, item))
+                    lines.append(line_of(item, self._unsure))
         except Exception:
             self._held.put_back(items)
             raise
-        return turns, heards
+        return turns, lines
 
     async def write_held(self, now: float):
         """Writes every held item as its user turn at `now`, with no reply."""
@@ -275,54 +216,36 @@ class CommitSequence:
         turn_id: str,
         mode: EndOfTurnMode,
         final: FinalTranscript,
-        since_ts: float,
         commit_ts: float,
-        finals: list[FinalTranscript],
-        turns: list[TurnRecord],
-        broken: list[BaseException],
         started: asyncio.Future[TurnRecord | None],
     ) -> TurnRecord | None:
-        """Returns the last user turn of the words of `final` since `since_ts` once written.
+        """Returns the user turn of `final` once written, or None when nothing was heard.
 
-        A transcript with no words since `since_ts` records no user turn. `started` resolves at
-        once to the turn's preview,
-        which the mind answers (None when nothing was heard or on failure), and the turn is
-        written right after.
-
-        Returns:
-            The written turn the mind answered, or None when nothing was heard or on failure.
+        `started` resolves ahead of the write to the turn the mind answers, or to None.
         """
         try:
-            fresh = final_since(final, since_ts)
-            if not fresh.text.strip():
+            if not final.text.strip():
                 logger.debug("Nothing heard: turn={} utt={}", turn_id, final.utterance_id)
                 return None
-            finals.append(final)
             logger.debug("Final transcript of {} at {:.2f} s", turn_id, self._now() - commit_ts)
-            self._runs.heard(final)
-            heard = self._runs.piece(final, since_ts)
-            started.set_result(await self._recorder.voice_preview(turn_id, mode, fresh, heard))
-            user_turns = await self._recorder.voice_user(turn_id, mode, fresh, heard)
-        except Exception as error:
-            broken.append(error)
-            return None
+            started.set_result(await self._recorder.voice_preview(turn_id, mode, final))
+            return await self._recorder.voice_user(turn_id, mode, final)
         finally:
             if not started.done():
                 started.set_result(None)
-        turns.extend(user_turns)
-        return user_turns[-1]
 
     async def _mind(
         self,
         me: asyncio.Task[None] | None,
         started: Awaitable[TurnRecord | None],
+        lines: list[Line],
         speech_end_ts: float | None = None,
     ) -> AsyncIterator[AnswerUnit]:
         """Yields the mind's answer sentences for the turn `started` resolves to."""
         turn = await started
         if turn is None or not self._runner.is_current(me):
             return
-        async for unit in self._responder.mind(turn, speech_end_ts):
+        async for unit in self._responder.mind(turn, lines, speech_end_ts):
             yield unit
 
     async def _answer(

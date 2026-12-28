@@ -6,8 +6,6 @@ from jarvis.config import JarvisConfig
 from jarvis.contracts import (
     Correction,
     FinalTranscript,
-    Heard,
-    HeardRun,
     PlaybackCut,
     SpokenResult,
     TurnRecorded,
@@ -41,19 +39,6 @@ def recorder(
     return TurnRecorder(log, bus, clock, channel, time.now), log, bus, time
 
 
-def one(final: FinalTranscript) -> Heard:
-    """Returns `final` heard as one run of the owner."""
-    run = HeardRun(
-        person_id="owner",
-        display="Alex",
-        band="assumed",
-        text=final.text,
-        start_ts=final.t_start,
-        end_ts=final.t_end,
-    )
-    return Heard(runs=[run])
-
-
 def spoken(text: str, first_audio_ts: float | None, finished_ts: float, cut=None) -> SpokenResult:
     return SpokenResult(
         utterance_id="U-1",
@@ -80,75 +65,13 @@ async def test_voice_user_turn_carries_the_transcript():
         t_end=end,
         mean_confidence=0.9,
     )
-    (record,) = await turns.voice_user("T-1", "confident", final, one(final))
+    record = await turns.voice_user("T-1", "confident", final)
     assert (record.turn_id, record.channel, record.text) == ("T-1", "voice", "hello there")
     assert (record.end_of_turn_mode, record.stt_mean_confidence) == ("confident", 0.9)
     assert (record.user_valence, record.user_arousal) == (None, None)
     assert (record.person_id, record.t_start, record.t_end) == ("owner", end - 1, end)
     assert log.records == [record]
     assert [e.record for e in bus.of(TurnRecorded)] == [record]
-
-
-async def test_each_run_is_one_user_turn_with_its_person_words_and_corrections():
-    turns, log, _, time = recorder()
-    end = time.now()
-    correction = Correction(
-        raw_span="night",
-        term="Knightian",
-        term_id="L-1",
-        alias_id=None,
-        method="fuzzy",
-        cost=0.2,
-        start_ts=end - 0.4,
-        end_ts=end - 0.2,
-    )
-    final = FinalTranscript(
-        ts=end,
-        utterance_id="U-2",
-        text="so what Knightian uncertainty",
-        raw_text="so what night uncertainty",
-        words=words("so what night uncertainty", end),
-        tokens=tokens("so what night uncertainty", end),
-        corrections=[correction],
-        t_start=end - 1,
-        t_end=end,
-        mean_confidence=0.8,
-    )
-    heard = Heard(
-        runs=[
-            HeardRun(
-                person_id="owner",
-                display="Alex",
-                band="assumed",
-                text="so what",
-                start_ts=end - 0.8,
-                end_ts=end - 0.4,
-            ),
-            HeardRun(
-                person_id="owner",
-                display="Alex",
-                band="assumed",
-                text="Knightian uncertainty",
-                start_ts=end - 0.4,
-                end_ts=end,
-            ),
-        ]
-    )
-    first, second = await turns.voice_user("T-9", "confident", final, heard)
-    assert log.records == [first, second]
-    assert (first.person_id, first.text, first.raw_text, first.corrections) == (
-        "owner",
-        "so what",
-        "so what",
-        [],
-    )
-    assert (second.turn_id, second.person_id, second.raw_text) == (
-        "T-9",
-        "owner",
-        "night uncertainty",
-    )
-    assert (second.corrections, second.utterance_id) == ([correction], "U-2")
-    assert first.turn_id != "T-9"
 
 
 async def test_a_typed_turn_belongs_to_the_owner():
@@ -196,7 +119,7 @@ async def test_a_voice_turn_keeps_the_raw_transcript_beside_the_corrected_text()
         t_end=end,
         mean_confidence=0.6,
     )
-    await turns.voice_user("T-1", "confident", final, one(final))
+    await turns.voice_user("T-1", "confident", final)
     (stored,) = log.records
     assert (stored.text, stored.raw_text) == ("Knightian uncertainty", "night uncertainty")
     assert (stored.corrections, stored.utterance_id) == ([correction], "U-7")
@@ -253,7 +176,7 @@ async def test_every_turn_is_written_on_the_record():
         t_end=end,
         mean_confidence=0.9,
     )
-    await turns.voice_user("T-1", "confident", final, one(final))
+    await turns.voice_user("T-1", "confident", final)
     await turns.text_user("hello", time.now())
     await turns.reply([spoken("Right.", end, end + 1.0)], end, None, None, **REPLY_FIELDS)
     assert [record.off_record for record in log.records] == [False, False, False]

@@ -22,7 +22,6 @@ SignalTag = Literal[
     "Agent",
     "Status",
 ]
-IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
 SystemName = str
 PermissionMode = Literal["safe", "auto"]

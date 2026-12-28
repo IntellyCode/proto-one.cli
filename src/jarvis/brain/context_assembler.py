@@ -7,8 +7,9 @@ from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.turn_context import TurnContext
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
+    Channel,
     ConversationRecord,
-    Heard,
+    Line,
     ListeningPort,
     SignalLine,
     SignalTag,
@@ -84,22 +85,19 @@ class ContextAssembler:
         conversation_id: str,
         before: float,
         session: SessionPrompt | None,
+        lines: list[Line],
     ) -> TurnContext:
-        """Returns the paradigm lines of context of the responder turn that starts at `before`.
+        """Returns the context of the responder turn that starts at `before`.
 
-        The lines come in this order. `[Said aloud]`: the spoken words of each earlier assistant
-        turn the session lacks, one line per turn: a turn that started after the session's
-        `opened_ts` and stays outside its `said` ids; a turn without `session` sends every
-        earlier assistant turn. `[Context]`: the time block.
+        The context holds one `[Said aloud]` line per earlier assistant turn the session lacks,
+        the `[Context]` time block, and a `[Hearing]` line naming the unsure words of `lines`.
 
         Args:
             conversation_id: The conversation of the turn.
             before: The turn's start; the turns of the conversation before it are its past.
-            session: The prompt of the session the turn goes to.
-
-        Returns:
-            The context lines, the assistant turn ids of their `[Said aloud]` lines, and the stored
-            text of the last assistant turn before `before`, or None when there is none.
+            session: The prompt of the session the turn goes to, or None to send every earlier
+                assistant turn.
+            lines: The speech lines the turn answers.
         """
         now = time.time()
         earlier = [
@@ -124,54 +122,43 @@ class ContextAssembler:
                 or (record.t_start >= session.opened_ts and record.turn_id not in session.said)
             )
         ]
-        lines = self._said_aloud(conversation_id, lacking)
-        lines.append(_line("Context", await self._personality.time.block(now, conversation)))
+        signals = self._said_aloud(conversation_id, lacking)
+        signals.append(_line("Context", await self._personality.time.block(now, conversation)))
+        unsure = [f'"{word}"' for line in lines for word in line.unsure]
+        if unsure:
+            signals.append(_line("Hearing", "heard poorly: " + ", ".join(unsure)))
         previous = next(
             (record.text for record in reversed(earlier) if record.speaker == "assistant"), None
         )
         return TurnContext(
-            text=RENDERER.render(lines),
+            text=RENDERER.render(signals),
             said_ids=[record.turn_id for record in lacking],
             previous_line=previous,
         )
 
-    def speakers(self, turn: TurnRecord) -> list[str]:
-        """Returns the `[Context]` lines of how the turn reached System 1.
-
-        The lines name the channel, "The owner's name is unknown." while it is, and "Your name
-        just woke you." while the listening gate reports a wake by name.
-        """
-        channel = "spoken" if self._spoken(turn) else "typed"
-        lines = [_line("Context", f"Channel: {channel}.")]
+    def speakers(self, channel: Channel) -> list[str]:
+        """Returns the `[Context]` lines of how a turn on `channel` reached System 1."""
+        heard_as = "spoken" if channel == "voice" or self._typed_as_spoken else "typed"
+        lines = [_line("Context", f"Channel: {heard_as}.")]
         if self._owner.name is None:
             lines.append(_line("Context", UNKNOWN_OWNER))
         if self._listening is not None and self._listening.woken_by_name:
             lines.append(_line("Context", WOKEN_BY_NAME))
         return [RENDERER.render([line]) for line in lines]
 
-    def speech(self, turn: TurnRecord, heard: Heard | None) -> list[str]:
-        """Returns the turn's speech lines, one per run of `heard`.
+    def speech(self, lines: list[Line]) -> list[str]:
+        """Returns `lines` as speech lines of the paradigm.
 
-        A typed run, and a typed turn without `heard`, reads `[Typed]`; every spoken run, and a
-        spoken turn without `heard`, reads `[Person: owner]` with the owner's label. Under
-        `ui.typed_as_spoken` every typed turn and run reads `[Person: owner]`.
+        A typed line reads `[Typed]`, unless `ui.typed_as_spoken` is on; every other line reads
+        `[Person: <owner>]`.
         """
-        if heard is not None:
-            lines = [
-                SignalLine(tag="Typed", label=None, text=run.text)
-                if run.typed and not self._typed_as_spoken
-                else SignalLine(tag="Person", label=self._owner.label, text=run.text)
-                for run in heard.runs
-            ]
-        elif self._spoken(turn):
-            lines = [SignalLine(tag="Person", label=self._owner.label, text=turn.text)]
-        else:
-            lines = [SignalLine(tag="Typed", label=None, text=turn.text)]
-        return [RENDERER.render([line]) for line in lines]
-
-    def _spoken(self, turn: TurnRecord) -> bool:
-        """Returns whether the turn reads as spoken: a voice turn, or any turn under the switch."""
-        return turn.channel == "voice" or self._typed_as_spoken
+        signals = [
+            SignalLine(tag="Typed", label=None, text=line.text)
+            if line.typed and not self._typed_as_spoken
+            else SignalLine(tag="Person", label=self._owner.label, text=line.text)
+            for line in lines
+        ]
+        return [RENDERER.render([signal]) for signal in signals]
 
     def _said_aloud(self, conversation_id: str, replies: list[TurnRecord]) -> list[SignalLine]:
         """Returns the spoken words of each assistant turn of `replies`, one line per turn.

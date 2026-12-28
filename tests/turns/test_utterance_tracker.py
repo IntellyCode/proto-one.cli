@@ -1,18 +1,14 @@
 import asyncio
-import math
 from pathlib import Path
 
 from jarvis.config import JarvisConfig
 from jarvis.contracts import FinalTranscript, TurnProvisional, TurnWithdrawn
-from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_state_machine import TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
-from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeReply,
     FakeSpeechInput,
     RecordingBus,
-    spoken,
     tokens,
     words,
 )
@@ -34,38 +30,29 @@ class Recorder:
 
 
 class Commits:
-    """Commit sequence recording each commit and where its words start."""
+    """Commit sequence recording each commit."""
 
     def __init__(self):
         self.commits: list[tuple[str, float, float | None, str]] = []
-        self.since: list[float] = []
 
     async def commit(
-        self,
-        mode: str,
-        now: float,
-        speech_end_ts: float | None,
-        final: FinalTranscript,
-        since_ts: float,
+        self, mode: str, now: float, speech_end_ts: float | None, final: FinalTranscript
     ):
         """Records the commit."""
         self.commits.append((mode, now, speech_end_ts, final.text))
-        self.since.append(since_ts)
 
 
 class Responder:
-    """Responder recording each piece it hears and the reply it returns for it."""
+    """Responder recording each line it hears and the reply it returns for it."""
 
     def __init__(self):
         self.started: list[tuple[str, float, FakeReply]] = []
 
-    def listen(self, heard, utterance_id: str, audio_end_ts: float):
-        """Records the piece and returns a reply that waits for the test."""
+    def listen(self, line, utterance_id: str, audio_end_ts: float):
+        """Records the line and returns a reply that waits for the test."""
         reply = FakeReply()
-        self.started.append((spoken(heard), audio_end_ts, reply))
-        future = asyncio.get_running_loop().create_future()
-        future.set_result(reply)
-        return future
+        self.started.append((line.text, audio_end_ts, reply))
+        return reply
 
     def expect_more(self):
         """Takes the speech that resumes."""
@@ -117,7 +104,7 @@ def tracker() -> Parts:
         recorder,
         commits,
         responder,
-        SpeakerRuns(owner()),
+        0.5,
         speech_in,
         bus=BUS,
         now=lambda: NOW,
@@ -156,7 +143,6 @@ async def test_a_ready_reply_commits_on_the_transcript_it_started_on():
     responder.started[-1][2].mark_ready("words")
     await utterance.advance(now)
     assert commits.commits == [("confident", now, NOW + 1.0, "what is the plan")]
-    assert commits.since == [-math.inf]
     assert machine.unanswered
 
 
@@ -209,7 +195,7 @@ async def test_speech_in_a_pause_ends_the_pause_and_the_generation_runs_on():
     assert len(BUS.of(TurnWithdrawn)) == 1
 
 
-async def test_a_second_pause_sends_only_the_words_said_since_the_first():
+async def test_a_second_pause_sends_the_whole_utterance():
     utterance, machine, _, _, responder, speech_in = await paused("start the report")
     await utterance.speech_started(NOW + 1.6, NOW + 1.6)
     speech_in.final = grown(speech_in.final, "and also the budget", NOW + 3.0)
@@ -217,11 +203,11 @@ async def test_a_second_pause_sends_only_the_words_said_since_the_first():
     await utterance.open_pause(NOW + 3.0 + TURNS.start_silence_s)
     assert [(text, end) for text, end, _ in responder.started] == [
         ("start the report", NOW + 1.0),
-        ("and also the budget", NOW + 3.0),
+        ("start the report and also the budget", NOW + 3.0),
     ]
 
 
-async def test_a_pause_with_no_new_words_sends_no_piece():
+async def test_a_pause_with_no_new_words_sends_no_draft():
     utterance, _, _, _, responder, speech_in = await paused("start the report")
     await utterance.speech_started(NOW + 1.6, NOW + 1.6)
     speech_in.final = speech_in.final.model_copy(update={"t_end": NOW + 3.0})
@@ -320,7 +306,7 @@ def shifted(earlier: FinalTranscript, seconds: float, respelled: dict[str, str])
     return earlier.model_copy(update={"words": moved, "text": " ".join(w.text for w in moved)})
 
 
-async def test_re_transcribed_words_that_moved_in_time_are_sent_once():
+async def test_re_transcribed_words_that_moved_in_time_count_as_the_words_sent():
     utterance, _, _, _, responder, speech_in = await paused("what did Jilbo write about night")
     await utterance.speech_started(NOW + 1.6, NOW + 1.6)
     again = shifted(speech_in.final, 3.0, {"Jilbo": "Gilboa", "night": "Knightian"})
@@ -329,14 +315,17 @@ async def test_re_transcribed_words_that_moved_in_time_are_sent_once():
     await utterance.open_pause(NOW + 6.0 + TURNS.start_silence_s)
     assert [text for text, _, _ in responder.started] == [
         "what did Jilbo write about night",
-        "uncertainty and risk",
+        "what did Gilboa write about Knightian uncertainty and risk",
     ]
 
 
-async def test_words_of_the_transcript_the_pieces_missed_go_out_before_the_commit():
+async def test_words_the_draft_missed_go_out_before_the_commit():
     utterance, machine, _, commits, responder, speech_in = await paused("start the report")
     responder.started[-1][2].mark_ready("words")
     utterance._final = grown(utterance._final, "and the budget", NOW + 2.0)
     await utterance.advance(NOW + 1.5)
-    assert [text for text, _, _ in responder.started] == ["start the report", "and the budget"]
+    assert [text for text, _, _ in responder.started] == [
+        "start the report",
+        "start the report and the budget",
+    ]
     assert commits.commits == []

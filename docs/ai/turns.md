@@ -2,7 +2,8 @@
 
 **Owns.** The turn layer between hearing and System 1: `TurnController` and its state machine
 (`idle`, `user_speaking`, `user_paused`, `user_thinking`, `answer_speaking`), `UtteranceTracker`
-(pause timers, pieces), `SpeakerRuns` (every final is one run of the owner), `CommitSequence`
+(pause timers, drafts), `line_of` (a final transcript as a `Line` with its unsure words),
+`CommitSequence`
 (commit, record), `ReplyRunner` and `SpokenReply` (pump units into speech), barge-in
 (`Interruption`, `BackchannelGuard`), news (`Notices`, `Interjection`), `TurnRecorder`, `ConversationClock`, `HalfDuplex`.
 
@@ -24,7 +25,8 @@ ride with his words. A failed query is said once; Jarvis tries again every `inte
 (60 s, assumed), silently. Muted, notices are spoken; off the record, their turn is recorded so.
 
 **The one rule (D-563, D-569, D-570).** After `turns.start_silence_s` (0.4 s) of silence System 1
-starts on the whole utterance since the anchor, as a draft. Speech that resumes in the pause calls
+starts on the whole utterance, as a draft: one `Line`, sent again whole when a later
+pause adds words. Speech that resumes in the pause calls
 `Responder.expect_more` (it cuts nothing: a cough keeps the draft); more words rewind the draft.
 Dropped words (the stop key at a pause, `drop_utterance`, mute, a silent close) call
 `Responder.drop_draft`. The turn
@@ -41,7 +43,7 @@ goes in after it.
 **Decisions in force.** D-448 start at every pause; D-572 news is told once, by one record;
 D-469 a voice over Jarvis stops him; D-501 the sentence count belongs to the floor; D-533
 conversation lifetime; D-540 drafts (amended by D-563); D-556 the final pass leads at a pause;
-D-560 the reflex plays first at the commit; D-563, D-569, D-570 the one rule; D-573 one rewind.
+D-560 the reflex plays first at the commit; D-563, D-569, D-570 the one rule; D-573 one rewind; D-574 a draft is the whole utterance.
 
 **Mistakes made here.** Muting on any silent reply (round 7): silence in passing is normal; mute
 is the model's act. Held-line notices, `repeat` and the quiet-room check (D-558 parts) were built

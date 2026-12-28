@@ -26,6 +26,7 @@ class FakeClaude:
         self.results: list[tuple] = []
         self.unreachable = False
         self.spent = False
+        self.context_tokens: int | None = None
         self.disk = False
         self.before_query = _at_once
         self.before_fork = _at_once

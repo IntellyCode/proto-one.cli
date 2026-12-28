@@ -7,8 +7,7 @@ from jarvis.contracts import (
     AnswerUnit,
     Event,
     FinalTranscript,
-    Heard,
-    HeardRun,
+    Line,
     Notice,
     PlaybackCut,
     SpokenClause,
@@ -33,27 +32,6 @@ class PlainMatcher:
 def addressed_by_comma(text: str) -> bool:
     """Stands in for the address classifier: a sentence opening with the name and a comma."""
     return text.startswith("[NAME],")
-
-
-def heard(text: str, display: str = "Alex", person_id: str | None = "owner") -> Heard:
-    """Returns `text` as one run of `display`."""
-    return Heard(
-        runs=[
-            HeardRun(
-                person_id=person_id,
-                display=display,
-                band="known",
-                text=text,
-                start_ts=0.0,
-                end_ts=0.0,
-            )
-        ]
-    )
-
-
-def spoken(heard: Heard) -> str:
-    """Returns the words of every run of `heard`."""
-    return " ".join(run.text for run in heard.runs)
 
 
 async def settle():
@@ -361,9 +339,9 @@ class FakeReply:
 class FakeResponder:
     """Responder that streams `reply` after `delay_s` virtual seconds.
 
-    `stop` ends the stream; `more` units follow `reply`. Each started piece is ready at once
+    `stop` ends the stream; `more` units follow `reply`. Each draft is ready at once
     with `start_outcome`, or waits for the test when it is None.
-    `listen` records each piece; `stop` counts and records the cut.
+    `listen` records each line; `stop` counts and records the cut.
     """
 
     def __init__(self, clock: VirtualClock, reply: str):
@@ -372,7 +350,8 @@ class FakeResponder:
         self.delay_s = 0.0
         self.calls: list[TurnRecord] = []
         self.speech_ends: list[float | None] = []
-        self.anticipated: list[Heard] = []
+        self.anticipated: list[Line] = []
+        self.asked: list[list[Line]] = []
         self.anticipated_audio: list[float] = []
         self.cuts: list[PlaybackCut | None] = []
         self.lines: list[str] = []
@@ -396,13 +375,13 @@ class FakeResponder:
         self.rode: list[list[str]] = []
         self._news: list[Notice] = []
 
-    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float):
-        """Records the piece and the audio it covers, and returns the future of the started reply.
+    def listen(self, line: Line, utterance_id: str, audio_end_ts: float):
+        """Records the line and the audio it covers, and returns the started reply.
 
         With `notices` set, the reply carries the waiting notices, records their lines in `rode`
         and tells them, as a turn that commits.
         """
-        self.anticipated.append(heard)
+        self.anticipated.append(line)
         self.anticipated_audio.append(audio_end_ts)
         if self.notices is not None:
             waiting = self.notices.waiting(self._clock.now())
@@ -413,9 +392,7 @@ class FakeResponder:
         if self.start_outcome is not None:
             reply.mark_ready(self.start_outcome)
         self.started.append(reply)
-        future: asyncio.Future[FakeReply] = asyncio.get_running_loop().create_future()
-        future.set_result(reply)
-        return future
+        return reply
 
     def lines_played(self, speech_ids: list[str]):
         """Records the speech ids of the lines that played in full."""
@@ -426,10 +403,11 @@ class FakeResponder:
         return "The connection dropped."
 
     async def mind(
-        self, turn: TurnRecord, speech_end_ts: float | None = None
+        self, turn: TurnRecord, lines: list[Line], speech_end_ts: float | None = None
     ) -> AsyncIterator[AnswerUnit]:
         """Records the call and streams `reply` as one answer unit."""
         self.calls.append(turn)
+        self.asked.append(lines)
         self.speech_ends.append(speech_end_ts)
         async for unit in self._stream(self.reply):
             yield unit

@@ -1781,3 +1781,26 @@ before the query was sent, or ahead of the draft it belonged to, it opened nothi
 
 **Assumptions:** The rewind that opens its own fork costs the fork's connect time (0.33 to 0.39 s,
 D-492), paid where no onset preceded the piece.
+
+## D-574 A draft is the whole utterance
+
+**Status:** accepted, 2026-12-28; Denis's live test is pending.
+
+**Decision:** His words travel as `Line(text, typed, unsure)`. At each pause that adds words the
+turn side builds one `Line` from the whole final transcript, and the draft sends it on the session
+rewound to the anchor, so System 1 reads an utterance once, in the recogniser's latest form. The
+commit records the whole final. `unsure`, the words below `audio.unsure_confidence`, gives the
+`[Hearing]` line of drafts and typed turns. Held speech answered in one query is a list of lines,
+one speech line each. Words of a committed turn cancelled before its query go ahead of the next
+draft's line. A replaced draft leaves no lines in the recorded exchange. A reload keeps the
+requesting turn's text from the turn log.
+
+**Replaces:** in D-563, the message that carries each earlier draft's words ahead of the new ones;
+in D-573, "the words his next draft repeats", which `Anchor` held; in D-448, the piece of new
+words as the unit sent at a pause; `Heard`, `HeardRun`, `IdentityBand`, `SpeakerRuns`,
+`HearingNotes` and `ReloadState.requester_heard`.
+
+**Why:** In 38% of repeated pauses the recogniser had improved earlier words; the turn log got the
+better version and System 1 kept the first. `[Hearing]` missed spoken turns, because the final it
+read was published at the commit, after the draft was sent. Every voice is the owner's, so runs
+of speakers carried one person.

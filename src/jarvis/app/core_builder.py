@@ -19,19 +19,13 @@ from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.speech.speech_output import SYSTEMS
-from jarvis.turns.speaker_runs import SpeakerRuns
 
 
 class CoreBuilder:
     """Builds the core of a run: the bus, memory, the startup and shutdown, and the gateway.
 
-    `build` sets the loop watch, the bus, the memory text embedder, the memory store, the owner's
-    name, the time sense, the prompt library, `Shutdown`, `Startup` with every system it
-    declares, the reload store with the saved state it takes, and the empty holders of the
-    background tasks. `open` reads those parts, runs the first startup round (the database), then
-    creates the workspace folder (`paths.workspace_dir`), sets the gateway with its usage
-    gate, the session policy, the lexicon and the speaker runs,
-    and registers the lexicon for the second round.
+    `build` sets the parts that need no database; `open` opens the database and sets the parts
+    built on memory.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool):
@@ -114,5 +108,4 @@ class CoreBuilder:
         paths.workspace_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         parts.policy = WorkerPolicy(config.access, paths, run_dir)
         parts.lexicon = Lexicon(memory, parts.owner, config)
-        parts.runs = SpeakerRuns(parts.owner)
         parts.startup.register("lexicon", parts.lexicon.start)

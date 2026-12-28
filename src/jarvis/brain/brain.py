@@ -8,7 +8,6 @@ from claude_agent_sdk import SdkMcpTool
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.exchange_summarizer import ExchangeSummarizer
-from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
 from jarvis.brain.responder import Responder
 from jarvis.brain.speak_tools import SpeakTools
@@ -29,7 +28,6 @@ from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.signals.reply_reader import ReplyReader
 from jarvis.skills.skills import BUNDLED_PLUGIN
-from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.voice import Voice
 
 if TYPE_CHECKING:
@@ -40,24 +38,16 @@ if TYPE_CHECKING:
 class Brain:
     """System 1: personality, context, tools, responder and voice, wired.
 
-    `responder` implements `ResponderPort`, with the `hearing` notes, and writes the words the
-    room hears; `voice` reads its answer sentences into spoken clauses through one `ReplyReader`.
-    `owner` is the app's `OwnerName`, loaded before the brain is built. `unplayed_s` reads the
-    seconds of audio the speech output has still to play, which pace the `speak` tool; the brain
-    wires the tool with the speech ledger. `listening` gives the
-    responder its `mute` tool, gives the turn context its woken-by-name line, and is the app's
-    one `Listening` gate in voice mode. `speakers`, the `SpeakerRuns` the turn controller fills,
-    gives the responder the words of each turn joined with the speech held before it. `notices`
-    holds the news the responder's next query carries. `policy` gives System 1's session
-    its deny patterns and the settings file that carries them. `tool_summary` is the app lines the
-    session prompt carries. `extra` tools are served beside the responder's own; `judged` names
-    the tools the permission classifier judges under `claude.permissions: auto`. `chrome` opens
-    the session with the Claude in Chrome integration, and `write_roots` are the folders it writes
-    in under `claude.permissions: auto`. `plugins` are the plugin roots System 1 and its subagents
-    load their skills from. `reflector` keeps the owner's memory file, skills and threads; it runs
-    at `close`, at each handover, and at `start` to catch up turns a cut-short run left. `held`
-    gives the session prompt the clock intentions Jarvis holds. `reflex` gives the responder its
-    opener for each listening reply.
+    `responder` implements `ResponderPort` and `voice` reads its answer sentences into spoken
+    clauses. `owner` is loaded before the brain is built. `unplayed_s` reads the seconds of audio
+    still to play, which pace the `speak` tool. `listening` is the app's one `Listening` gate in
+    voice mode. `notices` holds the news the next query carries. `policy` gives System 1's session
+    its deny patterns and settings file, `tool_summary` the app lines of its prompt, `held` the
+    clock intentions of its prompt. `extra` tools are served beside the responder's own; `judged`
+    names those the permission classifier judges under `claude.permissions: auto`. `chrome` opens
+    the Claude in Chrome integration, `write_roots` are the folders written under `auto`,
+    `plugins` the skill plugin roots, and `reflex` gives each draft its opener. `reflector` runs
+    at `close`, at each handover and at `start`.
     """
 
     def __init__(
@@ -73,7 +63,6 @@ class Brain:
         tool_summary: str,
         held: Callable[[], Awaitable[list[str]]],
         listening: ListeningPort | None = None,
-        speakers: SpeakerRuns | None = None,
         notices: "Notices | None" = None,
         extra: Sequence[SdkMcpTool[Any]] = (),
         chrome: Callable[[], Awaitable[bool]] | None = None,
@@ -110,7 +99,6 @@ class Brain:
             always_loaded=frozenset(config.responder.always_loaded),
         )
         self.voice = Voice(ReplyReader())
-        self.hearing = HearingNotes(bus, config.audio.unsure_confidence)
         self.exchanges = ExchangeSummarizer(
             bus,
             gateway,
@@ -147,7 +135,6 @@ class Brain:
             self.context,
             self.tools,
             ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd),
-            self.hearing,
             config.responder,
             [config.paths.wiki_dir, config.paths.workspace_dir],
             policy.deny(),
@@ -159,7 +146,6 @@ class Brain:
             ledger=self.ledger,
             turns=config.turns,
             plugins=plugins or [],
-            speakers=speakers,
             notices=notices,
             chrome=chrome,
             write_roots=write_roots,
@@ -168,11 +154,10 @@ class Brain:
         )
         self._keeps_memory = config.memory_file.enabled
         self._restored = False
-        self._listening: asyncio.Task[None] | None = None
         self._summaries: asyncio.Task[None] | None = None
 
     async def start(self) -> SystemPhase:
-        """Starts hearing and exchange summaries, creates a missing memory file, opens System 1.
+        """Starts exchange summaries, creates a missing memory file, opens System 1.
 
         A start that restored no reload state also runs the reflector's catch-up in the
         background.
@@ -180,7 +165,6 @@ class Brain:
         Returns:
             The responder's phase, as `Responder.start`.
         """
-        self._listening = asyncio.create_task(self.hearing.run())
         self._summaries = asyncio.create_task(self.exchanges.run())
         if self._keeps_memory:
             self._folder.create()
@@ -198,15 +182,14 @@ class Brain:
         self._restored = True
 
     async def close(self, reloading: bool):
-        """Stops hearing and the summary intake, closes the responder and runs the pass.
+        """Stops the summary intake, closes the responder and runs the pass.
 
         The running summaries finish first, up to their guard. The reflector runs unless
         `reloading`.
         """
-        tasks = [task for task in (self._listening, self._summaries) if task is not None]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if self._summaries is not None:
+            self._summaries.cancel()
+            await asyncio.gather(self._summaries, return_exceptions=True)
         await self.responder.close()
         await self.exchanges.drain()
         if not reloading:

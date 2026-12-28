@@ -2,9 +2,8 @@ import asyncio
 import time
 from typing import Literal
 
-from jarvis.audio.sentence_count import ends_in_stop
 from jarvis.brain.exchange import Exchange
-from jarvis.contracts import AnswerUnit, Heard, Notice, ToolAnswered, ToolCalled
+from jarvis.contracts import AnswerUnit, Line, Notice, ToolAnswered, ToolCalled
 from jarvis.ids import new_id
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.answer_queue import drop_answer_units
@@ -13,61 +12,14 @@ ReplyState = Literal["listening", "live"]
 ReplyOutcome = Literal["words", "tool", "nothing", "ended"]
 
 
-def words(heard: Heard) -> str:
-    """Returns the words of every run of `heard`, in spoken order."""
-    return " ".join(run.text for run in heard.runs)
-
-
-def join_heard(parts: list[Heard]) -> Heard:
-    """Returns the runs of `parts` as one `Heard`, in order.
-
-    A run that ends in one full stop and is followed by a run that starts with a lowercase letter
-    drops that full stop: the transcriber split one sentence at a pause.
-    """
-    runs = [run.model_copy() for part in parts for run in part.runs]
-    for before, after in zip(runs, runs[1:], strict=False):
-        if ends_in_stop(before.text) and after.text[:1].islower():
-            before.text = before.text.rstrip()[:-1]
-    return Heard(runs=runs)
-
-
 class Reply:
-    """One generation of System 1: the reply to a turn, the notices or the pieces heard at pauses.
+    """One generation of System 1: the reply to a turn, to the notices or to a draft.
 
-    A `listening` reply answers the pieces of one utterance: its events wait in `queue`, and its
-    said lines join the conversation's lines when a release plays them. `mind()` moves it to
-    `live` and streams its units. Every other reply is `live` from the start. `generating` is
-    true while a query of the reply streams, and `cut` marks a query an interrupt cut.
-
-    `ready` is set once the reply knows what it does with the latest piece it carries, and
-    `outcome` names it: `words` when its first answer sentence carries speech, `nothing` when
-    that sentence is `<|nothing|>`, `tool` when it reaches a tool call first, and `ended` when
-    its run ends with neither, on an error or a cut. `utterance_id` names the utterance whose
-    latest piece the reply carries, `audio_end_ts` the time of the last audio sample the pieces
-    cover, and `conversation_id` the conversation the reply was started in.
-
-    `gen` is the generation's id, a `G-` identifier. `exchange` holds the lines of the reply.
-    `queue` holds the events, then the end marker.
-    `released` holds the texts of the units a release yielded. `news` are the notices the
-    reply's query carries, `news_at` where their lines join the conversation's lines once `told`,
-    `streaming` marks a query sent to the session, `reached` marks its first stream event or its
-    end, `failed` a query that raised, `acted` a tool call that completed, and `task` is the
-    reply's run. `started_ts` is the monotonic time the reply started. `abandoned` marks a reply
-    dropped before its query reached the session, `finished` its run's end, `settled` that its
-    units were released or superseded, `closed` that its exchange ended, and `listened` that it
-    began as a listening reply. `opened` marks that its query carries a reflex opener.
-    `decide(committed)` settles once whether the reply's turn commits: True when `mind()` releases
-    it and from the start for a `live` reply, False when a later piece or a cut replaces it.
-    `cleared()` waits for that verdict; a tool call of the reply runs on True and is denied on
-    False. A False verdict empties `tool_events`.
-
-    `said_ids` are the assistant turn ids whose `[Said aloud]` lines its turn context carried,
-    and `tool_events` hold the events of its tool calls until its verdict. `speech_from` and
-    `speech_to` are the speech ledger's marks around the lines the reply's query opened,
-    `speech_to` set when the query ends.
-    `since` is the owner's whole utterance so far, every piece since the anchor, `unsent` the
-    words of it that this reply's query is the first to carry, and `speech` their conversation
-    lines.
+    A `listening` reply is a draft: its units wait in `queue` until `mind()` makes it `live`.
+    `lines` are the owner's speech lines a draft answers, the utterance last. `ready` is set once
+    the draft knows what it does, and `outcome` names it: `words`, `nothing` (`<|nothing|>`),
+    `tool`, or `ended` on an error or a cut. `decide()` settles once whether the reply's turn
+    commits, and `cleared()` waits for that verdict: a tool call runs on True.
     """
 
     def __init__(
@@ -106,8 +58,7 @@ class Reply:
         self.speech_to: int | None = None
         self.said_ids: list[str] = []
         self.tool_events: list[ToolCalled | ToolAnswered] = []
-        self.since = Heard(runs=[])
-        self.unsent = Heard(runs=[])
+        self.lines: list[Line] = []
         self.speech: list[str] = []
         self.opened = False
         self.ready = asyncio.Event()

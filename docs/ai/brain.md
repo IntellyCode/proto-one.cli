@@ -4,26 +4,27 @@
 mind, stop, inject, steer) over `ResponderSession` (the SDK session, Sonnet at `responder.effort`
 medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`SpeakTools`,
 `SpeakStream`, `SpeechLedger`), drafts and the rewind (`Reply`, `Anchor`), context
-assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`,
-`HearingNotes`), the handover (`ConversationSummarizer`), the per-exchange tool summary
-(`ExchangeSummarizer`, Haiku; an exchange inside an open off-the-record span gets none), and Jarvis's own MCP tools
+assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`),
+the handover (`ConversationSummarizer`), the per-exchange tool summary (`ExchangeSummarizer`, Haiku; an exchange inside an open off-the-record span gets none), and Jarvis's own MCP tools
 (`JarvisTools`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
 `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
 
-**Contract.** `ResponderPort` (`listen`, `expect_more`, `drop_draft`, `mind`, `stop`, `inject`,
+**Contract.** His words arrive as `Line(text, typed, unsure)`: `listen` takes the whole utterance
+and returns the draft `Reply`, `mind` takes the turn's lines in order, and `unsure` becomes the
+`[Hearing]` line. `ResponderPort` (`listen`, `expect_more`, `drop_draft`, `mind`, `stop`, `inject`,
 `injection_heard`, `drop_injection`, `lines_played`, ...)
 to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, spoken sentence by
 sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
 `dropped`. `<|nothing|>` alone means stay silent.
 
 **The one rewind (D-573).** A reply the owner did not hear leaves the session: rewind to the point
-before it, then ask. `Anchor` holds that point, the waiting fork and the words the next draft
-repeats; `Responder._rewind` is the one method that continues the session from a point, on a fork
+before it, then ask. `Anchor` holds that point, the waiting fork and the draft's conversation and
+catch-up lines; `Responder._rewind` is the one method that continues the session from a point, on a fork
 (tried twice) or a fresh session. `expect_more` only opens the fork early; `drop_draft` drops his
 words; `drop_injection` and `stop` use the same method.
 
 **Example.** The owner says "what's on my calendar". At the pause `Responder.listen` sends the
-piece as a draft on a session fork; the reflex injects "Let me check, sir." as a queued speak call;
+utterance as a draft on a session fork; the reflex injects "Let me check, sir." as a queued speak call;
 Sonnet calls `calendar_events` (held at the commit gate until the turn commits), then
 `speak("You have the lab at two.")`. A barge-in after the tool answered keeps the tool result in
 the session and rewinds the unheard speech (D-570). A pause he talks over instead sends the whole
@@ -35,7 +36,7 @@ D-507 agents in place of the CLI `Agent` tool; D-508 one transcript on disk; D-5
 tree; D-515 every tool call records its action; D-525 prompt rework; D-533 conversation lasts as
 long as the session; D-546 the memory pass reads exchange summaries; D-550 three kinds of turn;
 D-557 the reflector keeps threads; D-558 the speak tool; D-563 every submission is a draft, tools
-wait for the commit; D-565 the reflector keeps agreed text and closes threads by the next step;
+wait for the commit; D-574 a draft is the whole utterance; D-565 the reflector keeps agreed text and closes threads by the next step;
 D-569, D-570 a stop keeps exactly what happened.
 
 **Mistakes made here.** Dropping System 1's sentence before a tool call (rounds 7 and 9): that

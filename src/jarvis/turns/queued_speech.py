@@ -1,14 +1,13 @@
-from jarvis.contracts import FinalTranscript, Heard
+from jarvis.contracts import FinalTranscript
 
-type QueuedItem = tuple[FinalTranscript, Heard] | str
+type QueuedItem = FinalTranscript | str
 
 
 class QueuedSpeech:
     """The speech heard while a reply runs, held in arrival order for the next reply.
 
-    `hold_voice` keeps a final transcript with its speaker runs and `hold_text` a typed line;
-    every item stays until `take` returns them all, oldest first, and empties the hold, and
-    `put_back` returns taken items to its front.
+    `take` returns every item, oldest first, and empties the hold; `put_back` returns taken items
+    to its front.
     """
 
     def __init__(self):
@@ -19,9 +18,9 @@ class QueuedSpeech:
         """Whether an item waits."""
         return bool(self._items)
 
-    def hold_voice(self, final: FinalTranscript, heard: Heard):
-        """Holds the speech of `final`, spoken as the runs of `heard`."""
-        self._items.append((final, heard))
+    def hold_voice(self, final: FinalTranscript):
+        """Holds the speech of `final`."""
+        self._items.append(final)
 
     def hold_text(self, text: str):
         """Holds the typed line `text`."""

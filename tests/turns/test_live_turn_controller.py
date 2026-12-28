@@ -19,8 +19,6 @@ from jarvis.memory import MemoryStore
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.notices import Notices
-from jarvis.turns.speaker_runs import SpeakerRuns
-from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
     FakeResponder,
@@ -112,7 +110,6 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         speech_in,
         speech_out,
         TypedMode(),
-        SpeakerRuns(owner()),
         FakeResponder(wall, "The answer follows."),
         Notices(memory.notices, bus),
         turns,

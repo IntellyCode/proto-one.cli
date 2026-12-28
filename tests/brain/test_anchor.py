@@ -51,7 +51,7 @@ async def test_the_waiting_fork_serves_the_rewind():
 async def test_an_unused_fork_is_discarded_when_the_words_stand():
     session = Session()
     anchor = held(session)
-    anchor.add("a line", ["said a line"], [])
+    anchor.add(["said a line"], [])
     anchor.prepare(session)
     await asyncio.sleep(0)
     assert anchor.settle() == ["said a line"]
@@ -73,8 +73,8 @@ async def test_a_fork_is_tried_twice():
     assert await held(twice).take(twice, twice.point) is None
 
 
-async def test_dropped_words_hand_back_the_catch_up_lines_and_are_repeated_no_more():
+async def test_a_dropped_draft_hands_back_the_catch_up_lines_its_message_opened_with():
     anchor = held(Session())
-    anchor.add("caught up\nwords", ["said words"], ["caught up"])
+    anchor.add(["said words"], ["caught up"])
     assert anchor.forget() == ["caught up"]
-    assert anchor.texts == [] and anchor.settle() == []
+    assert anchor.forget() == [] and anchor.settle() == []

@@ -8,7 +8,7 @@ from jarvis.brain import context_assembler
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Heard, HeardRun, TurnRecord
+from jarvis.contracts import Line, TurnRecord
 from jarvis.memory import MemoryStore
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
@@ -55,7 +55,7 @@ def assembler(
 
 
 async def answer(context: ContextAssembler, current: TurnRecord):
-    return await context.for_turn(current.conversation_id, current.t_start, None)
+    return await context.for_turn(current.conversation_id, current.t_start, None, [])
 
 
 def tags(text: str) -> list[str]:
@@ -162,7 +162,7 @@ async def test_the_session_reads_each_spoken_line_once_after_its_prompt(config, 
     session = SessionPrompt(
         path=config.paths.data_dir / "prompt.md", opened_ts=now - 25, said={"T-a2"}
     )
-    block = await assembler(config, memory).for_turn("C-1", current.t_start, session)
+    block = await assembler(config, memory).for_turn("C-1", current.t_start, session, [])
     assert tags(block.text).count("Said aloud") == 1
     assert block.text.startswith(f"{SAID}New sentence.\n")
     assert block.said_ids == ["T-a3"]
@@ -186,39 +186,20 @@ async def test_the_previous_line_is_the_stored_text_of_the_last_assistant_turn_o
     assert context.previous_line is None
 
 
-def heard(*runs: tuple[str, bool]) -> Heard:
-    return Heard(
-        runs=[
-            HeardRun(
-                person_id="owner",
-                display="Alex",
-                band="known",
-                text=text,
-                start_ts=0,
-                end_ts=1,
-                typed=typed,
-            )
-            for text, typed in runs
-        ]
-    )
-
-
-async def test_the_turn_reads_one_speech_line_per_run_as_the_owners(config, memory):
+async def test_each_line_is_one_speech_line_of_the_owner_by_how_it_came(config, memory):
     context = assembler(config, memory)
-    current = turn("T-1", "C-1", time.time(), "Did you call her?", speaker="user")
-    runs = heard(("Shall we eat?", False), ("Did you call her?", True))
-    assert context.speech(current, runs) == [
+    lines = [Line(text="Shall we eat?"), Line(text="Did you call her?", typed=True)]
+    assert context.speech(lines) == [
         "[Person: Alex]: Shall we eat?",
         "[Typed]: Did you call her?",
     ]
 
 
-async def test_a_turn_without_runs_reads_by_its_channel(config, memory):
-    context = assembler(config, memory)
-    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
-    voice = turn("T-2", "C-1", 1.0, "Hello.", speaker="user", channel="voice")
-    assert context.speech(typed, None) == ["[Typed]: Hello."]
-    assert context.speech(voice, None) == ["[Person: Alex]: Hello."]
+async def test_the_unsure_words_of_every_line_are_named_in_one_hearing_line(config, memory):
+    current = await spoken(memory, "C-1", time.time())
+    lines = [Line(text="Book Kim.", unsure=["Kim"]), Line(text="At noon.", unsure=["noon"])]
+    context = await assembler(config, memory).for_turn("C-1", current.t_start, None, lines)
+    assert context.text.endswith('\n[Hearing]: heard poorly: "Kim", "noon"')
 
 
 class WokenGate:
@@ -231,10 +212,9 @@ class WokenGate:
 async def test_the_turn_says_the_name_woke_jarvis_while_the_gate_reports_it(config, memory):
     gate = WokenGate()
     context = assembler(config, memory, listening=gate)
-    voice = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="voice")
-    assert context.speakers(voice) == ["[Context]: Channel: spoken."]
+    assert context.speakers("voice") == ["[Context]: Channel: spoken."]
     gate.woken_by_name = True
-    assert context.speakers(voice) == [
+    assert context.speakers("voice") == [
         "[Context]: Channel: spoken.",
         "[Context]: Your name just woke you.",
     ]
@@ -242,8 +222,7 @@ async def test_the_turn_says_the_name_woke_jarvis_while_the_gate_reports_it(conf
 
 async def test_an_unknown_owner_name_is_said(config, memory):
     context = assembler(config, memory, named=owner(None))
-    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
-    assert context.speakers(typed) == [
+    assert context.speakers("text") == [
         "[Context]: Channel: typed.",
         "[Context]: The owner's name is unknown.",
     ]
@@ -389,23 +368,11 @@ def typed_as_spoken(config: JarvisConfig, switch: bool) -> JarvisConfig:
 
 async def test_a_typed_turn_reads_as_typed_by_default(config, memory):
     context = assembler(config, memory)
-    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
-    assert context.speakers(typed) == ["[Context]: Channel: typed."]
-    assert context.speech(typed, None) == ["[Typed]: Hello."]
+    assert context.speakers("text") == ["[Context]: Channel: typed."]
+    assert context.speech([Line(text="Hello.", typed=True)]) == ["[Typed]: Hello."]
 
 
 async def test_a_typed_turn_reads_as_a_voice_turn_under_the_switch(config, memory):
     context = assembler(typed_as_spoken(config, True), memory)
-    typed = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="text")
-    voice = turn("T-2", "C-1", 1.0, "Hello.", speaker="user", channel="voice")
-    assert context.speakers(typed) == ["[Context]: Channel: spoken."]
-    assert context.speech(typed, None) == ["[Person: Alex]: Hello."]
-    assert context.speakers(typed) == context.speakers(voice)
-    assert context.speech(typed, None) == context.speech(voice, None)
-
-
-async def test_a_typed_run_reads_as_a_spoken_run_under_the_switch(config, memory):
-    voice = turn("T-1", "C-1", 1.0, "Hello.", speaker="user", channel="voice")
-    assert assembler(config, memory).speech(voice, heard(("Hello.", True))) == ["[Typed]: Hello."]
-    spoken = assembler(typed_as_spoken(config, True), memory)
-    assert spoken.speech(voice, heard(("Hello.", True))) == ["[Person: Alex]: Hello."]
+    assert context.speakers("text") == context.speakers("voice") == ["[Context]: Channel: spoken."]
+    assert context.speech([Line(text="Hello.", typed=True)]) == ["[Person: Alex]: Hello."]

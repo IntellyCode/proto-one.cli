@@ -30,8 +30,6 @@ from jarvis.contracts import (
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.notices import Notices
-from jarvis.turns.speaker_runs import SpeakerRuns
-from tests.fakes.owner import owner
 from tests.turns.fakes import (
     EchoVoice,
     FakeConversationStore,
@@ -45,7 +43,6 @@ from tests.turns.fakes import (
     addressed_by_comma,
     notice,
     settle,
-    spoken,
     tokens,
     words,
 )
@@ -98,7 +95,6 @@ class Rig:
             self.speech_in,
             self.speech_out,
             TypedMode(),
-            SpeakerRuns(owner()),
             self.responder,
             self.notices,
             self.turns,
@@ -236,7 +232,7 @@ async def test_the_reply_starts_at_the_stop_plus_the_start_silence_without_a_tic
     assert rig.responder.anticipated == []
     await rig.time.advance(0.4 - 0.18)
     assert rig.time.now() - end == pytest.approx(0.4)
-    assert [spoken(h) for h in rig.responder.anticipated] == [QUESTION]
+    assert [line.text for line in rig.responder.anticipated] == [QUESTION]
     assert rig.speech_in.transcripts == 1
 
 
@@ -254,7 +250,7 @@ async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_rea
     assert rig.speech_out.said == [REPLY]
     user, assistant = rig.turns.records
     assert (user.speaker, user.text, user.end_of_turn_mode) == ("user", QUESTION, "confident")
-    assert [spoken(h) for h in rig.responder.anticipated] == [QUESTION]
+    assert [line.text for line in rig.responder.anticipated] == [QUESTION]
     assert rig.speech_in.closed == [rig.speech_in.final]
     assert rig.speech_in.flushes == 0
     assert rig.responder.calls == [user]
@@ -668,7 +664,7 @@ def hold_during_reply(rig: Rig, text: str, utterance_id: str, seconds: float = 0
     """Holds `text` as the speech of `utterance_id`, as the guard holds words heard in a reply."""
     end = rig.time.now()
     held = final(text, utterance_id, end - seconds, end)
-    rig.controller._held.hold_voice(held, rig.controller._runs.heard(held))
+    rig.controller._held.hold_voice(held)
 
 
 async def test_words_while_the_mind_thinks_take_the_floor(make):
@@ -702,9 +698,8 @@ async def test_two_held_utterances_reach_one_reply(make):
     await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
     await rig.time.advance(3.0)
     assert len(rig.responder.calls) == 2
-    turn = rig.responder.calls[-1]
-    heard = rig.controller._runs.with_held(turn.utterance_id)
-    assert [run.text for run in heard.runs] == ["okay so it looks at that now", "and then we eat"]
+    lines = rig.responder.asked[-1]
+    assert [line.text for line in lines] == ["okay so it looks at that now", "and then we eat"]
 
 
 async def test_held_speech_while_muted_is_written_with_no_reply(make):
@@ -740,7 +735,7 @@ async def test_a_typed_line_during_a_reply_is_answered_after_it(make):
     await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
     turn = rig.responder.calls[-1]
     assert (turn.text, turn.channel) == ("and the weather", "text")
-    assert [run.typed for run in rig.controller._runs.with_held(turn.utterance_id).runs] == [True]
+    assert [line.typed for line in rig.responder.asked[-1]] == [True]
 
 
 async def test_a_typed_line_naming_jarvis_cuts_the_reply(make):
@@ -821,9 +816,9 @@ async def test_a_reply_of_nothing_keeps_the_utterance_open_for_the_rest(make):
     rig.responder.start_outcome = "words"
     await speak_on(rig, "the plan for today")
     await advance_until(rig, lambda: rig.responder.calls)
-    assert [spoken(h) for h in rig.responder.anticipated] == [
+    assert [line.text for line in rig.responder.anticipated] == [
         "so what I want to ask is",
-        "the plan for today",
+        "so what I want to ask is the plan for today",
     ]
     assert [t.text for t in rig.turns.records if t.speaker == "user"] == [
         "so what I want to ask is the plan for today"

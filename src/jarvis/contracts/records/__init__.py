@@ -7,11 +7,10 @@ from jarvis.contracts.records.conversation_record import ConversationRecord
 from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.exchange_summary import ExchangeSummary
 from jarvis.contracts.records.handover_state import HandoverState
-from jarvis.contracts.records.heard import Heard
-from jarvis.contracts.records.heard_run import HeardRun
 from jarvis.contracts.records.intention import Intention
 from jarvis.contracts.records.lexicon_alias import LexiconAlias
 from jarvis.contracts.records.lexicon_term import LexiconTerm
+from jarvis.contracts.records.line import Line
 from jarvis.contracts.records.memory import Memory
 from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.opener import Opener
@@ -40,11 +39,10 @@ __all__ = [
     "Correction",
     "ExchangeSummary",
     "HandoverState",
-    "Heard",
-    "HeardRun",
     "Intention",
     "LexiconAlias",
     "LexiconTerm",
+    "Line",
     "Memory",
     "NameHit",
     "Opener",

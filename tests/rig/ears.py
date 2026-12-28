@@ -4,6 +4,7 @@ import numpy as np
 from parakeet_mlx import AlignedResult, AlignedSentence, AlignedToken
 
 RATE = 16_000
+SOUND = 0.1
 
 
 class Ears:
@@ -16,15 +17,25 @@ class Ears:
 
     def hear(self, audio) -> AlignedResult:
         """The words coded in `audio`, with their times."""
+        audio = np.asarray(audio, np.float32).ravel()
         tokens = [
             AlignedToken(
-                id=0, text=" " + word, start=start / RATE, duration=length / RATE, confidence=0.95
+                id=0,
+                text=" " + self._reading(word, audio[start + length :]),
+                start=start / RATE,
+                duration=length / RATE,
+                confidence=0.3 if word in self.voices.unsure else 0.95,
             )
             for word, start, length in self.voices.runs(self.voices.codes(audio))
         ]
         text = "".join(token.text for token in tokens).strip()
         sentences = [AlignedSentence(text=text, tokens=tokens)] if tokens else []
         return AlignedResult(text=text, sentences=sentences)
+
+    def _reading(self, word: str, after) -> str:
+        """`word` as this pass reads it, given the audio that follows it."""
+        resumed = np.any((after > SOUND) & np.logical_or.accumulate(after < SOUND))
+        return word if resumed else self.voices.misheard.get(word, word)
 
     def transcribe_stream(self, context_size, depth=1):
         """A streaming pass, as Parakeet's."""

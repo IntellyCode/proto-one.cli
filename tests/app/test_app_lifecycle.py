@@ -9,25 +9,11 @@ from jarvis.app.shutdown import Shutdown
 from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import HandoverState, Heard, HeardRun, Notice, TurnRecord
-from jarvis.turns.speaker_runs import SpeakerRuns
-from tests.fakes.owner import owner
+from jarvis.contracts import HandoverState, Notice, TurnRecord
 from tests.memory.samples import turn
 
 VOICE_TURN = turn(
     "T-7", "C-1", 90.0, "Reload.", speaker="user", channel="voice", utterance_id="U-7"
-)
-HEARD = Heard(
-    runs=[
-        HeardRun(
-            person_id="owner",
-            display="Alex",
-            band="assumed",
-            text="Reload.",
-            start_ts=0.0,
-            end_ts=2.0,
-        )
-    ]
 )
 
 
@@ -102,10 +88,10 @@ def test_a_reload_saves_the_mind_and_the_requesting_turn(config: JarvisConfig):
         trigger=SimpleNamespace(requester_turn_id="T-7", by_mind=True),
         memory=SimpleNamespace(turns=SimpleNamespace(off_record_in=lambda conversation_id: False)),
     )
-    AppLifecycle(config, False, parts)._save_reload_state(HEARD)
+    AppLifecycle(config, False, parts)._save_reload_state()
     assert store.state is not None
     assert (store.state.conversation_id, store.state.mind) == ("C-1", mind)
-    assert (store.state.requester_turn_id, store.state.requester_heard) == ("T-7", HEARD)
+    assert store.state.requester_turn_id == "T-7"
     assert store.state.by_mind is True
 
 
@@ -141,7 +127,6 @@ def resuming_parts(resume: ReloadState | None) -> SimpleNamespace:
             responder=SimpleNamespace(resumed=[], resume_turn=lambda turn_id: None)
         ),
         memory=SimpleNamespace(turns=FakeTurns(VOICE_TURN)),
-        runs=SpeakerRuns(owner()),
     )
 
 
@@ -186,13 +171,6 @@ def test_a_resume_past_the_expiry_gives_none():
     assert resumed_turns(time.time() - RELOADED_EXPIRY_S - 1, "T-7") == []
 
 
-async def test_a_resume_seeds_the_runs_of_the_turn_that_asked_for_the_reload():
-    resume = resume_state(saved_ts=time.time(), requester_turn_id="T-7", requester_heard=HEARD)
-    parts = resuming_parts(resume)
-    await AppLifecycle(JarvisConfig.model_construct(), False, parts)._resume()
-    assert parts.runs.of("U-7") == HEARD
-
-
 class ClosingBrain:
     """Records the transcript deletions and the close flag of a brain."""
 
@@ -227,7 +205,6 @@ def closing_parts(brain: ClosingBrain, store: SavingStore) -> SimpleNamespace:
         typed=SimpleNamespace(on=False),
         trigger=SimpleNamespace(requester_turn_id=None, by_mind=False),
         memory=SimpleNamespace(turns=FakeTurns()),
-        runs=SpeakerRuns(owner()),
     )
 
 
@@ -268,7 +245,7 @@ def test_a_reload_saves_an_open_off_the_record_span(config: JarvisConfig):
         trigger=SimpleNamespace(requester_turn_id=None, by_mind=False),
         memory=SimpleNamespace(turns=spans),
     )
-    AppLifecycle(config, False, parts)._save_reload_state(None)
+    AppLifecycle(config, False, parts)._save_reload_state()
     assert store.state is not None
     assert store.state.off_record is True
 

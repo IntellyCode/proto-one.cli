@@ -12,7 +12,7 @@ from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Heard, Notice, SignalLine
+from jarvis.contracts import Notice, SignalLine
 from jarvis.ids import new_id
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.speech.speech_output import SYSTEMS
@@ -201,9 +201,6 @@ class AppLifecycle:
         now = time.time()
         if resume.requester_turn_id is not None and now - resume.saved_ts <= RELOADED_EXPIRY_S:
             parts.brain.responder.resume_turn(resume.requester_turn_id)
-            turn = await parts.memory.turns.get(resume.requester_turn_id)
-            if turn is not None and resume.requester_heard is not None:
-                parts.runs.seed(turn.utterance_id, resume.requester_heard)
         if resume.by_mind:
             line = SignalLine(tag="Context", label=None, text=RELOADED)
             parts.bus.publish(
@@ -216,13 +213,7 @@ class AppLifecycle:
                 )
             )
 
-    async def _requester_heard(self) -> Heard | None:
-        parts = self._parts
-        turn_id = parts.trigger.requester_turn_id
-        turn = None if turn_id is None else await parts.memory.turns.get(turn_id)
-        return None if turn is None else parts.runs.of(turn.utterance_id)
-
-    def _save_reload_state(self, requester_heard: Heard | None):
+    def _save_reload_state(self):
         parts = self._parts
         parts.reload_store.save(
             ReloadState(
@@ -234,7 +225,6 @@ class AppLifecycle:
                 muted=parts.listening is not None and parts.listening.muted,
                 typed=parts.typed.on,
                 requester_turn_id=parts.trigger.requester_turn_id,
-                requester_heard=requester_heard,
                 by_mind=parts.trigger.by_mind,
                 off_record=parts.clock.conversation_id is not None
                 and parts.memory.turns.off_record_in(parts.clock.conversation_id),
@@ -245,7 +235,7 @@ class AppLifecycle:
     async def _end_conversation(self):
         parts = self._parts
         if self._reloading:
-            self._save_reload_state(await self._requester_heard())
+            self._save_reload_state()
             return
         try:
             if parts.clock.conversation_id is not None:

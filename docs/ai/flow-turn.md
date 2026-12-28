@@ -6,11 +6,11 @@
    streams 0.5 s chunks to Parakeet, publishes `SpeechStarted`, `PartialTranscript`,
    `SpeechStopped` at each stop edge.
 2. **Following** (`turns`). `UtteranceTracker`: after `turns.start_silence_s` (0.4 s) the state is
-   `user_paused`; it reads `SpeechInput.transcript()` and calls `Responder.listen` with the words
-   since the previous piece. Speech that resumes during the pause calls `Responder.expect_more`, which
+   `user_paused`; it reads `SpeechInput.transcript()` and, when it holds new words, calls
+   `Responder.listen` with the whole utterance as a `Line`; words below `audio.unsure_confidence`
+   ride along as `[Hearing]`. Speech that resumes during the pause calls `Responder.expect_more`, which
    opens a fork at the anchor (`Anchor`) ahead of the next draft.
-3. **Draft** (`brain`, D-563). Every submission is a draft of the whole utterance since the anchor
-   (the end of the last committed turn), sent on a fork rewound to the anchor. The reflex judges
+3. **Draft** (`brain`, D-563). Every submission is a draft of the whole utterance, sent on a fork rewound to the anchor. The reflex judges
    the same utterance and may inject its opener as a queued `speak` call. A draft's tool calls
    other than `speak` and `ToolSearch` wait at `CommitGateHook`.
 4. **Commit** (`turns/commit_sequence.py`). Once a sentence or a tool call waits and the silence

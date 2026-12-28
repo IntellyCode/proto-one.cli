@@ -10,6 +10,12 @@ class Voices:
 
     def __init__(self):
         self.words: list[str] = []
+        self.misheard: dict[str, str] = {}
+        self.unsure: set[str] = set()
+
+    def mishear(self, word: str, as_: str):
+        """Has `word` read as `as_` until a further sound follows a silence after it."""
+        self.misheard[word] = as_
 
     def level(self, word: str) -> float:
         """The signal level of `word`, assigned on first use."""

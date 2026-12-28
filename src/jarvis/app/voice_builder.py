@@ -180,7 +180,6 @@ class VoiceBuilder:
             parts.speech_in,
             parts.speech_out,
             parts.typed,
-            parts.runs,
             parts.brain.responder,
             parts.notices,
             memory.turns,

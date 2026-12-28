@@ -57,10 +57,9 @@ flowchart LR
   MIC[DuplexAudio<br/>AEC3 audio helper] --> SI[SpeechInput<br/>Silero VAD + Parakeet STT<br/>+ LexiconMatcher, ForegroundGate]
   BUS((EventBus<br/>typed events))
   SI -- VadFrame, SpeechStarted/Stopped,<br/>PartialTranscript, FinalTranscript, VoiceBargeIn --> BUS
-  BUS --> TC[TurnController<br/>UtteranceTracker, SpeakerRuns,<br/>BackchannelGuard, Notices, ConversationClock]
-  TC -- pieces at each pause, the committed turn --> RS[Responder<br/>System 1: Sonnet medium, one session per<br/>conversation, rolling handover]
+  BUS --> TC[TurnController<br/>UtteranceTracker,<br/>BackchannelGuard, Notices, ConversationClock]
+  TC -- the utterance at each pause, the committed turn --> RS[Responder<br/>System 1: Sonnet medium, one session per<br/>conversation, rolling handover]
   CA[ContextAssembler<br/>CoreLayers, BodyFacts] --> RS
-  HN[HearingNotes] --> RS
   RS -- jarvis tools via ToolSearch --> JT[JarvisTools<br/>Mac, screen, transcription, mute,<br/>reload, intentions, sessions]
   JT -- sends --> AG[SendApproval<br/>preview, one-time code]
   RS -- Agent --> SUB[Claude Code subagents]
@@ -79,10 +78,10 @@ flowchart LR
    `SpeechInput` runs Silero on each block, opens an utterance on speech onset and streams chunks
    to Parakeet for partial transcripts.
 2. After `turns.start_silence_s` of silence the controller enters `user_paused` and sends System 1
-   the words said since the previous pause as one piece (`Responder.listen`, 3.8.3).
+   the whole utterance as one draft line (`Responder.listen`, 3.8.3).
 3. On commit `CommitSequence.voice` closes the utterance on the whole transcript and starts
    `Responder.mind(turn, speech_end_ts)`, which releases the listening reply that carries it.
-   `SpeakerRuns` makes the final one run of the owner, and `TurnRecorder` writes the user turn.
+   `TurnRecorder` writes the user turn.
 4. System 1 receives the turn as paradigm lines: the `[Context]` and `[Hearing]` lines and the
    owner's speech line. It replies `<|nothing|>` when the speech is meant for someone else, calls
    a tool when the turn needs an action, and answers in words on every other turn.
@@ -300,7 +299,6 @@ TurnState = Literal["idle", "user_speaking", "user_paused", "user_thinking",
                     "answer_speaking", "interjecting"]
 SignalTag = Literal["Person", "Typed", "Context", "Said aloud", "Listening", "Hearing", "Action",
                     "Session", "Agent", "Status"]
-IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 FindingSource = Literal["heartbeat", "thought"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
 SystemName = str                       # components register their own names
@@ -356,7 +354,7 @@ suffix (`_ms`, `_s`).
 | `signal_line.py` | `SignalLine` | `tag: SignalTag`, `label: str \| None` (the name of a `Person`, `Session` or `Agent` line), `text: str` |
 | `reply.py` | `Reply` | `text: str`, `humour: list[HumourType]`, `nothing: bool` (the `<\|nothing\|>` reply, whose text is empty) |
 | `person.py` | `Person` | `person_id`, `name: str \| None`, `guest_number: int \| None`, `created_ts`, `last_spoken_ts: float \| None` |
-| `heard_run.py`, `heard.py` | `HeardRun`, `Heard` | `HeardRun(person_id \| None, display, band, text, start_ts, end_ts)`; `Heard(runs: list[HeardRun])`, the speakers of a committed turn in spoken order |
+| `line.py` | `Line` | `text: str`, `typed: bool = False`, `unsure: list[str] = []` (the words heard with low confidence) |
 | `system_status.py` | `SystemStatus` | `system: SystemName`, `status: SystemPhase`, `detail: str \| None`, `took_s: float \| None` |
 | `name_hit.py` | `NameHit` | `token: str`, `start_ts`, `end_ts`, `sentence_start_ts`, `keep_start_ts`, `confidence: float` (lowest token confidence of the match) |
 | `turn_view.py` | `TurnView` | `state: TurnState` |
@@ -427,9 +425,9 @@ class FaceSourcePort(Protocol):
     def latest_state(self) -> HumanState | None: ...
 
 class ResponderPort(Protocol):
-    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float) -> Future[Reply]: ...  # sends or queues one piece
+    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Reply: ...  # the draft of the utterance
     async def stop(self, cut: PlaybackCut | None = None) -> None: ...  # a barge-in stops the reply and rewinds the session
-    def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
+    def mind(self, turn: TurnRecord, lines: list[Line], speech_end_ts: float | None = None) -> AsyncIterator[AnswerUnit]: ...
     def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...   # the waiting notices
     async def injection_heard(self) -> None: ...
     def expect_more(self) -> None: ...
@@ -782,11 +780,6 @@ proactive-speech gate, conversation boundaries, and the per-turn records.
 It is the only writer to the audio path.
 
 ```python
-class SpeakerRuns:                     # speaker_runs.py; joins word times with the segment labels
-    def heard(self, final: FinalTranscript) -> Heard: ...       # the committed turn's runs of person and text
-    def partial(self, partial: PartialTranscript) -> Heard: ... # the runs of the partial so far
-    # `_labels` is one vectorized nearest-label pass; `_text` advances the index by at least one word per correction
-
 class FaceCues: ...                    # face_cues.py; camera stage, kept with the vision code
 class FusionRule: ...                  # fusion_rule.py; round-1 rule, kept with the vision code
 
@@ -830,8 +823,8 @@ mode), `Interjection` (the turn Jarvis starts) and `Notices` (the news System 1 
 
 `idle` -> `user_speaking` on `SpeechStarted`. `user_speaking` -> `user_paused` once
 `start_silence_s` passes after the VAD stop: the tracker reads `SpeechInput.transcript()` and
-sends System 1 the words since the previous pause as a piece (`Responder.listen`). `user_paused`
--> commit when a speech sentence waits in the reply to the latest piece; -> `user_thinking` when
+sends System 1 the whole utterance as a draft (`Responder.listen`). `user_paused`
+-> commit when a speech sentence waits in the latest draft; -> `user_thinking` when
 that reply is `<|nothing|>` or a tool call, the utterance staying open. `user_paused` and
 `user_thinking` -> `user_speaking` on `SpeechStarted`; the generation runs on. `user_thinking` ->
 commit once a speech sentence waits or the silence reaches `silent_close_s`; a pause whose
@@ -845,25 +838,19 @@ publishes `TurnStateChanged`.
 
 #### 3.7.5 Commit sequence
 
-`UtteranceTracker` feeds System 1 while the speaker pauses: at each pause it calls
-`Responder.listen(heard, utterance_id, audio_end_ts)` with the `Heard` runs of the words said
-since the previous piece. A reply that reaches a tool call commits the turn, and the commit lets
-the held call run. `CommitSequence.commit(mode, now, speech_end_ts, final, since_ts)` enters
-`answer_speaking`, starts `voice()` on the words of `final` after `since_ts` as the current
-reply through `ReplyRunner`, and closes the pause as committed. `voice()`
+`UtteranceTracker` feeds System 1 while the speaker pauses: at each pause that adds words it
+calls `Responder.listen(line, utterance_id, audio_end_ts)` with the whole utterance. A reply that
+reaches a tool call commits the turn, and the commit lets the held call run.
+`CommitSequence.commit(mode, now, speech_end_ts, final)` enters `answer_speaking` and starts
+`voice()` on `final` as the current reply through `ReplyRunner`. `voice()`
 (`turns/commit_sequence.py`):
 
 1. closes the speech input's utterance on the whole transcript and starts the reply from the
-   responder's `mind(turn, speech_end_ts)`. The listening reply that carries the turn's
-   utterance is released and streams its waiting sentences from the first one; every other turn
-   assembles its context through `ContextAssembler.for_turn`. Held items stay in the hold for the
-   idle reply.
-2. splits the committed `FinalTranscript` with `SpeakerRuns` into the `Heard` runs of
-   each speaker and writes one user `TurnRecord` per run with its `person_id` (text, times, mean
-   confidence, mode, the latest presence rollup's affect), publishing each. `utterance_id`,
-   `raw_text` and `corrections` stay unset on a voice turn; the final's raw text and corrections
-   reach `HearingNotes` on the bus. A transcript with an empty text ends the commit: it logs at
-   INFO `Nothing heard; no turn committed` and returns with no turn recorded.
+   responder's `mind(turn, lines, speech_end_ts)`. The draft that carries the turn's utterance is
+   released and streams its waiting sentences from the first one; every other turn assembles its
+   context through `ContextAssembler.for_turn`. Held items stay in the hold for the idle reply.
+2. writes the owner's user `TurnRecord` (text, raw text, corrections, span, mean confidence,
+   mode, utterance id) and publishes it. A transcript with an empty text records no turn.
 3. streams the responder's `AnswerUnit`s into `SpokenReply`, which reads each unit through
    `Voice.speak` into a `SpokenClause` and passes it to `speech_out.say(...)` while the reply is
    current; the mind answers each run as it was read. The reply's end marks the turn answered.
@@ -891,8 +878,7 @@ starts that raises is logged the same way (`turns/interjection.py`). Every reply
 delivery ends by returning the controller to `idle`.
 
 `submit_text()` writes a `channel="text"` user turn with `end_of_turn_mode="text"`, then runs
-`CommitSequence.text()` as the reply: the same pipeline as `voice()` on one run of the owner
-marked typed (`SpeakerRuns.owner_heard(text, ts, typed=True)`). The assistant turn is recorded
+`CommitSequence.text()` as the reply: the same pipeline as `voice()` on a `Line` marked typed. The assistant turn is recorded
 on the text channel with the words shown.
 
 Typed mode. `TypedMode` is one shared flag, `on`. `CommitSequence.text()` sets it when a typed
@@ -983,8 +969,8 @@ class ContextAssembler:                # context_assembler.py
     async def for_task(self, request: TaskRequest) -> TaskContext: ...  # 5.3
     async def recall_deep(self, query: str, since: str | None, until: str | None) -> str: ...
     async def reflection_blocks(self) -> list[str]: ...                # the [Core] lines of the learned principles
-    def speakers(self, turn: TurnRecord, heard: Heard | None, present: list[str]) -> list[str]: ...
-    def speech(self, turn: TurnRecord, heard: Heard | None) -> list[str]: ...
+    def speakers(self, channel: Channel) -> list[str]: ...
+    def speech(self, lines: list[Line]) -> list[str]: ...
 
 class CoreLayers:                      # core_layers.py; the layers every session prompt shares
     def __init__(self, personality: Personality, memories: MemoryRepository,
@@ -1009,10 +995,6 @@ class SendApproval:                    # mac/send_approval.py; the two-step chec
     async def send(self, tool: str, args: dict[str, Any], preview: str,
                    run: Callable[[], Awaitable[str]]) -> dict[str, Any]: ...
 
-class HearingNotes:                    # hearing_notes.py; follows FinalTranscript on the bus
-    async def run(self) -> None: ...
-    def annotate(self, context: TurnContext, text: str) -> TurnContext: ...  # adds [Hearing]
-
 class DayLines:                        # day_lines.py; the first-turn lines
     def __init__(self, conversations: ConversationStore, memories: MemoryRepository,
                  tasks: TaskStore, time: TimeSense, owner: OwnerName,
@@ -1032,7 +1014,7 @@ class MemoryTools:                     # memory_tools.py; System 1's memory tool
                  persons: PersonStore, embedder: Embedder, provenance: Provenance,
                  off_record: OffRecord, bus: EventBus,
                  conversation: Callable[[], tuple[str | None, str | None]],
-                 speakers: SpeakerRuns | None, clock: Callable[[], float] = time.time): ...
+                 clock: Callable[[], float] = time.time): ...
     @property
     def tools(self) -> list[SdkMcpTool[Any]]: ...
 
@@ -1109,14 +1091,14 @@ class ConversationSummarizer:          # conversation_summarizer.py; Sonnet, one
 
 class Responder:                       # responder.py; implements ResponderPort
     def __init__(self, gateway: ClaudeGateway, context: ContextAssembler, tools: JarvisTools,
-                 summarizer: ConversationSummarizer, hearing: HearingNotes,
+                 summarizer: ConversationSummarizer,
                  config: ResponderConfig, bus: EventBus, cwd: Path, owner: OwnerName,
-                 voice: ClauseSpeakerPort, speakers: SpeakerRuns | None = None): ...
+                 voice: ClauseSpeakerPort): ...
     async def start(self) -> SystemPhase: ...         # opens the session for the first conversation
     async def close(self) -> None: ...
-    def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float) -> Future: ...
+    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Reply: ...
     async def stop(self, cut: PlaybackCut | None = None) -> None: ...
-    def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
+    def mind(self, turn: TurnRecord, lines: list[Line]) -> AsyncIterator[AnswerUnit]: ...
     def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
     async def steer(self, injection: Injection) -> bool: ...
     def record_action(self, name: str, args: dict[str, Any], result: str) -> None: ...
@@ -1149,13 +1131,12 @@ class Brain:                           # brain.py; composes the above
                  tasks: TaskPort, faces: FaceSourcePort | None, frames: ... | None,
                  bus: EventBus, owner: OwnerName, *, lexicon: Lexicon | None = None,
                  listening: ListeningPort | None = None, people: PeoplePort | None = None,
-                 speakers: SpeakerRuns | None = None,
                  thoughts: ThoughtPort | None = None): ...
-    async def start(self) -> SystemPhase: ...          # hearing notes, then the responder session
+    async def start(self) -> SystemPhase: ...          # exchange summaries, then the responder session
     async def close(self) -> None: ...
     def snapshot(self) -> HandoverState: ...
     def restore(self, state: HandoverState) -> None: ...
-    # attributes: personality, context, tools, voice, hearing, responder
+    # attributes: personality, context, tools, voice, responder
 ```
 
 `TurnContext` (`text: str`, `injected_ids: list[str]`), `SessionPrompt` (`path: Path`,
@@ -1220,10 +1201,9 @@ Queries run one at a time under an `asyncio.Lock`.
 `mind(turn)`:
 
 1. Every committed turn reaches System 1. It assembles the turn's context through
-   `ContextAssembler.for_turn`, adds the `[Hearing]` line of `HearingNotes`, and reads the turn as
-   paradigm
-   lines: the `[Context]` lines of who spoke and who is present with their identity bands, then
-   one speech line per speaker's run (`[Person: {owner}]: ...`, `[Guest 1]: ...`), the `[Memory]`,
+   `ContextAssembler.for_turn`, with a `[Hearing]` line for the unsure words of its lines, and reads
+   the turn as paradigm lines: the `[Context]` lines of how it arrived, then one speech line per
+   `Line` (`[Person: {owner}]: ...`, `[Typed]: ...`), the `[Memory]`,
    `[Task]`, `[Second thought]` and `[Background thought]` lines. The conversation's earlier
    exchanges enter as speech and `[Said aloud]` lines, the full spoken record in spoken order;
    `ContextAssembler` builds each assistant turn's `[Said aloud]` line once per conversation,
@@ -1249,7 +1229,7 @@ dropped (3.24). `generating` is true while System 1 writes a `live` reply: a
 query of the running `Reply` streams and the reply is `live`.
 
 Each generation is one `Reply` (`brain/reply.py`): a turn's reply and an injection's reply start
-`live`; a reply to the pieces of an utterance starts `listening` and moves to `live` when `mind`
+`live`; a draft of an utterance starts `listening` and moves to `live` when `mind`
 releases it. The reply holds its exchange, its event
 queue, the units a release yielded, the steers that cut it and its `generating` and `cut` marks;
 its `deferred` property keeps the said lines of a listening reply out of the conversation's
@@ -1264,9 +1244,10 @@ Each reply publishes `ExchangeRecorded` when System 1's generation ends: the spe
 lines the turn carried, one `[Action]` line per tool call with its result, and the
 `[Said aloud]` text. An `inject()` reply publishes it when it said or did something, under its
 first notice's key. A listening reply's exchange is bound to its conversation and utterance,
-carries the lines of every piece it answered, ends once its generation ended and its units were
-released or superseded, and publishes when it said or did something; an exchange that published
-nothing hands its context lines to the next listening exchange.
+carries the lines it answered, ends once its generation ended and its units were
+released or superseded, and publishes when it said or did something; a committed draft's exchange
+that published nothing hands its context lines to the next committed one, and a replaced draft's
+exchange holds no context lines.
 
 Each tool call of System 1's main thread publishes `ToolCalled` (the call id, the name without the
 `mcp__jarvis__` prefix, the arguments as JSON) as `ResponderSession` hands it to `on_call`, and
@@ -1288,12 +1269,12 @@ possibly addressed to Jarvis, steps back when the speech belongs elsewhere (`<|n
 corrects openly when its answer departs from what it said earlier. It owns the
 spoken shape too: short sentences of plain words, one idea each, and a short first sentence.
 
-#### 3.8.3 Pieces, drafts and the rewind
+#### 3.8.3 Drafts and the rewind
 
-At each pause `UtteranceTracker` calls `Responder.listen(heard, utterance_id, audio_end_ts)` with
-the words said since the previous piece, found by aligning the words of the new transcript with
-the words already sent (a re-transcribed word that moved in time is sent once); a pause with no
-new word sends nothing. Every piece starts a draft, a `listening` `Reply`, that replaces the draft
+At each pause `UtteranceTracker` calls `Responder.listen(line, utterance_id, audio_end_ts)` with
+the whole utterance when it adds words to the one sent, found by aligning the words of the new
+transcript with those sent (a word re-transcribed in place adds nothing); a pause with no new word
+sends nothing. Every call starts a draft, a `listening` `Reply`, that replaces the draft
 before it: its sentences wait in its queue, its `ready` and `outcome` describe it, and its tool
 calls other than `speak` and `ToolSearch` wait at `CommitGateHook` (D-563).
 
@@ -1301,7 +1282,7 @@ System 1's session holds exactly what happened (D-570), and one rewind serves ev
 did not hear (D-573). `Anchor` (`brain/anchor.py`) holds the point after the last thing that stands:
 the session a draft or the turn about the notices went to, and that session's transcript point
 before it. The next draft waits for the rewind to that point and carries the owner's whole utterance
-since the anchor as one message; a draft that has sent no query leaves nothing to rewind.
+as one message; a draft that has sent no query leaves nothing to rewind.
 `expect_more()`, called by `UtteranceTracker` at a speech start in a paused state, opens a fork at
 the anchor (`resume`, `resume_session_at`, `fork_session=True`) ahead of that rewind and cuts
 nothing; with the draft's query still to go out, the fork opens as it does. `drop_draft()` (the stop
@@ -1402,10 +1383,10 @@ camera's state. "## Where I live": "My folder is <paths.wiki_dir>. I read anythi
 and my background tasks write in it where I am asked to", then the folder description when set.
 Workers receive "## Where I live" too.
 
-`HearingNotes` keeps the latest `FinalTranscript`; a `Word` whose mean token confidence from
-`words_from_tokens` is below `audio.unsure_confidence` (0.5) is heard poorly, and `annotate` adds
-`[Hearing]: heard poorly: "<word>", ...` to the context of the turn with that text, which
-`responder.md` turns into a targeted repair ("you said what about the second chapter?").
+A `Word` whose mean token confidence from `words_from_tokens` is below `audio.unsure_confidence`
+(0.5) is unsure: the turn side lists it in `Line.unsure`, and the context of the turn carries
+`[Hearing]: heard poorly: "<word>", ...`, which `responder.md` turns into a targeted repair ("you
+said what about the second chapter?").
 
 Reads: personality, memory, gists, task records, the lexicon's active terms, human state when a
 camera runs. Writes: `turns.injected_ids` (through the controller), `note` markers and lexicon
@@ -2175,8 +2156,8 @@ Wiring (the builders of `app/`): `CoreBuilder` builds `PromptLibrary(config_dir 
 "run", ...)` and passes every path-passed prompt as `prompts.file(name)`. OWNER NAME (placeholder,
 written when the owner-name package lands): how the app passes the owner's name to its
 components. It builds `People` (the speaker embedder, the stores, the lexicon's roster reload)
-and `SpeakerRuns` once and passes them to the turn controller and the mind, wires
-`Brain(..., owner=owner, lexicon=lexicon, listening=..., people=..., speakers=..., thoughts=reflector.thoughts)`,
+once and passes it to the turn controller and the mind, wires
+`Brain(..., owner=owner, lexicon=lexicon, listening=..., people=..., thoughts=reflector.thoughts)`,
 `Reflector(..., store=memory.thoughts, tasks=pool, ...)` registered as the `reflection` system,
 `SpeechInput(..., lexicon.matcher,
 speech_out.is_playing)`, `TerminalUI(bus, config.ui, UiSources(...), data/logs/native.log)`, the
@@ -2394,7 +2375,7 @@ name. Signal lines carry what the parts of Jarvis tell each other:
 | `[Index]` | tier 3, the table of contents of memory | `SessionPrompt`, the worker prompt |
 | `[Memory]` | tier 2 recalls and gists for this turn | `ContextAssembler` |
 | `[Task]` | tasks running, finished, delivered and untold | `ContextAssembler`, `TaskRouting` |
-| `[Hearing]` | words heard with low confidence | `HearingNotes` |
+| `[Hearing]` | words heard with low confidence | `ContextAssembler` |
 | `[Second thought]` | a thought System 2 passed that steers System 1 at once, with its grounds | `ContextAssembler` through `brain/thought_lines.py`, `TurnController` for the injected line |
 | `[Background thought]` | the queued side notes of System 2, merged into one line | `ContextAssembler` |
 | `[Tasks]` | the snapshot of queued and running tasks at the head of a reflection pass | `TaskRouting` |
@@ -3073,12 +3054,10 @@ Reading the thought queue through `ThoughtPort.take` hands those thoughts to the
 them as `absorbed`. `ContextAssembler.reflection_blocks` returns the `[Core]` lines of the learned
 principles that `ReflectionPrompt` writes for System 2.
 
-`ContextAssembler.speakers` adds the `[Context]` lines of who spoke the turn: `Channel: spoken.`
-or `typed.`, a line stating the owner's name is unknown while it is (OWNER NAME placeholder),
-`Present: <names>.`, one `Speaker changed from <a> to <b>.` per change of speaker within the
-turn's runs, and `Identity: <name> <band>, ...` for the speakers of the turn. `speech` adds one
-speech line per run (`[Person: Alex]: ...`, `[Guest 1]: ...`); a typed turn is the owner's
-words. `HearingNotes` appends `[Hearing]: heard poorly: "<word>", ...`. The `UserPromptSubmit`
+`ContextAssembler.speakers` adds the `[Context]` lines of how the turn arrived: `Channel: spoken.`
+or `typed.`, the line stating the owner's name is unknown while it is, and the woken-by-name line.
+`speech` adds one speech line per `Line` (`[Person: Alex]: ...`, `[Typed]: ...`), and `for_turn`
+appends `[Hearing]: heard poorly: "<word>", ...` for their unsure words. The `UserPromptSubmit`
 hook returns the assembled context. Budget: 1,730 tokens; at the budget the lowest-scored
 memories go first, then the second gist, then the last principles, then the refresh lines. Tier 2
 memories already in the session (in its prompt or an earlier turn) stay out (3.23).

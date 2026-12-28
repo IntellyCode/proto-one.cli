@@ -133,8 +133,13 @@ class FakeClient:
                 stop_reason="end_turn",
                 total_cost_usd=0.0,
                 result=result,
+                usage=self._usage(),
             )
         )
+
+    def _usage(self) -> dict | None:
+        tokens = self.claude.context_tokens
+        return None if tokens is None else {"input_tokens": tokens}
 
     def _assistant(self, block, *entry):
         entry_id = self._keep(*entry)

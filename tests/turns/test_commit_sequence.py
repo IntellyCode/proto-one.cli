@@ -1,4 +1,3 @@
-import math
 from collections.abc import Callable
 from pathlib import Path
 
@@ -17,10 +16,8 @@ from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import TurnStateMachine
-from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
     FakeResponder,
@@ -64,14 +61,13 @@ class Rig:
         self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
         clock = ConversationClock(self.bus, FakeConversationStore(), self.log, self.time.now)
         recorder = self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
-        self.runs = SpeakerRuns(owner())
         self.held = QueuedSpeech()
         self.sequence = CommitSequence(
             self.machine,
             self.runner,
             recorder,
             self.speech_in,
-            self.runs,
+            0.5,
             self.speech_out,
             self.typed,
             self.responder,
@@ -119,9 +115,7 @@ class Rig:
         end = self.final(HEARD)
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
-        await self.sequence.commit(
-            "confident", self.time.now(), None, self.speech_in.final, -math.inf
-        )
+        await self.sequence.commit("confident", self.time.now(), None, self.speech_in.final)
         return end
 
 
@@ -226,7 +220,7 @@ async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     end = rig.final(HEARD)
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
-    await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final, -math.inf)
+    await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final)
     await rig.time.advance(2.0)
     assert rig.responder.speech_ends == [end]
 
@@ -320,7 +314,7 @@ async def test_a_voice_commit_leaves_held_items_for_the_idle_reply():
     rig = Rig()
     now = rig.time.now()
     final = held_final("can I see it too", now)
-    rig.held.hold_voice(final, rig.runs.heard(final))
+    rig.held.hold_voice(final)
     await rig.time.advance(1.0)
     await rig.committed()
     await rig.time.advance(2.0)
@@ -340,7 +334,7 @@ async def test_a_held_voice_line_and_a_held_typed_line_write_in_order():
     rig = Rig()
     now = rig.time.now()
     final = held_final("can I see it too", now)
-    rig.held.hold_voice(final, rig.runs.heard(final))
+    rig.held.hold_voice(final)
     rig.held.hold_text("and the weather")
     rig.machine.enter("answer_speaking", rig.time.now())
     rig.runner.start(rig.sequence.queued(rig.time.now()))

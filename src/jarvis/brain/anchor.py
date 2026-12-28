@@ -15,19 +15,12 @@ ATTEMPTS = 2
 class Anchor:
     """The point after the last thing that stands in System 1's session, and the fork waiting there.
 
-    A query the owner has no committed answer to, a draft of his words or the turn about the
-    notices, is held: `hold` records the session it went to and the point before it. The anchor
-    holds nothing once all the session carries stands. Beside the point it keeps the words of the
-    owner's drafts, which outlive a rewind: `texts`, the message parts his next draft repeats,
-    and the conversation's lines of those words, handed out by `settle` once they stand or by
-    `forget` when he drops them.
-
-    A fork opened at the point ahead of its use is the waiting fork. An unused one is closed and
-    its transcript deleted.
+    `hold` marks the point ahead of a query that has yet to stand, `add` keeps the lines of the
+    draft it carries, and `settle` or `forget` hands them back once the draft stands or goes.
+    `take` gives a fork at the point, which `prepare` may open ahead of time.
     """
 
     def __init__(self):
-        self.texts: list[str] = []
         self.session_id: str | None = None
         self.point: tuple[str, str] | None = None
         self.mark = 0
@@ -47,31 +40,29 @@ class Anchor:
         self.session_id, self.point = session.session_id, session.point
         self.mark, self.said_ids = mark, said_ids
 
-    def add(self, text: str, speech: list[str], caught_up: list[str]):
-        """Keeps the words of one draft.
+    def add(self, speech: list[str], caught_up: list[str]):
+        """Keeps the draft being sent.
 
-        `text` is the draft's own message, `speech` the conversation lines of its words and
-        `caught_up` the catch-up lines the message opens with.
+        `speech` are its conversation lines and `caught_up` the catch-up lines its message opens
+        with.
         """
-        self.texts.append(text)
-        self._speech.extend(speech)
-        self._caught_up.extend(caught_up)
+        self._speech, self._caught_up = speech, caught_up
 
     def holds(self, session: ResponderSession) -> bool:
         """Returns whether `session` carries a query that does not stand."""
         return self.session_id == session.session_id
 
     def settle(self) -> list[str]:
-        """Lets all the session carries stand; returns the lines of the held words."""
+        """Lets all the session carries stand; returns the draft's conversation lines."""
         speech, self._speech = self._speech, []
-        self.texts, self._caught_up = [], []
+        self._caught_up = []
         self.lose("the reply stands")
         return speech
 
     def forget(self) -> list[str]:
-        """Drops the held words; returns the catch-up lines their messages opened with."""
+        """Drops the draft; returns the catch-up lines its message opened with."""
         caught_up, self._caught_up = self._caught_up, []
-        self.texts, self._speech = [], []
+        self._speech = []
         return caught_up
 
     def lose(self, reason: str):

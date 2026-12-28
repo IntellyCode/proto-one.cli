@@ -1,10 +1,9 @@
-import asyncio
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Protocol
 
 from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
 from jarvis.contracts.records.answer_unit import AnswerUnit
-from jarvis.contracts.records.heard import Heard
+from jarvis.contracts.records.line import Line
 from jarvis.contracts.records.playback_cut import PlaybackCut
 from jarvis.contracts.records.turn_record import TurnRecord
 
@@ -15,15 +14,12 @@ if TYPE_CHECKING:
 class ResponderPort(Protocol):
     """System 1, the conversational self that answers turns and notices."""
 
-    def listen(
-        self, heard: Heard, utterance_id: str, audio_end_ts: float
-    ) -> "asyncio.Future[Reply]":
-        """Takes the piece `heard`, the words said since the previous piece, and returns its reply.
+    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> "Reply":
+        """Returns the draft reply to `line`, the utterance `utterance_id` so far.
 
-        `heard` covers the audio up to `audio_end_ts` of the utterance `utterance_id`. The future
-        resolves with the `Reply` that carries the piece, a draft that replaces the one before
-        it. The reply's `ready` is set at its first answer sentence, its first tool call or its
-        end; its `outcome` names which. The reply's tool calls wait for the commit.
+        `line` covers the audio up to `audio_end_ts`. The draft replaces the one before it. Its
+        `ready` is set at its first answer sentence, its first tool call or its end; `outcome`
+        names which. Its tool calls wait for the commit.
         """
         ...
 
@@ -56,12 +52,13 @@ class ResponderPort(Protocol):
         ...
 
     def mind(
-        self, turn: TurnRecord, speech_end_ts: float | None = None
+        self, turn: TurnRecord, lines: list[Line], speech_end_ts: float | None = None
     ) -> AsyncIterator[AnswerUnit]:
         """Streams the reply to `turn` as answer sentences.
 
-        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn. A voice
-        turn whose utterance the listening reply carries releases that reply.
+        `lines` are the speech lines the turn answers, oldest first. `speech_end_ts` is the time
+        the owner's speech ended, or None for a typed turn. A voice turn whose utterance the
+        draft carries releases that draft.
         """
         ...
 

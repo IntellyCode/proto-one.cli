@@ -198,7 +198,6 @@ class MindBuilder:
             ),
             held=parts.intentions.held,
             listening=parts.listening,
-            speakers=parts.runs,
             notices=parts.notices,
             extra=[
                 *parts.mac.tools.tools(),

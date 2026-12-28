@@ -12,9 +12,8 @@ from jarvis.brain.anchor import Anchor
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
 from jarvis.brain.exchange import Exchange
-from jarvis.brain.hearing_notes import HearingNotes
 from jarvis.brain.jarvis_tools import JarvisTools
-from jarvis.brain.reply import Reply, join_heard, words
+from jarvis.brain.reply import Reply
 from jarvis.brain.responder_session import JARVIS_PREFIX, ResponderSession
 from jarvis.brain.said_line import SaidLine
 from jarvis.brain.session_prompt import SessionPrompt
@@ -33,7 +32,7 @@ from jarvis.contracts import (
     ConversationEnded,
     ConversationStarted,
     HandoverState,
-    Heard,
+    Line,
     MindActivity,
     Notice,
     PlaybackChanged,
@@ -62,7 +61,6 @@ from jarvis.signals.signal_renderer import SignalRenderer
 if TYPE_CHECKING:
     from jarvis.reflex import Reflex
     from jarvis.turns.notices import Notices
-    from jarvis.turns.speaker_runs import SpeakerRuns
 
 RENDERER = SignalRenderer()
 PRIME = "This session continues the conversation above. Reply with the single word: ready."
@@ -77,103 +75,17 @@ OWN_LINES = ("[Said aloud]",)
 class Responder:
     """System 1, the quick self: answers every turn and notice, one session per conversation.
 
-    System 1 hears each turn as paradigm lines: the `[Context]` lines of how the turn reached it,
-    then one speech line per run of the owner's words, read from `speakers.with_held` for a turn
-    whose runs it built or joined with the speech held before it, and the owner's words for every
-    other voice turn. It answers `<|nothing|>` for speech meant for someone else, calls a tool
-    when the turn needs an action, and speaks through `speak` calls for every other turn.
-    `mind()` and `inject()` stream the reply as complete answer sentences, the `text` of its
-    `speak` calls, spoken as written. Each exchange
-    joins the conversation's lines and the catch-up lines as speech, injection and `[Said aloud]`
-    lines, so System 1 reads it at the start of its next prompt; a `<|nothing|>` answer joins as
-    nothing. The `[Hearing]` line of `hearing` joins the context of every voice turn.
+    `listen()` takes the owner's utterance at each pause and returns a draft `Reply`; `mind()`
+    releases the draft of the committed turn, or asks afresh, and streams the answer sentences;
+    `inject()` is the turn Jarvis starts for the waiting notices. A draft's tool calls other than
+    `speak` and `ToolSearch` wait for the commit. `drop_draft()` takes a draft back and `stop()`
+    cuts a committed reply; the session then holds exactly what happened: his words, the completed
+    actions and the speech he heard.
 
-    `listen()` takes the words heard since the previous pause as one piece and returns a future
-    resolved with the `Reply` that carries it. Every submission is a draft until the turn
-    commits: the reply to a piece is `listening`, its answer sentences wait in its queue, its
-    `ready` and `outcome` describe its latest piece, and the next piece replaces it. A tool call
-    of a `listening` reply other than `speak` and `ToolSearch` waits for the verdict of its reply
-    (`Reply.cleared`): the commit lets it run, and a later piece or a cut of the reply denies it,
-    a committed reply's included. The first such call marks the reply ready with outcome `tool`.
-    `mind()` releases the listening reply of the committed turn's utterance. The released reply's
-    queued sentences stream, then the rest as they arrive.
-
-    System 1's session holds exactly what happened in the world: the owner's words, the actions
-    that completed and the speech he heard. There is one way out for a reply he did not hear:
-    the session is rewound to the point before it, then asked. `Anchor` holds that point. A
-    draft that has sent its query is rewound before the next draft's query, which carries the
-    owner's whole utterance since the anchor as one message; a draft that has sent no query
-    leaves nothing to rewind. `expect_more()`, called when he speaks again during a draft, opens
-    the fork at the anchor ahead of that rewind and cuts nothing. The words of a draft join the
-    conversation's lines once its turn commits. `drop_draft()` drops his words: the draft and
-    its words leave the session, and the notices it carried keep waiting. A rewind continues the
-    conversation on a fork of the session; a fork that fails to open is tried once more, and a
-    second failure, like a point ahead of the session's first query, opens a fresh session
-    primed from the conversation's lines. The retired session's transcript stays until a query
-    starts on a session whose `point` names its own id, so a second rewind finds its anchor in
-    the transcript the first one resumed from.
-
-    Each `speak` call of a reply has a line in the `ledger`; `lines_played()` marks the lines a
-    finished utterance played in full. `stop(cut)` is the one stop of a committed reply, called
-    at a barge-in: it marks the lines the playback `cut` shows as played and closes the reply's
-    tool gate, and a task lets the executing tool call finish (up to `turns.step_wait_s`),
-    interrupts the reply and rewinds the session to `ResponderSession.kept_point`, the end of
-    the last step that completed an action or whose speech played in full; later queries wait
-    for the task. The speech lines after that point leave the ledger, and the reply's
-    `[Said aloud]` line holds the words the room heard.
-
-    With a `reflex`, each listening reply's query opens with the reflex's opener for the owner's
-    words since the anchor: a `speak` call the session holds ahead of System 1's turn, whose line
-    plays first when the turn commits and leaves with the draft when the draft rewinds. Once an
-    opener's audio plays, the reflex stays off until that reply ends or is interrupted.
-
-    `inject()` is the turn Jarvis starts for the waiting notices, a query of their lines alone.
-    `injection_heard()` tells them once that turn ran to its end or was cut after its first
-    sound. `drop_injection()` rewinds a turn cut before its first sound out of the session; a
-    turn whose tool call completed stops as a committed reply does. Its notices keep waiting.
-    A turn's query also carries the lines of every notice waiting in `notices`, ahead of its
-    own; they are told once the turn committed and its query reached Claude. Each generation is
-    one `Reply`, and the latest `[Said aloud]` line a release wrote is one `SaidLine`.
-    `generating` is true while System 1 writes a `live` reply: a released reply, a turn's reply
-    or the notices' reply. Each change of "a generation runs" or "a tool call runs" publishes
-    `MindActivity`.
-
-    Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and
-    context lines the turn carried, one `[Action]` line per tool call with its result, and the
-    `[Said aloud]` text. An `inject()` reply publishes it when it said or did something, under its
-    first notice's key. Each tool call of System 1 publishes `ToolCalled` as it is issued and
-    `ToolAnswered` when its result returns; a call still open when its query ends is answered as
-    `Interrupted`, failed.
-
-    Queries run one at a time under a lock. The session lives until shutdown or the handover,
-    and each handover publishes `SessionHandedOver` as its successor takes over.
-    `ConversationStarted` and `ConversationEnded` set the conversation id the turns carry. The
-    turn context carries the `[Said aloud]` lines the session lacks, and the session prompt's
-    `said` records each one it carried, so a spoken line enters a session once. A reply that ends
-    without answer text, as an error or without a result, raises `RuntimeError` unless
-    `interrupt()` cut it.
-
-    A turn refused while Claude usage is spent raises `UsagePausedError` carrying the gate's
-    refusal line. A limit that lands mid-turn ends the turn, raises the line when no text has
-    been produced, and discards the session. A query that meets a connection, timeout or API
-    failure is logged at WARNING, discards the session and raises `ConnectionTroubleError`; the
-    next turn opens a fresh session. `failing` is true from such a failure until the next
-    completed query. `inject()` yields the refusal line or `connection_line()` for the first of
-    them and nothing while `failing` already held. `connection_trouble` is true from a spoken
-    connection line until the next completed query.
-
-    The context rolls through the session's life. Every exchange adds one line per speaker to the
-    session's lines. `RollingHandover` describes the handover at `handover_at` and
-    `force_at`: a new session is seeded with the summary and the most recent lines, primed with
-    one query, and swapped in under the lock between two replies. The lines exchanged in the old
-    session while the handover ran open the first prompt of the new session. The first handover
-    ready for the live session swaps in; a handover whose source session has been replaced or
-    closed closes the session it opened. A failed handover, an unusable summary among its causes,
-    is logged and retried with a doubling backoff; the live session stays. A normal handover runs
-    once per session, and a forced one runs again on a later reply at or above `force_at`. A
-    session opened after a usage pause carries the summary and the most recent lines. `learn`
-    runs as each handover summarises, and starts the reflector.
-    `context_tokens` is the context size the latest reply reported.
+    A turn refused while Claude usage is spent raises `UsagePausedError`, and a connection failure
+    raises `ConnectionTroubleError`; the next turn opens a fresh session. The session rolls over
+    at `handover_at` and `force_at` tokens with a summary and the latest lines, and `learn` runs
+    at each handover.
     """
 
     def __init__(
@@ -182,7 +94,6 @@ class Responder:
         context: ContextAssembler,
         tools: JarvisTools,
         summarizer: ConversationSummarizer,
-        hearing: HearingNotes,
         config: ResponderConfig,
         read_roots: list[Path],
         deny: list[str],
@@ -194,7 +105,6 @@ class Responder:
         ledger: SpeechLedger,
         turns: TurnsConfig,
         plugins: list[Path],
-        speakers: "SpeakerRuns | None" = None,
         notices: "Notices | None" = None,
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
@@ -205,7 +115,6 @@ class Responder:
         self._reflex = reflex
         self._opener_played = False
         self._step_wait_s = turns.step_wait_s
-        self._speakers = speakers
         self._notices = notices
         self._injected: Reply | None = None
         self._failing = False
@@ -217,7 +126,6 @@ class Responder:
         self._tools = tools
         self._summarizer = summarizer
         self._voice = voice
-        self._hearing = hearing
         self._config = config
         self._read_roots = read_roots
         self._deny = deny
@@ -439,27 +347,19 @@ class Responder:
             RENDERER.render([SignalLine(tag="Action", label=None, text=call)])
         )
 
-    def listen(
-        self, heard: Heard, utterance_id: str, audio_end_ts: float
-    ) -> "asyncio.Future[Reply]":
-        """Takes the piece `heard`, the words said since the previous piece, and returns its reply.
+    def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Reply:
+        """Returns the draft reply to `line`, the utterance `utterance_id` so far.
 
-        `heard` covers the audio up to `audio_end_ts` of the utterance `utterance_id`. The reply
-        is a draft that replaces the draft before it; the returned future holds it.
+        `line` covers the audio up to `audio_end_ts`. The draft replaces the one before it.
         """
         self._expected = False
         previous = self._generation
-        since = unsent = heard
-        if previous is not None:
-            same = previous.utterance_id == utterance_id or (
-                previous.abandoned and previous.committed
-            )
-            if same:
-                since = join_heard([previous.since, heard])
-                if not previous.streaming:
-                    unsent = join_heard([previous.unsent, heard])
-            if previous.state == "listening":
-                self._replace(previous)
+        earlier: list[Line] = []
+        if previous is not None and previous.state == "listening":
+            earlier = previous.lines[:-1]
+            self._replace(previous)
+        elif previous is not None and previous.abandoned:
+            earlier = previous.lines
         conversation_id = self._origin[0] or self._conversation_id
         generation = Reply(
             Exchange(self._bus, always=False),
@@ -470,7 +370,7 @@ class Responder:
         )
         if conversation_id is not None:
             generation.exchange.bind(conversation_id, utterance_id)
-        generation.since, generation.unsent = since, unsent
+        generation.lines = [*earlier, line]
         generation.task = asyncio.create_task(self._listen_run(generation))
         self._generation = generation
         logger.debug(
@@ -478,11 +378,9 @@ class Responder:
             generation.gen,
             utterance_id,
             audio_end_ts,
-            len(words(since).split()),
+            len(line.text.split()),
         )
-        future: asyncio.Future[Reply] = asyncio.get_running_loop().create_future()
-        future.set_result(generation)
-        return future
+        return generation
 
     def expect_more(self):
         """Opens the fork at the anchor ahead of the next draft; the owner speaks again."""
@@ -501,12 +399,7 @@ class Responder:
         if draft is None or draft.state != "listening":
             return
         logger.debug("Draft dropped: gen={}", draft.gen)
-        draft.exchange.context = []
         self._replace(draft)
-        self._then(self._forget())
-
-    async def _forget(self):
-        self._catch_up[:0] = self._anchor.forget()
 
     def _replace(self, draft: Reply):
         """Takes `draft` off the floor and out of the session.
@@ -518,6 +411,7 @@ class Responder:
         draft.cut = True
         draft.abandoned = draft.abandoned or not draft.streaming
         draft.supersede()
+        draft.exchange.context = []
         draft.settled = True
         self._settle(draft)
         self._generation = None
@@ -526,6 +420,7 @@ class Responder:
     async def _withdraw(self, reply: Reply):
         """Cuts `reply` and rewinds the session to the point before the query it holds."""
         await self._cut(reply)
+        self._catch_up[:0] = self._anchor.forget()
         session = self._handover.session
         if session is None or not self._anchor.holds(session):
             return
@@ -594,31 +489,28 @@ class Responder:
         The reflex runs on spoken words while no opener has played in the reply that is under way.
         `previous_line` is the assistant's previous line of the conversation, or None.
         """
-        if (
-            self._reflex is None
-            or self._opener_played
-            or any(run.typed for run in generation.since.runs)
-        ):
+        if self._reflex is None or self._opener_played:
             return None
         found = await self._reflex.opener(
-            words(generation.since), previous_line, generation.utterance_id or ""
+            " ".join(line.text for line in generation.lines),
+            previous_line,
+            generation.utterance_id or "",
         )
         generation.opened = found is not None
         return None if found is None else found.text
 
     async def mind(
-        self, turn: TurnRecord, speech_end_ts: float | None = None
+        self, turn: TurnRecord, lines: list[Line], speech_end_ts: float | None = None
     ) -> AsyncIterator[AnswerUnit]:
         """Streams System 1's reply to `turn` as complete sentences.
 
-        `speech_end_ts` is the time the owner's speech ended, or None for a typed turn and a turn
-        joined with held speech. A voice turn with `speech_end_ts` whose utterance is the one
-        the listening reply carries releases that reply: its waiting sentences stream, then the
-        rest as they arrive. Every other turn runs its own query.
+        `lines` are the speech lines the turn answers. `speech_end_ts` is the time the owner's
+        speech ended, or None for a typed turn and a turn joined with held speech; with it, the
+        draft of the turn's utterance is released.
         """
         generation = self._generation
         if not self._releases(generation, turn, speech_end_ts):
-            async for unit in self._exchange(turn):
+            async for unit in self._exchange(turn, lines):
                 yield unit
             return
         assert generation is not None
@@ -760,7 +652,6 @@ class Responder:
             await self._rewind_to_kept(reply, session)
             return
         await self._withdraw(reply)
-        await self._forget()
 
     def _news(self) -> list[Notice]:
         return [] if self._notices is None else self._notices.waiting(time.time())
@@ -776,17 +667,8 @@ class Responder:
     async def stop(self, cut: PlaybackCut | None = None):
         """Stops the running reply at a barge-in and starts the rewind of the session.
 
-        `cut` is where playback stopped, None when nothing played. A draft is cut at once and
-        its lines leave the ledger; the next piece rewinds it. A committed reply
-        that has not reached its stream is cancelled and sends no query. A committed reply that
-        streams marks the lines `cut` shows as played and closes its tool gate: every later
-        tool call of the reply is denied. The call returns then, and the stop's task finishes
-        on its own: it waits for the executing tool call (up to `turns.step_wait_s`),
-        interrupts the reply and continues the session on a fork resumed at
-        `ResponderSession.kept_point`. The speech lines after that point leave the ledger and
-        the reply's `[Said aloud]` line holds the words the room heard. Every query of the
-        responder waits for the task (`stopped()`). Without a running reply or unplayed
-        speech nothing happens.
+        `cut` is where playback stopped, None when nothing played. A draft is cut at once; a
+        committed reply is rewound in a task the next query waits for (`stopped()`).
         """
         generation = self._generation
         if generation is not None and generation.state == "listening":
@@ -873,29 +755,20 @@ class Responder:
                 if generation.abandoned:
                     return
                 session = await self._connected()
-                heard = generation.unsent
-                turn = TurnRecord.model_construct(channel="voice", text=words(heard))
-                lines = self._context.speakers(turn)
-                speech = self._context.speech(turn, heard)
+                channel = self._context.speakers("voice")
+                speech = self._context.speech(generation.lines)
                 context = await self._context.for_turn(
                     generation.conversation_id or "",
                     time.time(),
                     self._prompt,
+                    generation.lines,
                 )
-                context = self._hearing.annotate(context, generation.utterance_id)
                 generation.said_ids = list(context.said_ids)
                 if generation.abandoned:
                     return
                 generation.news, generation.news_at = self._news(), len(self._handover.lines)
                 news = [notice.text for notice in generation.news]
-                carried, self._carry = self._carry, []
-                generation.exchange.context = [
-                    *carried,
-                    *news,
-                    *lines,
-                    *speech,
-                    *_shown(context.text),
-                ]
+                generation.exchange.context = [*news, *channel, *speech, *_shown(context.text)]
                 opener = await self._opener(generation, context.previous_line)
                 if generation.abandoned:
                     return
@@ -903,10 +776,9 @@ class Responder:
                     self._prompt.said.update(context.said_ids)
                 generation.streaming = True
                 generation.speech = speech
-                own = speech if self._anchor.texts else [*lines, *speech]
                 stream = self._stream(
                     session,
-                    "\n".join(own),
+                    "\n".join([*channel, *speech]),
                     context,
                     generation.utterance_id or "listening",
                     generation,
@@ -967,10 +839,13 @@ class Responder:
         if generation.closed or not (generation.finished and generation.settled):
             return
         generation.closed = True
+        stands = generation.listened and generation.committed
+        if stands:
+            generation.exchange.context[:0], self._carry = self._carry, []
         generation.exchange.end()
-        if not generation.exchange.published and generation.listened:
+        if stands and not generation.exchange.published:
             waiting = [] if generation.told else [n.text for n in generation.news]
-            self._carry.extend(line for line in generation.exchange.context if line not in waiting)
+            self._carry = [line for line in generation.exchange.context if line not in waiting]
 
     def _say_released(self, generation: Reply):
         """Adds the `[Said aloud]` line of the units a release yielded."""
@@ -1025,24 +900,24 @@ class Responder:
                 MindActivity(ts=time.time(), generating=state[0], tool=state[1], agents=state[2])
             )
 
-    async def _exchange(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]:
+    async def _exchange(self, turn: TurnRecord, lines: list[Line]) -> AsyncIterator[AnswerUnit]:
         self.drop_draft()
         await self.stopped()
         async with self._lock:
             session = await self._connected()
             self._origin = (turn.conversation_id, turn.turn_id)
-            heard = None if self._speakers is None else self._speakers.with_held(turn.utterance_id)
-            speech = self._context.speech(turn, heard)
-            lines = self._context.speakers(turn)
-            text = "\n".join([*lines, *speech])
-            context = await self._context.for_turn(turn.conversation_id, turn.t_start, self._prompt)
-            context = self._hearing.annotate(context, turn.utterance_id)
+            speech = self._context.speech(lines)
+            channel = self._context.speakers(turn.channel)
+            text = "\n".join([*channel, *speech])
+            context = await self._context.for_turn(
+                turn.conversation_id, turn.t_start, self._prompt, lines
+            )
             if self._prompt is not None:
                 self._prompt.said.update(context.said_ids)
             news = self._news()
             waiting = [notice.text for notice in news]
             exchange = Exchange(self._bus, always=True)
-            exchange.context = [*waiting, *lines, *speech, *_shown(context.text)]
+            exchange.context = [*waiting, *channel, *speech, *_shown(context.text)]
             exchange.bind(turn.conversation_id, turn.turn_id)
             reply = Reply(exchange, turn.conversation_id, "live")
             reply.news, reply.news_at = news, len(self._handover.lines)
@@ -1113,7 +988,7 @@ class Responder:
         caught_up = list(self._catch_up)
         head = self._head()
         news = [notice.text for notice in reply.news]
-        sent = head + "\n".join([*news, *self._anchor.texts, *([text] if text else [])])
+        sent = head + "\n".join([*news, *([text] if text else [])])
         reply.speech_from = self._ledger.mark()
         logger.debug(
             "Query sent: gen={} ref={} session={} anchor={} chars={}",
@@ -1126,7 +1001,7 @@ class Responder:
         if session.owns_point and not self._anchor.waiting:
             self._clear_kept()
         if reply.listened:
-            self._anchor.add(head + text, reply.speech, caught_up)
+            self._anchor.add(reply.speech, caught_up)
         if reply.listened and reply.committed:
             self._handover.lines.extend(self._anchor.settle())
         elif reply.listened or reply is self._injected:

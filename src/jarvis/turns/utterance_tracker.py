@@ -14,8 +14,7 @@ from jarvis.contracts import (
     TurnWithdrawn,
 )
 from jarvis.turns.commit_sequence import CommitSequence
-from jarvis.turns.final_slice import aligned_end, final_since, normalised, time_at
-from jarvis.turns.speaker_runs import SpeakerRuns
+from jarvis.turns.final_words import aligned_end, line_of, normalised
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 
@@ -26,25 +25,11 @@ if TYPE_CHECKING:
 class UtteranceTracker:
     """The user's utterance, from its start to the commit of the reply System 1 builds on it.
 
-    The utterance keeps its start and its VAD stop. The speech input's
-    transcript starts as a task once `start_transcript` follows the VAD stop. Silence is clocked
-    from the VAD stop alone: `start_silence_s` after it, `user_speaking` opens a pause in
-    `user_paused`, takes that transcript, which covers the audio up to the stop, and sends the
-    words said since the previous piece to the responder as the next piece, on their speaker
-    runs, publishing `TurnProvisional` with the words of his turn. A pause with no
-    new words sends nothing, and at `silent_close_s` an utterance that sent no piece is dropped. A
-    speech start in a paused state tells the responder to expect more, publishes `TurnWithdrawn`,
-    marks activity on the conversation, and the utterance goes on while the draft runs on.
-
-    The reply to the latest piece decides the pause. A speech sentence waiting in it or a tool
-    call it reached commits the turn on the whole transcript, and the commit lets the held call
-    run; a reply of `<|nothing|>` enters `user_thinking` and keeps the utterance open; the
-    silence reaching `silent_close_s` commits whatever stands. No commit happens before the
-    silence after the VAD stop reaches `commit_silence_s`; speech inside that window resumes the
-    pause. The commit passes the whole
-    transcript and where the turn's words start. `drop` abandons the utterance, drops the
-    responder's draft and publishes `TurnWithdrawn`.
-
+    At each pause, `start_silence_s` after the VAD stop, the whole utterance goes to the
+    responder as a draft when it holds new words. The turn commits once a sentence or a tool call
+    waits in the draft and the silence reaches `commit_silence_s`, or at `silent_close_s`; a
+    `<|nothing|>` draft keeps it open. `drop` abandons the utterance and its draft.
+    `unsure_confidence` is the word confidence below which a word is unsure.
     """
 
     def __init__(
@@ -54,7 +39,7 @@ class UtteranceTracker:
         recorder: TurnRecorder,
         commits: CommitSequence,
         responder: ResponderPort,
-        runs: SpeakerRuns,
+        unsure_confidence: float,
         speech_in: SpeechInputPort | None,
         bus: EventBus,
         now: Callable[[], float],
@@ -68,12 +53,12 @@ class UtteranceTracker:
         self._recorder = recorder
         self._commits = commits
         self._responder = responder
-        self._runs = runs
+        self._unsure = unsure_confidence
         self._speech_in = speech_in
         self._start_ts = 0.0
         self._vad_stop_ts: float | None = None
         self._final: FinalTranscript | None = None
-        self._piece: asyncio.Future[Reply] | None = None
+        self._draft: Reply | None = None
         self._sent: list[str] = []
         self._transcript: asyncio.Task[FinalTranscript] | None = None
 
@@ -82,7 +67,7 @@ class UtteranceTracker:
         self._start_ts = start_ts
         self._vad_stop_ts = None
         self._final = None
-        self._piece = None
+        self._draft = None
         self._sent = []
         self._transcript = None
 
@@ -148,35 +133,31 @@ class UtteranceTracker:
         if not final.text.strip():
             return
         self._final = final
-        self._runs.heard(final)
         self._send(final)
 
     def _send(self, final: FinalTranscript) -> bool:
-        """Sends the words of `final` that earlier pieces did not carry as the next piece.
+        """Sends `final` as the draft when it adds words to the one sent; returns whether it did.
 
-        Words align by their text against the words already sent, so a re-transcribed word that
-        moved in time is sent once. Returns whether a piece went out.
+        Words align by their text, so a word re-transcribed in place adds nothing.
         """
         now = normalised(final)
-        end = aligned_end(self._sent, now)
-        if end >= len(now):
+        if aligned_end(self._sent, now) >= len(now):
             return False
-        self._piece = self._responder.listen(
-            self._runs.piece(final, time_at(final, end)), final.utterance_id, final.t_end
+        self._draft = self._responder.listen(
+            line_of(final, self._unsure), final.utterance_id, final.t_end
         )
         logger.debug(
-            "System 1 started: utt={} piece_words={} at={:.2f}",
+            "System 1 started: utt={} words={} at={:.2f}",
             final.utterance_id,
-            len(now) - end,
+            len(now),
             self._now(),
         )
         self._sent = now
-        shown = final_since(final, time_at(final, 0))
         self._bus.publish(
             TurnProvisional(
                 ts=self._now(),
                 utterance_id=final.utterance_id,
-                text=shown.text,
+                text=final.text,
                 end_ts=final.words[-1].end_ts if final.words else final.t_end,
             )
         )
@@ -187,22 +168,22 @@ class UtteranceTracker:
         self._responder.drop_draft()
         self._withdrawn()
         self._final = None
-        self._piece = None
+        self._draft = None
 
     def _withdrawn(self):
         if self._final is not None:
             self._bus.publish(TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id))
 
     async def advance(self, now: float):
-        """Commits the paused turn once its reply has speech waiting or reached a tool call.
+        """Commits the paused turn once its draft has speech waiting or reached a tool call.
 
-        A reply of `<|nothing|>` keeps the utterance open in `user_thinking`; the silence reaching
-        `silent_close_s` commits it or, with no piece sent, drops it.
+        A draft of `<|nothing|>` keeps the utterance open in `user_thinking`; the silence reaching
+        `silent_close_s` commits it or, with no draft sent, drops it.
         """
         silence_s = now - (self._vad_stop_ts or now)
         silent = silence_s >= self._silent_close_s
-        piece = self._piece
-        if piece is None:
+        reply = self._draft
+        if reply is None:
             if silent:
                 logger.debug(
                     "Silent close: start_ts={:.2f} silence_s={:.2f} silent_close_s={}",
@@ -214,15 +195,8 @@ class UtteranceTracker:
                 self._responder.drop_draft()
                 self._machine.enter("idle", now)
             return
-        if not piece.done():
-            return
-        if piece.exception() is not None:
-            logger.warning("The reply to the heard words failed: {}", piece.exception())
-            self._piece = None
-            return
         if self._send(self._final):
             return
-        reply = piece.result()
         waiting = reply.speech_waiting
         if not silent and not waiting:
             if not reply.ready.is_set():
@@ -249,8 +223,7 @@ class UtteranceTracker:
             self._silent_close_s,
         )
         final = self._final
-        since = time_at(final, 0)
-        self._final, self._piece = None, None
-        await self._commits.commit("confident", now, self._vad_stop_ts, final, since)
+        self._final, self._draft = None, None
+        await self._commits.commit("confident", now, self._vad_stop_ts, final)
         if not waiting:
             self._machine.unanswered = False

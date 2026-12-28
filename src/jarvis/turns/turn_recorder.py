@@ -8,7 +8,6 @@ from jarvis.contracts import (
     Channel,
     EndOfTurnMode,
     FinalTranscript,
-    Heard,
     SpokenResult,
     TurnRecord,
     TurnRecorded,
@@ -54,83 +53,47 @@ class TurnRecorder:
         return await self._clock.touch(now)
 
     async def voice_user(
-        self,
-        turn_id: str,
-        mode: EndOfTurnMode | None,
-        final: FinalTranscript,
-        heard: Heard,
-    ) -> list[TurnRecord]:
-        """Writes and returns one user turn per run of `heard`, the runs of `final`, in order.
+        self, turn_id: str, mode: EndOfTurnMode | None, final: FinalTranscript
+    ) -> TurnRecord:
+        """Writes and returns the owner's user turn `turn_id` of the speech of `final`.
 
         `mode` is the end of turn that committed the speech, None for speech held during a reply.
-        Each turn carries its run's person, text and span and the utterance id of `final`; the
-        last is turn `turn_id`. A single run carries the raw heard text and the corrections of
-        `final`; each run of several carries the raw text of its words and the corrections
-        within its span.
         """
-        records = self._voice_records(
-            turn_id, mode, final, heard, await self._clock.touch(self._now())
-        )
-        for record in records:
-            await self._append(record)
-        return records
+        record = await self.voice_preview(turn_id, mode, final)
+        await self._append(record)
+        return record
 
     async def voice_preview(
-        self,
-        turn_id: str,
-        mode: EndOfTurnMode | None,
-        final: FinalTranscript,
-        heard: Heard,
+        self, turn_id: str, mode: EndOfTurnMode | None, final: FinalTranscript
     ) -> TurnRecord:
-        """Returns user turn `turn_id` as `voice_user` writes it for `heard`, with no write."""
-        records = self._voice_records(
-            turn_id, mode, final, heard, await self._clock.touch(self._now())
+        """Returns user turn `turn_id` as `voice_user` writes it, with no write."""
+        return TurnRecord(
+            turn_id=turn_id,
+            conversation_id=await self._clock.touch(self._now()),
+            speaker="user",
+            source="owner",
+            channel="voice",
+            t_start=final.t_start,
+            t_end=final.t_end,
+            text=final.text,
+            interrupted_at_fraction=None,
+            latency_to_first_audio_ms=None,
+            stt_mean_confidence=final.mean_confidence,
+            end_of_turn_mode=mode,
+            bridge_source=None,
+            bridge_text=None,
+            task_id=None,
+            **self._affect(),
+            created_ts=self._now(),
+            utterance_id=final.utterance_id,
+            raw_text=final.raw_text,
+            corrections=final.corrections,
+            person_id=OWNER,
+            off_record=False,
         )
-        return records[-1]
 
-    def _voice_records(
-        self,
-        turn_id: str,
-        mode: EndOfTurnMode | None,
-        final: FinalTranscript,
-        heard: Heard,
-        conversation_id: str,
-    ) -> list[TurnRecord]:
-        records = []
-        for index, run in enumerate(heard.runs):
-            whole = len(heard.runs) == 1
-            spoken = [w for w in final.words if run.start_ts <= w.start_ts < run.end_ts]
-            record = TurnRecord(
-                turn_id=turn_id if index == len(heard.runs) - 1 else new_id("T"),
-                conversation_id=conversation_id,
-                speaker="user",
-                source="owner",
-                channel="voice",
-                t_start=run.start_ts,
-                t_end=run.end_ts,
-                text=run.text,
-                interrupted_at_fraction=None,
-                latency_to_first_audio_ms=None,
-                stt_mean_confidence=final.mean_confidence,
-                end_of_turn_mode=mode,
-                bridge_source=None,
-                bridge_text=None,
-                task_id=None,
-                **self._affect(),
-                created_ts=self._now(),
-                utterance_id=final.utterance_id,
-                raw_text=final.raw_text if whole else " ".join(w.text for w in spoken),
-                corrections=final.corrections
-                if whole
-                else [c for c in final.corrections if run.start_ts <= c.start_ts < run.end_ts],
-                person_id=run.person_id,
-                off_record=False,
-            )
-            records.append(record)
-        return records
-
-    async def text_user(self, text: str, now: float, utterance_id: str | None = None) -> TurnRecord:
-        """Writes and returns the owner's user turn of `text` typed at `now`, of `utterance_id`."""
+    async def text_user(self, text: str, now: float) -> TurnRecord:
+        """Writes and returns the owner's user turn of `text` typed at `now`."""
         record = TurnRecord(
             turn_id=new_id("T"),
             conversation_id=await self._clock.touch(now),
@@ -149,7 +112,6 @@ class TurnRecorder:
             task_id=None,
             **self._affect(),
             created_ts=now,
-            utterance_id=utterance_id,
             person_id=OWNER,
             off_record=False,
         )

@@ -14,8 +14,7 @@ from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import (
     AnswerUnit,
     ExchangeRecorded,
-    Heard,
-    HeardRun,
+    Line,
     ToolAnswered,
     ToolCalled,
     TurnRecord,
@@ -72,7 +71,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     started = time.monotonic()
     timeline = [
         (time.monotonic() - started, event.text)
-        async for event in brain.responder.mind(hard)
+        async for event in brain.responder.mind(hard, [Line(text=hard.text)])
         if isinstance(event, AnswerUnit)
     ]
     result = brain.responder.last_result
@@ -147,21 +146,6 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
     return brain, memory, bus
 
 
-def piece(text: str, start: float) -> Heard:
-    return Heard(
-        runs=[
-            HeardRun(
-                person_id="owner",
-                display="Alex",
-                band="known",
-                text=text,
-                start_ts=start,
-                end_ts=start + 1.0,
-            )
-        ]
-    )
-
-
 def voice_turn(text: str) -> TurnRecord:
     return turn("T-1", "C-1", time.time(), text, speaker="user", utterance_id="U-1")
 
@@ -188,7 +172,9 @@ async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_p
     units = [
         unit.text
         async for unit in brain.responder.mind(
-            voice_turn("Look up the key alpha with the slow_lookup tool."), 1.0
+            voice_turn("Look up the key alpha with the slow_lookup tool."),
+            [Line(text="Look up the key alpha with the slow_lookup tool.")],
+            1.0,
         )
     ]
     await asyncio.sleep(0.5)
@@ -217,20 +203,23 @@ def transcript(brain: Brain) -> str:
 async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path: Path, ahead):
     brain, memory, _ = await live_brain(tmp_path, "sonnet")
     responder = brain.responder
-    first = await responder.listen(
-        piece("Tell me a story about a lighthouse keeper named Pineapple.", 0.0), "U-1", 1.0
+    first = responder.listen(
+        Line(text="Tell me a story about a lighthouse keeper named Pineapple."), "U-1", 1.0
     )
     await asyncio.wait_for(first.ready.wait(), 30)
     if ahead:
         responder.expect_more()
         await asyncio.sleep(1.0)
     started = time.monotonic()
-    second = await responder.listen(
-        piece("Actually, only tell me what two plus two is.", 1.5), "U-1", 2.5
-    )
+    second = responder.listen(Line(text="Actually, only tell me what two plus two is."), "U-1", 2.5)
     await asyncio.wait_for(second.ready.wait(), 30)
     took = time.monotonic() - started
-    units = [unit.text async for unit in responder.mind(voice_turn("What is two plus two?"), 2.5)]
+    units = [
+        unit.text
+        async for unit in responder.mind(
+            voice_turn("What is two plus two?"), [Line(text="What is two plus two?")], 2.5
+        )
+    ]
     kept = transcript(brain)
     print(f"ahead={ahead} second draft ready after {took:.2f} s: {units!r}")
     assert kept.count("lighthouse keeper named Pineapple") == 1
@@ -238,12 +227,12 @@ async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path:
     assert first.gen != second.gen
     assert len(units) and "four" in "".join(units).lower().replace("4", "four")
 
-    dropped = await responder.listen(piece("The secret word is marmalade.", 9.0), "U-2", 10.0)
+    dropped = responder.listen(Line(text="The secret word is marmalade."), "U-2", 10.0)
     await asyncio.wait_for(dropped.ready.wait(), 30)
     responder.drop_draft()
     await responder.stopped()
     last = voice_turn("What did I ask you to compute?")
-    answer = "".join([unit.text async for unit in responder.mind(last)])
+    answer = "".join([unit.text async for unit in responder.mind(last, [Line(text=last.text)])])
     print(f"after the drop: {answer!r}")
     assert "marmalade" not in transcript(brain)
     assert "two" in answer.lower() or "2" in answer

@@ -10,13 +10,12 @@ from jarvis.brain import Brain
 from jarvis.brain.responder import Responder
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import FinalTranscript, Word
+from jarvis.contracts import FinalTranscript, Line, Word
 from jarvis.memory import MemoryStore
 from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from tests.brain.conftest import no_held
 
@@ -86,7 +85,9 @@ def transcript(scenario: Scenario, start: float, utterance_id: str) -> FinalTran
 
 async def collect(responder: Responder, turn_record) -> str:
     """Returns System 1's reply to `turn_record` joined from its answer units."""
-    return "".join([unit.text async for unit in responder.mind(turn_record)])
+    return "".join(
+        [unit.text async for unit in responder.mind(turn_record, [Line(text=turn_record.text)])]
+    )
 
 
 async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
@@ -104,7 +105,6 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
     owner = OwnerName(memory.persons)
     await owner.learn("Alex")
     listening = FakeListening(scenario.woken_by_name)
-    speakers = SpeakerRuns(owner)
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(config.access, config.paths, config.paths.data_dir / "run")
     brain = Brain(
@@ -118,17 +118,14 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
         tool_summary="",
         held=no_held,
         listening=listening,
-        speakers=speakers,
     )
     clock = ConversationClock(bus, memory.conversations, memory.turns)
     recorder = TurnRecorder(memory.turns, bus, clock, "voice", time.time)
     try:
         await asyncio.wait_for(brain.responder.start(), 60)
         final = transcript(scenario, time.time() - 10, f"U-{scenario.number}")
-        turns = await recorder.voice_user(
-            f"T-{scenario.number}", "confident", final, speakers.heard(final)
-        )
-        answer = await asyncio.wait_for(collect(brain.responder, turns[-1]), 60)
+        turn_record = await recorder.voice_user(f"T-{scenario.number}", "confident", final)
+        answer = await asyncio.wait_for(collect(brain.responder, turn_record), 60)
         return answer, listening.reasons
     finally:
         await brain.responder.close()

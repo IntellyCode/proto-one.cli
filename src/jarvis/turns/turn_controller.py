@@ -38,46 +38,20 @@ from jarvis.turns.interruption import Interruption
 from jarvis.turns.notices import Notices
 from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
 
 
 class TurnController:
-    """System 1: the turn state machine, the start of each reply and the turns Jarvis starts.
+    """The turn state machine: who holds the floor, each reply's start and Jarvis's own turns.
 
-    The controller follows the bus and ticks every `tick_ms`, one event or tick at a time, and is
-    the only caller of the speech output's `say()` and `stop()`. The utterance tracker opens and
-    decides each pause, the commit sequence answers committed and typed turns, the interruption
-    handles resumes and barge-ins, and the interjection is the turn Jarvis starts on an idle tick
-    for every waiting notice. The tracker sends the words of each pause to System 1 as
-    a piece and commits the turn once a speech sentence waits in the reply. `runs` reads the
-    words of the utterance for the tracker and the commit sequence. `typed` is the typed-mode
-    flag the commit sequence sets.
-    Notices wait in `notices`, which runs beside the controller; while the owner speaks or types
-    first, they ride with his query. A turn Jarvis started that is cut before its first audio is
-    dropped, its query leaves System 1's session and its notices wait; a stop key there also
-    postpones Jarvis's next turn. One cut after its first audio has told them. Whether it
-    sounded is read from its first audio and kept until it ends.
-    A speech start after a commit and before the answer's first audio stops the reply and
-    continues the owner's turn. A later speech start while nothing plays in a speaking state, as
-    while the mind thinks, takes the floor at its first partial transcript with a word, or at the
-    guard's settle when it heard words, and a wordless sound is dropped. Speech that stops and
-    settles while the reply plays is flushed and held, with its speaker runs, and playback that
-    begins with words heard holds them the same way. Once the reply has ended, the guard's speech
-    is the start of an utterance. A typed line in a speaking state that `gate` judges addressed
-    to Jarvis (the address classifier) stops the reply and is answered; every other typed line is
-    held. While the owner pauses, every typed line waits for the spoken turn's reply and is then
-    held. A key stop stops System 1's reply in every state and drops the utterance in the
-    paused states. Every stop of a committed reply rewinds System 1's session to what happened
-    (`Responder.stop`). The next
-    reply takes everything held; an idle tick with
-    speech held replies to it, and writes it with no reply while `muted` holds. A key stop
-    writes the held speech with no reply. Each held speech, cut reply and held item publishes a
-    `QueueNoted` for the screen. Time comes from
-    `now` and waits from `sleep`. With `echo_cancel` set, a `VoiceBargeIn` while the reply plays
-    stops it and opens the owner's utterance from the voice's onset.
+    `run` follows the bus and ticks every `tick_ms`; the controller alone calls the speech
+    output's `say()` and `stop()`. At each pause the owner's utterance goes to the responder as a
+    draft, and a reply commits it. Speech or a typed line heard during a reply is held for the
+    next one, unless it is addressed to Jarvis or takes the floor, which stops the reply. Waiting
+    `notices` get a turn of Jarvis's own on an idle tick. `typed` is the typed-mode flag, `muted`
+    reads the microphone gate, `now` the clock and `sleep` the waits.
     """
 
     def __init__(
@@ -88,7 +62,6 @@ class TurnController:
         speech_in: SpeechInputPort | None,
         speech_out: SpeechOutputPort,
         typed: TypedMode,
-        runs: SpeakerRuns,
         responder: ResponderPort,
         notices: Notices,
         turns: TurnLog,
@@ -110,7 +83,6 @@ class TurnController:
         self._speech_out = speech_out
         self._speaking_stop_ts: float | None = None
         self._guard = BackchannelGuard(config)
-        self._runs = runs
         self._now = now
         self._sleep = sleep
         self._responder = responder
@@ -128,7 +100,7 @@ class TurnController:
             self._runner,
             self._recorder,
             speech_in,
-            runs,
+            audio_config.unsure_confidence,
             speech_out,
             typed,
             responder,
@@ -142,7 +114,7 @@ class TurnController:
             self._recorder,
             self._replies,
             responder,
-            runs,
+            audio_config.unsure_confidence,
             speech_in,
             bus=bus,
             now=now,
@@ -303,13 +275,13 @@ class TurnController:
         await self._take_turn(onset_ts, offset_ts, now)
 
     async def _hold_speech(self):
-        """Flushes the speech heard during the reply and holds it with its speaker runs."""
+        """Flushes the speech heard during the reply and holds it."""
         final = await self._speech_in.flush()
         if not final.text.strip():
             return
         count = len(final.text.split())
         logger.debug("Held speech: words={} state={}", count, self._machine.state)
-        self._held.hold_voice(final, self._runs.heard(final))
+        self._held.hold_voice(final)
         self._note("held_speech", f"Held {count} words for after the reply")
 
     async def _barge_in(
