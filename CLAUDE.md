@@ -12,7 +12,7 @@ Jarvis is a local, always-on personal assistant for Denis's Mac. It listens thro
 microphone, speaks through the speakers, acts on the Mac through its tools, and reasons with Claude
 through the Claude Agent SDK. Local models handle hearing and speech; Claude handles language,
 planning and tool use. The full Jarvis (System 2, workers, the panel, speaker recognition,
-maintenance passes, vision) lives at the tag `full-jarvis-2026-11-26`.
+maintenance passes, vision) lives in the history at commit `27a4680`.
 
 ## Principle
 
