@@ -57,7 +57,7 @@ flowchart LR
   MIC[DuplexAudio<br/>AEC3 audio helper] --> SI[SpeechInput<br/>Silero VAD + Parakeet STT<br/>+ LexiconMatcher, ForegroundGate]
   BUS((EventBus<br/>typed events))
   SI -- VadFrame, SpeechStarted/Stopped,<br/>PartialTranscript, FinalTranscript, VoiceBargeIn --> BUS
-  BUS --> TC[TurnController<br/>UtteranceTracker, SpeakerRuns,<br/>BackchannelGuard, ProposalGate, ConversationClock]
+  BUS --> TC[TurnController<br/>UtteranceTracker, SpeakerRuns,<br/>BackchannelGuard, Notices, ConversationClock]
   TC -- pieces at each pause, the committed turn --> RS[Responder<br/>System 1: Sonnet medium, one session per<br/>conversation, rolling handover]
   CA[ContextAssembler<br/>CoreLayers, BodyFacts] --> RS
   HN[HearingNotes] --> RS
@@ -65,7 +65,7 @@ flowchart LR
   JT -- sends --> AG[SendApproval<br/>preview, one-time code]
   RS -- Agent --> SUB[Claude Code subagents]
   RS -. handover summary .-> CS[ConversationSummarizer<br/>Sonnet]
-  SE[Sessions bridge] -- SessionFinished --> TC
+  SE[Sessions bridge] -- Notice --> TC
   RS -- answer sentences --> VO[Voice] --> SO[SpeechOutput<br/>Pocket TTS]
   SO -- PlaybackChanged --> BUS
   TC --> TL[TurnLog<br/>data/jarvis.db]
@@ -323,8 +323,6 @@ ThoughtLevel = Literal["second", "background"]
 ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
 InjectionKind = Literal["task", "second_thought", "heartbeat", "intention", "question", "owner_words"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
-ProposalSource = Literal["worker", "heartbeat"]
-ProposalOutcome = Literal["accepted", "deferred", "refused"]
 MemoryKind = Literal["episode", "fact", "preference", "reflection", "lesson", "stance",
                      "procedure", "anticipation", "sleep_log", "gist", "note"]
 MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
@@ -366,8 +364,6 @@ suffix (`_ms`, `_s`).
 | `lexicon_alias.py` | `LexiconAlias` | `alias_id`, `term_id`, `person_id: str = "owner"`, `alias: str`, `state: AliasState`, `confidence: float`, `evidence: list[dict]` (each `{turn_id, conversation_id, raw_span, signal, confidence}`), `n_conversations: int`, `hits: int`, `undone: int`, `created_ts`, `accepted_ts`, `retired_ts`, `retired_reason: str \| None` |
 | `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`), `humour_types: list[HumourType] = []` (the responder's tagged humour attempts in an assistant turn, stored in `humour_attempts`) |
 | `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
-| `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`, `intention`, `question`, `owner_words`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id, heartbeat tick id, or for `owner_words` the id of the owner's user turn the words are written as) |
-| `speech_proposal.py` | `SpeechProposal` | `proposal_id`, `source: ProposalSource`, `source_ref: str` (task id or heartbeat tick id; the delivery ledger key), `priority: Literal[1, 2, 3]`, `injection: Injection`, `evidence_ids: list[str]`, `created_ts`, `expires_ts` |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None` |
 | `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `unsealed: bool = False` (true when the cut clause still waited for its final marker); `words_heard(fraction, total, unsealed)` gives the sealed share as `round(fraction * total)` words and the unsealed share as the floor of `fraction * total`, at most `total - 1` |
 | `intention.py` | `Intention` | `intention_id`, `kind: Literal["say", "check", "night"] = "say"`, `text`, `trigger: Literal["clock", "cue", "both", "night"]`, `due_ts: float \| None`, `cue: str \| None`, the status, `created_ts`, `done_ts`, `turn_id` and `task_id` (the worker task that answers a night question) |
@@ -394,7 +390,8 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `stop_requested.py` | `StopRequested` | `source: Literal["key"]` | JarvisTui, LineUI -> TurnController |
 | `listening_changed.py` | `ListeningChanged` | `muted: bool`, `reason: ListenReason` (`idle`, `said_for_else`, `owner`, `name`) | Listening -> JarvisTui |
 | `name_heard.py` | `NameHeard` | `utterance_id`, `hit: NameHit` | SpeechInput -> Listening |
-| `proposal_resolved.py` | `ProposalResolved` | `proposal_id`, `source_ref`, `outcome: ProposalOutcome \| Literal["expired", "delivered"]` | ProposalQueue -> MemoryStore, JarvisTui |
+| `notice.py` | `Notice` | `key`, `kind: InjectionKind`, `text` (the finished line System 1 reads), `expires_ts: float \| None` | SessionWatcher, Agents, IntentionClock, AppLifecycle -> Notices |
+| `notice_told.py` | `NoticeTold` | `key`, `kind: InjectionKind` | Notices -> JarvisTui |
 | `conversation_started.py` | `ConversationStarted` | `conversation_id` | ConversationClock -> Heartbeat, JarvisTui |
 | `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts`, `n_turns` | ConversationClock -> Responder, Reflector, Heartbeat, MaintenanceRunner |
 | `session_handed_over.py` | `SessionHandedOver` | (`ts` only) | Responder -> ConversationClock |
@@ -433,7 +430,9 @@ class ResponderPort(Protocol):
     def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float) -> Future[Reply]: ...  # sends or queues one piece
     async def stop(self, cut: PlaybackCut | None = None) -> None: ...  # a barge-in stops the reply and rewinds the session
     def mind(self, turn: TurnRecord) -> AsyncIterator[AnswerUnit]: ...
-    def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...
+    def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]: ...   # the waiting notices
+    async def injection_heard(self) -> None: ...
+    def drop_injection(self) -> None: ...
     async def steer(self, injection: Injection) -> bool: ...    # interrupts and answers as the next query
     def heard_last(self, text: str) -> None: ...                # what played of the latest finished query
     async def interrupt(self) -> None: ...
@@ -446,9 +445,6 @@ class TaskPort(Protocol):
     async def submit(self, request: TaskRequest) -> WorkerTaskRecord: ...
     def running(self) -> list[WorkerTaskRecord]: ...
     async def cancel(self, task_id: str) -> bool: ...
-
-class ProposalPort(Protocol):
-    async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome: ...
 
 class ListeningPort(Protocol):
     @property
@@ -769,7 +765,7 @@ samples, at most 0.95 until its final marker arrives (D-314).
 
 `Voice.speak` yields one `SpokenClause` per complete answer sentence. The first
 clause of a reply carries the latency; every later clause forms while the previous one plays.
-`Interjection` speaks a proposal's answer the same way. `SpeechOutput` synthesises each clause as
+`Interjection` speaks the answer to the waiting notices the same way. `SpeechOutput` synthesises each clause as
 one job on the tts thread; `AudioPlayer` switches at clause boundaries. Pocket TTS itself splits text over 50 tokens at sentence ends and commas, which
 bounds the synthesis chunk of a long clause.
 
@@ -792,10 +788,6 @@ class SpeakerRuns:                     # speaker_runs.py; joins word times with 
 class FaceCues: ...                    # face_cues.py; camera stage, kept with the vision code
 class FusionRule: ...                  # fusion_rule.py; round-1 rule, kept with the vision code
 
-class ProposalGate:                    # proposal_gate.py; pure rules over GateContext
-    def __init__(self, config: HeartbeatConfig): ...
-    def evaluate(self, proposal: SpeechProposal, ctx: GateContext) -> ProposalOutcome: ...
-
 class ConversationClock:               # conversation_clock.py
     async def touch(self, now: float) -> str: ...               # returns the open conversation id, opening one if needed
     async def end(self) -> bool: ...                            # ends the open conversation now (shutdown)
@@ -803,27 +795,25 @@ class ConversationClock:               # conversation_clock.py
     @property
     def conversation_id(self) -> str | None: ...
 
-class TurnController:                  # turn_controller.py; implements ProposalPort, composes the classes below
+class TurnController:                  # turn_controller.py; composes the classes below
     def __init__(self, config: TurnsConfig, audio_config: AudioConfig,
                  heartbeat_config: HeartbeatConfig, bus: EventBus,
                  speech_in: SpeechInputPort | None, speech_out: SpeechOutputPort,
                  faces: FaceSourcePort | None, responder: ResponderPort,
-                 turns: TurnLog, proposals: ProposalStore, clock: ConversationClock,
+                 turns: TurnLog, notices: Notices, clock: ConversationClock,
                  quiet_hours: Callable[[float], bool], now=time.time, sleep=asyncio.sleep,
                  cut_in: bool = False, off_record: Callable[[], bool] = lambda: False): ...
     async def run(self) -> None: ...
     async def submit_text(self, text: str) -> None: ...
     async def barge_in(self) -> None: ...   # the key's stop
-    async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome: ...
     @property
     def state(self) -> TurnState: ...
     @property
     def view(self) -> TurnView: ...                             # read by TerminalUI every redraw
 ```
 
-The baseline's `FusionInputs`, `FusionVerdict`, `FaceSummary`, and `GateContext` (`state`,
-`idle_for_s`, `human: HumanState | None`, `now`, `last_proactive_ts`, `quiet_hours: bool`,
-`delivered_refs: set[str]`) are pydantic models in `turns/`, one per file.
+The baseline's `FusionInputs`, `FusionVerdict` and `FaceSummary` are pydantic models in `turns/`,
+one per file.
 
 `TurnController` (253 lines) wires one class per concern, each in its own file:
 `TurnStateMachine` (state and `TurnStateChanged`), `UtteranceTracker` (speech onsets, the pause,
@@ -831,8 +821,7 @@ the reply started at it and the commit),
 `CommitSequence` (the reply to a committed or typed turn, 3.7.5), `ReplyRunner` (the one current
 reply, its cut and `cut_at_word`), `TurnRecorder` (one row per user turn and one assistant row per
 reply, with `source` and `opener_text`), `Interruption` (resume and barge-in), `BackchannelGuard`, `HalfDuplex` (mute and barge-in
-mode), `Interjection` (delivering an accepted proposal) and `ProposalQueue` (the gate's retries,
-expiry and delivery ledger). `run()` subscribes to `VadFrame`, `SpeechStarted`, `SpeechStopped`,
+mode), `Interjection` (the turn Jarvis starts) and `Notices` (the news System 1 has yet to hear). `run()` subscribes to `VadFrame`, `SpeechStarted`, `SpeechStopped`,
 `PartialTranscript`, `UserTextSubmitted`, `StopRequested`, `WorkerEvent` and `PresenceRollup`.
 
 #### 3.7.1 States
@@ -849,7 +838,7 @@ end of the reply. Speech in a speaking state while nothing plays takes the floor
 partial with a word; the backchannel guard drops wordless sounds (2.5). After a commit on a
 speech sentence, a `SpeechStarted` before the answer's first audio is a resume: the controller
 stops the reply (`Responder.stop`, D-570), and enters
-`user_speaking`. Any speaking state -> `user_speaking` (voice) or `idle` (key) on barge-in, the reply stopped in both; the key stops System 1's reply in every state. `idle` -> `interjecting` on an accepted proposal -> `idle`. Every change
+`user_speaking`. Any speaking state -> `user_speaking` (voice) or `idle` (key) on barge-in, the reply stopped in both; the key stops System 1's reply in every state. `idle` -> `interjecting` on a waiting notice -> `idle`. Every change
 publishes `TurnStateChanged`.
 
 #### 3.7.5 Commit sequence
@@ -895,8 +884,8 @@ fate of every thought a steer delivered (`voiced` with the turn id when its segm
 sequence and the interjection alike.
 
 A reply whose stream raises is logged at ERROR and recorded as failed, interrupted, with what it
-spoke (`TurnRecorder.reply(..., failed=True)`); a turn that spoke nothing stays silent. A delivery
-of a proposal that raises is logged the same way (`turns/interjection.py`). Every reply and
+spoke (`TurnRecorder.reply(..., failed=True)`); a turn that spoke nothing stays silent. A turn Jarvis
+starts that raises is logged the same way (`turns/interjection.py`). Every reply and
 delivery ends by returning the controller to `idle`.
 
 `submit_text()` writes a `channel="text"` user turn with `end_of_turn_mode="text"`, then runs
@@ -933,22 +922,33 @@ while samples reach the device and answers the echo questions: the `SpeechInput`
 `HalfDuplex`, the turn controller's speech-start guard and its settle, and the terminal UI's voice
 glyph.
 
-#### 3.7.8 Proposal gate
+#### 3.7.8 Notices
 
-All conditions are evaluated in code on every call and on every retry.
+A notice is news for System 1: `key`, `kind`, the finished `text` its producer words and an
+optional `expires_ts`. `Notices` (`turns/notices.py`) alone records whether it was told. A new key
+waits, stored at once; a waiting key takes the new text; a told key is ignored. A notice is told
+when the turn whose query carried it commits, or when a turn Jarvis started for it ends or is cut
+after its first sound, and Claude received the query. Until then every query carries it.
 
-| Source | Accept when | Defer when | Refuse when | Expiry |
-|---|---|---|---|---|
-| Worker result of System 1 (priority 3) | state `idle` for >= 1 s | any other state; `present == false` | `source_ref` already delivered | 30 min, then shown in the terminal and offered to later turns through `[untold]` when relevant (5.2) |
-| Worker failure (priority 2) | state `idle` for >= 1 s | any other state | already delivered | 30 min |
-| Heartbeat (priority 1) | state `idle` for >= 3 s, present, outside quiet hours, no proactive speech in the last 90 min | `activity in {typing, on_phone}`; any state other than idle | `present == false`, quiet hours, already delivered | 10 min |
+| Notice | Key | Lapses after |
+|---|---|---|
+| agent finished or failed | agent id and the run's end time | 1 day |
+| agent asks | question id | 1 day |
+| agent stopped by a restart | agent id and the stop time | 1 day |
+| session replied or finished, bridge fault | session id and time, or the fault's reason | 30 min |
+| reminder due | intention id | never |
+| reload finished | its own id | 30 min |
 
-In `--text` mode presence counts as true. `ProposalQueue` stores each proposal in `proposals` once,
-when it is proposed, and publishes `ProposalResolved` for every later outcome (deferred,
-delivered, expired, refused).
+In the idle state one turn carries every waiting notice, oldest first. While the owner speaks or
+types first, they ride with his query. A turn Jarvis started that is cut before its first sound is
+dropped: its query leaves the session (the fork rewind of 3.22) and its notices wait; a stop key
+there also postpones Jarvis's next turn. A failed query (no connection, usage spent) is said once;
+the notices wait, ride with his next words, and Jarvis tries again every 60 s (an assumed
+default), silently while it still fails.
 
-With the camera off, a missing human state counts as present here; a heartbeat proposal reaches the
-gate only after the heartbeat's own presence rule admitted its tick (3.15).
+The store is the `proposals` table, one row per key with `notice:` in its `proposal_id`:
+`outcome` is `deferred` while waiting and `delivered` once told. A `delivered` source ref of any
+row counts as told.
 
 Reads: bus, `SpeechInput` transcripts. Writes: `turns`, `proposals`, `conversations`.
 Latency: the reply starts `start_silence_s` after the VAD stop and the transcript read, and the
@@ -1260,8 +1260,8 @@ its exchange, and `heard_last(text)` sets the latest line.
 
 Each reply publishes `ExchangeRecorded` when System 1's generation ends: the speech and context
 lines the turn carried, one `[Action]` line per tool call with its result, and the
-`[Said aloud]` text. An `inject()` reply publishes it when it said or did something, under the
-injection's `source_ref`. A listening reply's exchange is bound to its conversation and utterance,
+`[Said aloud]` text. An `inject()` reply publishes it when it said or did something, under its
+first notice's key. A listening reply's exchange is bound to its conversation and utterance,
 carries the lines of every piece it answered, ends once its generation ended and its units were
 released or superseded, and publishes when it said or did something; an exchange that published
 nothing hands its context lines to the next listening exchange.
@@ -1352,11 +1352,8 @@ generation runs" or "a tool call runs".
 System 1 holds the nine `agent_*` tools of `Agents` (D-505, D-506) and no `Agent` tool; long work
 goes to Jarvis's own agents, which live in Jarvis's process. The responder session holds the
 owner's plugin (`skills.owner_plugin_dir`) for its skills and the external servers of
-`responder.mcp_servers` beside `jarvis`. `AgentFinished` and `AgentAsked` become `agent`
-proposals in the proposal queue, expire after a day and reach System 1 through `inject()` as
-`[Agent <name>]` lines; an `[Agent]` line during owner speech waits in the queue or rides with his
-next query. At start the app publishes the stored reports and open questions of agents active in
-the last seven days, and the delivery ledger refuses the ones System 1 already received. The
+`responder.mcp_servers` beside `jarvis`. A finished or failed run and a
+question become `[Agent <name>]` notices (3.7.8), which lapse after a day. The
 rewind's conditions are those of the reply; running agents never block it. `MindActivity.agents`
 carries the running agent count. System 1's prompt chooses silence, a spoken result, the `chime`
 tool or an answer through `agent_answer`.
@@ -1778,14 +1775,14 @@ class SpeakerCorrectionStore: ...      # speaker_correction_store.py; one `contr
 class MemoryIndex: ...                 # memory_index.py; lines() -> one `<topic> | 2 episodes, 1 fact` line per topic, newest first within INDEX_GUARD_CHARS (3.23)
 class PresenceStore: ...               # presence_store.py; append transition, append rollup, latest_rollup()
 class SdkRunLog: ...                   # sdk_run_log.py; implements RunSink
-class ProposalStore: ...               # proposal_store.py; record(proposal, outcome), delivered_refs(since), pending()
+class NoticeStore: ...                 # notice_store.py; post(notice), waiting(), told(keys), told_keys(keys)
 class HeartbeatLog: ...                # heartbeat_log.py; append(HeartbeatRecord), last_read(page), since(ts), uningested(), mark_ingested(ids), pending_gists(), mark_gists_ingested(ids)
 class ConversationStore: ...           # conversation_store.py; open, close, close_orphans, mark_ingested, mark_captured, previous, since(ts), pending_ingest, pending_capture
 class ThoughtStore: ...                # thought_repository.py; the `thoughts` table: add(Thought), set_fate(id, fate, ts, voiced_turn_id), set_outcome(id, outcome, target), for_conversation(id), recent(n)
 class TaskStore: ...                   # task_store.py; upsert(WorkerTaskRecord), get, running, for_conversation(id, start_ts, end_ts), finished_since(ts), ungisted_done(), mark_gisted(id)
 class GuestLetters: ...                # guest_letters.py; A to Z, then AA, AB and on, in order of first appearance
 
-class MemoryStore:                     # memory_store.py; composes all of the above; subscribes to PresenceTransition, PresenceRollup, ProposalResolved
+class MemoryStore:                     # memory_store.py; composes all of the above; subscribes to PresenceTransition, PresenceRollup
 ```
 
 `scoring.py` holds the pure scoring functions: `retrievability(elapsed_days, stability)`,
@@ -2465,9 +2462,9 @@ class IntentionStore:                  # intention_store.py; the intentions tabl
     async def due_between(self, start: float, end: float) -> list[Intention]: ...
     async def close(self, intention_id: str, status: IntentionStatus, now: float) -> bool: ...
 class IntentionClock:                  # intention_clock.py
-    def __init__(self, store: IntentionStore, propose: Callable[[SpeechProposal], Awaitable[Any]],
+    def __init__(self, store: IntentionStore, publish: Callable[[Notice], None],
                  time_text: Callable[[float], str],
-                 delivered: Callable[[float], Awaitable[set[str]]],
+                 told: Callable[[list[str]], Awaitable[set[str]]],
                  clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, tick_s: float = 15.0): ...
     async def run(self) -> None: ...
@@ -2478,12 +2475,11 @@ class Intentions:                      # intentions.py
     async def run(self) -> None: ...
 ```
 
-The clock fires on its first pass and then every `tick_s`. Each due clock intention becomes one
-`SpeechProposal` (`source="intention"`, priority 2, `Injection(kind="intention")`) whose line
-reads `[Task]: a reminder you held is due: <text>`. A reminder due before the run's start adds
-`(it was due at <time>, before you last started)`. A proposal lives 30 minutes; an unheard one is
-proposed again with its due time added, and the intention closes as `done` once `delivered`
-returns its id (D-128).
+The clock fires on its first pass and then every `tick_s`. Each due clock intention is published
+as a `Notice` under its id, whose line reads `[Status]: a reminder you held is due: <text>`. A
+reminder due before the run's start adds `(it was due at <time>, before you last started)`, and
+one due more than 30 minutes ago adds `(it was due at <time>)`. The intention closes as `done`
+once the notice is told (D-128).
 `held` gives the session prompt one `<time> | <text>` line per open clock intention under
 `## Held for later`. `hold_intention` takes `text` and `at`, parses `at` through
 `TimeSense.parse`, holds a clock intention, reads the choice back, and refuses a time already past.

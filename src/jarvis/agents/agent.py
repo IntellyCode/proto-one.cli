@@ -6,6 +6,7 @@ from collections.abc import Callable
 from loguru import logger
 
 from jarvis.agents.agent_history import BEGIN, AgentHistory
+from jarvis.agents.agent_notice import agent_notice
 from jarvis.agents.agent_opener import AgentOpener
 from jarvis.bus.event_bus import EventBus
 from jarvis.contracts import (
@@ -43,12 +44,11 @@ class Agent:
     while a turn runs is owed until its echo arrives: the CLI folds it into the running turn or
     runs it as a turn of its own, and either way the turn's result completes it. A message sent
     while the agent starts waits for the open and then goes in. A turn's result ends the turn: its
-    final text becomes `record.report` and one `AgentFinished` is published, unless `interrupt()`
-    cut the turn. Once the agent owes no echo its process closes and the status is `idle`: the
-    agent holds its persisted session and `resume()` reopens it. The agent is `running` while a
-    turn runs or an echo is owed. A stream
-    that raises or ends while the agent is live sets status `failed` with the reason in
-    `record.error`.
+    final text becomes `record.report`, and `AgentFinished` and its `Notice` are published, unless
+    `interrupt()` cut the turn. Once the agent owes no echo its process closes and the status is
+    `idle`: the agent holds its persisted session and `resume()` reopens it. The agent is `running`
+    while a turn runs or an echo is owed. A stream that raises or ends while the agent is live sets
+    status `failed` with the reason in `record.error` and a `Notice` of the failure.
     """
 
     def __init__(
@@ -258,18 +258,24 @@ class Agent:
             elif report:
                 self.record.report = report
                 self._changed(self.record)
-                self._bus.publish(
-                    AgentFinished(
-                        ts=self._clock(),
-                        agent_id=self.record.agent_id,
-                        name=self.record.name,
-                        report=report,
-                    )
-                )
+                self._report(report)
         if not self._owed:
             await self._shutdown(abort=False)
             self.record.ended_ts = self._clock()
             self._set("idle")
+
+    def _report(self, report: str) -> None:
+        now = self._clock()
+        self._bus.publish(
+            AgentFinished(
+                ts=now, agent_id=self.record.agent_id, name=self.record.name, report=report
+            )
+        )
+        self._tell(f"finished: {report}", now)
+
+    def _tell(self, news: str, ended_ts: float) -> None:
+        key = f"agent@{self.record.agent_id}:{ended_ts}"
+        self._bus.publish(agent_notice(self.record.name, key, news, ended_ts))
 
     async def _fail(self, reason: str) -> None:
         self.record.error = reason
@@ -277,6 +283,7 @@ class Agent:
         self._add(AgentEntry(ts=self._clock(), kind="text", text=f"The agent failed: {reason}"))
         await self._shutdown(abort=False)
         self._set("failed")
+        self._tell(f"failed: {reason}", self.record.ended_ts)
 
     async def _shutdown(self, abort: bool) -> None:
         self._closing = True

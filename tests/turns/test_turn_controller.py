@@ -7,20 +7,15 @@ from jarvis.audio.name_gate import NameGate
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
-    AgentAsked,
-    AgentFinished,
-    AgentQuestion,
-    AgentStopped,
     ConversationEnded,
     Event,
     FinalTranscript,
-    Injection,
     NameHeard,
     NameHit,
+    Notice,
+    NoticeTold,
     PartialTranscript,
-    ProposalResolved,
     QueueNoted,
-    SessionFinished,
     SpeechStarted,
     SpeechStopped,
     SpokenClause,
@@ -34,13 +29,13 @@ from jarvis.contracts import (
 )
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.riders import Riders
+from jarvis.turns.notices import Notices
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
     EchoVoice,
     FakeConversationStore,
-    FakeProposalStore,
+    FakeNoticeStore,
     FakeResponder,
     FakeSpeechInput,
     FakeSpeechOutput,
@@ -48,7 +43,7 @@ from tests.turns.fakes import (
     PlainMatcher,
     VirtualClock,
     addressed_by_comma,
-    proposal,
+    notice,
     settle,
     spoken,
     tokens,
@@ -87,7 +82,6 @@ class Rig:
         self.responder = FakeResponder(self.time, REPLY)
         self.muted = False
         self.turns = FakeTurnLog()
-        self.proposals = FakeProposalStore()
         self.conversations = FakeConversationStore()
         self.clock = ConversationClock(
             self.bus,
@@ -95,8 +89,8 @@ class Rig:
             self.turns,
             self.time.now,
         )
-        self.riders = Riders()
-        self.responder.riders = self.riders
+        self.notices = Notices(FakeNoticeStore(), self.bus)
+        self.responder.notices = self.notices
         self.controller = TurnController(
             turns,
             DEFAULTS.audio.model_copy(update={"echo_cancel": echo_cancel}),
@@ -106,9 +100,8 @@ class Rig:
             TypedMode(),
             SpeakerRuns(owner()),
             self.responder,
-            self.riders,
+            self.notices,
             self.turns,
-            self.proposals,
             self.clock,
             NameGate(DEFAULTS.listen, PlainMatcher(), addressed_by_comma),
             self.time.now,
@@ -225,16 +218,12 @@ SESSION_TS = 500.0
 SESSION_REF = f"S-1@{SESSION_TS}"
 
 
-def session_event() -> SessionFinished:
-    """Returns the finish of the owner's session `build`, the same event at every call."""
-    return SessionFinished(
-        ts=SESSION_TS,
-        session_id="S-1",
-        name="build",
-        cwd="/work",
-        stage="both",
-        report="The plan is on page four.",
-    )
+SESSION_LINE = "[Session build]: replied: The plan is on page four."
+
+
+def session_news() -> Notice:
+    """Returns the news of the owner's session `build`, the same notice at every call."""
+    return Notice(ts=SESSION_TS, key=SESSION_REF, kind="session", text=SESSION_LINE)
 
 
 async def test_the_reply_starts_at_the_stop_plus_the_start_silence_without_a_tick_wait(make):
@@ -417,51 +406,26 @@ async def test_half_duplex_mutes_while_playing_and_for_the_tail(make):
     assert rig.speech_in.muted == [True, False]
 
 
+def told(rig: Rig) -> list[str]:
+    """Returns the keys of the notices told so far."""
+    return [event.key for event in rig.of(NoticeTold)]
+
+
 async def test_a_session_report_is_told_the_moment_the_room_is_idle(make):
     rig = await make()
     rig.responder.inject_reply = "The plan is on page four."
     await rig.time.advance(1.0)
-    rig.publish(session_event())
+    rig.publish(session_news())
     await rig.time.advance(1.5)
-    outcomes = [(e.outcome, e.source_ref) for e in rig.of(ProposalResolved)]
-    assert outcomes == [("accepted", SESSION_REF), ("delivered", SESSION_REF)]
+    assert told(rig) == [SESSION_REF]
     assert rig.speech_out.said[-1] == "The plan is on page four."
     proactive = rig.turns.records[-1]
-    assert (proactive.end_of_turn_mode, proactive.task_id) == ("proactive", None)
+    assert (proactive.end_of_turn_mode, proactive.source) == ("proactive", "interjection")
     assert proactive.humour_types == ["understatement"]
     assert rig.states()[-2:] == ["interjecting", "idle"]
-    rig.publish(session_event())
+    rig.publish(session_news())
     await rig.time.advance(1.5)
-    assert rig.of(ProposalResolved)[-1].outcome == "refused"
-
-
-async def test_a_finished_agent_is_injected_when_the_room_is_idle(make):
-    rig = await make()
-    await rig.time.advance(1.0)
-    rig.publish(AgentFinished(ts=0.0, agent_id="a" * 32, name="tea", report="Three PDFs."))
-    await rig.time.advance(1.5)
-    assert rig.responder.injected[-1].lines == ["[Agent tea]: finished: Three PDFs."]
-
-
-async def test_an_agent_question_is_injected_when_the_room_is_idle(make):
-    rig = await make()
-    await rig.time.advance(1.0)
-    question = AgentQuestion(
-        question_id="3f9a1c", ts=0.0, question="Which year?", blocking=False, default="2025"
-    )
-    rig.publish(AgentAsked(ts=0.0, agent_id="a" * 32, name="tea", question=question))
-    await rig.time.advance(1.5)
-    assert rig.responder.injected[-1].kind == "agent"
-
-
-async def test_an_agent_stopped_by_a_restart_is_injected_when_the_room_is_idle(make):
-    rig = await make()
-    await rig.time.advance(1.0)
-    rig.publish(
-        AgentStopped(ts=0.0, agent_id="a" * 32, name="tea", task="Read mails", stopped_ts=5.0)
-    )
-    await rig.time.advance(1.5)
-    assert "stopped by the restart" in rig.responder.injected[-1].lines[0]
+    assert rig.responder.injected == [[SESSION_LINE]]
 
 
 async def test_a_session_report_rides_once_with_the_owner_s_turn(make):
@@ -470,38 +434,31 @@ async def test_a_session_report_rides_once_with_the_owner_s_turn(make):
     await rig.time.advance(1.0)
     rig.start_speech()
     await rig.time.advance(0.2)
-    rig.publish(session_event())
+    rig.publish(session_news())
     await rig.commit()
-    assert rig.responder.rode[0] == [
-        "[Session build]: replied and finished all its work: The plan is on page four."
-    ]
+    assert rig.responder.rode[0] == [SESSION_LINE]
     await speak_on(rig, "and more")
     await rig.time.advance(0.7)
     assert rig.responder.rode[1:] and all(lines == [] for lines in rig.responder.rode[1:])
-    outcomes = [(e.outcome, e.source_ref) for e in rig.of(ProposalResolved)]
-    assert outcomes == [("deferred", SESSION_REF), ("delivered", SESSION_REF)]
+    assert told(rig) == [SESSION_REF]
     assert rig.responder.injected == []
 
 
-async def test_speech_before_an_interjection_plays_holds_it_and_keeps_it_delivered(make):
+async def test_speech_before_an_interjection_plays_drops_it_and_leaves_its_news(make):
     rig = await make()
     rig.responder.inject_reply = "The plan is on page four."
     rig.responder.delay_s = 0.5
     await rig.time.advance(1.0)
-    rig.publish(session_event())
+    rig.publish(session_news())
     await rig.time.advance(0.2)
     assert rig.controller.state == "interjecting"
     rig.start_speech()
     await rig.time.advance(0.1)
     assert rig.controller.state == "user_speaking"
-    assert rig.responder.held_replies == [(SESSION_REF, "session")]
-    assert [note.kind for note in rig.of(QueueNoted)] == ["held_item"]
-    await rig.time.advance(1.0)
-    resolved = [(e.outcome, e.source_ref) for e in rig.of(ProposalResolved)]
-    assert ("delivered", SESSION_REF) in resolved
-    rig.publish(session_event())
-    await rig.time.advance(0.5)
-    assert rig.of(ProposalResolved)[-1].outcome == "refused"
+    assert rig.responder.dropped == 1
+    assert rig.of(QueueNoted) == []
+    assert told(rig) == []
+    assert [n.key for n in rig.notices.waiting(rig.time.now())] == [SESSION_REF]
 
 
 async def test_a_cough_over_an_interjection_leaves_it_to_be_told_once_the_room_is_quiet(make):
@@ -509,7 +466,7 @@ async def test_a_cough_over_an_interjection_leaves_it_to_be_told_once_the_room_i
     rig.responder.inject_reply = "The plan is on page four."
     rig.responder.delay_s = 0.5
     await rig.time.advance(1.0)
-    rig.publish(session_event())
+    rig.publish(session_news())
     await rig.time.advance(0.2)
     assert rig.controller.state == "interjecting"
     rig.start_speech()
@@ -531,11 +488,10 @@ async def test_a_cough_over_an_interjection_leaves_it_to_be_told_once_the_room_i
     rig.responder.delay_s = 0.0
     for _ in range(60):
         await rig.time.advance(1.0)
-    assert rig.responder.held_replies == [(SESSION_REF, "session")]
-    told = [text for text in rig.speech_out.said if "page four" in text]
-    assert told == ["The plan is on page four."]
-    retold = rig.responder.injected[-1]
-    assert retold.lines == [f"[Context]: the reply to {SESSION_REF} stayed unheard"]
+    assert rig.responder.injected == [[SESSION_LINE], [SESSION_LINE]]
+    said = [text for text in rig.speech_out.said if "page four" in text]
+    assert said == ["The plan is on page four."]
+    assert told(rig) == [SESSION_REF]
     assert rig.controller.state == "idle"
 
 
@@ -543,13 +499,13 @@ async def test_speech_after_an_interjection_s_audio_ended_is_ordinary_speech(mak
     rig = await make()
     rig.responder.inject_reply = REPLY
     await rig.time.advance(1.0)
-    rig.publish(session_event())
+    rig.publish(session_news())
     await advance_until(rig, lambda: rig.speech_out.audio_started())
     await rig.time.advance(0.1)
     rig.speech_out._sounded.clear()
     rig.start_speech()
     await rig.time.advance(0.05)
-    assert rig.responder.held_replies == []
+    assert rig.responder.dropped == 0
     assert rig.of(QueueNoted) == []
 
 
@@ -557,12 +513,11 @@ async def test_speech_before_an_interjection_opens_its_reply_plays_nothing(make)
     rig = await make()
     rig.responder.inject_reply = "The plan is on page four."
     await rig.time.advance(1.0)
-    rig.publish(session_event())
+    rig.publish(session_news())
     rig.start_speech()
     await rig.time.advance(0.5)
     assert rig.responder.injected == []
     assert rig.speech_out.said == []
-    assert [note.text for note in rig.of(QueueNoted)] == ["Held: session waits for a quiet moment"]
 
 
 async def test_dropping_a_paused_utterance_withdraws_the_provisional_turn(make):
@@ -590,35 +545,25 @@ async def test_a_key_stop_at_a_pause_withdraws_the_provisional_turn(make):
     assert [e.utterance_id for e in rig.of(TurnWithdrawn)] == ["U-1"]
 
 
-async def test_status_proposal_after_a_second_of_idle_starts_one_turn(make):
+async def test_a_status_notice_after_a_second_of_idle_starts_one_turn(make):
     rig = await make()
     await rig.time.advance(1.0)
-    status = proposal("status", 2, rig.time.now(), ref="R-1").model_copy(
-        update={
-            "injection": Injection(
-                kind="status",
-                lines=["[Context]: The reload succeeded. Continue where you stopped."],
-                source_ref="R-1",
-            )
-        }
-    )
-    outcome = await rig.controller.propose_speech(status)
-    await rig.time.advance(1.0)
-    assert outcome == "accepted"
-    assert [injection.kind for injection in rig.responder.injected] == ["status"]
-    assert rig.turns.records[-1].task_id is None
+    rig.publish(notice("status", rig.time.now(), "R-1"))
+    await rig.time.advance(8.0)
+    assert rig.responder.injected == [["[Context]: The reload succeeded."]]
+    assert told(rig) == ["R-1"]
 
 
-async def test_deferred_proposal_expires(make):
+async def test_a_lapsed_notice_is_told_to_nobody(make):
     rig = await make()
     rig.start_speech()
     await rig.time.advance(0.1)
-    expiring = proposal("session", 1, rig.time.now()).model_copy(
+    lapsing = notice("session", rig.time.now()).model_copy(
         update={"expires_ts": rig.time.now() + 1.0}
     )
-    assert await rig.controller.propose_speech(expiring) == "deferred"
+    rig.publish(lapsing)
     await rig.time.advance(1.2)
-    assert [e.outcome for e in rig.of(ProposalResolved)] == ["deferred", "expired"]
+    assert rig.notices.waiting(rig.time.now()) == []
 
 
 async def test_a_conversation_spans_a_long_silence(make):

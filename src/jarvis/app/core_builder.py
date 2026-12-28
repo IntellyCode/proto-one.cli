@@ -52,7 +52,7 @@ class CoreBuilder:
         )
         parts.bus = EventBus(asyncio.get_running_loop())
         parts.embedder = Embedder(config.memory.embed_model, paths.models_dir)
-        parts.memory = MemoryStore(config, parts.bus)
+        parts.memory = MemoryStore(config)
         parts.owner = OwnerName(parts.memory.persons)
         parts.time_sense = TimeSense(
             parts.memory.turns, parts.memory.conversations, config.time.timezone, parts.owner

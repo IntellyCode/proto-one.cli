@@ -1,8 +1,8 @@
 # intentions: what Jarvis holds to say later
 
 **Owns.** `IntentionStore` (the `intentions` table), `IntentionClock` (a due clock intention
-becomes an `intention` speech proposal, closed once delivered; a missed one states its original
-time, proposed as a `[Status]` line), `IntentionTools` (`hold_intention(text, at)`, `list_intentions`, `drop_intention`),
+is published as a `Notice` under its id, a `[Status]` line, and closed once told; a late one states
+its time), `IntentionTools` (`hold_intention(text, at)`, `list_intentions`, `drop_intention`),
 `Intentions.held` (one `<time> | <text>` line per open intention for the session prompt).
 
 **Decisions.** D-125 intentions; D-128 a reminder closes when delivered; D-557 intentions are

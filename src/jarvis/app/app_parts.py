@@ -34,7 +34,7 @@ from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.riders import Riders
+from jarvis.turns.notices import Notices
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.ui import TerminalUI
 
@@ -63,7 +63,7 @@ class AppParts:
     policy: WorkerPolicy
     lexicon: Lexicon
     runs: SpeakerRuns
-    riders: Riders
+    notices: Notices
     mac: Mac
     skills: Skills
     intentions: Intentions

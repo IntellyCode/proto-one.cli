@@ -26,7 +26,7 @@ Hearing and speaking (local models, realtime):
 - [reflex](reflex.md) `Reflex`: the first sound of a reply (EmbeddingGemma + two MLP heads). 0.4k.
 
 The conversation:
-- [turns](turns.md) `TurnController`: pause, draft, commit, barge-in, stop, proposals. 2.8k.
+- [turns](turns.md) `TurnController`: pause, draft, commit, barge-in, stop, notices. 2.8k.
 - [brain](brain.md) `Brain`: System 1's session, the speak tool, context assembly, summaries,
   Jarvis's own tools. 4.7k.
 - [reflector](reflector.md) `Reflector`: the memory pass. One background Sonnet query folds the
@@ -57,7 +57,7 @@ Shell and plumbing:
   `Responder.listen/mind/stop` out, `SpeechOutput.say/stop` for sound. One owner sequences
   everything that reaches the speaker.
 - **Bus for the rest.** `EventBus` carries perception (`SpeechStarted`, `PartialTranscript`),
-  lifecycle (`SystemStatusChanged`), notices (`SessionFinished`, `AgentFinished`), UI input and
+  lifecycle (`SystemStatusChanged`), news (`Notice`, `NoticeTold`), UI input and
   bookkeeping (`TurnRecorded`, `ExchangeRecorded`). Events are frozen pydantic models in
   `contracts/events/`; the UI learns of everything through events only.
 - **Ports** (`contracts/ports/`): `SpeechInputPort`, `SpeechOutputPort`, `ResponderPort`,

@@ -1,16 +1,13 @@
 import asyncio
 import time
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from jarvis.audio.sentence_count import ends_in_stop
 from jarvis.brain.exchange import Exchange
-from jarvis.contracts import AnswerUnit, Heard, ToolAnswered, ToolCalled
+from jarvis.contracts import AnswerUnit, Heard, Notice, ToolAnswered, ToolCalled
 from jarvis.ids import new_id
 from jarvis.signals.reply_reader import NOTHING
 from jarvis.turns.answer_queue import drop_answer_units
-
-if TYPE_CHECKING:
-    from jarvis.turns.riders import Rider
 
 ReplyState = Literal["listening", "live"]
 ReplyOutcome = Literal["words", "tool", "nothing", "ended"]
@@ -35,7 +32,7 @@ def join_heard(parts: list[Heard]) -> Heard:
 
 
 class Reply:
-    """One generation of System 1: the reply to a turn, an injection or the pieces heard at pauses.
+    """One generation of System 1: the reply to a turn, the notices or the pieces heard at pauses.
 
     A `listening` reply answers the pieces of one utterance: its events wait in `queue`, and its
     said lines join the conversation's lines when a release plays them. `mind()` moves it to
@@ -51,14 +48,16 @@ class Reply:
 
     `gen` is the generation's id, a `G-` identifier. `exchange` holds the lines of the reply.
     `queue` holds the events, then the end marker.
-    `released` holds the texts of the units a release yielded. `riders` are the items the
-    reply's first query takes, `streaming` marks a query sent to the session, `reached`
-    marks its first stream event, and `task` is the reply's run. `started_ts` is the monotonic
-    time the reply started. `abandoned` marks a reply
-    dropped before its query reached the session, `finished` its run's end, `settled` that its
-    units were released or superseded, `closed` that its exchange ended, `carried_riders` that
-    its opening query carried riders, and `listened` that it began as a listening reply. `played`
-    marks that its audio started playing, and `opened` that its query carries a reflex opener.
+    `released` holds the texts of the units a release yielded. `news` are the notices the
+    reply's query carries, `news_at` where their lines join the conversation's lines once `told`,
+    `streaming` marks a query sent to the session, `reached` marks its first stream event or its
+    end, `failed` a query that raised, `acted` a tool call that completed, and `task` is the
+    reply's run. `head` is the text the query opened with ahead of its own lines. `started_ts` is
+    the monotonic time the reply started. `abandoned` marks a reply dropped before its query
+    reached the session, `finished` its run's end, `settled` that its units were released or
+    superseded, `closed` that its exchange ended, and `listened` that it began as a listening
+    reply. `played` marks that its audio started playing, and `opened` that its query carries a
+    reflex opener.
     `decide(committed)` settles once whether the reply's turn commits: True when `mind()` releases
     it and from the start for a `live` reply, False when a later piece or a cut replaces it.
     `cleared()` waits for that verdict; a tool call of the reply runs on True and is denied on
@@ -93,7 +92,12 @@ class Reply:
         self.audio_end_ts = audio_end_ts
         self.started_ts = time.monotonic()
         self.queue: asyncio.Queue[object] = asyncio.Queue()
-        self.riders: list[Rider] = []
+        self.news: list[Notice] = []
+        self.news_at = 0
+        self.told = False
+        self.failed = False
+        self.acted = False
+        self.head = ""
         self.released: list[str] = []
         self.streaming = False
         self.reached = False
@@ -104,7 +108,6 @@ class Reply:
         self.finished = False
         self.settled = False
         self.closed = False
-        self.carried_riders = False
         self.listened = state == "listening"
         self.sent = ""
         self.anchor: tuple[str, str] | None = None

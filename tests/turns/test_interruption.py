@@ -28,7 +28,7 @@ class Runner:
 
 
 def interruption(state: str, unanswered: bool, playing: bool = False):
-    machine = TurnStateMachine(RecordingBus(), lambda: None)
+    machine = TurnStateMachine(RecordingBus())
     machine.enter(state, NOW)
     machine.unanswered = unanswered
     utterance, runner = Utterance(), Runner()

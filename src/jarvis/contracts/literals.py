@@ -52,8 +52,6 @@ AgentStatus = Literal["starting", "running", "idle", "stopped", "failed"]
 AgentSender = Literal["owner", "jarvis"]
 InjectionKind = Literal["intention", "status", "session", "agent"]
 IntentionStatus = Literal["open", "done", "dropped"]
-ProposalSource = Literal["intention", "status", "session", "agent"]
-ProposalOutcome = Literal["accepted", "deferred", "refused"]
 MemoryKind = Literal[
     "episode",
     "fact",

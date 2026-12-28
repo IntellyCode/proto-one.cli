@@ -9,9 +9,9 @@ from jarvis.contracts import (
     Event,
     ListeningChanged,
     MindActivity,
+    NoticeTold,
     PartialTranscript,
     PlaybackChanged,
-    ProposalResolved,
     QueueNoted,
     SdkRunRecorded,
     SpeechStarted,
@@ -44,7 +44,7 @@ class BrainReducer:
     `TranscriptionChanged` sets `transcribing` and clears every partial and provisional row; the
     utterances heard while it holds join `dictated`, and their partials and provisional turns stay
     off the screen, those that arrive after it ends included. An event that enters a function stamps
-    its pulse: a user turn the responder, a tool call the hands and a delivered proposal the voice.
+    its pulse: a user turn the responder, a tool call the hands and a told notice the voice.
     A `ClauseStarted` appends the clause to `reply`, giving each earlier clause of unknown seconds
     the seconds it has played, and an idle `PlaybackChanged` empties it. A
     `MindActivity` sets `generating` and `tool_running`, a `PlaybackChanged` sets `playing`,
@@ -154,7 +154,7 @@ class BrainReducer:
                 _turn(state, record, now)
             case SdkRunRecorded(record=record):
                 state.runs.append(record)
-            case ProposalResolved(outcome="delivered"):
+            case NoticeTold():
                 state.pulses["voice"] = now
             case ConversationStarted():
                 state.turns = 0

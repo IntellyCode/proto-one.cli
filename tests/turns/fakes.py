@@ -9,17 +9,15 @@ from jarvis.contracts import (
     FinalTranscript,
     Heard,
     HeardRun,
-    Injection,
+    Notice,
     PlaybackCut,
-    ProposalResolved,
-    SpeechProposal,
     SpokenClause,
     SpokenResult,
     Token,
     TurnRecord,
     Word,
 )
-from jarvis.turns.riders import Riders
+from jarvis.turns.notices import Notices
 
 WORD_S = 0.1
 
@@ -381,7 +379,10 @@ class FakeResponder:
         self.started: list[FakeReply] = []
         self.start_outcome: str | None = "words"
         self.error: Exception | None = None
-        self.injected: list[Injection] = []
+        self.injected: list[list[str]] = []
+        self.heard = 0
+        self.dropped = 0
+        self.failing = False
         self.conversations: list[str] = []
         self.inject_reply = reply
         self.speech_id: str | None = None
@@ -389,22 +390,23 @@ class FakeResponder:
         self.stops = 0
         self.voice = EchoVoice()
         self._interrupted = asyncio.Event()
-        self.riders: Riders | None = None
+        self.notices: Notices | None = None
         self.rode: list[list[str]] = []
-        self.held_replies: list[tuple[str, str]] = []
+        self._news: list[Notice] = []
 
     def listen(self, heard: Heard, utterance_id: str, audio_end_ts: float):
         """Records the piece and the audio it covers, and returns the future of the started reply.
 
-        With `riders` set, the reply takes the waiting riders, records their lines in `rode`
-        and absorbs them, as a query that reached the session.
+        With `notices` set, the reply carries the waiting notices, records their lines in `rode`
+        and tells them, as a turn that commits.
         """
         self.anticipated.append(heard)
         self.anticipated_audio.append(audio_end_ts)
-        if self.riders is not None:
-            taken = self.riders.take()
-            self.rode.append([line for rider in taken for line in rider.injection.lines])
-            self.riders.absorbed(taken)
+        if self.notices is not None:
+            waiting = self.notices.waiting(self._clock.now())
+            self.rode.append([notice.text for notice in waiting])
+            if waiting:
+                self._telling = asyncio.create_task(self.notices.told(waiting))
         reply = FakeReply()
         if self.start_outcome is not None:
             reply.mark_ready(self.start_outcome)
@@ -430,25 +432,25 @@ class FakeResponder:
         async for unit in self._stream(self.reply):
             yield unit
 
-    async def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
-        """Records the injection and its conversation, and streams `inject_reply`."""
-        self.injected.append(injection)
+    async def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]:
+        """Records the waiting lines and the conversation, and streams `inject_reply`."""
+        self._news = self.notices.waiting(self._clock.now()) if self.notices else []
+        self.injected.append([notice.text for notice in self._news])
         self.conversations.append(conversation_id)
         async for unit in self._stream(self.inject_reply):
             yield unit
 
-    def streamed(self, injection: Injection) -> bool:
-        """Returns whether `inject` received `injection`."""
-        return any(sent is injection for sent in self.injected)
+    async def injection_heard(self):
+        """Counts the heard turn and tells its notices."""
+        self.heard += 1
+        news, self._news = self._news, []
+        if news:
+            await self.notices.told(news)
 
-    def held(self, source_ref: str, kind: str) -> Injection:
-        """Records the injection whose reply stayed unheard and returns its catch-up injection."""
-        self.held_replies.append((source_ref, kind))
-        return Injection(
-            kind=kind,
-            lines=[f"[Context]: the reply to {source_ref} stayed unheard"],
-            source_ref=source_ref,
-        )
+    def drop_injection(self):
+        """Counts the dropped turn, whose notices keep waiting."""
+        self.dropped += 1
+        self._news = []
 
     async def stop(self, cut: PlaybackCut | None = None):
         """Counts the stop, records the cut and ends the running stream."""
@@ -502,22 +504,51 @@ class FakeTurnLog:
         ]
 
 
-class FakeProposalStore:
-    """In-memory proposal store."""
+class FakeNoticeStore:
+    """In-memory notice store."""
 
     def __init__(self):
-        self.records: list[tuple[SpeechProposal, str]] = []
+        self.stored: list[str] = []
+        self.told_so_far: set[str] = set()
 
-    async def record(self, proposal: SpeechProposal, outcome: str):
-        """Stores the proposal and its outcome."""
-        self.records.append((proposal, outcome))
+    async def post(self, notice: Notice) -> bool:
+        """Stores the key unless it is told."""
+        self.stored.append(notice.key)
+        return notice.key not in self.told_so_far
 
-    async def resolve(self, event: ProposalResolved):
-        """Does nothing."""
+    async def waiting(self) -> list[Notice]:
+        """Returns no stored notices."""
+        return []
 
-    async def delivered_refs(self, since: float) -> set[str]:
-        """Returns no delivered refs."""
-        return set()
+    async def told(self, keys: list[str]):
+        """Records the told keys."""
+        self.told_so_far.update(keys)
+
+    async def told_keys(self, keys: list[str]) -> set[str]:
+        """Returns the told keys among `keys`."""
+        return self.told_so_far & set(keys)
+
+
+class FakeNotices:
+    """The notices a responder test leaves waiting."""
+
+    def __init__(self):
+        self.items: list[Notice] = []
+        self.told_keys_so_far: list[str] = []
+
+    def add(self, key: str, text: str, kind: str = "status"):
+        """Leaves a notice waiting."""
+        self.items.append(Notice(ts=0.0, key=key, kind=kind, text=text))
+
+    def waiting(self, now: float) -> list[Notice]:
+        """Returns the waiting notices."""
+        return list(self.items)
+
+    async def told(self, notices: list[Notice]):
+        """Records the keys and stops their notices waiting."""
+        keys = [notice.key for notice in notices]
+        self.told_keys_so_far.extend(keys)
+        self.items = [notice for notice in self.items if notice.key not in keys]
 
 
 class FakeConversationStore:
@@ -536,25 +567,13 @@ class FakeConversationStore:
         self.closed.append((conversation_id, ended_ts, n_turns))
 
 
-def proposal(source: str, priority: int, now: float, ref: str = "S-1") -> SpeechProposal:
-    return SpeechProposal(
-        proposal_id=f"Q-{ref}",
-        source=source,
-        source_ref=ref,
-        priority=priority,
-        injection=Injection(
-            kind=source,
-            lines=[
-                "[Session build]: finished all its work."
-                if source == "session"
-                else "[Context]: The reload succeeded."
-            ],
-            source_ref=ref,
-        ),
-        evidence_ids=[],
-        created_ts=now,
-        expires_ts=now + 600,
+def notice(kind: str, now: float, key: str = "S-1") -> Notice:
+    text = (
+        "[Session build]: finished all its work."
+        if kind == "session"
+        else "[Context]: The reload succeeded."
     )
+    return Notice(ts=now, key=key, kind=kind, text=text, expires_ts=now + 600)
 
 
 def turn(conversation_id: str, text: str = "hello") -> TurnRecord:

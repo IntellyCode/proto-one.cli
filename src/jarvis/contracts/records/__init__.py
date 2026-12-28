@@ -9,7 +9,6 @@ from jarvis.contracts.records.exchange_summary import ExchangeSummary
 from jarvis.contracts.records.handover_state import HandoverState
 from jarvis.contracts.records.heard import Heard
 from jarvis.contracts.records.heard_run import HeardRun
-from jarvis.contracts.records.injection import Injection
 from jarvis.contracts.records.intention import Intention
 from jarvis.contracts.records.lexicon_alias import LexiconAlias
 from jarvis.contracts.records.lexicon_term import LexiconTerm
@@ -22,7 +21,6 @@ from jarvis.contracts.records.playback_cut import PlaybackCut
 from jarvis.contracts.records.reply import Reply
 from jarvis.contracts.records.sdk_run_record import SdkRunRecord
 from jarvis.contracts.records.signal_line import SignalLine
-from jarvis.contracts.records.speech_proposal import SpeechProposal
 from jarvis.contracts.records.spoken_clause import SpokenClause
 from jarvis.contracts.records.spoken_result import SpokenResult
 from jarvis.contracts.records.system_status import SystemStatus
@@ -44,7 +42,6 @@ __all__ = [
     "HandoverState",
     "Heard",
     "HeardRun",
-    "Injection",
     "Intention",
     "LexiconAlias",
     "LexiconTerm",
@@ -57,7 +54,6 @@ __all__ = [
     "Reply",
     "SdkRunRecord",
     "SignalLine",
-    "SpeechProposal",
     "SpokenClause",
     "SpokenResult",
     "SystemStatus",

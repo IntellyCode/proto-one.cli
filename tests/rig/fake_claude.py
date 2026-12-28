@@ -21,6 +21,7 @@ class FakeClaude:
         self.started: list[str] = []
         self.results: list[tuple] = []
         self.unreachable = False
+        self.spent = False
 
     def answer(self, query):
         """The steps of the mind that `query`'s session belongs to."""

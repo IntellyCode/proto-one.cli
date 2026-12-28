@@ -60,7 +60,7 @@ class Rig:
         self.typed = TypedMode()
         if voice is not None:
             self.responder.voice = voice
-        self.machine = TurnStateMachine(self.bus, lambda: None)
+        self.machine = TurnStateMachine(self.bus)
         self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
         clock = ConversationClock(self.bus, FakeConversationStore(), self.log, self.time.now)
         recorder = self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)

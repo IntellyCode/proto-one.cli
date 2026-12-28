@@ -7,8 +7,9 @@ idle, stopped, failed), opened by `AgentOpener` as role `agent` with its tools, 
 eight `agent_*` tools; cores (a GPU-core metaphor the UI draws; `agents.max_running` 16 is a
 runaway guard).
 
-**Contract.** `AgentChanged`, `AgentFinished`, `AgentAsked` on the bus. A finished agent or its
-question reaches System 1 as an `[Agent <name>]` line when the floor is free; Jarvis never breaks
+**Contract.** `AgentChanged`, `AgentFinished`, `AgentAsked` (for the UI) and `Notice` on the bus. A
+finished or failed run, a question and an agent stopped by a restart each reach System 1 once as
+an `[Agent <name>]` line; Jarvis never breaks
 the owner's flow (chime, ask when free, or wait).
 
 **Decisions.** D-505, D-506, D-507, D-511, D-514, D-516, D-523, D-528 (work kept in

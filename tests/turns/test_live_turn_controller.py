@@ -18,12 +18,11 @@ from jarvis.contracts import (
 from jarvis.memory import MemoryStore
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.riders import Riders
+from jarvis.turns.notices import Notices
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.owner import owner
 from tests.turns.fakes import (
     FakeConversationStore,
-    FakeProposalStore,
     FakeResponder,
     FakeSpeechInput,
     FakeSpeechOutput,
@@ -99,7 +98,7 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         update={"paths": defaults.paths.model_copy(update={"data_dir": tmp_path})}
     )
     bus = EventBus(loop)
-    memory = MemoryStore(config, bus)
+    memory = MemoryStore(config)
     await memory.open()
     wall = WallClock()
     speech_in = FakeSpeechInput()
@@ -115,9 +114,8 @@ async def test_three_spoken_turns_take_the_floor_with_a_haiku_line_within_the_de
         TypedMode(),
         SpeakerRuns(owner()),
         FakeResponder(wall, "The answer follows."),
-        Riders(),
+        Notices(memory.notices, bus),
         turns,
-        FakeProposalStore(),
         clock,
         NameGate(config.listen, PlainMatcher(), addressed_by_comma),
     )

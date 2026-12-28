@@ -5,7 +5,7 @@ from typing import Any
 
 from claude_agent_sdk import SdkMcpTool
 
-from jarvis.contracts import Intention, SpeechProposal
+from jarvis.contracts import Intention, Notice
 from jarvis.intentions.intention_clock import IntentionClock
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.intentions.intention_tools import IntentionTools
@@ -15,7 +15,7 @@ from jarvis.memory.database import Database
 class Intentions:
     """What Jarvis holds to do or say later, its clock and its tools.
 
-    `run` proposes the clock's due intentions and closes the delivered ones until cancelled,
+    `run` publishes the clock's due intentions and closes the told ones until cancelled,
     `held` gives the session prompt the open clock intentions, and `tools` returns the three
     tools System 1 calls.
     """
@@ -23,11 +23,11 @@ class Intentions:
     def __init__(
         self,
         database: Database,
-        propose: Callable[[SpeechProposal], Awaitable[Any]],
+        publish: Callable[[Notice], None],
         parse: Callable[[str], float],
         time_text: Callable[[float], str],
         conversation: Callable[[], tuple[str | None, str | None]],
-        delivered: Callable[[float], Awaitable[set[str]]],
+        told: Callable[[list[str]], Awaitable[set[str]]],
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         tick_s: float = 15.0,
@@ -36,9 +36,9 @@ class Intentions:
         self._time_text = time_text
         self._clock = IntentionClock(
             self._store,
-            propose,
+            publish,
             time_text,
-            delivered,
+            told,
             clock=clock,
             sleep=sleep,
             tick_s=tick_s,
@@ -62,5 +62,5 @@ class Intentions:
         ]
 
     async def run(self) -> None:
-        """Proposes due intentions and closes delivered ones until cancelled."""
+        """Publishes due intentions and closes told ones until cancelled."""
         await self._clock.run()

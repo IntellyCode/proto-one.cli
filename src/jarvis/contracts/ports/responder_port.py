@@ -2,11 +2,9 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Protocol
 
-from jarvis.contracts.literals import InjectionKind
 from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
 from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.heard import Heard
-from jarvis.contracts.records.injection import Injection
 from jarvis.contracts.records.playback_cut import PlaybackCut
 from jarvis.contracts.records.turn_record import TurnRecord
 
@@ -15,7 +13,7 @@ if TYPE_CHECKING:
 
 
 class ResponderPort(Protocol):
-    """System 1, the conversational self that answers turns and injections."""
+    """System 1, the conversational self that answers turns and notices."""
 
     def listen(
         self, heard: Heard, utterance_id: str, audio_end_ts: float
@@ -54,19 +52,27 @@ class ResponderPort(Protocol):
         """
         ...
 
-    def inject(self, injection: Injection, conversation_id: str) -> AsyncIterator[AnswerUnit]:
-        """Streams the reply to `injection` in `conversation_id`, which carries no speech."""
+    def inject(self, conversation_id: str) -> AsyncIterator[AnswerUnit]:
+        """Streams the reply of the turn Jarvis starts in `conversation_id` for the notices."""
         ...
 
-    def streamed(self, injection: Injection) -> bool:
-        """Returns whether the query of `inject(injection)` reached System 1's session."""
-        ...
+    async def injection_heard(self) -> None:
+        """Ends the turn Jarvis started, which ran to its end or was cut after its first sound.
 
-    def held(self, source_ref: str, kind: InjectionKind) -> Injection:
-        """Opens the next query with a line that the reply to `source_ref` stayed unheard.
-
-        Returns the injection that carries that line alone.
+        Its notices are told when its query reached Claude.
         """
+        ...
+
+    def drop_injection(self) -> None:
+        """Drops the turn Jarvis started, cut before its first sound: its query leaves the session.
+
+        Its notices keep waiting.
+        """
+        ...
+
+    @property
+    def failing(self) -> bool:
+        """Whether a query failed and none has completed since."""
         ...
 
     def connection_line(self) -> str:

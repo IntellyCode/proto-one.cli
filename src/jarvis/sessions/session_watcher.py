@@ -6,14 +6,21 @@ from loguru import logger
 from pydantic import BaseModel
 
 from jarvis.bus.event_bus import EventBus
-from jarvis.contracts.events import SessionBridgeFault, SessionFinished
-from jarvis.contracts.records import ClaudeSession
+from jarvis.contracts.events import Notice
+from jarvis.contracts.records import ClaudeSession, SignalLine
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_transcript import SessionTranscript
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.watch import DirectoryWatch
 
 NO_REPLY = "The session finished without a reply."
+NEWS_S = 1800.0
+LEADS = {
+    "reply": "replied",
+    "done": "finished all its work",
+    "both": "replied and finished all its work",
+}
 
 
 class _Watch(BaseModel):
@@ -24,7 +31,11 @@ class _Watch(BaseModel):
 
 
 class SessionWatcher:
-    """Publishes `SessionFinished` for the sessions Jarvis watches.
+    """Publishes a `Notice` for each watched session that replies or finishes.
+
+    The notice is the line `[Session <name>] <lead>: <report>`, whose lead tells the stage: a
+    reply while the session works on (`reply`), a closed session (`done`), or the reply of a
+    session that is idle or has finished all its work (`both`).
 
     `watch(session, until)` holds one watch per session; a new watch on a session replaces its
     earlier one (mode and baseline) and logs one DEBUG line. A watch publishes once and ends.
@@ -37,7 +48,7 @@ class SessionWatcher:
 
     The watcher polls the registry when `events` reports a change in a watched file and every
     `resync_s` seconds while a session is watched. A format mismatch publishes one
-    `SessionBridgeFault` per distinct reason, and the watcher keeps polling.
+    `[Status]` notice per distinct reason, and the watcher keeps polling.
     """
 
     def __init__(
@@ -135,14 +146,19 @@ class SessionWatcher:
             stage,
             len(report),
         )
+        text = f"{LEADS[stage]}: {report}" if report else LEADS[stage]
+        line = SignalLine(tag="Session", label=session.name, text=text)
+        self._notify(session.session_id, line)
+
+    def _notify(self, subject: str, line: SignalLine, instance: str | None = None) -> None:
+        now = time.time()
         self._bus.publish(
-            SessionFinished(
-                ts=time.time(),
-                session_id=session.session_id,
-                name=session.name,
-                cwd=session.cwd,
-                stage=stage,
-                report=report,
+            Notice(
+                ts=now,
+                key=f"{subject}@{now if instance is None else instance}",
+                kind="session",
+                text=SignalRenderer().render([line]),
+                expires_ts=now + NEWS_S,
             )
         )
 
@@ -159,4 +175,5 @@ class SessionWatcher:
         if exc.reason != self._fault:
             self._fault = exc.reason
             logger.warning("Session bridge fault: {}", exc)
-            self._bus.publish(SessionBridgeFault(ts=time.time(), reason=str(exc)))
+            text = f"The session bridge needs an update: {exc}"
+            self._notify("bridge", SignalLine(tag="Status", label=None, text=text), str(exc))

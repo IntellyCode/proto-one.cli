@@ -6,7 +6,7 @@ import pytest
 
 from jarvis.agents.agent_opener import SESSION_TOOLS
 from jarvis.config.agents_config import AgentsConfig
-from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput, AgentStopped
+from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput
 from jarvis.sdk.assistant_text import AssistantText
 from tests.agents.conftest import Rig
 from tests.agents.fakes import FOLD, HOLD, SESSION_ID, FakeAgentGateway, query, tool_query
@@ -406,19 +406,6 @@ async def test_records_survive_a_reload_with_reports_and_questions(rig: Rig):
     assert loaded.ended_ts is not None
 
 
-async def test_unsettled_returns_the_stored_report_and_open_questions_of_recent_agents(rig: Rig):
-    rig.gateway.script(query("The report."))
-    record = await rig.agents.start("Task", name="tea")
-    await until(lambda: record.status == "idle")
-    await rig.agents.ask(record.agent_id, "Which?", False, "a")
-    await rig.agents.close()
-    rig.make()
-    events = rig.agents.unsettled(0.0)
-    assert [type(e).__name__ for e in events] == ["AgentFinished", "AgentAsked"]
-    assert events[0].report == "The report." and events[1].question.question == "Which?"
-    assert rig.agents.unsettled(record.ended_ts + 1) == []
-
-
 async def test_a_live_agent_comes_back_stopped_after_a_reload(rig: Rig):
     rig.gateway.script([AssistantText(text="working"), HOLD])
     await rig.agents.start("Task", name="tea")
@@ -426,21 +413,6 @@ async def test_a_live_agent_comes_back_stopped_after_a_reload(rig: Rig):
     rig.make()
     [loaded] = rig.agents.snapshot()
     assert loaded.status == "stopped" and loaded.ended_ts is not None
-
-
-async def test_unsettled_names_each_agent_the_load_stopped_mid_work(rig: Rig):
-    rig.gateway.script([HOLD])
-    rig.gateway.script(query("done"))
-    working = await rig.agents.start("Task", name="tea")
-    finished = await rig.agents.start("Other", name="coffee")
-    await until(lambda: finished.status == "idle")
-    await rig.agents.close()
-    rig.make()
-    stopped = [e for e in rig.agents.unsettled(0.0) if isinstance(e, AgentStopped)]
-    assert [(e.agent_id, e.name, e.task) for e in stopped] == [(working.agent_id, "tea", "Task")]
-    assert stopped[0].stopped_ts == rig.agents.record(working.agent_id).ended_ts
-    rig.make()
-    assert not [e for e in rig.agents.unsettled(0.0) if isinstance(e, AgentStopped)]
 
 
 async def test_close_stops_every_process_and_resolves_waiting_questions(rig: Rig):

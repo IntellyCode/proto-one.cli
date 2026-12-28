@@ -3,13 +3,13 @@ from jarvis.turns.turn_state_machine import TurnStateMachine
 from tests.turns.fakes import RecordingBus
 
 
-def machine(bus: RecordingBus, speaking: list[str]) -> TurnStateMachine:
-    return TurnStateMachine(bus, lambda: speaking.append("speaking"))
+def machine(bus: RecordingBus) -> TurnStateMachine:
+    return TurnStateMachine(bus)
 
 
 def test_each_change_publishes():
-    bus, speaking = RecordingBus(), []
-    states = machine(bus, speaking)
+    bus = RecordingBus()
+    states = machine(bus)
     assert states.state == "idle"
     states.enter("user_speaking", 11.0)
     states.enter("idle", 12.0)
@@ -17,11 +17,3 @@ def test_each_change_publishes():
         (11.0, "idle", "user_speaking"),
         (12.0, "user_speaking", "idle"),
     ]
-
-
-def test_every_speaking_state_entered_calls_on_speaking():
-    bus, speaking = RecordingBus(), []
-    states = machine(bus, speaking)
-    for new in ["answer_speaking", "interjecting", "idle"]:
-        states.enter(new, 11.0)
-    assert speaking == ["speaking"] * 2

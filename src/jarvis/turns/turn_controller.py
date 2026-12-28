@@ -10,20 +10,13 @@ from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
-    AgentAsked,
-    AgentFinished,
-    AgentStopped,
     Event,
-    Injection,
+    Notice,
     PartialTranscript,
-    ProposalOutcome,
     QueueNoted,
     ResponderPort,
-    SessionBridgeFault,
-    SessionFinished,
     SpeechInputPort,
     SpeechOutputPort,
-    SpeechProposal,
     SpeechStarted,
     SpeechStopped,
     StopRequested,
@@ -34,7 +27,7 @@ from jarvis.contracts import (
     VoiceBargeIn,
 )
 from jarvis.contracts.events.queue_noted import QueueNoteKind
-from jarvis.memory.proposal_store import ProposalStore
+from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.memory.turn_log import TurnLog
 from jarvis.turns.backchannel_guard import BackchannelGuard
 from jarvis.turns.commit_sequence import CommitSequence
@@ -42,37 +35,31 @@ from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.half_duplex import HalfDuplex
 from jarvis.turns.interjection import Interjection
 from jarvis.turns.interruption import Interruption
-from jarvis.turns.proposal_queue import ProposalQueue
+from jarvis.turns.notices import Notices
 from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.riders import Riders
 from jarvis.turns.speaker_runs import SpeakerRuns
 from jarvis.turns.turn_recorder import TurnRecorder
-from jarvis.turns.turn_state_machine import PAUSED, SPEAKING, TurnStateMachine
+from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
 
 
 class TurnController:
-    """System 1: the turn state machine, the start of each reply and the proactive-speech gate.
+    """System 1: the turn state machine, the start of each reply and the turns Jarvis starts.
 
     The controller follows the bus and ticks every `tick_ms`, one event or tick at a time, and is
     the only caller of the speech output's `say()` and `stop()`. The utterance tracker opens and
     decides each pause, the commit sequence answers committed and typed turns, the interruption
-    handles resumes and barge-ins, and the proposal queue and the interjection carry proactive
-    speech, retried on every idle tick. The tracker sends the words of each pause to System 1 as
+    handles resumes and barge-ins, and the interjection is the turn Jarvis starts on an idle tick
+    for every waiting notice. The tracker sends the words of each pause to System 1 as
     a piece and commits the turn once a speech sentence waits in the reply. `runs` reads the
     words of the utterance for the tracker and the commit sequence. `typed` is the typed-mode
     flag the commit sequence sets.
-    Notices that arrive while the owner speaks or pauses wait and ride with his next query
-    through `riders`, so System 1 reads each once. A speech start while an interjection
-    runs, before its first audio, holds it: the interjection is cut, the owner's utterance starts
-    at the onset, and System 1 learns its reply stayed unheard when its query reached the
-    session; an interjection held before that waits for the room again. Whether an interjection
-    sounded is read from its first audio and kept until it ends. A held interjection whose
-    query reached the session is raised again in the quiet after the owner's utterance, as a
-    delivery of its catch-up line alone, unless the owner's turn starts a reply first.
-    A finished Claude Code session, a session bridge fault, an agent's report and an agent's
-    question become proposals; the agent proposals wait a day for the floor.
+    Notices wait in `notices`, which runs beside the controller; while the owner speaks or types
+    first, they ride with his query. A turn Jarvis started that is cut before its first audio is
+    dropped, its query leaves System 1's session and its notices wait; a stop key there also
+    postpones Jarvis's next turn. One cut after its first audio has told them. Whether it
+    sounded is read from its first audio and kept until it ends.
     A speech start after a commit and before the answer's first audio stops the reply and
     continues the owner's turn. A later speech start while nothing plays in a speaking state, as
     while the mind thinks, takes the floor at its first partial transcript with a word, or at the
@@ -103,9 +90,8 @@ class TurnController:
         typed: TypedMode,
         runs: SpeakerRuns,
         responder: ResponderPort,
-        riders: Riders,
+        notices: Notices,
         turns: TurnLog,
-        proposals: ProposalStore,
         clock: ConversationClock,
         gate: NameGate,
         now: Callable[[], float] = time.time,
@@ -128,14 +114,13 @@ class TurnController:
         self._now = now
         self._sleep = sleep
         self._responder = responder
-        self._current: tuple[Injection, SpeechProposal | None] | None = None
+        self._notices = notices
         self._tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
         channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
         self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
         self._sounded = False
-        self._owed: Injection | None = None
-        self._machine = TurnStateMachine(bus, self._speaking)
+        self._machine = TurnStateMachine(bus)
         self._runner = ReplyRunner(self._machine, speech_out, responder, now)
         self._recorder = TurnRecorder(turns, bus, clock, channel, now)
         self._replies = CommitSequence(
@@ -166,9 +151,8 @@ class TurnController:
             self._machine, self._utterance, self._runner, speech_out.audio_started
         )
         self._deferred = QueuedSpeech()
-        self._queue = ProposalQueue(bus, proposals, self._machine, riders, now=now)
         self._interjection = Interjection(
-            self._runner, self._recorder, self._queue, speech_out, typed, responder, now
+            self._runner, self._recorder, speech_out, typed, responder, now
         )
 
     @property
@@ -194,16 +178,11 @@ class TurnController:
             PartialTranscript,
             UserTextSubmitted,
             StopRequested,
-            SessionFinished,
-            SessionBridgeFault,
-            AgentFinished,
-            AgentAsked,
-            AgentStopped,
         )
         ticker = None
+        keeper = asyncio.create_task(self._notices.run())
         try:
             await opened.wait()
-            await self._queue.load(self._now() - 7 * 86_400)
             ticker = asyncio.create_task(self._tick_loop())
             async for event in subscription:
                 async with self._lock:
@@ -211,6 +190,7 @@ class TurnController:
         finally:
             if ticker is not None:
                 ticker.cancel()
+            keeper.cancel()
             subscription.close()
 
     async def barge_in(self):
@@ -241,14 +221,6 @@ class TurnController:
         """
         return not self._guard.pending and self._machine.state == "user_speaking"
 
-    async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome:
-        """Evaluates `proposal` through the gate, stores it and returns the outcome.
-
-        An accepted proposal starts speaking at once; a deferred one waits for a later idle tick.
-        """
-        async with self._lock:
-            return await self._propose(proposal, self._now())
-
     async def _handle(self, event: Event, now: float):
         match event:
             case SpeechStarted():
@@ -263,23 +235,9 @@ class TurnController:
                 await self._submit_text(event.text, now)
             case StopRequested():
                 await self._stop(now)
-            case SessionFinished():
-                await self._propose(self._queue.from_session(event, now), now)
-            case SessionBridgeFault():
-                await self._propose(self._queue.from_bridge_fault(event, now), now)
-            case AgentFinished():
-                await self._propose(self._queue.from_agent_finished(event, now), now)
-            case AgentAsked():
-                await self._propose(self._queue.from_agent_asked(event, now), now)
-            case AgentStopped():
-                await self._propose(self._queue.from_agent_stopped(event, now), now)
-
-    def _speaking(self):
-        """Clears the owed retelling when a speaking state begins."""
-        self._owed = None
 
     def _sounding(self) -> bool:
-        """Returns whether the running interjection has played its first audio."""
+        """Returns whether the turn Jarvis started has played its first audio."""
         self._sounded = self._sounded or self._speech_out.audio_started()
         return self._sounded
 
@@ -289,7 +247,7 @@ class TurnController:
             self._guard.clear()
             return
         if self._machine.state == "interjecting" and not self._sounding():
-            await self._hold_interjection(onset_ts, now)
+            await self._barge_in("voice", now, onset_ts)
             return
         speaking = self._machine.state in SPEAKING
         if self._guard.pending or (speaking and not self._speech_out.is_playing()):
@@ -354,27 +312,16 @@ class TurnController:
         self._held.hold_voice(final, self._runs.heard(final))
         self._note("held_speech", f"Held {count} words for after the reply")
 
-    async def _hold_interjection(self, onset_ts: float, now: float):
-        """Holds the interjection the owner spoke over before its first audio."""
-        current, self._current = self._current, None
-        await self._runner.stop()
-        logger.debug("Interjection held: the owner started speaking")
-        if current is not None:
-            injection, proposal = current
-            if self._responder.streamed(injection):
-                self._owed = self._responder.held(injection.source_ref, injection.kind)
-            elif proposal is not None:
-                self._queue.hold_back(proposal)
-            label = injection.kind.replace("_", " ")
-            self._note("held_item", f"Held: {label} waits for a quiet moment")
-        self._utterance.begin(onset_ts)
-        self._machine.enter("user_speaking", now)
-
     async def _barge_in(
         self, source: Literal["key", "voice"], now: float, onset_ts: float | None = None
     ):
-        if self._machine.state in SPEAKING:
+        state = self._machine.state
+        if state == "interjecting" and not self._sounding():
+            self._responder.drop_injection()
+        elif state in SPEAKING:
             self._note("cut", f"Reply cut by {'the key' if source == 'key' else 'your voice'}")
+            if state == "interjecting":
+                await self._responder.injection_heard()
         await self._interruption.barge_in(source, now, onset_ts)
 
     async def _take_turn(self, onset_ts: float, offset_ts: float | None, now: float):
@@ -414,7 +361,6 @@ class TurnController:
             self._sounding()
         await self._settle_guard(now)
         self._duplex.update(now)
-        self._queue.expire(now)
         await self._utterance.open_pause(now)
         if self._machine.state in PAUSED:
             await self._utterance.advance(now)
@@ -427,13 +373,9 @@ class TurnController:
             self._machine.enter("answer_speaking", now)
             self._runner.start(self._replies.queued(now))
             return
-        if self._owed is not None:
-            owed, self._owed = self._owed, None
-            self._retell(owed, now)
-            return
-        accepted = self._queue.retry(now)
-        if accepted is not None:
-            self._interject(accepted, now)
+        waiting = self._notices.waiting(now)
+        if waiting and self._interjection.due(now):
+            self._interject(waiting, now)
 
     async def _stop(self, now: float):
         """Stops the reply by key and writes the held speech with no reply.
@@ -449,6 +391,8 @@ class TurnController:
             await self._responder.stop(None)
             return
         if self._machine.state in SPEAKING:
+            if self._machine.state == "interjecting" and not self._sounding():
+                self._interjection.postpone()
             await self._barge_in("key", now)
         else:
             await self._responder.stop(None)
@@ -469,24 +413,11 @@ class TurnController:
         self._machine.enter("answer_speaking", now)
         self._runner.start(self._replies.text(text, now))
 
-    async def _propose(self, proposal: SpeechProposal, now: float) -> ProposalOutcome:
-        outcome = await self._queue.propose(proposal, now)
-        if outcome == "accepted":
-            self._interject(proposal, now)
-        return outcome
-
-    def _retell(self, injection: Injection, now: float):
-        """Raises again an item whose reply stayed unheard, with the catch-up line alone."""
-        self._current = (injection, None)
+    def _interject(self, waiting: list[Notice], now: float):
+        source = "agent_report" if any(n.kind == "agent" for n in waiting) else "interjection"
         self._sounded = False
         self._machine.enter("interjecting", now)
-        self._runner.start(self._interjection.retell(injection, now))
-
-    def _interject(self, proposal: SpeechProposal, now: float):
-        self._current = (proposal.injection, proposal)
-        self._sounded = False
-        self._machine.enter("interjecting", now)
-        self._runner.start(self._interjection.deliver(proposal, now))
+        self._runner.start(self._interjection.deliver(source, now))
 
     def _spawn(self, coroutine: Coroutine[Any, Any, None]):
         task = asyncio.create_task(coroutine)

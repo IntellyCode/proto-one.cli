@@ -34,7 +34,7 @@ from jarvis.voice import Voice
 
 if TYPE_CHECKING:
     from jarvis.reflex import Reflex
-    from jarvis.turns.riders import Riders
+    from jarvis.turns.notices import Notices
 
 
 class Brain:
@@ -47,8 +47,8 @@ class Brain:
     wires the tool with the speech ledger. `listening` gives the
     responder its `mute` tool, gives the turn context its woken-by-name line, and is the app's
     one `Listening` gate in voice mode. `speakers`, the `SpeakerRuns` the turn controller fills,
-    gives the responder the words of each turn joined with the speech held before it. `riders`
-    holds the items that ride with the responder's next query. `policy` gives System 1's session
+    gives the responder the words of each turn joined with the speech held before it. `notices`
+    holds the news the responder's next query carries. `policy` gives System 1's session
     its deny patterns and the settings file that carries them. `tool_summary` is the app lines the
     session prompt carries. `extra` tools are served beside the responder's own; `judged` names
     the tools the permission classifier judges under `claude.permissions: auto`. `chrome` opens
@@ -74,7 +74,7 @@ class Brain:
         held: Callable[[], Awaitable[list[str]]],
         listening: ListeningPort | None = None,
         speakers: SpeakerRuns | None = None,
-        riders: "Riders | None" = None,
+        notices: "Notices | None" = None,
         extra: Sequence[SdkMcpTool[Any]] = (),
         chrome: Callable[[], Awaitable[bool]] | None = None,
         write_roots: list[Path] | None = None,
@@ -160,7 +160,7 @@ class Brain:
             turns=config.turns,
             plugins=plugins or [],
             speakers=speakers,
-            riders=riders,
+            notices=notices,
             chrome=chrome,
             write_roots=write_roots,
             learn=self.reflector.start,

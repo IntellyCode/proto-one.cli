@@ -3,8 +3,9 @@ from typing import Literal
 
 from loguru import logger
 
+from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.turns.reply_runner import ReplyRunner
-from jarvis.turns.turn_state_machine import SPEAKING, TurnStateMachine
+from jarvis.turns.turn_state_machine import TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
 
 

@@ -1,6 +1,6 @@
 import asyncio
 
-from jarvis.contracts.events import SessionBridgeFault, SessionFinished
+from jarvis.contracts.events import Notice
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_watcher import NO_REPLY, SessionWatcher
@@ -95,7 +95,7 @@ async def test_a_reply_watch_fires_on_the_next_reply_text_while_busy():
     transcript.reply("new text", "u1")
     await watcher.poll()
 
-    assert [(e.stage, e.report) for e in bus.events] == [("reply", "new text")]
+    assert [e.text for e in bus.events] == ["[Session s1]: replied: new text"]
 
 
 async def test_a_reply_watch_fires_on_a_reply_from_an_idle_session():
@@ -109,7 +109,9 @@ async def test_a_reply_watch_fires_on_a_reply_from_an_idle_session():
     transcript.reply("new text", "u1")
     await watcher.poll()
 
-    assert [(e.stage, e.report) for e in bus.events] == [("both", "new text")]
+    assert [e.text for e in bus.events] == [
+        "[Session s1]: replied and finished all its work: new text"
+    ]
 
 
 async def test_a_reply_watch_ignores_the_reply_on_record():
@@ -135,7 +137,9 @@ async def test_an_idle_watch_fires_on_the_busy_to_idle_flip_with_the_latest_repo
     registry.status = "idle"
     await watcher.poll()
 
-    assert [(e.stage, e.report) for e in bus.events] == [("both", "final text")]
+    assert [e.text for e in bus.events] == [
+        "[Session s1]: replied and finished all its work: final text"
+    ]
 
 
 async def test_an_idle_watch_on_an_idle_session_publishes_at_once():
@@ -143,7 +147,7 @@ async def test_an_idle_watch_on_an_idle_session_publishes_at_once():
 
     assert watcher.watch(session("idle"), "idle") is True
 
-    assert [(e.stage, e.report) for e in bus.events] == [("both", "old")]
+    assert [e.text for e in bus.events] == ["[Session s1]: replied and finished all its work: old"]
 
 
 async def test_an_idle_flip_without_text_publishes_no_reply():
@@ -154,7 +158,7 @@ async def test_an_idle_flip_without_text_publishes_no_reply():
     registry.status = "idle"
     await watcher.poll()
 
-    assert [e.report for e in bus.events] == [NO_REPLY]
+    assert [e.text.split(": ", 2)[2] for e in bus.events] == [NO_REPLY]
 
 
 async def test_an_idle_flip_after_a_silent_turn_publishes_the_reply_since_the_watch_started():
@@ -165,7 +169,7 @@ async def test_an_idle_flip_after_a_silent_turn_publishes_the_reply_since_the_wa
     registry.status = "idle"
     await watcher.poll()
 
-    assert [e.report for e in bus.events] == ["the answer"]
+    assert [e.text.split(": ", 2)[2] for e in bus.events] == ["the answer"]
 
 
 async def test_an_idle_flip_with_only_the_reply_on_record_publishes_no_reply():
@@ -175,7 +179,7 @@ async def test_an_idle_flip_with_only_the_reply_on_record_publishes_no_reply():
     registry.status = "idle"
     await watcher.poll()
 
-    assert [e.report for e in bus.events] == [NO_REPLY]
+    assert [e.text.split(": ", 2)[2] for e in bus.events] == [NO_REPLY]
 
 
 async def test_a_second_watch_replaces_the_first():
@@ -188,7 +192,7 @@ async def test_a_second_watch_replaces_the_first():
     registry.status = "idle"
     await watcher.poll()
 
-    assert [(e.stage, e.report) for e in bus.events] == [("reply", "new text")]
+    assert [e.text for e in bus.events] == ["[Session s1]: replied: new text"]
 
 
 async def test_a_watch_fires_once():
@@ -201,7 +205,7 @@ async def test_a_watch_fires_once():
     await watcher.poll()
     await watcher.poll()
 
-    assert [e.report for e in bus.events] == ["one"]
+    assert [e.text.split(": ", 2)[2] for e in bus.events] == ["one"]
 
 
 async def test_a_closed_session_publishes_a_done_notice():
@@ -212,7 +216,9 @@ async def test_a_closed_session_publishes_a_done_notice():
     await watcher.poll()
     await watcher.poll()
 
-    assert [(e.stage, e.report) for e in bus.events] == [("done", "The session closed.")]
+    assert [e.text for e in bus.events] == [
+        "[Session s1]: finished all its work: The session closed."
+    ]
 
 
 async def test_watched_files_cover_the_registry_entry_and_the_transcript():
@@ -236,5 +242,5 @@ async def test_a_format_fault_publishes_once_per_reason():
     await watcher.poll()
     await watcher.poll()
 
-    assert len([e for e in bus.events if isinstance(e, SessionBridgeFault)]) == 1
-    assert not [e for e in bus.events if isinstance(e, SessionFinished)]
+    [fault] = [e for e in bus.events if isinstance(e, Notice)]
+    assert fault.text.startswith("[Status]: The session bridge needs an update: ")

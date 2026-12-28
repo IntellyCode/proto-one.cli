@@ -1,7 +1,6 @@
-from jarvis.contracts import SpeechProposal
 from jarvis.intentions.intentions import Intentions
 from jarvis.memory.database import Database
-from tests.intentions.test_intention_clock import Delivered
+from tests.intentions.test_intention_clock import Told
 
 DUE = 1_763_146_200.0
 
@@ -18,19 +17,14 @@ def time_text(ts: float) -> str:
     return f"<{ts:.0f}>"
 
 
-async def accept(proposal: SpeechProposal) -> str:
-    """Accepts `proposal`."""
-    return "accepted"
-
-
 async def test_held_lists_the_open_clock_intentions_as_time_and_text(database: Database):
     intentions = Intentions(
         database,
-        accept,
+        [].append,
         parse,
         time_text,
         lambda: ("C-1", "T-4"),
-        Delivered(),
+        Told(),
         clock=lambda: 5_000.0,
     )
     tools = {definition.name: definition for definition in intentions.tools()}

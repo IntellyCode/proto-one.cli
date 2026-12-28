@@ -29,9 +29,9 @@
    tool gate, lets an executing call answer (at most `turns.step_wait_s`), interrupts, and resumes
    a fork at `kept_point`, the latest step that completed an action or whose speech played whole.
    The new words go in after it. A committed reply not yet streaming is cancelled.
-9. **Proactive speech.** A finished session, an agent, a status line or a due intention becomes a
-   `SpeechProposal`, delivered when the state is idle; one arriving while the owner speaks rides
-   with his next query (D-457).
+9. **News.** A finished session, an agent, a status line or a due intention publishes a
+   `Notice`. `Notices` holds it until System 1 has it: one turn of Jarvis's own when the floor is
+   free, or with the owner's next query when he speaks first (D-572).
 10. **Conversation.** One session per conversation; near 500,000 tokens a background handover
     seeds the next with a summary and the last 128,000 tokens (D-039, D-533); the reflector runs
     there.

@@ -109,7 +109,7 @@ class FakeClient:
     def _event(self, event):
         self._put(StreamEvent(uuid=str(uuid.uuid4()), session_id=self.sid, event=event))
 
-    def _result(self, subtype="success", error=False):
+    def _result(self, subtype="success", error=False, result=""):
         self._put(
             ResultMessage(
                 subtype=subtype,
@@ -120,7 +120,7 @@ class FakeClient:
                 session_id=self.sid,
                 stop_reason="end_turn",
                 total_cost_usd=0.0,
-                result="",
+                result=result,
             )
         )
 
@@ -145,6 +145,9 @@ class FakeClient:
         entry_id = self._keep("user", prompt)
         if self.replays:
             self._put(UserMessage(content=prompt, uuid=entry_id))
+        if self.claude.spent:
+            self._result(error=True, result="Claude usage limit reached")
+            return
         context = await self._context()
         asked = Query(self, prompt, context, list(self.history))
         self.claude.queries.append(asked)

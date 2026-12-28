@@ -28,7 +28,7 @@ class TurnRecord(BaseModel):
     with `<|nothing|>`; memory, lessons and character passes leave it out.
 
     `source` says what produced the turn: `owner` for a user turn, `system1` for a reply,
-    `interjection` or `agent_report` for a delivered proposal. `opener_text` is the reflex
+    `interjection` or `agent_report` for the turn Jarvis starts. `opener_text` is the reflex
     opener's words at the start of an assistant turn, None when no opener played.
     """
 

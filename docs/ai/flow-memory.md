@@ -20,7 +20,7 @@ What the owner said becomes, in the background, lasting text System 1 reads at i
    (`StandingSections`), then the thread index appended by code (open threads with their summaries,
    closed threads as subheading lines) under `## Threads`, and open clock intentions under
    `## Held for later`. It loads a thread whole with `recall_thread`. Due intentions arrive
-   through `IntentionClock` as speech proposals.
+   through `IntentionClock` as notices.
 
 **Where a finding goes.** The reflector writes to `MEMORY.md`, `threads/open/<slug>.md`,
 `threads/closed/<slug>.md` (on a close), `skills/<slug>/SKILL.md` and `intentions/<slug>.md`. The

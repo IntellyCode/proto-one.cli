@@ -12,6 +12,7 @@ from loguru import logger
 from jarvis.agents.agent import Agent
 from jarvis.agents.agent_folders import AgentFolders
 from jarvis.agents.agent_history import AgentHistory
+from jarvis.agents.agent_notice import agent_notice
 from jarvis.agents.agent_opener import AgentOpener
 from jarvis.agents.agent_prompt import AgentPrompt
 from jarvis.agents.agent_store import AgentStore
@@ -23,12 +24,10 @@ from jarvis.contracts import (
     AgentAsked,
     AgentChanged,
     AgentEntry,
-    AgentFinished,
     AgentQuestion,
     AgentRecord,
     AgentSender,
     AgentStatus,
-    AgentStopped,
 )
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
@@ -51,8 +50,9 @@ class Agents:
     back `stopped` and resume from their session ids. `snapshot()` lists the records of every
     agent not deleted, newest first. `start()` opens an agent on a task, refused
     while `max_running` agents start or run. Every status change publishes `AgentChanged` and
-    writes the store. A finished query publishes `AgentFinished` and an `escalate` call
-    `AgentAsked`. A blocking question holds a future that `answer()` resolves; `stop()` and
+    writes the store. A finished query publishes `AgentFinished`, and an `escalate` call
+    `AgentAsked`, each with its `Notice`; `load()` publishes one for each agent it stops
+    mid-work. A blocking question holds a future that `answer()` resolves; `stop()` and
     `delete()` resolve it with "The task was stopped". A blocking question waits nine tenths of
     `tool_timeout_s`, inside the CLI's own tool limit, then its reply says Denis has yet to
     answer. An answer to a question nobody waits on reaches the agent as a message. `message()`
@@ -61,9 +61,7 @@ class Agents:
     agent the message is kept, `record.waiting` is set, and the agent wakes when a core frees.
     `entries()` returns an
     agent's conversation, rebuilt from its session transcript while the agent has none in memory.
-    `unsettled()` returns the events of the stored reports, the open questions and the agents
-    `load()` stopped mid-work, which the app publishes at start so System 1 receives what a
-    restart interrupted; a reload stops every working agent and a message continues it. `tools`
+    A reload stops every working agent and a message continues it. `tools`
     are the System 1 tools of `AgentTools`. An agent is named by its core (`Core 3` or `3`), its
     id, the first 8 characters of its id or its name. An agent holds the lowest free core from its
     start; it keeps the core while it runs and for `keep_s` seconds after it finishes, when it
@@ -118,7 +116,6 @@ class Agents:
         self._held: dict[str, list[tuple[str, AgentSender]]] = {}
         self._draining = False
         self._wakes: set[asyncio.Task[None]] = set()
-        self._interrupted: list[AgentStopped] = []
         self._waiting: dict[tuple[str, str], asyncio.Future[str]] = {}
         self.tools = AgentTools(self, config).tools
 
@@ -130,15 +127,7 @@ class Agents:
             if record.live:
                 record.status = "stopped"
                 record.ended_ts = record.ended_ts or self._clock()
-                self._interrupted.append(
-                    AgentStopped(
-                        ts=self._clock(),
-                        agent_id=record.agent_id,
-                        name=record.name,
-                        task=record.task,
-                        stopped_ts=record.ended_ts,
-                    )
-                )
+                self._tell_stopped(record)
             self._agents[record.agent_id] = self._agent(record, loaded=False)
             self._announced[record.agent_id] = (record.status, record.core, False)
             if was_live and record.core is None:
@@ -162,34 +151,6 @@ class Agents:
             key=lambda record: record.started_ts,
             reverse=True,
         )
-
-    def unsettled(self, since: float) -> list[AgentFinished | AgentAsked | AgentStopped]:
-        """Returns the report and every open question of the agents active since `since`.
-
-        The stop of each agent `load()` stopped mid-work comes with them. The events are the ones
-        the agents published when the report and the questions arose; the proposal queue's delivery
-        ledger tells which of them System 1 already received.
-        """
-        events: list[AgentFinished | AgentAsked | AgentStopped] = list(self._interrupted)
-        for agent in self._agents.values():
-            record = agent.record
-            if (record.ended_ts or record.started_ts) < since:
-                continue
-            if record.report:
-                events.append(
-                    AgentFinished(
-                        ts=self._clock(),
-                        agent_id=record.agent_id,
-                        name=record.name,
-                        report=record.report,
-                    )
-                )
-            events += [
-                AgentAsked(ts=self._clock(), agent_id=record.agent_id, name=record.name, question=q)
-                for q in record.questions
-                if q.answer is None
-            ]
-        return events
 
     def now(self) -> float:
         """Returns the agents' clock time."""
@@ -350,12 +311,17 @@ class Agents:
             self._waiting[key] = future
         self._bus.publish(
             AgentAsked(
-                ts=self._clock(),
+                ts=asked.ts,
                 agent_id=agent_id,
                 name=agent.record.name,
                 question=asked.model_copy(),
             )
         )
+        news = (
+            f"asks ({'blocking' if blocking else 'continues on its default meanwhile'}, "
+            f"question id {asked.question_id}, default: {default}): {question}"
+        )
+        self._bus.publish(agent_notice(agent.record.name, asked.question_id, news, asked.ts))
         if future is None:
             return f"Noted; continue on your default: {default}"
         try:
@@ -364,6 +330,13 @@ class Agents:
             return "Denis has yet to answer; his answer reaches you as a message."
         finally:
             self._waiting.pop(key, None)
+
+    def _tell_stopped(self, record: AgentRecord) -> None:
+        news = (
+            f"stopped by the restart while working on {record.task[:200]!r}; a message continues it"
+        )
+        key = f"agent-stopped@{record.agent_id}:{record.ended_ts:.0f}"
+        self._bus.publish(agent_notice(record.name, key, news, self._clock()))
 
     def _agent(self, record: AgentRecord, loaded: bool) -> Agent:
         return Agent(record, self._opener, self._history, self._bus, self._changed, loaded)

@@ -4,38 +4,37 @@ from collections.abc import Callable
 from loguru import logger
 
 from jarvis.contracts import (
-    Injection,
     ResponderPort,
     SpeechOutputPort,
-    SpeechProposal,
     TurnRecord,
+    TurnSource,
     TypedMode,
 )
-from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.spoken_reply import SpokenReply
 from jarvis.turns.turn_recorder import TurnRecorder
 
+RETRY_S = 60.0
+"""The assumed wait before Jarvis starts a turn of its own again after one that failed."""
+
 
 class Interjection:
-    """System 1's answer to an injection, spoken as the current reply.
+    """The turn Jarvis starts for the waiting notices, spoken as the current reply.
 
-    `Responder.inject` answers the injection in the conversation of `started_ts`, and the voice
-    speaks its sentences, queued behind any audio that still plays. An answer of `<|nothing|>`
-    is silent and leaves the turn log as it is. The assistant turn is written when something was
-    said: `deliver` writes it with `end_of_turn_mode="proactive"`. A delivery whose query
-    reached System 1's session marks the proposal delivered, a told-silent answer and a cut
-    reply included, since its lines are in the session. A delivery that raises or loses its
-    stream is logged, and its proposal stays out of the delivery ledger. Every delivery ends by
-    returning the controller to `idle`. A written answer records its assistant turn on the text
-    channel while `typed.on` is set. Time comes from `now`.
+    `Responder.inject` answers them in the conversation of `started_ts`, and the voice speaks its
+    sentences, queued behind any audio that still plays. An answer of `<|nothing|>` is silent and
+    leaves the turn log as it is. The assistant turn is written when something was said, with
+    `end_of_turn_mode="proactive"`, on the text channel while `typed.on` is set. A turn that runs
+    to its end is reported heard to the responder; the controller reports a cut one. A turn that
+    fails postpones the next by `RETRY_S`: `due` reads whether Jarvis may start one, which it
+    may as well once a query completes after a failed query. Every turn ends by returning the
+    controller to `idle`. Time comes from `now`.
     """
 
     def __init__(
         self,
         runner: ReplyRunner,
         recorder: TurnRecorder,
-        queue: ProposalQueue,
         speech_out: SpeechOutputPort,
         typed: TypedMode,
         responder: ResponderPort,
@@ -43,61 +42,66 @@ class Interjection:
     ):
         self._runner = runner
         self._recorder = recorder
-        self._queue = queue
         self._speech_out = speech_out
         self._typed = typed
         self._responder = responder
         self._now = now
+        self._retry_ts = 0.0
+        self._failed = False
 
-    async def deliver(self, proposal: SpeechProposal, started_ts: float):
-        """Delivers `proposal`, started at `started_ts`, and writes its turn."""
-        delivered = await self._run(proposal.injection, started_ts)
-        if delivered or self._responder.streamed(proposal.injection):
-            self._queue.delivered(proposal, self._now())
+    def due(self, now: float) -> bool:
+        """Returns whether Jarvis may start a turn of its own at `now`."""
+        return now >= self._retry_ts or (self._failed and not self._responder.failing)
 
-    async def retell(self, injection: Injection, started_ts: float):
-        """Delivers the catch-up `injection` of an unheard reply, started at `started_ts`."""
-        await self._run(injection, started_ts)
+    def postpone(self, failed: bool = False):
+        """Puts the next turn Jarvis starts `RETRY_S` ahead, `failed` after a failed query."""
+        self._retry_ts = self._now() + RETRY_S
+        self._failed = failed
 
-    async def _run(self, injection: Injection, started_ts: float) -> bool:
-        """Speaks the answer to `injection` and returns whether the delivery completed."""
+    async def deliver(self, source: TurnSource, started_ts: float):
+        """Speaks the turn about the waiting notices, started at `started_ts`, and writes it."""
         me = asyncio.current_task()
         reply = SpokenReply(self._speech_out, self._responder.voice)
-        completed = False
-        record: TurnRecord | None = None
+        self._failed = False
         try:
             conversation_id = await self._recorder.conversation(started_ts)
             if not self._runner.is_current(me):
-                return completed
-            reply.start(self._responder.inject(injection, conversation_id))
+                return
+            reply.start(self._responder.inject(conversation_id))
             await reply.speak()
             self._responder.lines_played(reply.played_ids)
-            completed = not reply.failed
-            if completed and reply.said:
-                humour_types = reply.humour_types
-                record = await self._recorder.reply(
-                    reply.results,
-                    started_ts,
-                    None,
-                    end_of_turn_mode="proactive",
-                    source="agent_report" if injection.kind == "agent" else "interjection",
-                    bridge_source=None,
-                    bridge_text=None,
-                    task_id=None,
-                    injected_ids=[],
-                    humour_types=humour_types,
-                    humour_clause_indices=reply.humour_clauses[: len(humour_types)],
-                    raw_text=reply.text or None,
-                    channel="text" if self._typed.on else None,
-                )
-                logger.debug(
-                    "Interjection delivered: source={} turn={}",
-                    injection.source_ref,
-                    record.turn_id,
-                )
+            if reply.said and not reply.failed:
+                record = await self._write(reply, source, started_ts)
+                logger.debug("Interjection delivered: turn={}", record and record.turn_id)
+            if not self._runner.is_current(me):
+                return
+            if reply.failed or self._responder.failing:
+                self.postpone(failed=self._responder.failing)
+            else:
+                await self._responder.injection_heard()
         except Exception:
-            logger.exception("Delivering {} failed", injection.source_ref)
+            logger.exception("The turn about the notices failed")
+            self.postpone()
         finally:
             await reply.close()
             self._runner.finish(me)
-        return completed
+
+    async def _write(
+        self, reply: SpokenReply, source: TurnSource, started_ts: float
+    ) -> TurnRecord | None:
+        humour_types = reply.humour_types
+        return await self._recorder.reply(
+            reply.results,
+            started_ts,
+            None,
+            end_of_turn_mode="proactive",
+            source=source,
+            bridge_source=None,
+            bridge_text=None,
+            task_id=None,
+            injected_ids=[],
+            humour_types=humour_types,
+            humour_clause_indices=reply.humour_clauses[: len(humour_types)],
+            raw_text=reply.text or None,
+            channel="text" if self._typed.on else None,
+        )

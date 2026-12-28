@@ -99,7 +99,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
         }
     )
     bus = EventBus(asyncio.get_running_loop())
-    memory = MemoryStore(config, bus)
+    memory = MemoryStore(config)
     await memory.open()
     owner = OwnerName(memory.persons)
     await owner.learn("Alex")

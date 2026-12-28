@@ -37,7 +37,7 @@ from jarvis.reflex.reflex_input import ReflexInput
 from jarvis.reflex.reflex_phrases import ReflexPhrases
 from jarvis.sessions import Sessions
 from jarvis.sessions.session_tools import SessionTools
-from jarvis.turns.riders import Riders
+from jarvis.turns.notices import Notices
 
 
 class MindBuilder:
@@ -48,7 +48,7 @@ class MindBuilder:
     the preset's phrases), the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
     gate (or the `TextListening` port under `ui.typed_as_spoken`) and, when `ui.global_keys`
     binds `transcribe`, transcription with its badge (over the Mac part's typer, or one of its
-    own), the riders, and the brain, whose tools are the Mac tools,
+    own), the `Notices`, and the brain, whose tools are the Mac tools,
     the send gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`,
     `lexicon_correct`, the intention tools, `recall_thread`, the agent tools of `Agents` and the
     Claude Code session tools, and whose plugins are the owner's skills root
@@ -72,11 +72,11 @@ class MindBuilder:
         memory = parts.memory
         parts.intentions = Intentions(
             memory.database,
-            propose=lambda proposal: parts.controller.propose_speech(proposal),
+            publish=parts.bus.publish,
             parse=lambda text: parts.brain.personality.time.parse(text),
             time_text=lambda ts: parts.brain.personality.time.local(ts).strftime("%a %d %b %H:%M"),
             conversation=lambda: parts.brain.responder.origin,
-            delivered=lambda since: memory.proposals.delivered_refs(since),
+            told=lambda keys: parts.notices.told_keys(keys),
         )
         parts.trigger = ReloadTrigger(
             lambda: parts.ui.wait_reload(), lambda: parts.ui.clear_reload()
@@ -124,7 +124,7 @@ class MindBuilder:
                 )
         elif config.ui.typed_as_spoken:
             parts.listening = TextListening()
-        parts.riders = Riders()
+        parts.notices = Notices(memory.notices, parts.bus)
         writes = (
             [config.paths.wiki_dir, config.paths.workspace_dir]
             if config.claude.permissions == "auto"
@@ -199,7 +199,7 @@ class MindBuilder:
             held=parts.intentions.held,
             listening=parts.listening,
             speakers=parts.runs,
-            riders=parts.riders,
+            notices=parts.notices,
             extra=[
                 *parts.mac.tools.tools(),
                 *self_tools.tools,

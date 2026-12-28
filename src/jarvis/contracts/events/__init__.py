@@ -2,7 +2,6 @@ from jarvis.contracts.events.agent_asked import AgentAsked
 from jarvis.contracts.events.agent_changed import AgentChanged
 from jarvis.contracts.events.agent_finished import AgentFinished
 from jarvis.contracts.events.agent_output import AgentOutput
-from jarvis.contracts.events.agent_stopped import AgentStopped
 from jarvis.contracts.events.clause_started import ClauseStarted
 from jarvis.contracts.events.conversation_ended import ConversationEnded
 from jarvis.contracts.events.conversation_started import ConversationStarted
@@ -13,13 +12,12 @@ from jarvis.contracts.events.listening_changed import ListeningChanged
 from jarvis.contracts.events.mind_activity import MindActivity
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
 from jarvis.contracts.events.name_heard import NameHeard
+from jarvis.contracts.events.notice import Notice
+from jarvis.contracts.events.notice_told import NoticeTold
 from jarvis.contracts.events.partial_transcript import PartialTranscript
 from jarvis.contracts.events.playback_changed import PlaybackChanged
-from jarvis.contracts.events.proposal_resolved import ProposalResolved
 from jarvis.contracts.events.queue_noted import QueueNoted
 from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
-from jarvis.contracts.events.session_bridge_fault import SessionBridgeFault
-from jarvis.contracts.events.session_finished import SessionFinished
 from jarvis.contracts.events.session_handed_over import SessionHandedOver
 from jarvis.contracts.events.speech_started import SpeechStarted
 from jarvis.contracts.events.speech_stopped import SpeechStopped
@@ -44,7 +42,6 @@ __all__ = [
     "AgentChanged",
     "AgentFinished",
     "AgentOutput",
-    "AgentStopped",
     "ClauseStarted",
     "ConversationEnded",
     "ConversationStarted",
@@ -55,13 +52,12 @@ __all__ = [
     "MindActivity",
     "MuteToggleRequested",
     "NameHeard",
+    "Notice",
+    "NoticeTold",
     "PartialTranscript",
     "PlaybackChanged",
-    "ProposalResolved",
     "QueueNoted",
     "SdkRunRecorded",
-    "SessionBridgeFault",
-    "SessionFinished",
     "SessionHandedOver",
     "SpeechStarted",
     "SpeechStopped",

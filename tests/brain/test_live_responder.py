@@ -42,7 +42,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
         }
     )
     bus = EventBus(asyncio.get_running_loop())
-    memory = MemoryStore(config, bus)
+    memory = MemoryStore(config)
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(
@@ -119,7 +119,7 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
         }
     )
     bus = EventBus(asyncio.get_running_loop())
-    memory = MemoryStore(config, bus)
+    memory = MemoryStore(config)
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
     policy = WorkerPolicy(

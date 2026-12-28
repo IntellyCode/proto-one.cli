@@ -1,9 +1,7 @@
-import asyncio
 from pathlib import Path
 
 import pytest
 
-from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.memory import MemoryStore
 from jarvis.memory.database import Database
@@ -23,7 +21,7 @@ async def store(config: JarvisConfig, tmp_path: Path):
     config = config.model_copy(
         update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}
     )
-    store = MemoryStore(config, EventBus(asyncio.get_running_loop()))
+    store = MemoryStore(config)
     await store.open()
     await store.conversations.open("C-1", 1_000.0)
     yield store

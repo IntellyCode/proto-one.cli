@@ -24,7 +24,6 @@ from jarvis.contracts import (
     HandoverState,
     Heard,
     HeardRun,
-    Injection,
     MindActivity,
     Opener,
     PlaybackChanged,
@@ -53,7 +52,7 @@ from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, RunTool, SlowTool
 from tests.fakes.owner import owner as named_owner
 from tests.fakes.speak_call import speak
 from tests.memory.samples import turn
-from tests.turns.fakes import drain
+from tests.turns.fakes import FakeNotices, drain
 
 REPO_CONFIG = Path(__file__).parents[2] / "config"
 
@@ -197,6 +196,7 @@ def make_responder(
     listening: FakeListening | None = None,
     warm: bool = False,
     notebook: Notebook | None = None,
+    notices: FakeNotices | None = None,
 ):
     holder = []
     tools = JarvisTools(
@@ -227,9 +227,15 @@ def make_responder(
             ledger=SpeechLedger(),
             turns=config.turns,
             plugins=[],
+            notices=notices,
         )
     )
     return holder[0]
+
+
+@pytest.fixture
+def notices() -> FakeNotices:
+    return FakeNotices()
 
 
 @pytest.fixture
@@ -244,8 +250,9 @@ async def responder(
     config: JarvisConfig,
     bus: EventBus,
     notebook: Notebook,
+    notices: FakeNotices,
 ):
-    responder = make_responder(gateway, context, config, bus, notebook=notebook)
+    responder = make_responder(gateway, context, config, bus, notebook=notebook, notices=notices)
     yield responder
     await responder.close()
 
@@ -498,23 +505,29 @@ async def test_a_connection_failure_mid_answer_keeps_the_spoken_sentence(respond
     "error",
     [CLIConnectionError("connection dropped"), ProcessError("process failed")],
 )
-async def test_inject_speaks_the_connection_line_when_the_open_fails(responder, gateway, error):
+async def test_inject_speaks_the_connection_line_when_the_open_fails(
+    responder, gateway, notices, error
+):
     async def unreachable(*args, **kwargs):
         raise error
 
     gateway.open = unreachable
-    [line] = await collect_mind(responder.inject(TASK, "C-1"))
+    notices.add(*TASK)
+    [line] = await collect_mind(responder.inject("C-1"))
     assert line == "I'm having trouble reaching Claude, Alex. I'll try again in a moment."
     assert responder.connection_trouble
 
 
-TASK = Injection(kind="status", lines=["[Status]: the Ellsberg page changed."], source_ref="K-1")
+TASK = ("K-1", "[Status]: the Ellsberg page changed.")
 
 
-async def test_inject_tells_alex_through_the_same_session(responder, gateway):
+async def test_inject_tells_alex_through_the_same_session(responder, gateway, notices):
     gateway.script("responder", reply("By the way, ", "the page changed."))
     await responder.start()
-    assert await collect_mind(responder.inject(TASK, "C-1")) == ["By the way, the page changed."]
+    notices.add(*TASK)
+    assert await collect_mind(responder.inject("C-1")) == ["By the way, the page changed."]
+    await responder.injection_heard()
+    assert notices.told_keys_so_far == ["K-1"]
     assert gateway.sessions[0].prompts == ["[Status]: the Ellsberg page changed."]
     assert await gateway.opens[0]["prompt_context"]() == ""
     assert responder._handover.lines == [
@@ -1125,12 +1138,12 @@ async def test_the_retired_transcript_goes_once_the_new_session_owns_its_point(
     assert not retired.exists()
 
 
-AGENT_REPORT = Injection(
-    kind="agent", lines=["[Agent tea]: finished: Three PDFs."], source_ref="agent@a:1"
-)
+AGENT_REPORT = ("agent@a:1", "[Agent tea]: finished: Three PDFs.")
 
 
-async def test_an_agent_report_reaches_the_session_after_a_fork_switch(responder, gateway, bus):
+async def test_an_agent_report_reaches_the_session_after_a_fork_switch(
+    responder, gateway, bus, notices
+):
     await unheard(
         responder,
         gateway,
@@ -1141,7 +1154,8 @@ async def test_an_agent_report_reaches_the_session_after_a_fork_switch(responder
     await until(lambda: len(gateway.sessions) == 2)
     again = await responder.listen(heard_run("you", 1.0, 2.0), "U-1", 12.0)
     await until(lambda: again.finished)
-    assert await collect_mind(responder.inject(AGENT_REPORT, "C-1")) == []
+    notices.add(*AGENT_REPORT, kind="agent")
+    assert await collect_mind(responder.inject("C-1")) == []
     assert gateway.sessions[1].prompts[-1].endswith("[Agent tea]: finished: Three PDFs.")
 
 
@@ -1405,12 +1419,11 @@ async def test_a_tool_call_before_the_commit_is_dropped_when_the_owner_goes_on(
     assert await asyncio.wait_for(verdict, 1.0) is False
 
 
-async def test_a_tool_call_of_an_injection_reply_runs_at_once(responder, gateway):
+async def test_a_tool_call_of_an_injection_reply_runs_at_once(responder, gateway, notices):
     gateway.script("responder", [*speak("Done. "), Hold()])
     await responder.start()
-    stream = responder.inject(
-        Injection(kind="status", lines=["[Status]: Done."], source_ref="S-1"), "C-1"
-    )
+    notices.add("S-1", "[Status]: Done.")
+    stream = responder.inject("C-1")
     await anext(stream)
     assert responder._running is not None and responder._running.state == "live"
     assert await asyncio.wait_for(responder._cleared(), 1.0) is True

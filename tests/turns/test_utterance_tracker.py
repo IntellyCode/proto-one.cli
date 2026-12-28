@@ -102,7 +102,7 @@ BUS = RecordingBus()
 
 
 def tracker() -> Parts:
-    machine = TurnStateMachine(RecordingBus(), lambda: None)
+    machine = TurnStateMachine(RecordingBus())
     recorder, commits, responder = Recorder(), Commits(), Responder()
     speech_in = FakeSpeechInput()
     utterance = UtteranceTracker(

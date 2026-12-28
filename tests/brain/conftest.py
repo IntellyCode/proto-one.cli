@@ -56,7 +56,7 @@ async def memory(
     migrated_database: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    store = MemoryStore(config, bus)
+    store = MemoryStore(config)
     with preopened(migrated_database, config.paths.data_dir / "jarvis.db", monkeypatch):
         await store.open()
     yield store

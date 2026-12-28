@@ -6,7 +6,7 @@ def say(text: str) -> tuple:
     return ("tool", "speak", {"text": text})
 
 
-def use(name: str, **args) -> tuple:
+def use(name: str, /, **args) -> tuple:
     """Calls the `jarvis` tool `name`."""
     return ("tool", name, args)
 

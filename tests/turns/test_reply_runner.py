@@ -14,7 +14,7 @@ from tests.turns.fakes import (
 
 def rig() -> tuple[ReplyRunner, TurnStateMachine, FakeSpeechOutput, FakeResponder]:
     time = VirtualClock()
-    machine = TurnStateMachine(RecordingBus(), lambda: None)
+    machine = TurnStateMachine(RecordingBus())
     speech_out, responder = FakeSpeechOutput(time), FakeResponder(time, "Ok.")
     runner = ReplyRunner(machine, speech_out, responder, time.now)
     return runner, machine, speech_out, responder

@@ -10,7 +10,8 @@ assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `Bod
 (`JarvisTools`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
 `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
 
-**Contract.** `ResponderPort` (`listen`, `mind`, `stop`, `inject`, `steer`, `lines_played`, ...)
+**Contract.** `ResponderPort` (`listen`, `mind`, `stop`, `inject`, `injection_heard`,
+`drop_injection`, `steer`, `lines_played`, ...)
 to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, spoken sentence by
 sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
 `dropped`. `<|nothing|>` alone means stay silent.

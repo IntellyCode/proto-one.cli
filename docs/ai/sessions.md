@@ -3,7 +3,8 @@
 **Owns.** `Sessions`: `SessionRegistry` (live sessions of the owner's terminal and editor
 clients, Agent SDK entrypoints left out), `SessionTranscript`, `SessionMessenger` (writes
 `Message from Jarvis, for <owner>:` to a session's socket), `SessionWatcher` (`watch(session,
-until)` fires once on the next reply or the busy-to-idle flip and publishes `SessionFinished`),
+until)` fires once on the next reply or the busy-to-idle flip and publishes a
+`[Session <name>]` notice that lapses after 30 minutes),
 `SessionIndex` (stored sessions, newest first), `SessionTools` (`list_sessions`,
 `sessions_recent`, `read_session`, `watch_session`, `message_session`, `interrupt_session`).
 

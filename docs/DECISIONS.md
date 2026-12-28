@@ -1738,3 +1738,19 @@ index hid which threads were open.
 **Assumptions:** The index with open summaries fits the session prompt (its size is logged at
 DEBUG and measured in the replay). Old merged rows stay `system1` with no opener; the one-off
 replay rewrites the threads written from them.
+
+## D-572 One `Notices` records what System 1 has been told
+
+**Decision:** An agent, a session or a reminder publishes a `Notice` with its own key and finished
+line; `turns/notices.py` stores it and alone records that it was told: when the turn that carried
+it commits, or when a turn Jarvis started for it ends or is cut after its first sound, and Claude
+received the query. Until then every query carries it, over replaced drafts, failed queries and
+restarts. One turn carries every waiting notice. A turn of Jarvis's dropped before its first sound
+leaves the session. A failed agent run is news. Jarvis retries a failed query every 60 s
+(assumed). The `proposals` table is the store, schema unchanged.
+
+**Replaces:** the proposal gate, queue, riders and held items (D-457's delivery ledger, the
+`agent` proposals and seven-day replay of the agent entry above).
+
+**Why:** Each of those parts kept its own answer to whether he had heard something, so news was
+lost after a failed query or told twice after a held reply.

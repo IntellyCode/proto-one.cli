@@ -3,18 +3,17 @@ from jarvis.contracts import (
     Correction,
     Heard,
     HeardRun,
-    Injection,
     Intention,
     LexiconAlias,
     LexiconTerm,
     Memory,
+    Notice,
     Person,
     Place,
     PlaybackCut,
     Reply,
     SdkRunRecord,
     SignalLine,
-    SpeechProposal,
     SpokenClause,
     SpokenResult,
     SystemStatus,
@@ -67,20 +66,6 @@ MEMORY = Memory(
     status="active",
     source_turn_ids=["T-1"],
     scope=None,
-)
-
-
-SPEECH_PROPOSAL = SpeechProposal(
-    proposal_id="Q-1",
-    source="session",
-    source_ref="S-1",
-    priority=3,
-    injection=Injection(
-        kind="session", lines=["[Session build]: finished all its work."], source_ref="S-1"
-    ),
-    evidence_ids=["S-1"],
-    created_ts=TS,
-    expires_ts=TS + 600.0,
 )
 
 PLAYBACK_CUT = PlaybackCut(
@@ -202,7 +187,7 @@ SYSTEM_STATUS = SystemStatus(system="parakeet", status="ready", detail=None, too
 SPOKEN_CLAUSE = SpokenClause(text="It was Landau.")
 
 
-INJECTION = Injection(kind="status", lines=["[Status]: the reload succeeded."], source_ref="R-1")
+NOTICE = Notice(ts=TS, key="R-1", kind="status", text="[Status]: the reload succeeded.")
 
 
 PLACE = Place(path="notes", what="reading notes", last_used_ts=TS, uses=2, created_ts=TS)
@@ -222,7 +207,6 @@ RECORDS = [
     WORD,
     TURN_RECORD,
     MEMORY,
-    SPEECH_PROPOSAL,
     SPOKEN_RESULT,
     PLAYBACK_CUT,
     SDK_RUN_RECORD,
@@ -241,7 +225,7 @@ RECORDS = [
     HEARD,
     SYSTEM_STATUS,
     SPOKEN_CLAUSE,
-    INJECTION,
+    NOTICE,
     PLACE,
     INTENTION,
 ]

@@ -11,14 +11,14 @@ from jarvis.app.health_beat import HealthBeat
 from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
-from jarvis.app.status_proposal import status_proposal
 from jarvis.config import JarvisConfig
-from jarvis.contracts import Heard
+from jarvis.contracts import Heard, Notice, SignalLine
+from jarvis.ids import new_id
+from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.speech.speech_output import SYSTEMS
 
 RELOAD_CODE = 3
 RELOADED_EXPIRY_S = 1800.0
-UNSETTLED_WINDOW_S = 7 * 86_400.0
 RELOADED = "The reload succeeded. Continue where you stopped."
 
 
@@ -31,8 +31,8 @@ class AppLifecycle:
     the address classifier shares, and the mind, then the input and the
     microphone in voice mode), runs it, starts the loop watch and the background components, with
     the reflex's phrases rendering one by one into the speech output's clips beside them, and
-    resumes a saved reload state, which ends with a status proposal whose
-    `[Context]` line tells System 1 the reload succeeded. The status turn carries
+    resumes a saved reload state, which ends with a notice whose
+    `[Context]` line tells System 1 the reload succeeded. That turn carries
     the turn that asked for the reload, within `RELOADED_EXPIRY_S`. Starting the mind registers
     its shutdown steps: the end of the conversation, the brain's sessions and the send gate.
     `wait` returns the exit code once the terminal, the reload watch,
@@ -110,7 +110,6 @@ class AppLifecycle:
             parts.dropping.add(clips)
             clips.add_done_callback(parts.dropping.discard)
         background = {
-            "memory": parts.memory.run(),
             "loop_watch": parts.loop_watch.run(),
             "clock": parts.clock.run(),
             "intentions": parts.intentions.run(),
@@ -206,7 +205,16 @@ class AppLifecycle:
             if turn is not None and resume.requester_heard is not None:
                 parts.runs.seed(turn.utterance_id, resume.requester_heard)
         if resume.by_mind:
-            await parts.controller.propose_speech(status_proposal(RELOADED, now, RELOADED_EXPIRY_S))
+            line = SignalLine(tag="Context", label=None, text=RELOADED)
+            parts.bus.publish(
+                Notice(
+                    ts=now,
+                    key=new_id("R"),
+                    kind="status",
+                    text=SignalRenderer().render([line]),
+                    expires_ts=now + RELOADED_EXPIRY_S,
+                )
+            )
 
     async def _requester_heard(self) -> Heard | None:
         parts = self._parts
@@ -265,10 +273,7 @@ class AppLifecycle:
         parts = self._parts
         parts.shutdown.register("conversation", self._end_conversation)
         parts.shutdown.register("mind", self._close_mind)
-        phase = await parts.brain.start()
-        for event in parts.agents.unsettled(time.time() - UNSETTLED_WINDOW_S):
-            parts.bus.publish(event)
-        return phase
+        return await parts.brain.start()
 
     async def _close_mind(self):
         try:

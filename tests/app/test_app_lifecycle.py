@@ -9,7 +9,7 @@ from jarvis.app.shutdown import Shutdown
 from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.contracts import HandoverState, Heard, HeardRun, SpeechProposal, TurnRecord
+from jarvis.contracts import HandoverState, Heard, HeardRun, Notice, TurnRecord
 from jarvis.turns.speaker_runs import SpeakerRuns
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
@@ -120,16 +120,15 @@ def resume_state(**fields) -> ReloadState:
     ).model_copy(update=fields)
 
 
-class ProposingController:
-    """A stand-in for the turn controller that keeps every speech proposal."""
+class RecordingBus:
+    """A stand-in for the bus that keeps every published notice."""
 
     def __init__(self):
-        self.proposals: list[SpeechProposal] = []
+        self.published: list[Notice] = []
 
-    async def propose_speech(self, proposal: SpeechProposal) -> str:
-        """Keeps the proposal and accepts it."""
-        self.proposals.append(proposal)
-        return "accepted"
+    def publish(self, event: Notice):
+        """Keeps the event."""
+        self.published.append(event)
 
 
 def resuming_parts(resume: ReloadState | None) -> SimpleNamespace:
@@ -137,7 +136,7 @@ def resuming_parts(resume: ReloadState | None) -> SimpleNamespace:
         resume=resume,
         listening=None,
         typed=SimpleNamespace(on=False),
-        controller=ProposingController(),
+        bus=RecordingBus(),
         brain=SimpleNamespace(
             responder=SimpleNamespace(resumed=[], resume_turn=lambda turn_id: None)
         ),
@@ -146,27 +145,25 @@ def resuming_parts(resume: ReloadState | None) -> SimpleNamespace:
     )
 
 
-async def test_a_resume_after_a_reload_proposes_one_status_line(config: JarvisConfig):
+async def test_a_resume_after_a_reload_publishes_one_status_notice(config: JarvisConfig):
     parts = resuming_parts(resume_state(by_mind=True))
     await AppLifecycle(config, False, parts)._resume()
-    [proposal] = parts.controller.proposals
-    assert proposal.source == "status"
-    assert proposal.injection.kind == "status"
-    assert proposal.injection.lines == [
-        "[Context]: The reload succeeded. Continue where you stopped."
-    ]
+    [notice] = parts.bus.published
+    assert notice.kind == "status"
+    assert notice.text == "[Context]: The reload succeeded. Continue where you stopped."
+    assert notice.expires_ts == notice.ts + 1800
 
 
 async def test_a_keyboard_reload_resumes_in_silence(config: JarvisConfig):
     parts = resuming_parts(resume_state(by_mind=False))
     await AppLifecycle(config, False, parts)._resume()
-    assert parts.controller.proposals == []
+    assert parts.bus.published == []
 
 
-async def test_a_cold_start_proposes_nothing(config: JarvisConfig):
+async def test_a_cold_start_publishes_nothing(config: JarvisConfig):
     parts = resuming_parts(None)
     await AppLifecycle(config, False, parts)._resume()
-    assert parts.controller.proposals == []
+    assert parts.bus.published == []
 
 
 def resumed_turns(saved_ts: float, requester: str | None) -> list[str]:
