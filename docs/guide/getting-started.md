@@ -13,7 +13,7 @@ Jarvis uses the Claude Code login in `~/.claude`. A login in another folder is n
 Open Terminal and run:
 
 ```
-git clone https://github.com/IntellyCode/jarvis jarvis
+git clone https://github.com/IntellyCode/proto-one.cli jarvis
 cd jarvis
 uv sync
 uv run jarvis init

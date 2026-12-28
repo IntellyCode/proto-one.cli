@@ -19,7 +19,7 @@ on the Mac itself.
 Open Terminal and run these lines one by one:
 
 ```
-git clone https://github.com/IntellyCode/jarvis jarvis
+git clone https://github.com/IntellyCode/proto-one.cli jarvis
 cd jarvis
 uv sync
 uv run jarvis init
@@ -93,3 +93,7 @@ A few things to know from the start:
 - [Settings](docs/guide/settings.md): the settings you can change.
 
 For developers: `docs/ai/MAP.md` and `docs/ARCHITECTURE.md` describe how Jarvis is built.
+
+## Licence
+
+Jarvis is free software under the GNU General Public License, version 3; see [LICENSE](LICENSE).
