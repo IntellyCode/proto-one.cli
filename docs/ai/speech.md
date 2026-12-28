@@ -2,14 +2,14 @@
 
 **Owns.** `SpeechOutput`: TTS (Pocket TTS by default, Qwen3-TTS by `tts.engine`) on one `tts`
 thread, one engine call per group of queued clauses (the first clause alone, then the rest of the
-paragraph), a pause of `speech.paragraph_pause_s` between paragraphs; `AudioPlayer` (two lanes,
+paragraph), a pause of `speech.paragraph_pause_s` between paragraphs; `AudioPlayer` (one clip queue,
 `PlaybackChanged` edges, `ClauseState` per clause); `keep` renders a text once into a clip (the
 reflex phrases at startup); `utterance_cut` names the `speak` call a cut fell in; `unplayed_s`
 paces the speak tool; `Cues` (on and off sounds); `WindowedPass`; `TextSpeechOutput` (text mode);
 `SpeechRouter` (the one show-or-speak switch, D-098).
 
 **Contract.** `SpeechOutputPort`: `say`, `keep`, `stop`, `is_playing`, `speaking`,
-`audio_started`, `unplayed_s`, `current_clause_text`, `current_clause_progress`. `speaking()` is
+`audio_started`, `unplayed_s`, `current_clause_text`. `speaking()` is
 the one predicate for "Jarvis is speaking" (D-427).
 
 **Decisions in force.** D-077 Pocket TTS unchanged after the listening test; D-098; D-427;

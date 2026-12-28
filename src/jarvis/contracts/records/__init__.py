@@ -16,7 +16,6 @@ from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.contracts.records.memory import Memory
 from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.opener import Opener
-from jarvis.contracts.records.pause_record import PauseRecord
 from jarvis.contracts.records.person import Person
 from jarvis.contracts.records.place import Place
 from jarvis.contracts.records.playback_cut import PlaybackCut
@@ -52,7 +51,6 @@ __all__ = [
     "Memory",
     "NameHit",
     "Opener",
-    "PauseRecord",
     "Person",
     "Place",
     "PlaybackCut",

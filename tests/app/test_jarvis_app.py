@@ -214,7 +214,7 @@ class FailingController:
         """Waits until cancelled."""
         await asyncio.Event().wait()
 
-    async def barge_in(self, source: str):
+    async def barge_in(self):
         """Raises `RuntimeError`."""
         raise RuntimeError("barge-in failed")
 

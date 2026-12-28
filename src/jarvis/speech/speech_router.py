@@ -57,10 +57,3 @@ class SpeechRouter:
     def current_clause_text(self) -> str | None:
         """Returns the clause in progress of either output, or None between clauses."""
         return self._speech.current_clause_text() or self._text.current_clause_text()
-
-    def current_clause_progress(self) -> tuple[str, float] | None:
-        """Returns the clause in progress of either output and its fraction.
-
-        Returns None between clauses.
-        """
-        return self._speech.current_clause_progress() or self._text.current_clause_progress()

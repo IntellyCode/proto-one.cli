@@ -5,7 +5,6 @@ from collections.abc import AsyncIterator, Callable
 from loguru import logger
 
 from jarvis.bus import EventBus
-from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import (
     ClauseStarted,
     PlaybackChanged,
@@ -28,7 +27,7 @@ class TextSpeechOutput:
     calls written whole. `unplayed_s()` is 0.0: a clause appears whole, and `keep()` keeps no clip.
     """
 
-    def __init__(self, write: Callable[[str], None], config: TtsConfig, bus: EventBus):
+    def __init__(self, write: Callable[[str], None], bus: EventBus):
         self._write = write
         self._bus = bus
         self._stop_event = asyncio.Event()
@@ -125,10 +124,6 @@ class TextSpeechOutput:
         """Returns the last written clause of the reply in progress, or None between replies."""
         written = self._written.get(self._last) if self._last is not None else None
         return written[-1].strip() if written else None
-
-    def current_clause_progress(self) -> tuple[str, float] | None:
-        """Returns None: a written clause appears whole."""
-        return None
 
     async def _feed(
         self,

@@ -6,7 +6,6 @@ from jarvis.memory.database import Database
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
 from jarvis.memory.lexicon_store import LexiconStore
-from jarvis.memory.pause_log import PauseLog
 from jarvis.memory.person_store import PersonStore
 from jarvis.memory.proposal_store import ProposalStore
 from jarvis.memory.sdk_run_log import SdkRunLog
@@ -27,7 +26,6 @@ class MemoryStore:
         self._bus = bus
         self.database = Database()
         self.turns = TurnLog(self.database)
-        self.pauses = PauseLog(self.database)
         self.persons = PersonStore(self.database)
         self.kv = KvStore(self.database)
         self.runs = SdkRunLog(self.database, config.time.timezone)

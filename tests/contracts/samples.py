@@ -8,7 +8,6 @@ from jarvis.contracts import (
     LexiconAlias,
     LexiconTerm,
     Memory,
-    PauseRecord,
     Person,
     Place,
     PlaybackCut,
@@ -52,18 +51,6 @@ TURN_RECORD = TurnRecord(
     affect_conf=0.5,
     injected_ids=["M-1", "M-2"],
     created_ts=TS + 2.1,
-)
-
-PAUSE_RECORD = PauseRecord(
-    pause_id="P-1",
-    conversation_id="C-1",
-    turn_id="T-1",
-    started_ts=TS,
-    ended_ts=TS + 0.8,
-    verdict="commit",
-    end_of_turn_mode="late_commit",
-    ticks=[{"p_audio": 0.4, "gaze": "agent", "action": "hold"}],
-    outcome="committed",
 )
 
 MEMORY = Memory(
@@ -190,16 +177,6 @@ TURN_RECORD_V2 = TURN_RECORD.model_copy(
     }
 )
 
-PAUSE_RECORD_V2 = PAUSE_RECORD.model_copy(
-    update={
-        "mode": "patient",
-        "rule_version": "eot-2",
-        "audio_path": "data/pause_audio/P-1.flac",
-        "censored": True,
-    }
-)
-
-
 TURN_RECORD_V3 = TURN_RECORD.model_copy(update={"person_id": "P-1", "addressee_id": "owner"})
 
 SIGNAL_LINE = SignalLine(tag="Person", label="Alex", text="Who wrote that paper?")
@@ -222,7 +199,7 @@ HEARD = Heard(runs=[HEARD_RUN])
 
 SYSTEM_STATUS = SystemStatus(system="parakeet", status="ready", detail=None, took_s=1.2)
 
-SPOKEN_CLAUSE = SpokenClause(text="It was Landau.", lane="answer")
+SPOKEN_CLAUSE = SpokenClause(text="It was Landau.")
 
 
 INJECTION = Injection(kind="status", lines=["[Status]: the reload succeeded."], source_ref="R-1")
@@ -244,7 +221,6 @@ INTENTION = Intention(
 RECORDS = [
     WORD,
     TURN_RECORD,
-    PAUSE_RECORD,
     MEMORY,
     SPEECH_PROPOSAL,
     SPOKEN_RESULT,
@@ -257,7 +233,6 @@ RECORDS = [
     LEXICON_TERM,
     LEXICON_ALIAS,
     TURN_RECORD_V2,
-    PAUSE_RECORD_V2,
     TURN_RECORD_V3,
     SIGNAL_LINE,
     REPLY,

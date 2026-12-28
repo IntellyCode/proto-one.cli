@@ -22,7 +22,6 @@ from jarvis.ui.palette import BG, BRASS, BRASS_HI, INK, INK_DIM, INK_FAINT, STEE
 from jarvis.ui.status_line import HOLDING_STATES as HOLDING
 
 LISTENING = "user_speaking"
-LANE_COLORS = {"answer_speaking": STEEL, "interjecting": STEEL}
 PULSE_S = 0.6
 BREATH_S = 4.0
 VOICE_BAND = 3
@@ -46,17 +45,15 @@ class DiePlate(Widget, can_focus=True):
     call `wake`; the timer pauses itself once nothing animates or while the plate is hidden.
     While the owner speaks the audio ADC draws his level as a waveform and while the floor is held
     a drifting stipple; while the owner has muted the microphone it is drawn faint, named `MUTED`
-    and carries no overlay; while Jarvis
-    speaks the audio DAC carries moving bands, brass on the bridge lane and steel on the answer
-    lane; the performance cores hatch from commit to the end of the answer, the GPU hatches per
-    running tool and lights the tile of each running agent's core number (Core 1 the first tile,
-    Core 2 the second, ...), the power manager breathes on a `BREATH_S` cycle while Jarvis
-    closes, and a pulse runs along the leader of a function an event enters. The audio DAC
-    carries its bands while audio reaches the device. The stages of `stages` set what each block
-    shows: nothing,
-    its name in grey, its name and enclosure in faint ink, or everything lit; a block whose
-    systems are down draws in faint ink and carries no overlay. The die outline appears with the
-    first enclosure.
+    and carries no overlay; while Jarvis speaks the audio DAC carries moving steel bands; the
+    performance cores hatch from commit to the end of the answer, the GPU hatches per running tool
+    and lights the tile of each running agent's core number (Core 1 the first tile, Core 2 the
+    second, ...), the power manager breathes on a `BREATH_S` cycle while Jarvis closes, and a
+    pulse runs along the leader of a function an event enters. The audio DAC carries its bands
+    while audio reaches the device. The stages of `stages` set what each block shows: nothing, its
+    name in grey, its name and enclosure in faint ink, or everything lit; a block whose systems
+    are down draws in faint ink and carries no overlay. The die outline appears with the first
+    enclosure.
 
     Arrow keys move the selection to the nearest block in that direction and Enter opens it.
     """
@@ -340,8 +337,7 @@ class DiePlate(Widget, can_focus=True):
                 case "ear" if state.turn_state in HOLDING:
                     _stipple(interior, int(now * 2), put)
                 case "voice" if state.playing:
-                    color = LANE_COLORS.get(state.turn_state, STEEL)
-                    _bands(interior, int(now * 10), color, put)
+                    _bands(interior, int(now * 10), STEEL, put)
                 case "responder" if state.turn_state in THINKING:
                     _hatch(interior, int(now * 6), 5, -1, put)
                 case "hands":

@@ -67,7 +67,7 @@ A correction repeated in one conversation, or a typed spelling after a mishearin
 alias immediately. **Answers:** the two-conversation floor kept his corrections out.
 
 ## D-065 The paradigm: lines of `[tag]: text`, and `<|nothing|>` for silence
-Every prompt and context is lines `[tag]: text`, rendered and parsed through `signals/`. System 1
+Every prompt and context is lines `[tag]: text`, rendered through `signals/`. System 1
 replies `<|nothing|>` alone when the speech is meant for someone else or needs nothing.
 
 ## D-067 Model output reaches the speaker whole; prompts state positive rules

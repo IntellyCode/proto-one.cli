@@ -55,9 +55,7 @@ class BrainReducer:
     `shown_until` and its
     partials show the words that start at or after that time, the next `TurnProvisional` of the
     utterance clears the time, and a voice user `TurnRecorded` removes every provisional utterance
-    and shown time with the partials it closes. A voice user
-    `TurnRecorded` with `utterance_open` keeps the utterance open and moves its shown time to the
-    end of the turn, so the live partial shows the words after the turn. A `QueueNoted` appends to
+    and shown time with the partials it closes. A `QueueNoted` appends to
     `notes`, which keeps the last `NOTE_LIMIT`.
     """
 
@@ -153,7 +151,7 @@ class BrainReducer:
                 if new not in SPEAKING:
                     state.clause = None
             case TurnRecorded(record=record):
-                _turn(state, record, now, event.utterance_open)
+                _turn(state, record, now)
             case SdkRunRecorded(record=record):
                 state.runs.append(record)
             case ProposalResolved(outcome="delivered"):
@@ -162,19 +160,12 @@ class BrainReducer:
                 state.turns = 0
 
 
-def _turn(state: BrainState, record: TurnRecord, now: float, utterance_open: bool) -> None:
+def _turn(state: BrainState, record: TurnRecord, now: float) -> None:
     if record.speaker == "user":
         state.turns += 1
         state.user_ts = record.t_end
         state.pulses["responder"] = now
-        if record.channel == "voice" and utterance_open:
-            utterance_id = record.utterance_id
-            state.provisional.pop(utterance_id, None)
-            state.provisional_end.pop(utterance_id, None)
-            state.shown_until[utterance_id] = record.t_end
-            state.partials.pop(utterance_id, None)
-            state.partial_corrections.pop(utterance_id, None)
-        elif record.channel == "voice":
+        if record.channel == "voice":
             state.closed.update(state.partials)
             state.closed.update(state.provisional)
             state.provisional.clear()

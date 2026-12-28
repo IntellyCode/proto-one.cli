@@ -10,11 +10,10 @@ import sounddevice
 from loguru import logger
 
 from jarvis.bus import EventBus
-from jarvis.contracts import ClauseStarted, Lane, PlaybackChanged
+from jarvis.contracts import ClauseStarted, PlaybackChanged
 from jarvis.speech.clause_state import ClauseState
 
 SAMPLE_RATE = 24_000
-LANE_ORDER: tuple[Lane, ...] = ("bridge", "answer")
 PROGRESS_KEPT = 1024
 RAMP = 48
 FADE_IN = np.linspace(0.0, 1.0, RAMP, endpoint=False, dtype=np.float32)
@@ -25,11 +24,10 @@ Notice = tuple[str, str | None, str, float, float | None]
 
 
 class AudioPlayer:
-    """Two-lane playback through one 24 kHz mono float32 output stream.
+    """Playback of queued clauses through one 24 kHz mono float32 output stream.
 
-    Each lane is a FIFO of clauses. The stream callback plays one clause to its end before it
-    picks the next, taking the head of the bridge lane first and the head of the answer lane
-    when the bridge lane is empty. A clause whose remaining audio is still being synthesised
+    The queue is a FIFO of clauses, and the stream callback plays one clause to its end before
+    it picks the next. A clause whose remaining audio is still being synthesised
     plays silence until more samples or its final marker arrive. The progress of the most
     recently seen clauses, at most `PROGRESS_KEPT`, is kept as the fraction played, and an ended
     clause's entry reads 1.0 until the cap evicts it. A sealed clause reads its played samples
@@ -44,16 +42,15 @@ class AudioPlayer:
     holds the larger of `lead` and `2 * RAMP` samples, or its final marker. It then fades back
     in over its next `RAMP` samples, across as many chunks as those samples span. A fade-out
     that has begun plays to its end before the clause plays on, and a final marker's end ramp
-    covers the samples queued after it. `starved()` names the clauses that wait for more audio
-    after a fade-out, and `states()` reports each tracked clause's fraction played, its seconds
-    played, whether its final marker arrived and whether it has played every sample.
+    covers the samples queued after it. `states()` reports each tracked clause's fraction played,
+    its seconds played, whether its final marker arrived and whether it has played every sample.
     `enqueue_silence()` adds a segment that belongs to no clause: it plays zeros and appears in
-    no clause's samples, progress, states or events. `idle_since()` reports the seconds a lane
-    has held nothing to play: no clause, no silence segment.
+    no clause's samples, progress, states or events. `idle_since()` reports the seconds the
+    queue has held nothing to play: no clause, no silence segment.
 
     The callback hands one batch of notices per block to the loop thread, which logs the start
     and end of each clause with its utterance id and publishes `PlaybackChanged`: `playing` when
-    the first non-zero samples of a playback run reach the device, idle when both lanes and
+    the first non-zero samples of a playback run reach the device, idle when the queue and
     every utterance opened with `begin_utterance` have drained. A clause start publishes
     `ClauseStarted` with the text given to `label` and, when the clause's final marker has
     arrived, its audio length.
@@ -73,10 +70,8 @@ class AudioPlayer:
         self._bus = bus
         self._loop = loop
         self._lock = threading.Lock()
-        self._lanes: dict[Lane, deque[tuple[str | None, np.ndarray | None]]] = {
-            lane: deque() for lane in LANE_ORDER
-        }
-        self._current: tuple[Lane, str] | None = None
+        self._queue: deque[tuple[str | None, np.ndarray | None]] = deque()
+        self._current: str | None = None
         self._utterances: dict[str, str] = {}
         self._started: set[str] = set()
         self._sealed: set[str] = set()
@@ -89,7 +84,7 @@ class AudioPlayer:
         self._progress: dict[str, float] = {}
         self._queued: dict[str, int] = {}
         self._fading: dict[str, int] = {}
-        self._idle_from: dict[Lane, float | None] = {lane: None for lane in LANE_ORDER}
+        self._idle_from: float | None = None
         self._cue = np.zeros(0, np.float32)
         self._cue_at = 0
         self._stream = stream_factory(
@@ -109,7 +104,7 @@ class AudioPlayer:
     def play_cue(self, samples: np.ndarray):
         """Mixes 24 kHz float32 mono samples into the output from the next block.
 
-        A cue stays outside the lanes: it leaves `active()`, the progress of clauses and the
+        A cue stays outside the queue: it leaves `active()`, the progress of clauses and the
         events of playback untouched, and a cue that is still sounding gives way to a new one.
         A callback whose `time_info` has a `cue` attribute sets it to the cue samples it mixed into
         the block, zeros elsewhere, for a block that holds cue samples.
@@ -124,7 +119,7 @@ class AudioPlayer:
             self._open.add(utterance_id)
 
     def end_utterance(self, utterance_id: str):
-        """Releases an utterance; playback reports idle once the lanes have drained."""
+        """Releases an utterance; playback reports idle once the queue has drained."""
         with self._lock:
             self._open.discard(utterance_id)
 
@@ -135,13 +130,10 @@ class AudioPlayer:
             if len(self._texts) > PROGRESS_KEPT:
                 del self._texts[next(iter(self._texts))]
 
-    def enqueue(
-        self, lane: Lane, clause_id: str, utterance_id: str, samples: np.ndarray, final: bool
-    ) -> None:
-        """Appends samples of a clause to a lane.
+    def enqueue(self, clause_id: str, utterance_id: str, samples: np.ndarray, final: bool) -> None:
+        """Appends samples of a clause to the queue.
 
         Args:
-            lane: The lane that plays the clause.
             clause_id: The clause the samples belong to.
             utterance_id: The utterance the clause belongs to.
             samples: 24 kHz float32 mono samples, possibly empty.
@@ -162,11 +154,11 @@ class AudioPlayer:
                     k = min(RAMP - done, len(samples))
                     samples = samples.copy()
                     samples[:k] *= FADE_IN[done : done + k]
-                self._lanes[lane].append((clause_id, samples))
+                self._queue.append((clause_id, samples))
                 self._received[clause_id] += len(samples)
                 self._queued[clause_id] += len(samples)
             if final:
-                queue = self._lanes[lane]
+                queue = self._queue
                 span = min(RAMP, self._queued[clause_id] - self._fading.get(clause_id, 0))
                 floor = RAMP - span
                 remaining = RAMP
@@ -184,36 +176,33 @@ class AudioPlayer:
                 self._sealed.add(clause_id)
                 queue.append((clause_id, None))
             logger.debug(
-                "Samples enqueued: clause={} utt={} lane={} samples={} final={} depth={}",
+                "Samples enqueued: clause={} utt={} samples={} final={} depth={}",
                 clause_id,
                 utterance_id,
-                lane,
                 len(samples),
                 final,
-                len(self._lanes[lane]),
+                len(self._queue),
             )
 
-    def enqueue_silence(self, lane: Lane, samples: np.ndarray) -> None:
-        """Appends silence to a lane as a segment that belongs to no clause.
+    def enqueue_silence(self, samples: np.ndarray) -> None:
+        """Appends silence to the queue as a segment that belongs to no clause.
 
         Args:
-            lane: The lane that plays the silence.
             samples: 24 kHz float32 zeros.
         """
         with self._lock:
-            self._lanes[lane].append((None, samples))
+            self._queue.append((None, samples))
 
     def stop(self) -> dict[str, ClauseState]:
-        """Empties both lanes and returns the state of each tracked clause at that instant.
+        """Empties the queue and returns the state of each tracked clause at that instant.
 
         Returns:
             The value `states()` reports, keyed by clause id, read under the same lock that
-            empties the lanes.
+            empties the queue.
         """
         with self._lock:
             states = {clause_id: self._state(clause_id) for clause_id in self._progress}
-            for queue in self._lanes.values():
-                queue.clear()
+            self._queue.clear()
             self._current = None
             self._received.clear()
             self._played.clear()
@@ -230,16 +219,16 @@ class AudioPlayer:
                 self._playing = None
             return states
 
-    def idle_since(self, lane: Lane) -> float:
-        """Returns the seconds `lane` has held nothing to play, 0.0 while it holds audio."""
+    def idle_since(self) -> float:
+        """Returns the seconds the queue has held nothing to play, 0.0 while it holds audio."""
         with self._lock:
-            idle_from = self._idle_from[lane]
+            idle_from = self._idle_from
             return 0.0 if idle_from is None else time.monotonic() - idle_from
 
     def active(self) -> bool:
-        """Returns whether a clause is playing or waiting in either lane."""
+        """Returns whether a clause is playing or waiting in the queue."""
         with self._lock:
-            return self._current is not None or any(self._lanes.values())
+            return self._current is not None or bool(self._queue)
 
     def progress(self) -> dict[str, float]:
         """Returns the fraction played of each tracked clause, keyed by clause id."""
@@ -248,11 +237,6 @@ class AudioPlayer:
                 clause_id: self._fraction(clause_id) if clause_id in self._played else value
                 for clause_id, value in self._progress.items()
             }
-
-    def starved(self) -> set[str]:
-        """Returns the clauses that ran dry and wait for more audio."""
-        with self._lock:
-            return set(self._starved)
 
     def states(self) -> dict[str, ClauseState]:
         """Returns the state of each tracked clause, keyed by clause id."""
@@ -293,10 +277,9 @@ class AudioPlayer:
         with self._lock:
             filled = 0
             while filled < frames:
-                lane = self._current[0] if self._current else self._next_lane()
-                if lane is None or not self._lanes[lane]:
+                if not self._queue:
                     break
-                queue = self._lanes[lane]
+                queue = self._queue
                 clause_id, samples = queue[0]
                 if clause_id is None:
                     block = self._take(queue, None, frames - filled)
@@ -319,7 +302,7 @@ class AudioPlayer:
                 waiting = clause_id not in self._started or clause_id in self._starved
                 if waiting and not self._ready(clause_id):
                     break
-                self._current = (lane, clause_id)
+                self._current = clause_id
                 unsealed = clause_id not in self._sealed
                 room = self._queued[clause_id] - RAMP if unsealed else len(samples)
                 ran_dry = False
@@ -379,13 +362,10 @@ class AudioPlayer:
                     mixed[: len(cue)] = cue
                     time_info.cue = mixed
             now = time.monotonic()
-            for lane in LANE_ORDER:
-                busy = bool(self._lanes[lane]) or (
-                    self._current is not None and self._current[0] == lane
-                )
-                self._idle_from[lane] = None if busy else (self._idle_from[lane] or now)
+            busy = bool(self._queue) or self._current is not None
+            self._idle_from = None if busy else (self._idle_from or now)
             drained = filled == 0 and self._current is None and not self._open
-            if drained and self._playing is not None and not any(self._lanes.values()):
+            if drained and self._playing is not None and not self._queue:
                 notices.append(("idle", None, self._playing, time.time(), None))
                 self._playing = None
         if notices:
@@ -430,6 +410,3 @@ class AudioPlayer:
         if not parts:
             return np.zeros(0, np.float32)
         return np.concatenate(parts)
-
-    def _next_lane(self) -> Lane | None:
-        return next((lane for lane in LANE_ORDER if self._lanes[lane]), None)

@@ -597,7 +597,7 @@ async def test_a_piece_opens_a_listening_reply_and_the_commit_releases_it(respon
     await responder.start()
     started = await listen(responder)
     await until(lambda: gateway.sessions[0].prompts)
-    assert not responder.generating
+    assert started.state != "live"
     assert await collect_mind(
         responder.mind(user_turn("T-1", "How are", "U-1"), speech_end_ts=10.05)
     ) == ["Fine, thanks."]

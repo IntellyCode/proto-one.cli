@@ -68,7 +68,7 @@ flowchart LR
   SE[Sessions bridge] -- SessionFinished --> TC
   RS -- answer sentences --> VO[Voice] --> SO[SpeechOutput<br/>Pocket TTS]
   SO -- PlaybackChanged --> BUS
-  TC --> TL[TurnLog, PauseLog<br/>data/jarvis.db]
+  TC --> TL[TurnLog<br/>data/jarvis.db]
   BUS --> UI[TerminalUI<br/>brain and transcript views, or line UI]
   UI -- UserTextSubmitted, StopRequested --> BUS
 ```
@@ -79,8 +79,7 @@ flowchart LR
    `SpeechInput` runs Silero on each block, opens an utterance on speech onset and streams chunks
    to Parakeet for partial transcripts.
 2. After `turns.start_silence_s` of silence the controller enters `user_paused` and sends System 1
-   the words said since the previous pause as one piece (`Responder.listen`, 3.8.3). Every pause
-   is written to the `pauses` table.
+   the words said since the previous pause as one piece (`Responder.listen`, 3.8.3).
 3. On commit `CommitSequence.voice` closes the utterance on the whole transcript and starts
    `Responder.mind(turn, speech_end_ts)`, which releases the listening reply that carries it.
    `SpeakerRuns` makes the final one run of the owner, and `TurnRecorder` writes the user turn.
@@ -108,8 +107,8 @@ Jarvis is one OS process. Each Claude SDK client is a child process running the 
 | Main thread | asyncio event loop | `EventBus`, `TurnController`, `Responder` and its handovers, `Voice`, `Reflector` and its passes, `WorkerPool` tasks, `MaintenanceRunner` and its passes, `Heartbeat`, `ContextAssembler`, `TerminalUI` (the Textual app runs on this loop), Silero VAD calls, the lexicon matcher | bus events, awaited methods |
 | PortAudio input callback | PortAudio thread | 512-sample float32 blocks at 16 kHz | `loop.call_soon_threadsafe` into `SpeechInput`'s block queue |
 | `stt` thread | `threading.Thread` | Parakeet model (MLX) | job queue in; results back through `call_soon_threadsafe` and `concurrent.futures.Future` |
-| `tts` thread | `ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")` | Pocket TTS model (torch CPU) | clause jobs in; sample chunks into the player lanes |
-| PortAudio output callback | PortAudio thread | two lane deques, frame counters | lock-protected deques; progress read by `SpeechOutput` |
+| `tts` thread | `ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")` | Pocket TTS model (torch CPU) | clause jobs in; sample chunks into the player queue |
+| PortAudio output callback | PortAudio thread | one clip deque, frame counters | lock-protected deque; progress read by `SpeechOutput` |
 | `db` thread | `ThreadPoolExecutor(max_workers=1)` | the one `sqlite3` connection (WAL), the schema migrator at open | `Database.run(fn)` awaitables |
 | `loop-watch` thread | `threading.Thread`, daemon | the event-loop watch: wakes every `turns.loop_stall_s / 4` seconds and appends every thread's stack to `data/logs/stalls.log` when the loop's beat stands still past the stall length, one dump per stall | the stall dump and one ERROR line; a resume line at INFO |
 | Default executor | `asyncio.to_thread` | CAM++ speaker embeddings (sherpa-onnx, one thread per call), EmbeddingGemma embeddings, wiki page reads | awaited calls |
@@ -213,11 +212,11 @@ single owner sequences every action that reaches the speaker.
 ### 2.5 Barge-in and interrupt path
 
 Echo handling runs in two modes. `SpeechInput` checks `playing()` (bound to
-`SpeechOutput.is_playing`) on every 32 ms block and drops the block before VAD while a player lane
+`SpeechOutput.is_playing`) on every 32 ms block and drops the block before VAD while the player
 is active; the controller's `set_muted(True)` extends the drop for `mute_tail_ms` (300 ms) after the
-lane drains. The first dropped block abandons an utterance open at that moment: the committed
+queue drains. The first dropped block abandons an utterance open at that moment: the committed
 utterance is already flushed by then, so an open one began after the commit, and its outcome is
-unknown. The controller records such a pause as censored (3.7.3).
+unknown.
 
 `DuplexAudio` runs the speaker and the microphone in the audio helper (2.1.1) on one 24 kHz
 duplex stream (`DuplexChild`; shared-memory `SampleRing`s carry the played samples, the 10 ms
@@ -232,7 +231,7 @@ live canceller stale; at the first played block of the next reply (non-zero play
 1.5 s, of zeros) the callback assigns the spare, once per reply, and the thread builds the next one.
 The helper also logs the stream's input and output latency at open and at each slip. Devices that refuse a shared stream get
 separate streams in the same helper (`TwoStreamChild`), aligned by PortAudio's
-`outputBufferDacTime` and `inputBufferAdcTime` through a `PlaybackReference`. While a lane plays, `HalfDuplex` calls `SpeechInput.set_echo_listening(True)`, which
+`outputBufferDacTime` and `inputBufferAdcTime` through a `PlaybackReference`. While a reply plays, `HalfDuplex` calls `SpeechInput.set_echo_listening(True)`, which
 runs the cleaned blocks through the ordinary path (VAD, hysteresis, transcriber) with the VAD state cleared, and speech that passes `ForegroundGate` once `audio.barge_in_ms` (300) of speech has accumulated within one second makes `SpeechInput` publish `VoiceBargeIn`
 and decide the held utterance at once. The name search serves waking from mute only; with `echo_cancel` off,
 the half-duplex path above holds (D-469). Barge-in sources:
@@ -253,9 +252,8 @@ start of an utterance once the reply has ended.
 On a confirmed barge-in `TurnController.barge_in()` runs through `Interruption.barge_in`
 (`turns/interruption.py`), with a 100 ms target:
 
-1. The pause recorder marks the committed pause taken back, and a voice barge-in opens the new
-   utterance.
-2. `ReplyRunner.stop()` drops the current reply: `SpeechOutput.stop()` clears both lanes, sets the
+1. A voice barge-in closes the resume window and opens the new utterance.
+2. `ReplyRunner.stop()` drops the current reply: `SpeechOutput.stop()` clears the player, sets the
    TTS stop event, and returns a `PlaybackCut` (measured stop-to-silence 16 ms, generator end
    54 ms); `Responder.stop(cut)` closes the reply's tool gate and returns; a responder task lets the
    executing tool call answer, interrupts System 1's query, drains its stream (measured 9.5 ms on
@@ -300,11 +298,8 @@ Pure data and interfaces shared by every component. No behaviour beyond pydantic
 ```python
 TurnState = Literal["idle", "user_speaking", "user_paused", "user_thinking",
                     "answer_speaking", "interjecting"]
-EotMode = Literal["normal", "patient"]
-SignalTag = Literal["Person", "Guest", "Typed", "Context", "Said aloud", "Unspoken", "Thinking",
-                    "Intent", "Style", "Core", "Index", "Memory", "Task", "Hearing", "Action",
-                    "SecondThought", "BackgroundThought", "Reflection", "Tasks", "Worker question",
-                    "Last time", "Today", "Briefing ready", "Approval"]
+SignalTag = Literal["Person", "Typed", "Context", "Said aloud", "Listening", "Hearing", "Action",
+                    "Session", "Agent", "Status"]
 IdentityBand = Literal["known", "tentative", "unknown", "assumed"]
 FindingSource = Literal["heartbeat", "thought"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
@@ -330,7 +325,6 @@ InjectionKind = Literal["task", "second_thought", "heartbeat", "intention", "que
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 ProposalSource = Literal["worker", "heartbeat"]
 ProposalOutcome = Literal["accepted", "deferred", "refused"]
-Lane = Literal["bridge", "answer"]
 MemoryKind = Literal["episode", "fact", "preference", "reflection", "lesson", "stance",
                      "procedure", "anticipation", "sleep_log", "gist", "note"]
 MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
@@ -360,8 +354,8 @@ suffix (`_ms`, `_s`).
 | `token.py` | `Token` | `text: str`, `start_ts: float`, `end_ts: float`, `confidence: float` (Parakeet greedy entropy confidence, 0..1) |
 | `correction.py` | `Correction` | `raw_span: str`, `term: str`, `term_id: str`, `alias_id: str \| None`, `method: Literal["alias", "fuzzy"]`, `cost: float`, `start_ts`, `end_ts` |
 | `answer_unit.py` | `AnswerUnit` | `text: str` (one complete sentence of System 1's answer, trailing space included) |
-| `spoken_clause.py` | `SpokenClause` | `text: str`, `lane: Lane` |
-| `signal_line.py` | `SignalLine` | `tag: SignalTag`, `label: str \| None` (the name of a `Person` line, the guest number of a `Guest` line), `text: str` |
+| `spoken_clause.py` | `SpokenClause` | `text: str`, `opener: bool`, `written: str \| None`, `speech_id: str \| None` |
+| `signal_line.py` | `SignalLine` | `tag: SignalTag`, `label: str \| None` (the name of a `Person`, `Session` or `Agent` line), `text: str` |
 | `reply.py` | `Reply` | `text: str`, `humour: list[HumourType]`, `nothing: bool` (the `<\|nothing\|>` reply, whose text is empty) |
 | `person.py` | `Person` | `person_id`, `name: str \| None`, `guest_number: int \| None`, `created_ts`, `last_spoken_ts: float \| None` |
 | `heard_run.py`, `heard.py` | `HeardRun`, `Heard` | `HeardRun(person_id \| None, display, band, text, start_ts, end_ts)`; `Heard(runs: list[HeardRun])`, the speakers of a committed turn in spoken order |
@@ -371,7 +365,6 @@ suffix (`_ms`, `_s`).
 | `lexicon_term.py` | `LexiconTerm` | `term_id`, `person_id: str = "owner"`, `term: str` (canonical spelling), `kind: Literal["name", "term", "phrase"]`, `source: Literal["seed", "wiki", "owner_typed", "correction", "cited"]`, `state: LexiconState`, `hits: int`, `created_ts`, `last_seen_ts` |
 | `lexicon_alias.py` | `LexiconAlias` | `alias_id`, `term_id`, `person_id: str = "owner"`, `alias: str`, `state: AliasState`, `confidence: float`, `evidence: list[dict]` (each `{turn_id, conversation_id, raw_span, signal, confidence}`), `n_conversations: int`, `hits: int`, `undone: int`, `created_ts`, `accepted_ts`, `retired_ts`, `retired_reason: str \| None` |
 | `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`), `humour_types: list[HumourType] = []` (the responder's tagged humour attempts in an assistant turn, stored in `humour_attempts`) |
-| `pause_record.py` | `PauseRecord` | `pause_id`, `conversation_id`, `turn_id: str \| None`, `started_ts`, `ended_ts`, `verdict: Literal["commit", "resume"]`, `end_of_turn_mode: EndOfTurnMode \| None`, `ticks: list[dict]` (the first tick carries the raw tokens), `outcome: Literal["committed", "user_resumed", "committed_then_resumed"]`, `mode: EotMode = "normal"`, `rule_version: str = "fusion-1"` (the controller writes `eot.rule_version`, `eot-3`), `audio_path: str \| None = None`, `censored: bool = False` (the answer played its first sample before the speaker resumed) |
 | `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
 | `injection.py` | `Injection` | `kind: InjectionKind` (`task`, `second_thought`, `heartbeat`, `intention`, `question`, `owner_words`), `lines: list[str]` (rendered signal lines), `source_ref: str` (task id, thought id, heartbeat tick id, or for `owner_words` the id of the owner's user turn the words are written as) |
 | `speech_proposal.py` | `SpeechProposal` | `proposal_id`, `source: ProposalSource`, `source_ref: str` (task id or heartbeat tick id; the delivery ledger key), `priority: Literal[1, 2, 3]`, `injection: Injection`, `evidence_ids: list[str]`, `created_ts`, `expires_ts` |
@@ -420,7 +413,6 @@ class SpeechInputPort(Protocol):
     def open(self) -> None: ...                                    # the microphone
     def set_muted(self, muted: bool) -> None: ...
     def set_echo_listening(self, active: bool) -> None: ...       # playback guarded by echo cancellation
-    def recent_audio(self, seconds: float) -> np.ndarray: ...      # 16 kHz float32, current utterance
     async def flush(self) -> FinalTranscript: ...                  # closes the current utterance
     def abandon(self) -> None: ...                                 # drops the current utterance
 
@@ -430,9 +422,8 @@ class SpeechOutputPort(Protocol):
     def stop(self) -> PlaybackCut | None: ...   # the cut of the utterance being spoken; None when it played every clause and its feed ended, or before its first sample
     def is_playing(self) -> bool: ...            # samples reach the device now: echo guards, half-duplex, the voice glyph
     def speaking(self) -> bool: ...              # an utterance is open, from say() until its result, its error or its cancel: every "is Jarvis speaking" decision
-    def audio_started(self) -> bool: ...         # the open utterance has played its first sample: the pause censor
+    def audio_started(self) -> bool: ...         # the open utterance has played its first sample
     def current_clause_text(self) -> str | None: ...
-    def current_clause_progress(self) -> tuple[str, float] | None: ...  # playing clause and fraction
 
 class FaceSourcePort(Protocol):
     def window(self, ms: int) -> list[FaceFrame]: ...
@@ -447,11 +438,7 @@ class ResponderPort(Protocol):
     def heard_last(self, text: str) -> None: ...                # what played of the latest finished query
     async def interrupt(self) -> None: ...
     @property
-    def generating(self) -> bool: ...
-    @property
     def voice(self) -> ClauseSpeakerPort: ...
-    @property
-    def last_humour_types(self) -> list[HumourType]: ...
     # CommitSequence also reads Responder.last_injected_ids, declared on the class
 
 
@@ -690,7 +677,7 @@ Reads: microphone, `models/parakeet-tdt-0.6b-v3/`. Writes: bus events. Latency `
 
 ### 3.5 Speech output (`jarvis.speech`, exports `SpeechOutput`)
 
-Responsibility: audio for the clauses the voice yields, two playback lanes, immediate stop, played
+Responsibility: audio for the clauses the voice yields, one playback queue, immediate stop, played
 fraction, optional clip bank, and a text-mode stand-in.
 
 ```python
@@ -710,17 +697,16 @@ class AudioPlayer:                     # audio_player.py; sounddevice.OutputStre
                  stream_factory: Callable[..., Any] = sounddevice.OutputStream,
                  *, lead: int): ...   # the lead in samples
     def label(self, clause_id: str, text: str) -> None: ...
-    def enqueue(self, lane: Lane, clause_id: str, utterance_id: str,
+    def enqueue(self, clause_id: str, utterance_id: str,
                 samples: np.ndarray, final: bool) -> None: ...
-    def stop(self) -> dict[str, ClauseState]: ...   # empties both lanes; the states of that instant
-    def starved(self) -> set[str]: ...              # clauses that ran dry and wait for audio
+    def stop(self) -> dict[str, ClauseState]: ...   # empties the queue; the states of that instant
     def states(self) -> dict[str, ClauseState]: ... # per clause: fraction, sealed, finished
     def begin_utterance(self, utterance_id: str) -> None: ...   # no idle edge between its clauses
-    def end_utterance(self, utterance_id: str) -> None: ...     # releases it; idle once the lanes drain
+    def end_utterance(self, utterance_id: str) -> None: ...     # releases it; idle once the queue drains
     def active(self) -> bool: ...
     def progress(self) -> dict[str, float]: ...     # clause_id -> fraction played, every tracked clause
     def close(self) -> None: ...
-    # the callback drains the answer lane, switching at clause boundaries
+    # the callback drains the queue, one clause after another
 
 class ClauseState(NamedTuple):         # clause_state.py; what the player reports about one clause
     fraction: float                    # share played
@@ -731,7 +717,7 @@ def utterance_cut(utterance_id: str, texts: list[str], states: list[ClauseState]
                   fed: bool) -> PlaybackCut | None: ...  # utterance_cut.py; the one rule of SpeechOutput.stop
 
 class TextSpeechOutput:                # text_speech_output.py; SpeechOutputPort for --text mode
-    def __init__(self, write: Callable[[str], None], config: TtsConfig): ...
+    def __init__(self, write: Callable[[str], None], bus: EventBus): ...
 
 class SpeechOutput:                    # speech_output.py; implements SpeechOutputPort
     def __init__(self, config: TtsConfig): ...
@@ -743,11 +729,11 @@ class SpeechOutput:                    # speech_output.py; implements SpeechOutp
 startup system names `pocket_tts` and `qwen_tts`; `SpeechOutput` builds the engine `tts.engine`
 names, and the app registers `SYSTEMS[config.tts.engine]` as a startup step.
 
-`say()` consumes `SpokenClause`s, sends each clause to the tts thread on its lane, and returns when
+`say()` consumes `SpokenClause`s, sends each clause to the tts thread, and returns when
 every clause has played or `stop()` cut it; an engine error, a feed error or a cancel stops the
 audio, closes the utterance and propagates. `first_audio_ts` is the time the first non-silent
 block reached the callback. Every chunk of the active engine is scaled by its volume and clipped to
-[-1, 1] on the tts thread before it enters its lane; progress, cut fractions and the playing edge
+[-1, 1] on the tts thread before it enters the player; progress, cut fractions and the playing edge
 read sample counts and non-zero samples, which the gain keeps. `QwenTtsEngine.load` loads
 `tts.qwen_model`, prepares the clip `tts.voices_dir/<tts.qwen_voice>.wav` once (mono, at the model's
 rate) and speaks one warm-up text, so the reference's encode and the first call's compile run at start; `synthesize`
@@ -756,21 +742,18 @@ once `stop` is set. Pocket TTS has no speed parameter; the pace lever is `frames
 trailing silence after each clause (2 frames, 160 ms), and the speaking rate of the voice
 (`stuart_bell`, 2.23 words/s measured).
 
-`current_clause_progress` returns the text of the clause with a fraction played between 0 and 1,
-with that fraction; `current_clause_text` returns the same clause's text alone. The player's
-`progress` map holds the played fraction of each tracked clause, at most 1,024; `end_utterance`
-releases the utterance, and playback reports idle once its lanes drain. `TextSpeechOutput`
-returns None for the progress, since a written clause appears whole; at the one show-or-speak
-switch, `SpeechRouter.current_clause_progress` follows the active output.
+`current_clause_text` returns the text of the clause being played. The player's `progress` map
+holds the played fraction of each tracked clause, at most 1,024; `end_utterance` releases the
+utterance, and playback reports idle once its queue drains.
 
 `ReplyReader` (3.21) reads every reply before it reaches `say()`: it removes markdown and the
 humour tags `⟨h:<type>⟩` (3.20.6). Each answer sentence reaches `say()` as its own
-`SpokenClause` on the answer lane and plays as Pocket TTS synthesises it.
+`SpokenClause` and plays as Pocket TTS synthesises it.
 
 Playback events. `AudioPlayer` logs the start and end of each clause with its utterance id and
 publishes `PlaybackChanged(playing, utterance_id)` through `publish_threadsafe`: `playing=True`
 where the first non-zero samples of a playback run reach the device, and `playing=False` once
-both lanes and every utterance opened with `begin_utterance` have drained. A synthesis gap
+the queue and every utterance opened with `begin_utterance` have drained. A synthesis gap
 inside an utterance keeps the state at playing. `TextSpeechOutput` publishes the same event for
 a written reply. The UI reads SPEAKING from these edges.
 
@@ -784,7 +767,7 @@ samples, at most 0.95 until its final marker arrives (D-314).
 
 #### 3.5.1 Spoken units
 
-`Voice.speak` yields one `SpokenClause` per complete answer sentence on the answer lane. The first
+`Voice.speak` yields one `SpokenClause` per complete answer sentence. The first
 clause of a reply carries the latency; every later clause forms while the previous one plays.
 `Interjection` speaks a proposal's answer the same way. `SpeechOutput` synthesises each clause as
 one job on the tts thread; `AudioPlayer` switches at clause boundaries. Pocket TTS itself splits text over 50 tokens at sentence ends and commas, which
@@ -797,7 +780,7 @@ stop to silence 16 ms; generator stop 54 ms; RTF 0.25 to 0.32.
 ### 3.7 Turn-taking and decision gate (`jarvis.turns`, exports `TurnController`)
 
 Responsibility: System 1. Owns the turn state machine, the end-of-turn decision, barge-in, the
-proactive-speech gate, conversation boundaries, and the per-turn and per-pause records.
+proactive-speech gate, conversation boundaries, and the per-turn records.
 It is the only writer to the audio path.
 
 ```python
@@ -825,12 +808,12 @@ class TurnController:                  # turn_controller.py; implements Proposal
                  heartbeat_config: HeartbeatConfig, bus: EventBus,
                  speech_in: SpeechInputPort | None, speech_out: SpeechOutputPort,
                  faces: FaceSourcePort | None, responder: ResponderPort,
-                 turns: TurnLog, pauses: PauseLog, proposals: ProposalStore, clock: ConversationClock,
+                 turns: TurnLog, proposals: ProposalStore, clock: ConversationClock,
                  quiet_hours: Callable[[float], bool], now=time.time, sleep=asyncio.sleep,
                  cut_in: bool = False, off_record: Callable[[], bool] = lambda: False): ...
     async def run(self) -> None: ...
     async def submit_text(self, text: str) -> None: ...
-    async def barge_in(self, source: Literal["key", "voice"]) -> None: ...
+    async def barge_in(self) -> None: ...   # the key's stop
     async def propose_speech(self, proposal: SpeechProposal) -> ProposalOutcome: ...
     @property
     def state(self) -> TurnState: ...
@@ -844,7 +827,7 @@ The baseline's `FusionInputs`, `FusionVerdict`, `FaceSummary`, and `GateContext`
 
 `TurnController` (253 lines) wires one class per concern, each in its own file:
 `TurnStateMachine` (state and `TurnStateChanged`), `UtteranceTracker` (speech onsets, the pause,
-the reply started at it and the commit), `PauseRecorder` (the pause record and its label),
+the reply started at it and the commit),
 `CommitSequence` (the reply to a committed or typed turn, 3.7.5), `ReplyRunner` (the one current
 reply, its cut and `cut_at_word`), `TurnRecorder` (one row per user turn and one assistant row per
 reply, with `source` and `opener_text`), `Interruption` (resume and barge-in), `BackchannelGuard`, `HalfDuplex` (mute and barge-in
@@ -865,15 +848,9 @@ transcript holds no words drops the utterance there. Commit -> `answer_speaking`
 end of the reply. Speech in a speaking state while nothing plays takes the floor at its first
 partial with a word; the backchannel guard drops wordless sounds (2.5). After a commit on a
 speech sentence, a `SpeechStarted` before the answer's first audio is a resume: the controller
-stops the reply (`Responder.stop`, D-570), marks the pause `committed_then_resumed` and enters
+stops the reply (`Responder.stop`, D-570), and enters
 `user_speaking`. Any speaking state -> `user_speaking` (voice) or `idle` (key) on barge-in, the reply stopped in both; the key stops System 1's reply in every state. `idle` -> `interjecting` on an accepted proposal -> `idle`. Every change
 publishes `TurnStateChanged`.
-
-#### 3.7.2 Pause records
-
-Each pause is written to `pauses` with rule version `start-1`: `user_resumed` when speech resumed
-before a commit, `committed_then_resumed` when it resumed after a commit and before the answer
-began, and `committed` once the answer's first audio plays or the answer begins without audio.
 
 #### 3.7.5 Commit sequence
 
@@ -898,8 +875,7 @@ reply through `ReplyRunner`, and closes the pause as committed. `voice()`
    INFO `Nothing heard; no turn committed` and returns with no turn recorded.
 3. streams the responder's `AnswerUnit`s into `SpokenReply`, which reads each unit through
    `Voice.speak` into a `SpokenClause` and passes it to `speech_out.say(...)` while the reply is
-   current; the mind answers each run as it was read. The reply's end tells the pause recorder
-   that the answer ended.
+   current; the mind answers each run as it was read. The reply's end marks the turn answered.
 4. writes the assistant `TurnRecord`: the words of every utterance the reply spoke, its audio
    counted in the span and in `latency_to_first_audio_ms` (from the last word end to the first
    audio), the mind's sentences in `raw_text`; `addressee_id` is the person of the run the reply
@@ -917,22 +893,6 @@ one drain both halves of the reply share. `SpokenReply.resolve(resolved, turn_id
 fate of every thought a steer delivered (`voiced` with the turn id when its segment spoke,
 `declined` when it ended with `<|nothing|>`, None when the reply stopped first), for the commit
 sequence and the interjection alike.
-
-The cut-in. With `reflection.cut_in`, a second thought that arrives while `ReplyRunner.speaking()`
-reports an open utterance takes the cut path before the steer path. `ReplyRunner.word_cut()` builds
-a `WordCut` over the speech output: `point()` reads `current_clause_progress`, counts each word of
-the playing clause as an equal share, and returns the clause with its words up to the next
-boundary, or None between clauses; `wait()` polls every `WORD_POLL_S` (0.01 s) until the fraction
-reaches the boundary or the clause changes, for at most `WORD_POLLS` (200, a 2 s runaway guard).
-While System 1 generates, the steer carries the cut's point and `SpokenReply._cut_at_word` stops the
-audio at that boundary inside the reply's own steer, so the steered answer speaks as the reply's
-next utterance. With no generation running, the same open-utterance read (`speaking()`) lets
-`cut_at_word` stop at the word, in a playing clause, between two clauses and while a clause
-synthesises, and the controller delivers the thought with a `[Context]` line from `speech_cut` that
-quotes the sentence and `spoken_prefix`, and sets the latest `[Said aloud]` line to what played
-through `Responder.heard_last`. A stop the reply makes itself keeps its cut with `was_stopped`
-false, and the assistant turn reads `was_interrupted` false with where the cut fell. A written reply
-reports its clause as whole and stops at once.
 
 A reply whose stream raises is logged at ERROR and recorded as failed, interrupted, with what it
 spoke (`TurnRecorder.reply(..., failed=True)`); a turn that spoke nothing stays silent. A delivery
@@ -959,17 +919,16 @@ speech mode (`BrainState.typing`, from the typed flag of the playback event).
 
 #### 3.7.7 Half-duplex
 
-`SpeechInput` drops each block while a lane plays (2.5). `HalfDuplex` sets
+`SpeechInput` drops each block while a reply plays (2.5). `HalfDuplex` sets
 `speech_in.set_muted(True)` while the tick sees `speech_out.is_playing()` and for `mute_tail_ms`
-after playback ends; the same tick tells the pause recorder whether the open utterance has played
-its first sample (`audio_started()`), which decides `censored` (3.7.3). With
-`audio.echo_cancel` on it calls `speech_in.set_echo_listening(True)` while a lane plays, and a voice over playback
+after playback ends. With
+`audio.echo_cancel` on it calls `speech_in.set_echo_listening(True)` while a reply plays, and a voice over playback
 reaches the controller as `VoiceBargeIn` (D-469).
 
 Three reads serve the speech state. `speaking()` is true from `say()` until its result, its error
 or its cancel, and answers every decision whether Jarvis is speaking: the second-thought
 cut-in, the word cut's stop and the listening idle deferral. `audio_started()` is true once the
-open utterance has played its first sample and answers the pause censor. `is_playing()` is true
+open utterance has played its first sample. `is_playing()` is true
 while samples reach the device and answers the echo questions: the `SpeechInput` gate,
 `HalfDuplex`, the turn controller's speech-start guard and its settle, and the terminal UI's voice
 glyph.
@@ -991,7 +950,7 @@ delivered, expired, refused).
 With the camera off, a missing human state counts as present here; a heartbeat proposal reaches the
 gate only after the heartbeat's own presence rule admitted its tick (3.15).
 
-Reads: bus, `SpeechInput` transcripts. Writes: `turns`, `pauses`, `proposals`, `conversations`.
+Reads: bus, `SpeechInput` transcripts. Writes: `turns`, `proposals`, `conversations`.
 Latency: the reply starts `start_silence_s` after the VAD stop and the transcript read, and the
 turn commits when the reply is ready; barge-in under 100 ms.
 
@@ -1167,8 +1126,6 @@ class Responder:                       # responder.py; implements ResponderPort
     def job_id(self) -> str: ...
     @property
     def last_injected_ids(self) -> list[str]: ...
-    @property
-    def last_humour_types(self) -> list[HumourType]: ...   # tags read from the spoken clauses
     @property
     def context_tokens(self) -> int | None: ...
 
@@ -1752,11 +1709,6 @@ class TurnLog:                         # turn_log.py; indexes each turn in turn_
     # `conversation` serves the latest conversation read or written from memory while no pass
     # transaction is open (D-206); `append` inserts the turn as its row reads back
 
-class PauseLog:                        # pause_log.py
-    async def append(self, record: PauseRecord) -> None: ...
-    async def mark_resumed(self, pause_id: str) -> None: ...
-    async def all(self, mode: EotMode | None = None) -> list[PauseRecord]: ...
-
 class MemoryRepository:                # memory_repository.py; the only writer of memories, memory_vec, memory_fts
     async def apply(self, ops: list[MemoryOp], author: MemoryAuthor, run_id: str,
                     vectors: np.ndarray | None = None) -> list[str]: ...
@@ -1880,7 +1832,7 @@ each archived or superseded target, each successor's `supersedes_id`, used count
 annotated keys. `TurnLog.append` verifies the turn, its
 `turn_vec` row, its `lexicon_events` and its `humour_attempts`; `LexiconStore` and
 `PersonalityStore` verify every row they insert or update. The operational logs (conversations,
-pauses, proposals, heartbeat log, tasks, SDK runs, kv, presence, principle revisions) write
+proposals, heartbeat log, tasks, SDK runs, kv, presence, principle revisions) write
 without read-back.
 
 `Database.run` runs each call as one transaction. `Database.transaction()` makes every `run()` call of
@@ -2069,7 +2021,7 @@ Transcript. `SystemsList` lists the registered systems under the die, as rows wh
 loads and while a system closes, as a strip at all other times, and `PlateView` draws the blocks
 of systems that have not reported dim, stepping each block's brightness as its system loads. The
 plate animates only while something happens: the ADC draws the speaker's level while a person
-speaks and a stipple while the floor is held, the DAC carries steel bands on the answer lane, the
+speaks and a stipple while the floor is held, the DAC carries steel bands, the
 performance cores hatch from commit to the end of the answer, the GPU per running worker, the
 cache per recall, the PLL beats on a heartbeat tick, and the PMU breathes while Jarvis closes; the
 timer pauses when nothing animates. The Transcript page shows speaker labels (`SpeakerLabelled`
@@ -2485,17 +2437,14 @@ phrasing so a new negation reaches review.
 ```python
 class SignalRenderer:                  # signal_renderer.py
     def render(self, lines: list[SignalLine]) -> str: ...
-class SignalParser:                    # signal_parser.py; parses prompt text and stored history back
-    def parse(self, text: str) -> list[SignalLine]: ...
 class ReplyReader:                     # reply_reader.py; the one reader of a System 1 reply
     def read(self, text: str) -> Reply: ...
-class Signals:                         # signals.py; holds renderer, parser and reader
+class Signals:                         # signals.py; holds renderer and reader
 ```
 
-`SignalRenderer` writes a `Person` line as `[Person: <label>]: text`, a `Guest` line as
-`[Guest <label>]: text` and every other line as `[<tag>]: text`; a text that `SignalRenderer`
-wrote parses back to the records it rendered. `SignalParser` starts a new line at each row that
-opens with a known tag and continues the line's text over the rows without a tag. `ReplyReader`
+`SignalRenderer` writes a `Person` line as `[Person: <label>]: text`, a `Session` or `Agent` line
+as `[Session <name>]: text` or `[Agent <name>]: text`, and every other line as `[<tag>]: text`.
+`ReplyReader`
 reads in this order: the reply `<|nothing|>` alone returns a `nothing` reply; markdown leaves the
 text, a link keeping its words; humour tags `⟨h: type⟩` leave the text and give their known
 `HumourType`s; whitespace collapses and surrounding quotes leave; as the last step, text that ends

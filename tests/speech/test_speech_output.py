@@ -12,7 +12,6 @@ from jarvis.config import JarvisConfig
 from jarvis.config.speech_config import SpeechConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import (
-    Lane,
     PlaybackCut,
     SpeechOutputPort,
     SpokenClause,
@@ -119,7 +118,7 @@ async def speak(
     output: SpeechOutput, stream: FakeStream, text: str
 ) -> tuple[list[np.ndarray], SpokenResult]:
     """Speaks `text` while pulling the stream and returns its non-silent blocks and result."""
-    say = asyncio.create_task(output.say(clauses(spoken(text, "answer")), "U-1"))
+    say = asyncio.create_task(output.say(clauses(spoken(text)), "U-1"))
     blocks: list[np.ndarray] = []
     while not say.done():
         block = pull(stream, CHUNK)
@@ -144,8 +143,8 @@ async def test_say_returns_spoken_text_and_first_audio_ts(speech):
     result = await asyncio.wait_for(
         port.say(
             clauses(
-                spoken("Hello there.", "answer"),
-                spoken("How are you?", "answer"),
+                spoken("Hello there."),
+                spoken("How are you?"),
             ),
             "U-1",
         ),
@@ -188,8 +187,8 @@ async def clauses(*items: SpokenClause):
         yield item
 
 
-def spoken(text: str, lane: Lane) -> SpokenClause:
-    return SpokenClause(text=text, lane=lane)
+def spoken(text: str) -> SpokenClause:
+    return SpokenClause(text=text)
 
 
 async def test_the_result_text_holds_the_clauses_as_the_model_wrote_them(speech):
@@ -198,8 +197,8 @@ async def test_the_result_text_holds_the_clauses_as_the_model_wrote_them(speech)
     result = await asyncio.wait_for(
         output.say(
             clauses(
-                SpokenClause(text="Hi Morgan,.", lane="answer", written="Hi Morgan,\n"),
-                SpokenClause(text="Best.", lane="answer", written="Best,\nDenis"),
+                SpokenClause(text="Hi Morgan,.", written="Hi Morgan,\n"),
+                SpokenClause(text="Best.", written="Best,\nDenis"),
             ),
             "U-1",
         ),
@@ -210,14 +209,14 @@ async def test_the_result_text_holds_the_clauses_as_the_model_wrote_them(speech)
     assert result.text_spoken == "Hi Morgan,\nBest,\nDenis"
 
 
-async def test_say_plays_each_clause_on_its_lane(speech):
+async def test_say_plays_each_clause_in_order(speech):
     output, engine, stream = await speech(False)
     pumping = asyncio.create_task(pump(stream))
     result = await asyncio.wait_for(
         output.say(
             clauses(
-                SpokenClause(text="Right, one moment.", lane="bridge", opener=True),
-                SpokenClause(text="The answer is four.", lane="answer"),
+                SpokenClause(text="Right, one moment.", opener=True),
+                SpokenClause(text="The answer is four."),
             ),
             "U-1",
         ),
@@ -236,7 +235,7 @@ async def test_each_clause_logs_its_synthesis_timing_without_its_text(speech):
     sink = logger.add(lambda message: messages.append(message.record["message"]))
     try:
         await asyncio.wait_for(
-            output.say(clauses(SpokenClause(text="The answer is four.", lane="answer")), "U-1"),
+            output.say(clauses(SpokenClause(text="The answer is four.")), "U-1"),
             2.0,
         )
         await until(lambda: any(m.startswith("Clause synthesised:") for m in messages))
@@ -284,8 +283,8 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     say = asyncio.create_task(
         output.say(
             clauses(
-                spoken("One two three four.", "answer"),
-                spoken("Five six seven eight.", "answer"),
+                spoken("One two three four."),
+                spoken("Five six seven eight."),
             ),
             "U-1",
         )
@@ -313,13 +312,13 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     assert np.all(pull(stream, CHUNK) == 0.0)
 
 
-async def test_current_clause_progress_reports_the_playing_clause_and_fraction(speech):
+async def test_current_clause_text_reads_the_playing_clause(speech):
     output, engine, stream = await speech(False)
     say = asyncio.create_task(
         output.say(
             clauses(
-                spoken("One two three four.", "answer"),
-                spoken("Five six seven eight.", "answer"),
+                spoken("One two three four."),
+                spoken("Five six seven eight."),
             ),
             "U-1",
         )
@@ -327,18 +326,18 @@ async def test_current_clause_progress_reports_the_playing_clause_and_fraction(s
     await until(lambda: engine.finished == 2)
     for _ in range(6):
         pull(stream, CHUNK)
-    assert output.current_clause_progress() == ("Five six seven eight.", 0.5)
+    assert output.current_clause_text() == "Five six seven eight."
     output.stop()
     await asyncio.wait_for(say, 1.0)
 
 
-async def test_current_clause_progress_is_none_between_clauses(speech):
+async def test_current_clause_text_is_none_between_clauses(speech):
     output, engine, stream = await speech(False)
     say = asyncio.create_task(
         output.say(
             clauses(
-                spoken("One two three four.", "answer"),
-                spoken("Five six seven eight.", "answer"),
+                spoken("One two three four."),
+                spoken("Five six seven eight."),
             ),
             "U-1",
         )
@@ -346,22 +345,22 @@ async def test_current_clause_progress_is_none_between_clauses(speech):
     await until(lambda: engine.finished == 2)
     for _ in range(4):
         pull(stream, CHUNK)
-    assert output.current_clause_progress() is None
+    assert output.current_clause_text() is None
     output.stop()
     await asyncio.wait_for(say, 1.0)
 
 
-async def test_stop_during_bridge_cuts_bridge_and_answer_reports_nothing_spoken(speech):
+async def test_stop_cuts_the_first_utterance_and_the_waiting_one_reports_nothing_spoken(speech):
     output, engine, stream = await speech(False)
-    bridge_say = asyncio.create_task(
+    first_say = asyncio.create_task(
         output.say(
-            clauses(SpokenClause(text="Right, one moment.", lane="bridge", opener=True)),
-            "B-1",
+            clauses(SpokenClause(text="Right, one moment.", opener=True)),
+            "F-1",
         )
     )
-    answer_say = asyncio.create_task(
+    second_say = asyncio.create_task(
         output.say(
-            clauses(SpokenClause(text="The answer is four.", lane="answer")),
+            clauses(SpokenClause(text="The answer is four.")),
             "A-1",
         )
     )
@@ -369,15 +368,13 @@ async def test_stop_during_bridge_cuts_bridge_and_answer_reports_nothing_spoken(
     pull(stream, CHUNK)
     cut = output.stop()
     assert cut is not None
-    assert cut.utterance_id == "B-1"
-    bridge_result, answer_result = await asyncio.wait_for(
-        asyncio.gather(bridge_say, answer_say), 1.0
-    )
-    assert bridge_result.cut == cut
-    assert answer_result.was_stopped
-    assert answer_result.text_spoken == ""
-    assert answer_result.cut is None
-    assert answer_result.first_audio_ts is None
+    assert cut.utterance_id == "F-1"
+    first_result, second_result = await asyncio.wait_for(asyncio.gather(first_say, second_say), 1.0)
+    assert first_result.cut == cut
+    assert second_result.was_stopped
+    assert second_result.text_spoken == ""
+    assert second_result.cut is None
+    assert second_result.first_audio_ts is None
 
 
 def tts_threads() -> list[str]:
@@ -448,9 +445,9 @@ async def test_the_pocket_volume_scales_every_chunk(speech, monkeypatch):
     recorded: list[np.ndarray] = []
     enqueue = output._player.enqueue
 
-    def record(lane, clause_id, utterance_id, samples, final):
+    def record(clause_id, utterance_id, samples, final):
         recorded.append(samples)
-        enqueue(lane, clause_id, utterance_id, samples, final)
+        enqueue(clause_id, utterance_id, samples, final)
 
     monkeypatch.setattr(output._player, "enqueue", record)
     blocks, result = await asyncio.wait_for(speak(output, stream, "Hello there."), 2.0)
@@ -492,7 +489,7 @@ async def test_the_volume_keeps_the_playing_edge_and_progress(speech):
     config = TTS.model_copy(update={"pocket_volume_db": 12.0})
     output, engine, stream = await speech(False, config)
     bus = output._bus
-    say = asyncio.create_task(output.say(clauses(spoken("Hello there.", "answer")), "U-1"))
+    say = asyncio.create_task(output.say(clauses(spoken("Hello there.")), "U-1"))
     await until(lambda: engine.finished == 1)
     pull(stream, CHUNK)
     await asyncio.sleep(0)
@@ -554,12 +551,11 @@ async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
     output = SpeechOutput(TTS, SPEECH, RecordingBus())
     await output.start()
     try:
-        say = asyncio.create_task(output.say(clauses(spoken("Hello there.", "answer")), "U-1"))
+        say = asyncio.create_task(output.say(clauses(spoken("Hello there.")), "U-1"))
         await until(output.is_playing)
         pull(streams[0], CHUNK)
         pull(streams[0], CHUNK)
         assert output.current_clause_text() == "Hello there."
-        assert output.current_clause_progress() is None
         assert not say.done()
         gate.set()
         pumping = asyncio.create_task(pump(streams[0]))
@@ -574,7 +570,7 @@ async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
 
 async def test_a_stop_after_the_last_sample_played_returns_none(speech):
     output, engine, stream = await speech(False)
-    say = asyncio.create_task(output.say(clauses(spoken("Hello", "answer")), "U-1"))
+    say = asyncio.create_task(output.say(clauses(spoken("Hello")), "U-1"))
     await until(lambda: engine.finished == 1 and all_sealed(output))
     pull(stream, CHUNK)
     result = await asyncio.wait_for(say, 2.0)
@@ -586,9 +582,7 @@ async def test_a_stop_after_the_last_sample_played_returns_none(speech):
 
 async def test_a_stop_with_the_first_clause_played_cuts_before_the_queued_second_clause(speech):
     output, engine, stream = await speech(False)
-    say = asyncio.create_task(
-        output.say(clauses(spoken("Hello", "answer"), spoken("World", "answer")), "U-1")
-    )
+    say = asyncio.create_task(output.say(clauses(spoken("Hello"), spoken("World")), "U-1"))
     await until(lambda: engine.finished == 2 and all_sealed(output))
     pull(stream, CHUNK)
     cut = output.stop()
@@ -608,7 +602,7 @@ async def test_a_stop_during_the_synthesis_of_a_later_clause_cuts_inside_it(spee
     gate = threading.Event()
     holding(engine, "World again", gate, 1)
     say = asyncio.create_task(
-        output.say(clauses(spoken("Hello there", "answer"), spoken("World again", "answer")), "U-1")
+        output.say(clauses(spoken("Hello there"), spoken("World again")), "U-1")
     )
     try:
         await until(lambda: "U-1-1" in output._player.states())
@@ -630,7 +624,7 @@ async def test_a_stop_during_the_synthesis_of_a_later_clause_cuts_inside_it(spee
 async def test_speaking_holds_from_say_until_its_result(speech):
     output, engine, stream = await speech(False)
     assert not output.speaking()
-    say = asyncio.create_task(output.say(clauses(spoken("Hello", "answer")), "U-1"))
+    say = asyncio.create_task(output.say(clauses(spoken("Hello")), "U-1"))
     await until(lambda: sealed(output, "U-1-0"))
     assert output.speaking()
     while not say.done():
@@ -648,7 +642,7 @@ async def test_an_engine_error_ends_the_utterance(speech):
 
     engine.synthesize = synthesize
     with pytest.raises(RuntimeError, match="engine failed"):
-        await asyncio.wait_for(output.say(clauses(spoken("Hello there", "answer")), "U-1"), 2.0)
+        await asyncio.wait_for(output.say(clauses(spoken("Hello there")), "U-1"), 2.0)
     assert not output.speaking()
     assert not output.audio_started()
     assert output._clauses == {}
@@ -660,7 +654,7 @@ async def test_a_feed_error_ends_the_utterance_and_its_audio(speech):
     output, engine, stream = await speech(False)
 
     async def broken() -> AsyncIterator[SpokenClause]:
-        yield spoken("Hello there", "answer")
+        yield spoken("Hello there")
         raise RuntimeError("stream failed")
 
     with pytest.raises(RuntimeError, match="stream failed"):
@@ -672,7 +666,7 @@ async def test_a_feed_error_ends_the_utterance_and_its_audio(speech):
 
 async def test_audio_started_holds_from_the_first_sample_until_the_result(speech):
     output, engine, stream = await speech(False)
-    say = asyncio.create_task(output.say(clauses(spoken("Hello there", "answer")), "U-1"))
+    say = asyncio.create_task(output.say(clauses(spoken("Hello there")), "U-1"))
     await until(lambda: sealed(output, "U-1-0"))
     assert output.speaking()
     assert not output.audio_started()
@@ -688,9 +682,7 @@ async def test_audio_started_holds_from_the_first_sample_until_the_result(speech
 
 async def test_a_cancelled_say_stops_the_audio_and_closes_the_utterance(speech):
     output, engine, stream = await speech(False)
-    say = asyncio.create_task(
-        output.say(clauses(spoken("one two three four five six", "answer")), "U-1")
-    )
+    say = asyncio.create_task(output.say(clauses(spoken("one two three four five six")), "U-1"))
     await until(lambda: sealed(output, "U-1-0"))
     pull(stream, CHUNK)
     assert output.is_playing()
@@ -729,10 +721,10 @@ async def test_the_first_sentence_speaks_alone_then_queued_sentences_group_to_a_
     say = asyncio.create_task(
         output.say(
             clauses(
-                spoken("One two.", "answer"),
-                spoken("Three four.", "answer"),
-                SpokenClause(text="Five six.", lane="answer", written="Five six.\n\n"),
-                spoken("Seven eight.", "answer"),
+                spoken("One two."),
+                spoken("Three four."),
+                SpokenClause(text="Five six.", written="Five six.\n\n"),
+                spoken("Seven eight."),
             ),
             "U-1",
         )
@@ -754,9 +746,9 @@ async def test_a_paragraph_break_plays_one_pause_within_the_clip_range(speech, m
     pauses: list[np.ndarray] = []
     enqueue_silence = output._player.enqueue_silence
 
-    def record(lane, samples):
+    def record(samples):
         pauses.append(samples)
-        enqueue_silence(lane, samples)
+        enqueue_silence(samples)
 
     monkeypatch.setattr(output._player, "enqueue_silence", record)
     pumping = asyncio.create_task(pump(stream))
@@ -764,9 +756,9 @@ async def test_a_paragraph_break_plays_one_pause_within_the_clip_range(speech, m
         await asyncio.wait_for(
             output.say(
                 clauses(
-                    spoken("One two.", "answer"),
-                    SpokenClause(text="Three four.", lane="answer", written="Three four.\n\n"),
-                    spoken("Five six.", "answer"),
+                    spoken("One two."),
+                    SpokenClause(text="Three four.", written="Three four.\n\n"),
+                    spoken("Five six."),
                 ),
                 "U-1",
             ),
@@ -786,9 +778,9 @@ async def test_a_stop_inside_a_group_cuts_at_the_group_clause(speech):
     say = asyncio.create_task(
         output.say(
             clauses(
-                spoken("One two.", "answer"),
-                spoken("Three four.", "answer"),
-                spoken("Five six.", "answer"),
+                spoken("One two."),
+                spoken("Three four."),
+                spoken("Five six."),
             ),
             "U-1",
         )
@@ -815,9 +807,7 @@ async def test_unplayed_s_counts_the_characters_of_clauses_not_yet_played(speech
     holding(engine, "One two.", gate, 1)
     assert output.unplayed_s() == 0.0
     say = asyncio.create_task(
-        output.say(
-            clauses(spoken("One two.", "answer"), spoken("Three four five six.", "answer")), "U-1"
-        )
+        output.say(clauses(spoken("One two."), spoken("Three four five six.")), "U-1")
     )
     try:
         await until(lambda: len(output._pending.get("U-1", [])) == 1)
@@ -839,20 +829,20 @@ async def test_the_pause_after_an_idle_gap_is_the_draw_less_the_gap(speech, monk
     pauses: list[int] = []
     enqueue_silence = output._player.enqueue_silence
 
-    def record(lane, samples):
+    def record(samples):
         pauses.append(len(samples))
-        enqueue_silence(lane, samples)
+        enqueue_silence(samples)
 
     monkeypatch.setattr(output._player, "enqueue_silence", record)
     monkeypatch.setattr(output, "_pause_s", lambda: 1.0)
-    monkeypatch.setattr(output._player, "idle_since", lambda lane: 0.4)
+    monkeypatch.setattr(output._player, "idle_since", lambda: 0.4)
     pumping = asyncio.create_task(pump(stream))
     try:
         await asyncio.wait_for(
             output.say(
                 clauses(
-                    SpokenClause(text="One two.", lane="answer", written="One two.\n\n"),
-                    spoken("Three four.", "answer"),
+                    SpokenClause(text="One two.", written="One two.\n\n"),
+                    spoken("Three four."),
                 ),
                 "U-1",
             ),
@@ -866,16 +856,16 @@ async def test_the_pause_after_an_idle_gap_is_the_draw_less_the_gap(speech, monk
 async def test_no_pause_plays_after_an_idle_gap_longer_than_the_draw(speech, monkeypatch):
     output, _, stream = await speech(False)
     pauses: list[int] = []
-    monkeypatch.setattr(output._player, "enqueue_silence", lambda lane, s: pauses.append(len(s)))
+    monkeypatch.setattr(output._player, "enqueue_silence", lambda s: pauses.append(len(s)))
     monkeypatch.setattr(output, "_pause_s", lambda: 1.0)
-    monkeypatch.setattr(output._player, "idle_since", lambda lane: 2.5)
+    monkeypatch.setattr(output._player, "idle_since", lambda: 2.5)
     pumping = asyncio.create_task(pump(stream))
     try:
         await asyncio.wait_for(
             output.say(
                 clauses(
-                    SpokenClause(text="One two.", lane="answer", written="One two.\n\n"),
-                    spoken("Three four.", "answer"),
+                    SpokenClause(text="One two.", written="One two.\n\n"),
+                    spoken("Three four."),
                 ),
                 "U-1",
             ),
@@ -887,7 +877,7 @@ async def test_no_pause_plays_after_an_idle_gap_longer_than_the_draw(speech, mon
 
 
 def line(text: str, speech_id: str, written: str | None = None) -> SpokenClause:
-    return SpokenClause(text=text, lane="answer", written=written, speech_id=speech_id)
+    return SpokenClause(text=text, written=written, speech_id=speech_id)
 
 
 async def test_a_group_never_joins_the_clauses_of_two_speak_calls(speech):
@@ -960,9 +950,9 @@ async def test_a_clause_start_carries_the_paragraph_break_that_ends_its_written_
         await asyncio.wait_for(
             output.say(
                 clauses(
-                    spoken("One two.", "answer"),
-                    SpokenClause(text="Three four.", lane="answer", written="Three four.\n\n"),
-                    spoken("Five six.", "answer"),
+                    spoken("One two."),
+                    SpokenClause(text="Three four.", written="Three four.\n\n"),
+                    spoken("Five six."),
                 ),
                 "U-1",
             ),

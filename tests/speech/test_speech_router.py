@@ -29,7 +29,7 @@ class AudioOutput:
 
     def __init__(self):
         self.played: list[str] = []
-        self.progress: tuple[str, float] | None = None
+        self.clause: str | None = None
         self.open = False
         self.started = False
         self.unplayed = 0.0
@@ -73,24 +73,20 @@ class AudioOutput:
         return self.started
 
     def current_clause_text(self) -> str | None:
-        """Returns None."""
-        return None
-
-    def current_clause_progress(self) -> tuple[str, float] | None:
-        """Returns the configured progress."""
-        return self.progress
+        """Returns the configured clause."""
+        return self.clause
 
 
 async def clauses(*texts: str) -> AsyncIterator[SpokenClause]:
     for text in texts:
-        yield SpokenClause(text=text, lane="answer")
+        yield SpokenClause(text=text)
 
 
 def rig(mode: TypedMode) -> tuple[SpeechRouter, AudioOutput, list[str], RecordingBus]:
     bus = RecordingBus()
     written: list[str] = []
     audio = AudioOutput()
-    text = TextSpeechOutput(written.append, TTS, bus)
+    text = TextSpeechOutput(written.append, bus)
     return SpeechRouter(audio, text, mode), audio, written, bus
 
 
@@ -132,14 +128,14 @@ async def test_a_task_result_after_a_typed_turn_is_shown_as_text():
     assert [clause.text for clause in bus.clauses()] == ["The page is saved."]
 
 
-async def test_progress_follows_the_active_output():
+async def test_the_clause_in_progress_follows_the_active_output():
     mode = TypedMode()
     speech, text = AudioOutput(), AudioOutput()
     out = SpeechRouter(speech, text, mode)
-    text.progress = ("A written clause.", 0.7)
-    assert out.current_clause_progress() == ("A written clause.", 0.7)
-    speech.progress = ("A spoken clause.", 0.4)
-    assert out.current_clause_progress() == ("A spoken clause.", 0.4)
+    text.clause = "A written clause."
+    assert out.current_clause_text() == "A written clause."
+    speech.clause = "A spoken clause."
+    assert out.current_clause_text() == "A spoken clause."
 
 
 async def test_a_typed_reply_shows_each_clause_in_the_live_area_and_leaves_the_microphone_open():

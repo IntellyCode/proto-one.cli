@@ -47,7 +47,7 @@ async def test_units_reach_speech_in_order():
     await time.advance(2.0)
     results = await task
     assert [result.text_spoken for result in results] == ["One. Two."]
-    assert speech_out.said == [("answer", "One."), ("answer", "Two.")]
+    assert speech_out.said == ["One.", "Two."]
 
 
 async def test_text_then_a_tool_then_no_text_speaks_once_and_records_a_spoken_turn():
@@ -56,15 +56,13 @@ async def test_text_then_a_tool_then_no_text_speaks_once_and_records_a_spoken_tu
     reply.start(stream("I'll remember that.", gate=gate))
     task = asyncio.create_task(reply.speak())
     await settle()
-    assert reply.streaming is True
     gate.set()
     await time.advance(2.0)
     results = await task
-    assert speech_out.said == [("answer", "I'll remember that.")]
+    assert speech_out.said == ["I'll remember that."]
     assert [result.text_spoken for result in results] == ["I'll remember that."]
     assert reply.said is True
     assert reply.text == "I'll remember that."
-    assert reply.streaming is False
 
 
 async def test_a_failed_stream_speaks_what_came_and_records_the_failure():
@@ -74,7 +72,7 @@ async def test_a_failed_stream_speaks_what_came_and_records_the_failure():
     await time.advance(2.0)
     await task
     await reply.close()
-    assert speech_out.said == [("answer", "One.")]
+    assert speech_out.said == ["One."]
     assert reply.failed is True
     assert reply.connection is False
 

@@ -10,7 +10,6 @@ from jarvis.contracts import (
     Heard,
     HeardRun,
     Injection,
-    Lane,
     PlaybackCut,
     ProposalResolved,
     SpeechProposal,
@@ -200,16 +199,14 @@ class FakeSpeechOutput:
         self._speech_ids: dict[str, list[str]] = {}
         self._sounded: set[str] = set()
         self._cuts: dict[str, PlaybackCut] = {}
-        self.progress: list[tuple[str, float] | None] = []
-        self._progress: tuple[str, float] | None = None
-        self.said: list[tuple[Lane, str]] = []
+        self.said: list[str] = []
         self.stops = 0
         self.gap = False
         self.lead_s = 0.0
         self._played: list[str] = []
 
     async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
-        """Plays each clause as it arrives, recording it by lane."""
+        """Plays each clause as it arrives, recording its text."""
         stop = self._stop
         texts = self._texts[utterance_id] = []
         ids = self._speech_ids[utterance_id] = []
@@ -220,7 +217,7 @@ class FakeSpeechOutput:
                 text = clause.text.strip()
                 if stop.is_set() or not text:
                     continue
-                self.said.append((clause.lane, text))
+                self.said.append(text)
                 texts.append(text)
                 if clause.speech_id is not None:
                     ids.append(clause.speech_id)
@@ -293,12 +290,6 @@ class FakeSpeechOutput:
         """Returns the latest playing utterance."""
         return list(self._playing.values())[-1] if self._playing else None
 
-    def current_clause_progress(self) -> tuple[str, float] | None:
-        """Pops the next recorded progress, repeating the last one once the list runs out."""
-        if self.progress:
-            self._progress = self.progress.pop(0)
-        return self._progress
-
     def _result(
         self,
         utterance_id: str,
@@ -336,7 +327,7 @@ class EchoVoice:
         self.last_humour_types = []
         async for unit in units:
             self.last_humour_types.append("understatement")
-            yield SpokenClause(text=unit.text, lane="answer", speech_id=unit.speech_id)
+            yield SpokenClause(text=unit.text, speech_id=unit.speech_id)
 
 
 class FakeVoice(EchoVoice):
@@ -351,7 +342,7 @@ class FakeVoice(EchoVoice):
         self.last_humour_types = []
         async for _ in units:
             self.last_humour_types.append("understatement")
-            yield SpokenClause(text=self.worded, lane="answer")
+            yield SpokenClause(text=self.worded)
 
 
 class FakeReply:
@@ -396,7 +387,6 @@ class FakeResponder:
         self.speech_id: str | None = None
         self.more: list[str] = []
         self.stops = 0
-        self.generating = False
         self.voice = EchoVoice()
         self._interrupted = asyncio.Event()
         self.riders: Riders | None = None
@@ -468,18 +458,14 @@ class FakeResponder:
 
     async def _stream(self, reply: str) -> AsyncIterator[AnswerUnit]:
         interrupted = self._interrupted = asyncio.Event()
-        self.generating = True
-        try:
-            if self.delay_s:
-                await first(self._clock.sleep(self.delay_s), interrupted.wait())
-            if not interrupted.is_set() and reply:
-                yield AnswerUnit(text=reply, speech_id=self.speech_id)
-                for text in self.more:
-                    yield AnswerUnit(text=text, speech_id=self.speech_id)
-            if self.error is not None:
-                raise self.error
-        finally:
-            self.generating = False
+        if self.delay_s:
+            await first(self._clock.sleep(self.delay_s), interrupted.wait())
+        if not interrupted.is_set() and reply:
+            yield AnswerUnit(text=reply, speech_id=self.speech_id)
+            for text in self.more:
+                yield AnswerUnit(text=text, speech_id=self.speech_id)
+        if self.error is not None:
+            raise self.error
 
 
 class FakeTurnLog:

@@ -7,10 +7,10 @@ from jarvis.contracts.records.spoken_result import SpokenResult
 
 
 class SpeechOutputPort(Protocol):
-    """Speech synthesis and playback on the answer lane."""
+    """Speech synthesis and playback of replies."""
 
     async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
-        """Speaks the clauses on their lanes and returns what was spoken."""
+        """Speaks the clauses in order and returns what was spoken."""
         ...
 
     async def keep(self, text: str) -> None:
@@ -29,7 +29,7 @@ class SpeechOutputPort(Protocol):
         ...
 
     def is_playing(self) -> bool:
-        """Returns whether either lane plays: samples reach the device now."""
+        """Returns whether a reply plays: samples reach the device now."""
         ...
 
     def speaking(self) -> bool:
@@ -41,10 +41,7 @@ class SpeechOutputPort(Protocol):
         ...
 
     def audio_started(self) -> bool:
-        """Returns whether the open utterance has played its first sample.
-
-        The pause recorder's censor reads this answer.
-        """
+        """Returns whether the open utterance has played its first sample."""
         ...
 
     def unplayed_s(self) -> float:
@@ -57,11 +54,4 @@ class SpeechOutputPort(Protocol):
 
     def current_clause_text(self) -> str | None:
         """Returns the text of the clause being played, or None when nothing plays."""
-        ...
-
-    def current_clause_progress(self) -> tuple[str, float] | None:
-        """Returns the text of the clause being played and the fraction of it played.
-
-        Returns None between clauses and for a clause that waits for more audio.
-        """
         ...

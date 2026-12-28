@@ -152,25 +152,6 @@ def test_mind_activity_sets_generating_and_tool_running():
     assert not state.generating and not state.tool_running
 
 
-def test_a_turn_that_leaves_its_utterance_open_trims_the_live_partial_to_the_later_words():
-    state = BrainState()
-    words = timed(("remind", 0.0), ("me", 0.3), ("and", 1.2), ("also", 1.5))
-    REDUCER.apply(state, partial("U-1", "remind me and also", words), 1.0)
-    recorded = TurnRecorded(
-        ts=TS,
-        record=TURN_RECORD.model_copy(
-            update={"speaker": "user", "channel": "voice", "utterance_id": "U-1", "t_end": 0.9}
-        ),
-        utterance_open=True,
-    )
-    REDUCER.apply(state, recorded, 2.0)
-    assert "U-1" not in state.closed
-    REDUCER.apply(state, partial("U-1", "remind me and also", words), 3.0)
-    assert state.partials == {"U-1": "and also"}
-    REDUCER.apply(state, turn(speaker="user", channel="voice", utterance_id="U-1"), 4.0)
-    assert "U-1" in state.closed
-
-
 def test_transcription_keeps_its_speech_off_the_screen_and_clears_it_at_each_change():
     state = BrainState()
     REDUCER.apply(state, partial("U-1", "earlier words"), 1.0)

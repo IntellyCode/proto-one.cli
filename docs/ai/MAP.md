@@ -18,7 +18,7 @@ Evidence files named in the dossiers (`r14_ui_bugs.md` and the like, `research/n
 Hearing and speaking (local models, realtime):
 - [audio](audio.md) `SpeechInput`: microphone, echo cancellation (audio helper process), VAD,
   Parakeet, the muted wake, transcription mode. 4.5k lines.
-- [speech](speech.md) `SpeechOutput`: Pocket TTS or Qwen3-TTS, the two-lane player, kept clips,
+- [speech](speech.md) `SpeechOutput`: Pocket TTS or Qwen3-TTS, the clip player, kept clips,
   text-mode stand-in. 1.7k.
 - [voice](voice.md) `Voice` and [signals](signals.md): reply text into spoken clauses; the
   `[tag]: text` line format.

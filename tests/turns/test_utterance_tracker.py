@@ -21,25 +21,16 @@ TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").
 NOW = 1_000_000.0
 
 
-class Pause:
-    """Pause recorder that records each opened and closed pause and the answers begun."""
+class Recorder:
+    """Turn recorder that records each time the conversation was touched."""
 
     def __init__(self):
-        self.opened: list[float] = []
-        self.closed: list[tuple[object, ...]] = []
-        self.answers = 0
+        self.touched: list[float] = []
 
-    def open(self, started_ts: float):
-        """Records `started_ts`."""
-        self.opened.append(started_ts)
-
-    async def close(self, *args: object):
-        """Records the call."""
-        self.closed.append(args)
-
-    def answered(self):
-        """Counts the call."""
-        self.answers += 1
+    async def conversation(self, now: float) -> str:
+        """Records `now`."""
+        self.touched.append(now)
+        return "C-1"
 
 
 class Commits:
@@ -106,18 +97,18 @@ def grown(earlier: FinalTranscript, extra: str, end: float) -> FinalTranscript:
     )
 
 
-Parts = tuple[UtteranceTracker, TurnStateMachine, Pause, Commits, Responder, FakeSpeechInput]
+Parts = tuple[UtteranceTracker, TurnStateMachine, Recorder, Commits, Responder, FakeSpeechInput]
 BUS = RecordingBus()
 
 
 def tracker() -> Parts:
-    machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
-    pause, commits, responder = Pause(), Commits(), Responder()
+    machine = TurnStateMachine(RecordingBus(), lambda: None)
+    recorder, commits, responder = Recorder(), Commits(), Responder()
     speech_in = FakeSpeechInput()
     utterance = UtteranceTracker(
         TURNS,
         machine,
-        pause,
+        recorder,
         commits,
         responder,
         SpeakerRuns(owner()),
@@ -126,20 +117,20 @@ def tracker() -> Parts:
         now=lambda: NOW,
     )
     BUS.events.clear()
-    return utterance, machine, pause, commits, responder, speech_in
+    return utterance, machine, recorder, commits, responder, speech_in
 
 
 async def paused(text: str = "what is the plan") -> Parts:
-    utterance, machine, pause, commits, responder, speech_in = tracker()
+    utterance, machine, recorder, commits, responder, speech_in = tracker()
     await utterance.speech_started(NOW, NOW)
     utterance.stopped(NOW + 1.0)
     speech_in.final = final(text, NOW + 1.0)
     await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
-    return utterance, machine, pause, commits, responder, speech_in
+    return utterance, machine, recorder, commits, responder, speech_in
 
 
 async def test_the_pause_opens_after_the_start_silence_and_starts_the_reply_on_the_transcript():
-    utterance, machine, pause, _, responder, speech_in = tracker()
+    utterance, machine, _, _, responder, speech_in = tracker()
     await utterance.speech_started(NOW, NOW)
     utterance.stopped(NOW + 1.0)
     speech_in.final = final("what is the plan", NOW + 1.0)
@@ -147,12 +138,12 @@ async def test_the_pause_opens_after_the_start_silence_and_starts_the_reply_on_t
     assert machine.state == "user_speaking"
     await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
     assert machine.state == "user_paused"
-    assert pause.opened == [NOW + 1.0]
     assert [(text, end) for text, end, _ in responder.started] == [("what is the plan", NOW + 1.0)]
 
 
 async def test_a_ready_reply_commits_on_the_transcript_it_started_on():
-    utterance, machine, pause, commits, responder, _ = await paused()
+    utterance, machine, recorder, commits, responder, _ = await paused()
+    machine.unanswered = True
     now = NOW + 2.0
     await utterance.advance(now)
     assert commits.commits == []
@@ -160,11 +151,11 @@ async def test_a_ready_reply_commits_on_the_transcript_it_started_on():
     await utterance.advance(now)
     assert commits.commits == [("confident", now, NOW + 1.0, "what is the plan")]
     assert commits.since == [-math.inf]
-    assert pause.answers == 0
+    assert machine.unanswered
 
 
 async def test_a_waiting_reply_commits_once_the_silence_reaches_the_commit_floor():
-    utterance, machine, pause, commits, responder, _ = await paused()
+    utterance, machine, recorder, commits, responder, _ = await paused()
     responder.started[-1][2].mark_ready("words")
     await utterance.advance(NOW + 1.0 + TURNS.commit_silence_s - 0.5)
     assert commits.commits == []
@@ -173,40 +164,42 @@ async def test_a_waiting_reply_commits_once_the_silence_reaches_the_commit_floor
 
 
 async def test_speech_inside_the_commit_floor_resumes_the_pause_without_a_commit():
-    utterance, machine, pause, commits, responder, _ = await paused()
+    utterance, machine, recorder, commits, responder, _ = await paused()
     responder.started[-1][2].mark_ready("words")
     await utterance.advance(NOW + 1.7)
     await utterance.speech_started(NOW + 1.7, NOW + 1.7)
     assert commits.commits == []
     assert machine.state == "user_speaking"
-    assert pause.closed == [(NOW + 1.7, "resume", None, None, "user_resumed")]
+    assert recorder.touched == [NOW + 1.7]
 
 
 async def test_a_reply_that_reaches_a_tool_call_commits_the_turn():
-    utterance, machine, pause, commits, responder, _ = await paused()
+    utterance, machine, recorder, commits, responder, _ = await paused()
+    machine.unanswered = True
     responder.started[-1][2].mark_ready("tool")
     await utterance.advance(NOW + 2.0)
     assert len(commits.commits) == 1
     assert machine.state != "user_thinking"
-    assert pause.answers == 1
+    assert not machine.unanswered
 
 
 async def test_a_reply_of_nothing_holds_the_utterance_open_until_the_silent_close():
-    utterance, machine, pause, commits, responder, _ = await paused()
+    utterance, machine, recorder, commits, responder, _ = await paused()
+    machine.unanswered = True
     responder.started[-1][2].mark_ready("nothing")
     await utterance.advance(NOW + 1.5)
     assert machine.state == "user_thinking"
     assert commits.commits == []
     await utterance.advance(NOW + 1.0 + TURNS.silent_close_s)
     assert len(commits.commits) == 1
-    assert pause.answers == 1
+    assert not machine.unanswered
 
 
-async def test_speech_in_a_pause_closes_the_pause_as_resumed_and_the_generation_runs_on():
-    utterance, machine, pause, commits, responder, _ = await paused()
+async def test_speech_in_a_pause_ends_the_pause_and_the_generation_runs_on():
+    utterance, machine, recorder, commits, responder, _ = await paused()
     await utterance.speech_started(NOW + 1.6, NOW + 1.6)
     assert machine.state == "user_speaking"
-    assert pause.closed == [(NOW + 1.6, "resume", None, None, "user_resumed")]
+    assert recorder.touched == [NOW + 1.6]
     assert len(BUS.of(TurnWithdrawn)) == 1
 
 

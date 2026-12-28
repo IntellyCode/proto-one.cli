@@ -5,23 +5,6 @@ from tests.turns.fakes import RecordingBus
 NOW = 1_000_000.0
 
 
-class Pause:
-    """Pause recorder whose commit window is `open`; records each resume."""
-
-    def __init__(self, open_window: bool):
-        self.open = open_window
-        self.resumes: list[float] = []
-
-    async def resume(self, now: float, playing: bool) -> bool:
-        """Records the call and returns `open`."""
-        self.resumes.append(now)
-        return self.open
-
-    async def taken_back(self, now: float, playing: bool):
-        """Records the call."""
-        self.resumes.append(now)
-
-
 class Utterance:
     """Utterance tracker recording each begin."""
 
@@ -44,37 +27,45 @@ class Runner:
         self.stops += 1
 
 
-def interruption(state: str, open_window: bool):
-    machine = TurnStateMachine(RecordingBus(), NOW, lambda: None)
+def interruption(state: str, unanswered: bool, playing: bool = False):
+    machine = TurnStateMachine(RecordingBus(), lambda: None)
     machine.enter(state, NOW)
-    pause, utterance, runner = Pause(open_window), Utterance(), Runner()
-    cut_in = Interruption(machine, pause, utterance, runner, lambda: False)
-    return cut_in, machine, pause, utterance, runner
+    machine.unanswered = unanswered
+    utterance, runner = Utterance(), Runner()
+    cut_in = Interruption(machine, utterance, runner, lambda: playing)
+    return cut_in, machine, utterance, runner
 
 
-async def test_speech_inside_the_window_resumes_from_any_state():
+async def test_speech_before_the_answer_begins_resumes_from_any_state():
     for state in ["idle", "answer_speaking", "user_paused"]:
-        cut_in, machine, _, utterance, runner = interruption(state, True)
+        cut_in, machine, utterance, runner = interruption(state, True)
         assert await cut_in.resume(NOW - 0.2, NOW)
         assert (machine.state, utterance.begins, runner.stops) == (
             "user_speaking",
             [NOW - 0.2],
             1,
         )
+        assert not await cut_in.resume(NOW, NOW)
 
 
-async def test_voice_barge_in_ends_the_window_and_starts_an_utterance():
-    cut_in, machine, pause, utterance, runner = interruption("answer_speaking", False)
+async def test_a_playing_answer_is_no_resume():
+    cut_in, machine, utterance, runner = interruption("answer_speaking", True, playing=True)
+    assert not await cut_in.resume(NOW - 0.2, NOW)
+    assert (machine.state, utterance.begins, runner.stops) == ("answer_speaking", [], 0)
+
+
+async def test_voice_barge_in_ends_the_resume_window_and_starts_an_utterance():
+    cut_in, machine, utterance, runner = interruption("answer_speaking", True)
     await cut_in.barge_in("voice", NOW)
-    assert (machine.state, pause.resumes, utterance.begins, runner.stops) == (
+    assert (machine.state, machine.unanswered, utterance.begins, runner.stops) == (
         "user_speaking",
-        [NOW],
+        False,
         [NOW],
         1,
     )
 
 
 async def test_key_barge_in_returns_to_idle():
-    cut_in, machine, pause, utterance, runner = interruption("interjecting", False)
+    cut_in, machine, utterance, runner = interruption("interjecting", False)
     await cut_in.barge_in("key", NOW)
-    assert (machine.state, pause.resumes, utterance.begins, runner.stops) == ("idle", [], [], 1)
+    assert (machine.state, utterance.begins, runner.stops) == ("idle", [], 1)

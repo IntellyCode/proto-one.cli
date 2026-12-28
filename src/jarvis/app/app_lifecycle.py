@@ -94,7 +94,7 @@ class AppLifecycle:
             parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
             parts.startup.register(SYSTEMS[config.tts.engine], parts.tts.start, parts.tts.close)
         parts.startup.register("mind", self._start_mind)
-        parts.startup.register_open("input", opened.set, partial(parts.controller.barge_in, "key"))
+        parts.startup.register_open("input", opened.set, parts.controller.barge_in)
         if parts.speech_in is not None:
             parts.startup.register_open(
                 "microphone", parts.speech_in.open, partial(parts.speech_in.set_muted, True)

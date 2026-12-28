@@ -6,8 +6,8 @@ from jarvis.contracts.literals import SignalTag
 class SignalLine(BaseModel):
     """One `[tag]: text` line of the prompt paradigm.
 
-    `label` is the person's name of a `Person` line and the guest number of a `Guest` line, and
-    `None` on every signal line. `text` may span several lines.
+    `label` is the person's name of a `Person` line and the name of a `Session` or `Agent` line,
+    and `None` on every other line. `text` may span several lines.
     """
 
     tag: SignalTag

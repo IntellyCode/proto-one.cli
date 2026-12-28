@@ -5,7 +5,7 @@
 (pause timers, pieces), `SpeakerRuns` (every final is one run of the owner), `CommitSequence`
 (commit, record), `ReplyRunner` and `SpokenReply` (pump units into speech), barge-in
 (`Interruption`, `BackchannelGuard`), proactive speech (`ProposalQueue`, `ProposalGate`,
-`Interjection`, `Riders`), `TurnRecorder`, `PauseRecorder`, `ConversationClock`, `HalfDuplex`.
+`Interjection`, `Riders`), `TurnRecorder`, `ConversationClock`, `HalfDuplex`.
 
 **Contract.** In: `SpeechInput` events and transcript reads, typed lines, `StopRequested`,
 `VoiceBargeIn`, `NameHeard`, notices. Out: awaited calls on `ResponderPort` and
@@ -38,8 +38,11 @@ is the model's act. Held-line notices, `repeat` and the quiet-room check (D-558 
 and removed by D-570: one system, no queue.
 
 **Complexity leaks.** Proactive speech (proposals, interjections, riders) is a second concern
-beside turn-taking. `PauseRecorder` writes the `pauses` table that the master plan moves to the
-DEBUG log.
+beside turn-taking.
+
+**The resume window.** A voice commit sets `TurnStateMachine.unanswered`; the answer's first audio,
+an answer without audio, the reply's end or a voice barge-in clears it. Speech starting while it is
+set and no audio has played resumes the committed turn (`Interruption.resume`).
 
 **Open.** A smarter end of turn than the fixed commit floor (parked). The barge-in key cuts no
 reply that has not reached its stream (pre-existing, noted 12-17).

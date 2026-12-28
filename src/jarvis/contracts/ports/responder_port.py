@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Protocol
 
-from jarvis.contracts.literals import HumourType, InjectionKind
+from jarvis.contracts.literals import InjectionKind
 from jarvis.contracts.ports.clause_speaker_port import ClauseSpeakerPort
 from jarvis.contracts.records.answer_unit import AnswerUnit
 from jarvis.contracts.records.heard import Heard
@@ -69,11 +69,6 @@ class ResponderPort(Protocol):
         """
         ...
 
-    @property
-    def generating(self) -> bool:
-        """Whether System 1 is writing a reply."""
-        ...
-
     def connection_line(self) -> str:
         """Returns the line spoken when Claude cannot be reached."""
         ...
@@ -81,9 +76,4 @@ class ResponderPort(Protocol):
     @property
     def voice(self) -> ClauseSpeakerPort:
         """The voice that speaks the answer sentences."""
-        ...
-
-    @property
-    def last_humour_types(self) -> list[HumourType]:
-        """The humour types tagged in the latest reply."""
         ...

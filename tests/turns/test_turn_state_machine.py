@@ -4,20 +4,19 @@ from tests.turns.fakes import RecordingBus
 
 
 def machine(bus: RecordingBus, speaking: list[str]) -> TurnStateMachine:
-    return TurnStateMachine(bus, 10.0, lambda: speaking.append("speaking"))
+    return TurnStateMachine(bus, lambda: speaking.append("speaking"))
 
 
-def test_each_change_publishes_and_idle_records_its_time():
+def test_each_change_publishes():
     bus, speaking = RecordingBus(), []
     states = machine(bus, speaking)
-    assert (states.state, states.idle_since) == ("idle", 10.0)
+    assert states.state == "idle"
     states.enter("user_speaking", 11.0)
     states.enter("idle", 12.0)
     assert [(e.ts, e.old, e.new) for e in bus.of(TurnStateChanged)] == [
         (11.0, "idle", "user_speaking"),
         (12.0, "user_speaking", "idle"),
     ]
-    assert states.idle_since == 12.0
 
 
 def test_every_speaking_state_entered_calls_on_speaking():

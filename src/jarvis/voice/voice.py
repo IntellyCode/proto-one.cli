@@ -10,8 +10,8 @@ from jarvis.signals.reply_reader import ReplyReader
 class Voice:
     """The speaking path of a turn: System 1's answer sentences, spoken as written.
 
-    `speak()` reads each `AnswerUnit` with `ReplyReader` and yields it as a `SpokenClause` on the
-    answer lane, one clause per sentence, in arrival order, each carrying the sentence as the
+    `speak()` reads each `AnswerUnit` with `ReplyReader` and yields it as a `SpokenClause`,
+    one clause per sentence, in arrival order, each carrying the sentence as the
     model wrote it. A unit read as `<|nothing|>` stays silent. The humour tags of the run are
     kept in `last_humour_types`, in clause order, and the time from the start of `speak()` to
     the first clause is logged.
@@ -28,7 +28,7 @@ class Voice:
         return self._humour
 
     async def speak(self, units: AsyncIterator[AnswerUnit]) -> AsyncIterator[SpokenClause]:
-        """Yields each answer unit as a spoken clause on the answer lane.
+        """Yields each answer unit as a spoken clause.
 
         Args:
             units: System 1's answer sentences.
@@ -54,7 +54,6 @@ class Voice:
                 written = self._reader.strip(unit.text)
                 yield SpokenClause(
                     text=reply.text,
-                    lane="answer",
                     written=written,
                     speech_id=unit.speech_id,
                     opener=unit.opener,

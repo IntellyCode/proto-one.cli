@@ -23,11 +23,10 @@ class SpokenReply:
     """The answer units of one reply and their speech.
 
     `start` pumps the units of a responder stream into a queue; `speak` reads them through the
-    voice into speech output as one utterance and returns its spoken result. `streaming` is true
-    while the pump runs. The pump records a usage pause in `paused`, a lost connection in
-    `connection` and any other error in `failed`. `text` joins the units, and `humour_types` and
-    `humour_clauses` list the humour tags of the spoken clauses in spoken order. `opener` is the
-    written text of the opener clauses, joined.
+    voice into speech output as one utterance and returns its spoken result. The pump records a
+    usage pause in `paused`, a lost connection in `connection` and any other error in `failed`.
+    `text` joins the units, and `humour_types` and `humour_clauses` list the humour tags of the
+    spoken clauses in spoken order. `opener` is the written text of the opener clauses, joined.
     """
 
     def __init__(self, speech_out: SpeechOutputPort, voice: ClauseSpeakerPort):
@@ -64,11 +63,6 @@ class SpokenReply:
     def said(self) -> bool:
         """Whether the utterance spoke words."""
         return any(result.text_spoken for result in self.results)
-
-    @property
-    def streaming(self) -> bool:
-        """Whether the pump still delivers units."""
-        return self._pump is not None and not self._pump.done()
 
     def start(self, units: AsyncIterator[AnswerUnit]):
         """Pumps `units` into the queue as a task."""

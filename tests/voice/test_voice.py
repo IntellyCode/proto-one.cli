@@ -16,9 +16,9 @@ async def spoken(voice: Voice, *texts: str):
 
 async def test_each_unit_is_one_answer_clause_in_order():
     clauses = await spoken(Voice(READER), "The urn wins. ", "Two to one ")
-    assert [(clause.text, clause.lane, clause.opener) for clause in clauses] == [
-        ("The urn wins.", "answer", False),
-        ("Two to one.", "answer", False),
+    assert [(clause.text, clause.opener) for clause in clauses] == [
+        ("The urn wins.", False),
+        ("Two to one.", False),
     ]
 
 

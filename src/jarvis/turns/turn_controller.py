@@ -42,7 +42,6 @@ from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.half_duplex import HalfDuplex
 from jarvis.turns.interjection import Interjection
 from jarvis.turns.interruption import Interruption
-from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.proposal_queue import ProposalQueue
 from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
@@ -136,15 +135,13 @@ class TurnController:
         self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
         self._sounded = False
         self._owed: Injection | None = None
-        self._machine = TurnStateMachine(bus, now(), self._speaking)
+        self._machine = TurnStateMachine(bus, self._speaking)
         self._runner = ReplyRunner(self._machine, speech_out, responder, now)
         self._recorder = TurnRecorder(turns, bus, clock, channel, now)
-        self._pause = PauseRecorder(clock)
         self._replies = CommitSequence(
             self._machine,
             self._runner,
             self._recorder,
-            self._pause,
             speech_in,
             runs,
             speech_out,
@@ -157,7 +154,7 @@ class TurnController:
         self._utterance = UtteranceTracker(
             config,
             self._machine,
-            self._pause,
+            self._recorder,
             self._replies,
             responder,
             runs,
@@ -166,7 +163,7 @@ class TurnController:
             now=now,
         )
         self._interruption = Interruption(
-            self._machine, self._pause, self._utterance, self._runner, speech_out.audio_started
+            self._machine, self._utterance, self._runner, speech_out.audio_started
         )
         self._deferred = QueuedSpeech()
         self._queue = ProposalQueue(bus, proposals, self._machine, riders, now=now)
@@ -216,18 +213,15 @@ class TurnController:
                 ticker.cancel()
             subscription.close()
 
-    async def barge_in(self, source: Literal["key", "voice"]):
-        """Stops the speech in progress; does nothing outside the speaking states."""
+    async def barge_in(self):
+        """Stops the reply by key, as a `StopRequested` does."""
         async with self._lock:
-            if source == "key":
-                await self._stop(self._now())
-            else:
-                await self._barge_in(source, self._now())
+            await self._stop(self._now())
 
     async def drop_utterance(self):
         """Drops the user's utterance and returns to `idle`; does nothing in the other states.
 
-        The utterance's words stay uncommitted and its open pause goes unrecorded.
+        The utterance's words stay uncommitted.
         """
         async with self._lock:
             state = self._machine.state
@@ -403,12 +397,6 @@ class TurnController:
                 onset_ts, offset_ts = self._guard.onset_ts, self._guard.offset_ts
                 self._guard.clear()
                 await self._take_turn(onset_ts, offset_ts, now)
-        state = self._machine.state
-        if state in SPEAKING:
-            return
-        if state == "idle":
-            return
-        self._utterance.heard(event)
 
     async def _tick_loop(self):
         while True:
@@ -420,7 +408,8 @@ class TurnController:
         state = self._machine.state
         if self._deferred.pending and state != "user_speaking" and state not in PAUSED:
             self._held.put_back(self._deferred.take())
-        await self._pause.watch(now, self._speech_out.audio_started())
+        if self._speech_out.audio_started():
+            self._machine.unanswered = False
         if state == "interjecting":
             self._sounding()
         await self._settle_guard(now)

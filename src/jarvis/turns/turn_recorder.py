@@ -1,4 +1,3 @@
-from collections import deque
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -10,7 +9,6 @@ from jarvis.contracts import (
     EndOfTurnMode,
     FinalTranscript,
     Heard,
-    HeardRun,
     SpokenResult,
     TurnRecord,
     TurnRecorded,
@@ -45,12 +43,6 @@ class TurnRecorder:
         self._clock = clock
         self._channel = channel
         self._now = now
-        self._recent: deque[TurnRecord] = deque(maxlen=2)
-
-    @property
-    def recent(self) -> list[TurnRecord]:
-        """The last two turns written, oldest first."""
-        return list(self._recent)
 
     async def withhold(self, turns: list[TurnRecord]):
         """Marks the user `turns` off the record, which keeps them out of memory."""
@@ -67,12 +59,8 @@ class TurnRecorder:
         mode: EndOfTurnMode | None,
         final: FinalTranscript,
         heard: Heard,
-        *,
-        utterance_open: bool = False,
     ) -> list[TurnRecord]:
         """Writes and returns one user turn per run of `heard`, the runs of `final`, in order.
-
-        `utterance_open` marks each `TurnRecorded` as leaving the utterance open.
 
         `mode` is the end of turn that committed the speech, None for speech held during a reply.
         Each turn carries its run's person, text and span and the utterance id of `final`; the
@@ -84,7 +72,7 @@ class TurnRecorder:
             turn_id, mode, final, heard, await self._clock.touch(self._now())
         )
         for record in records:
-            await self._append(record, utterance_open)
+            await self._append(record)
         return records
 
     async def voice_preview(
@@ -168,39 +156,12 @@ class TurnRecorder:
         await self._append(record)
         return record
 
-    async def heard_user(self, turn_id: str, run: HeardRun) -> TurnRecord:
-        """Writes and returns user turn `turn_id` of `run`'s person, text and span, by voice."""
-        record = TurnRecord(
-            turn_id=turn_id,
-            conversation_id=await self._clock.touch(self._now()),
-            speaker="user",
-            source="owner",
-            channel="voice",
-            t_start=run.start_ts,
-            t_end=run.end_ts,
-            text=run.text,
-            interrupted_at_fraction=None,
-            latency_to_first_audio_ms=None,
-            stt_mean_confidence=None,
-            end_of_turn_mode=None,
-            bridge_source=None,
-            bridge_text=None,
-            task_id=None,
-            **self._affect(),
-            created_ts=self._now(),
-            person_id=run.person_id,
-            off_record=False,
-        )
-        await self._append(record)
-        return record
-
     async def reply(
         self,
         results: list[SpokenResult],
         started_ts: float,
         last_word_end: float | None,
         end_of_turn_mode: EndOfTurnMode | None,
-        filler: SpokenResult | None = None,
         failed: bool = False,
         channel: Channel | None = None,
         *,
@@ -210,17 +171,15 @@ class TurnRecorder:
     ) -> TurnRecord | None:
         """Writes and returns the assistant turn of the words heard in `results`.
 
-        `channel` is the channel the reply was shown on; the turn carries the recorder's
-        channel when it is None. Returns None when no words were heard. `filler` is a
-        floor-taking line played before `results`: its words stay out of the turn's text, and its
-        audio counts toward the turn's span. The latency runs from `last_word_end` to the first
-        audio. A stopped result marks the turn interrupted, with mode `barge_in` when
-        `end_of_turn_mode` is unset. A `failed` reply is written in every case, as interrupted.
-        A result with a cut and `was_stopped` false is the reply's own cut: the turn keeps where
-        the cut fell and reads `was_interrupted` false. Each spoken result that playback cut ends
-        in `CUT_MARK` inside the turn's text, so the text shows where speech stopped. `source`
-        is the turn's source. `opener` is the reflex opener's spoken text: the turn's
-        `opener_text` holds the opener as heard at the start of the text, or None.
+        `channel` is the channel the reply was shown on; the turn carries the recorder's channel
+        when it is None. Returns None when no words were heard. The latency runs from
+        `last_word_end` to the first audio. A stopped result marks the turn interrupted, with mode
+        `barge_in` when `end_of_turn_mode` is unset. A `failed` reply is written in every case, as
+        interrupted. A result with a cut and `was_stopped` false is the reply's own cut: the turn
+        keeps where the cut fell and reads `was_interrupted` false. Each spoken result that
+        playback cut ends in `CUT_MARK` inside the turn's text, so the text shows where speech
+        stopped. `source` is the turn's source. `opener` is the reflex opener's spoken text: the
+        turn's `opener_text` holds the opener as heard at the start of the text, or None.
         """
         text = joined_text([_marked(r) for r in results if r.text_spoken])
         if not text and not failed:
@@ -228,8 +187,7 @@ class TurnRecorder:
         opener_text = _opener_text(text, opener) if opener and text else None
         stopped = failed or any(r.was_stopped for r in results)
         cut = next((r.cut for r in results if r.cut is not None), None)
-        timed = [*results, filler] if filler is not None else results
-        first_audio = min((r.first_audio_ts for r in timed if r.first_audio_ts), default=None)
+        first_audio = min((r.first_audio_ts for r in results if r.first_audio_ts), default=None)
         mode = "barge_in" if stopped and not failed else None
         latency_ms = None
         if first_audio is not None and last_word_end is not None:
@@ -242,7 +200,7 @@ class TurnRecorder:
             source=source,
             channel=channel or self._channel,
             t_start=first_audio or started_ts,
-            t_end=max((r.finished_ts for r in timed), default=now),
+            t_end=max((r.finished_ts for r in results), default=now),
             text=text,
             was_interrupted=stopped,
             interrupted_at_fraction=cut.fraction_played if cut is not None else None,
@@ -265,9 +223,8 @@ class TurnRecorder:
     def _affect(self) -> dict[str, float | None]:
         return {"user_valence": None, "user_arousal": None, "affect_conf": None}
 
-    async def _append(self, record: TurnRecord, utterance_open: bool = False):
+    async def _append(self, record: TurnRecord):
         await self._turns.append(record)
-        self._recent.append(record)
         logger.debug(
             "Turn recorded: turn={} conv={} speaker={} person_id={} addressee_id={} "
             "latency_to_first_audio_ms={}",
@@ -278,9 +235,7 @@ class TurnRecorder:
             record.addressee_id,
             record.latency_to_first_audio_ms,
         )
-        self._bus.publish(
-            TurnRecorded(ts=self._now(), record=record, utterance_open=utterance_open)
-        )
+        self._bus.publish(TurnRecorded(ts=self._now(), record=record))
 
 
 def _marked(result: SpokenResult) -> str:

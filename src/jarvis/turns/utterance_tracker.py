@@ -8,7 +8,6 @@ from jarvis.bus import EventBus
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     FinalTranscript,
-    PartialTranscript,
     ResponderPort,
     SpeechInputPort,
     TurnProvisional,
@@ -16,8 +15,8 @@ from jarvis.contracts import (
 )
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.final_slice import aligned_end, final_since, normalised, time_at
-from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.speaker_runs import SpeakerRuns
+from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 
 if TYPE_CHECKING:
@@ -27,15 +26,15 @@ if TYPE_CHECKING:
 class UtteranceTracker:
     """The user's utterance, from its start to the commit of the reply System 1 builds on it.
 
-    The utterance keeps its start, its VAD stop and the latest partial. The speech input's
+    The utterance keeps its start and its VAD stop. The speech input's
     transcript starts as a task once `start_transcript` follows the VAD stop. Silence is clocked
     from the VAD stop alone: `start_silence_s` after it, `user_speaking` opens a pause in
     `user_paused`, takes that transcript, which covers the audio up to the stop, and sends the
     words said since the previous piece to the responder as the next piece, on their speaker
     runs, publishing `TurnProvisional` with the words of his turn. A pause with no
     new words sends nothing, and at `silent_close_s` an utterance that sent no piece is dropped. A
-    speech start in a paused state closes the pause as resumed, publishes `TurnWithdrawn`, and the
-    utterance goes on while the responder's generation runs on.
+    speech start in a paused state publishes `TurnWithdrawn`, marks activity on the conversation,
+    and the utterance goes on while the responder's generation runs on.
 
     The reply to the latest piece decides the pause. A speech sentence waiting in it or a tool
     call it reached commits the turn on the whole transcript, and the commit lets the held call
@@ -52,7 +51,7 @@ class UtteranceTracker:
         self,
         config: TurnsConfig,
         machine: TurnStateMachine,
-        pause: PauseRecorder,
+        recorder: TurnRecorder,
         commits: CommitSequence,
         responder: ResponderPort,
         runs: SpeakerRuns,
@@ -66,14 +65,13 @@ class UtteranceTracker:
         self._silent_close_s = config.silent_close_s
         self._commit_silence_s = config.commit_silence_s
         self._machine = machine
-        self._pause = pause
+        self._recorder = recorder
         self._commits = commits
         self._responder = responder
         self._runs = runs
         self._speech_in = speech_in
         self._start_ts = 0.0
         self._vad_stop_ts: float | None = None
-        self._partial: PartialTranscript | None = None
         self._final: FinalTranscript | None = None
         self._piece: asyncio.Future[Reply] | None = None
         self._sent: list[str] = []
@@ -83,7 +81,6 @@ class UtteranceTracker:
         """Starts a new utterance at `start_ts`."""
         self._start_ts = start_ts
         self._vad_stop_ts = None
-        self._partial = None
         self._final = None
         self._piece = None
         self._sent = []
@@ -92,14 +89,14 @@ class UtteranceTracker:
     async def speech_started(self, onset_ts: float, now: float):
         """Enters `user_speaking` on a speech start at `onset_ts` outside the speaking states.
 
-        From `idle` a new utterance begins; from a paused state the pause closes as resumed and
-        the utterance goes on.
+        From `idle` a new utterance begins; from a paused state the pause ends and the utterance
+        goes on.
         """
         state = self._machine.state
         if state in PAUSED:
             self._withdrawn()
             logger.debug("Pause resumed: at={:.2f} start_ts={:.2f}", now, self._start_ts)
-            await self._pause.close(now, "resume", None, None, "user_resumed")
+            await self._recorder.conversation(now)
         elif state == "idle":
             self.begin(onset_ts)
         self._vad_stop_ts = None
@@ -127,10 +124,6 @@ class UtteranceTracker:
         task.add_done_callback(lambda done: done.cancelled() or done.exception())
         return task
 
-    def heard(self, partial: PartialTranscript):
-        """Keeps the latest partial."""
-        self._partial = partial
-
     async def open_pause(self, now: float):
         """Opens a pause and starts the reply once `start_silence_s` follows the VAD stop."""
         stop = self._vad_stop_ts
@@ -138,7 +131,6 @@ class UtteranceTracker:
             return
         if now - stop < self._start_silence_s:
             return
-        self._pause.open(stop)
         self._machine.enter("user_paused", now)
         try:
             final = await (self._transcript or self._read_transcript())
@@ -258,4 +250,4 @@ class UtteranceTracker:
         self._final, self._piece = None, None
         await self._commits.commit("confident", now, self._vad_stop_ts, final, since)
         if not waiting:
-            self._pause.answered()
+            self._machine.unanswered = False

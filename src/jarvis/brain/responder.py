@@ -38,7 +38,6 @@ from jarvis.contracts import (
     ConversationStarted,
     HandoverState,
     Heard,
-    HumourType,
     Injection,
     InjectionKind,
     MindActivity,
@@ -307,12 +306,6 @@ class Responder:
         return self._voice
 
     @property
-    def generating(self) -> bool:
-        """Returns whether System 1 writes a reply the person has heard or will hear."""
-        running = self._running
-        return running is not None and running.generating and running.state == "live"
-
-    @property
     def connection_trouble(self) -> bool:
         """Returns whether the latest query ended in a spoken connection line."""
         return self._trouble
@@ -327,11 +320,6 @@ class Responder:
     def job_id(self) -> str:
         """Returns the job id of the current session, the run id of the notes it saves."""
         return self._handover.job_id or ""
-
-    @property
-    def last_humour_types(self) -> list[HumourType]:
-        """Returns the humour types the voice tagged."""
-        return self._voice.last_humour_types
 
     @property
     def last_result(self) -> RunResult | None:

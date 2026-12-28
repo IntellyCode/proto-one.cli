@@ -17,7 +17,7 @@ NOW = 1_000_000.0
 
 def queue() -> tuple[ProposalQueue, TurnStateMachine, RecordingBus, FakeProposalStore]:
     bus, store = RecordingBus(), FakeProposalStore()
-    machine = TurnStateMachine(bus, NOW, lambda: None)
+    machine = TurnStateMachine(bus, lambda: None)
     proposals = ProposalQueue(bus, store, machine, Riders())
     return proposals, machine, bus, store
 
@@ -85,7 +85,7 @@ async def test_a_delivered_ref_is_refused_after():
 
 async def test_load_restores_the_delivered_refs():
     bus, store = RecordingBus(), LedgerStore({"S-1"})
-    machine = TurnStateMachine(bus, NOW, lambda: None)
+    machine = TurnStateMachine(bus, lambda: None)
     proposals = ProposalQueue(bus, store, machine, Riders())
     await proposals.load(NOW - 7 * 86_400)
     assert store.since == NOW - 7 * 86_400

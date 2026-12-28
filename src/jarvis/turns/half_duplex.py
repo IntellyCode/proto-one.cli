@@ -7,7 +7,7 @@ from jarvis.contracts import SpeechInputPort, SpeechOutputPort
 class HalfDuplex:
     """The microphone side of playback.
 
-    The microphone is guarded while a lane plays and for `mute_tail_ms` after playback ends.
+    The microphone is guarded while a reply plays and for `mute_tail_ms` after playback ends.
     Guarded, it hears the echo-cancelled stream while `echo_cancel` is set, where a voice above
     the foreground gate for `barge_in_ms` stops Jarvis; with `echo_cancel` unset it is muted.
     """

@@ -15,7 +15,6 @@ from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
-from jarvis.turns.pause_recorder import PauseRecorder
 from jarvis.turns.queued_speech import QueuedSpeech
 from jarvis.turns.reply_runner import ReplyRunner
 from jarvis.turns.speaker_runs import SpeakerRuns
@@ -61,18 +60,16 @@ class Rig:
         self.typed = TypedMode()
         if voice is not None:
             self.responder.voice = voice
-        self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
+        self.machine = TurnStateMachine(self.bus, lambda: None)
         self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
         clock = ConversationClock(self.bus, FakeConversationStore(), self.log, self.time.now)
         recorder = self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
-        self.pause = PauseRecorder(clock)
         self.runs = SpeakerRuns(owner())
         self.held = QueuedSpeech()
         self.sequence = CommitSequence(
             self.machine,
             self.runner,
             recorder,
-            self.pause,
             self.speech_in,
             self.runs,
             self.speech_out,
@@ -120,7 +117,6 @@ class Rig:
     async def committed(self) -> float:
         """Commits `HEARD` 0.6 s after its last word; returns the last word's end."""
         end = self.final(HEARD)
-        self.pause.open(end)
         self.machine.enter("user_paused", end)
         await self.time.advance(0.6)
         await self.sequence.commit(
@@ -129,14 +125,14 @@ class Rig:
         return end
 
 
-async def test_commit_enters_answer_speaking_and_records_the_spoken_answer(closed_pauses):
+async def test_commit_enters_answer_speaking_and_records_the_spoken_answer():
     rig = Rig()
     end = await rig.committed()
     assert rig.machine.state == "answer_speaking"
     await rig.time.advance(2.5)
     user, assistant = rig.log.records
     assert rig.responder.calls == [user]
-    assert rig.speech_out.said == [("answer", REPLY)]
+    assert rig.speech_out.said == [REPLY]
     assert assistant.text == REPLY
     assert (assistant.bridge_source, assistant.bridge_text) == ("none", None)
     assert assistant.latency_to_first_audio_ms == pytest.approx(600, abs=1)
@@ -146,13 +142,6 @@ async def test_commit_enters_answer_speaking_and_records_the_spoken_answer(close
         "answer_speaking",
         "idle",
     ]
-    await rig.pause.watch(rig.time.now(), False)
-    (pause,) = closed_pauses.lines
-    assert (pause["verdict"], pause["outcome"], pause["turn"]) == (
-        "commit",
-        "committed",
-        user.turn_id,
-    )
 
 
 async def test_the_voice_words_the_answer_and_records_its_clauses():
@@ -162,7 +151,7 @@ async def test_the_voice_words_the_answer_and_records_its_clauses():
     await rig.time.advance(2.0)
     user, assistant = rig.log.records
     assert rig.responder.calls == [user]
-    assert rig.speech_out.said == [("answer", worded)]
+    assert rig.speech_out.said == [worded]
     assert assistant.text == worded
     assert [e.new for e in rig.bus.of(TurnStateChanged)][-2:] == [
         "answer_speaking",
@@ -227,7 +216,7 @@ async def test_a_typed_turn_writes_its_line_then_the_answer():
     user, assistant = rig.log.records
     assert (user.channel, user.end_of_turn_mode) == ("text", "text")
     assert rig.responder.calls == [user]
-    assert rig.speech_out.said == [("answer", REPLY)]
+    assert rig.speech_out.said == [REPLY]
     assert assistant.text == REPLY
     assert rig.machine.state == "idle"
 
@@ -235,7 +224,6 @@ async def test_a_typed_turn_writes_its_line_then_the_answer():
 async def test_a_voice_commit_hands_the_speech_end_to_the_mind():
     rig = Rig()
     end = rig.final(HEARD)
-    rig.pause.open(end)
     rig.machine.enter("user_paused", end)
     await rig.time.advance(0.6)
     await rig.sequence.commit("confident", rig.time.now(), end, rig.speech_in.final, -math.inf)
@@ -268,7 +256,7 @@ async def test_a_spent_turn_speaks_the_gate_line():
     rig.responder.error = UsagePausedError(line)
     await rig.committed()
     await rig.time.advance(2.0)
-    assert ("answer", line) in rig.speech_out.said
+    assert line in rig.speech_out.said
     assert rig.machine.state == "idle"
 
 
@@ -291,7 +279,7 @@ async def test_a_mind_that_loses_its_connection_speaks_the_connection_line():
     await rig.time.advance(2.0)
     user, assistant = rig.log.records
     assert user.speaker == "user"
-    assert ("answer", "The connection dropped.") in rig.speech_out.said
+    assert "The connection dropped." in rig.speech_out.said
     assert (assistant.text, assistant.was_interrupted) == (
         "The connection dropped.",
         True,

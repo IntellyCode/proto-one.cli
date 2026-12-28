@@ -4,7 +4,7 @@
 `migrator.py` with a verified snapshot, every call on the `db` thread): `TurnLog` (every turn,
 `turn_fts`), `ExchangeLog` (one Haiku summary of the tool calls per fixed exchange),
 `ConversationStore`, `ProposalStore`, `KvStore` (watermarks such as `memory_pass.last_ts`),
-`SdkRunLog`, `LexiconStore`, `PersonStore`, `PauseLog`. The memory folder `data/memory/`:
+`SdkRunLog`, `LexiconStore`, `PersonStore`. The memory folder `data/memory/`:
 `MemoryFolder` (`MEMORY.md`, the owned-skills list), `ThreadFolder` (`threads/open/<slug>.md`,
 `threads/closed/<slug>.md`, the `Thread` model, the index), `MemoryEdits` (the replace, append,
 delete, section operations of a reflector reply). And `Embedder`, the one worker thread that loads

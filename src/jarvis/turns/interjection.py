@@ -63,7 +63,6 @@ class Interjection:
         """Speaks the answer to `injection` and returns whether the delivery completed."""
         me = asyncio.current_task()
         reply = SpokenReply(self._speech_out, self._responder.voice)
-        self._runner.attach(me, reply)
         completed = False
         record: TurnRecord | None = None
         try:

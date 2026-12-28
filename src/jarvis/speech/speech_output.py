@@ -12,7 +12,7 @@ from loguru import logger
 from jarvis.bus import EventBus
 from jarvis.config.speech_config import SpeechConfig
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import Lane, PlaybackCut, SpokenClause, SpokenResult
+from jarvis.contracts import PlaybackCut, SpokenClause, SpokenResult
 from jarvis.speech.audio_player import SAMPLE_RATE, AudioPlayer
 from jarvis.speech.clause_state import UNPLAYED, ClauseState
 from jarvis.speech.joined_text import joined_text
@@ -42,29 +42,29 @@ EMPTY = np.zeros(0, np.float32)
 
 
 class SpeechOutput:
-    """Streamed clauses to speech on the bridge and answer lanes; implements `SpeechOutputPort`.
+    """Streamed clauses to speech through one player queue; implements `SpeechOutputPort`.
 
     `say()` queues each clause, and the poll of `say()` hands the queue to the tts thread whenever
     no synthesis runs: one engine call per group, the first clause of an utterance alone, then
-    the queued clauses of its lane up to the next paragraph break, a blank line in the written
+    the queued clauses up to the next paragraph break, a blank line in the written
     text, and of one `speak` call. The engine is named by `tts.engine`, Pocket TTS or Qwen3-TTS,
     in the voice `tts.voice`, and feeds the chunks of a group into its clause of the player; a
     group's clause text joins its clauses with spaces. Before a group that follows a paragraph
     break, the player plays a silence drawn from a normal distribution with
     `speech.paragraph_pause_s` and `speech.paragraph_pause_sd_s`, clipped to two standard
-    deviations around the mean, less the time the lane has already been idle; the silence belongs
+    deviations around the mean, less the time the player has already been idle; the silence belongs
     to no clause. `unplayed_s()` is the audio still to play, estimated from the characters of
     every clause not yet played.
     Every chunk the engine yields is scaled by the engine's volume,
     `tts.pocket_volume_db` or `tts.qwen_volume_db` decibels, and clipped to [-1, 1] on the tts
-    thread before it enters its lane. Every clause in flight shares one stop event; `stop()` sets
-    it, empties both lanes and starts a fresh event for later utterances. The player publishes
+    thread before it enters the player. Every clause in flight shares one stop event; `stop()` sets
+    it, empties the player and starts a fresh event for later utterances. The player publishes
     `PlaybackChanged` on `bus`; an utterance stays open to the player from `say()` until every
     clause has played. `SYSTEMS` names the startup system of each engine. The player buffers
     `tts.qwen_lead_ms` of a Qwen clause before it plays and after it runs dry, and starts and
     resumes a Pocket clause on its first samples. `keep()` renders a text once and stores its
     samples; a group of that text plays them in place of an engine call. `play_cue()` mixes a
-    short sound into the same stream without a lane, so `is_playing()` and the playback events
+    short sound into the same stream outside the queue, so `is_playing()` and the playback events
     ignore it; before `start()` and after `close()` it plays nothing.
     """
 
@@ -143,7 +143,7 @@ class SpeechOutput:
         )
 
     async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
-        """Speaks the clauses on their lanes.
+        """Speaks the clauses in order.
 
         Returns once every clause has played or `stop()` has cut the utterance. After a stop
         the remaining clauses are consumed and discarded in the background. An error of the
@@ -174,7 +174,7 @@ class SpeechOutput:
             self._player.end_utterance(utterance_id)
 
     def stop(self) -> PlaybackCut | None:
-        """Stops synthesis and both lanes.
+        """Stops synthesis and playback.
 
         Returns:
             The cut of the utterance being spoken, or None. The finished clauses of that
@@ -216,12 +216,12 @@ class SpeechOutput:
         return first
 
     def play_cue(self, samples: np.ndarray) -> None:
-        """Plays 24 kHz float32 mono samples once, outside the lanes and their events."""
+        """Plays 24 kHz float32 mono samples once, outside the queue and its events."""
         if self._player is not None:
             self._player.play_cue(samples)
 
     def is_playing(self) -> bool:
-        """Returns whether a clause is playing or waiting in either lane."""
+        """Returns whether a clause is playing or waiting in the player."""
         return self._player is not None and self._player.active()
 
     def speaking(self) -> bool:
@@ -258,24 +258,12 @@ class SpeechOutput:
 
         A clause that waits for more audio is the clause being played.
         """
-        playing = self._in_progress(include_dry=True)
-        return None if playing is None else playing[0]
-
-    def current_clause_progress(self) -> tuple[str, float] | None:
-        """Returns the text of the clause being played and the fraction of it played.
-
-        Returns None between clauses and for a clause that waits for more audio.
-        """
-        return self._in_progress(include_dry=False)
-
-    def _in_progress(self, include_dry: bool) -> tuple[str, float] | None:
         if self._player is None:
             return None
-        skipped = set() if include_dry else self._player.starved()
         for clause_id, fraction in self._player.progress().items():
-            if 0.0 < fraction < 1.0 and clause_id not in skipped:
+            if 0.0 < fraction < 1.0:
                 utterance_id, index = self._clauses[clause_id]
-                return self._texts[utterance_id][index], fraction
+                return self._texts[utterance_id][index]
         return None
 
     def _load(self) -> None:
@@ -321,7 +309,6 @@ class SpeechOutput:
         if self._texts[utterance_id]:
             while (
                 pending
-                and pending[0].lane == group[-1].lane
                 and pending[0].speech_id == group[-1].speech_id
                 and not _paragraph_break(_written(group[-1]))
             ):
@@ -330,11 +317,11 @@ class SpeechOutput:
         written = _group_written([_written(clause) for clause in group])
         pause = 0.0
         if self._after_break[utterance_id]:
-            pause = max(0.0, self._pause_s() - self._player.idle_since(group[0].lane))
+            pause = max(0.0, self._pause_s() - self._player.idle_since())
         self._after_break[utterance_id] = _paragraph_break(_written(group[-1]))
         clause_id = self._register(utterance_id, text, written, group[0].speech_id)
         logger.debug("TTS request: utterance={} chars={}", utterance_id, len(text))
-        job = self._executor.submit(self._synthesize, group[0].lane, clause_id, text, stop, pause)
+        job = self._executor.submit(self._synthesize, clause_id, text, stop, pause)
         self._jobs[utterance_id].append(job)
 
     def _pause_s(self) -> float:
@@ -342,19 +329,17 @@ class SpeechOutput:
         mean, sd = self._speech.paragraph_pause_s, self._speech.paragraph_pause_sd_s
         return float(np.clip(draw, mean - 2 * sd, mean + 2 * sd))
 
-    def _synthesize(
-        self, lane: Lane, clause_id: str, text: str, stop: threading.Event, pause: float
-    ) -> None:
+    def _synthesize(self, clause_id: str, text: str, stop: threading.Event, pause: float) -> None:
         if stop.is_set():
             return
         started = time.perf_counter()
         audio = 0
         if pause:
-            self._enqueue_silence(lane, np.zeros(round(pause * SAMPLE_RATE), np.float32), stop)
+            self._enqueue_silence(np.zeros(round(pause * SAMPLE_RATE), np.float32), stop)
         for samples in self._chunks(text, stop):
             audio += len(samples)
-            self._enqueue(lane, clause_id, samples, False, stop)
-        self._enqueue(lane, clause_id, EMPTY, True, stop)
+            self._enqueue(clause_id, samples, False, stop)
+        self._enqueue(clause_id, EMPTY, True, stop)
         synth_s = time.perf_counter() - started
         audio_s = audio / SAMPLE_RATE
         logger.debug(
@@ -378,18 +363,18 @@ class SpeechOutput:
     def _render(self, text: str) -> list[np.ndarray]:
         return list(self._voiced(text, threading.Event()))
 
-    def _enqueue_silence(self, lane: Lane, samples: np.ndarray, stop: threading.Event) -> None:
+    def _enqueue_silence(self, samples: np.ndarray, stop: threading.Event) -> None:
         with self._lock:
             if not stop.is_set():
-                self._player.enqueue_silence(lane, samples)
+                self._player.enqueue_silence(samples)
 
     def _enqueue(
-        self, lane: Lane, clause_id: str, samples: np.ndarray, final: bool, stop: threading.Event
+        self, clause_id: str, samples: np.ndarray, final: bool, stop: threading.Event
     ) -> None:
         with self._lock:
             if not stop.is_set():
                 utterance_id = self._clauses[clause_id][0]
-                self._player.enqueue(lane, clause_id, utterance_id, samples, final)
+                self._player.enqueue(clause_id, utterance_id, samples, final)
 
     async def _follow(
         self, utterance_id: str, stop: threading.Event, feed: asyncio.Task[None] | None

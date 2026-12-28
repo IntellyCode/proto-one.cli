@@ -11,33 +11,14 @@ TurnState = Literal[
     "interjecting",
 ]
 SPEAKING_STATES: frozenset[TurnState] = frozenset({"answer_speaking", "interjecting"})
-EotMode = Literal["normal", "patient"]
 SignalTag = Literal[
     "Person",
-    "Guest",
     "Typed",
     "Context",
     "Said aloud",
     "Listening",
-    "Unspoken",
-    "Thinking",
-    "Intent",
-    "Style",
-    "Core",
-    "Index",
-    "Memory",
-    "Task",
     "Hearing",
     "Action",
-    "SecondThought",
-    "BackgroundThought",
-    "Reflection",
-    "Tasks",
-    "Worker question",
-    "Last time",
-    "Today",
-    "Briefing ready",
-    "Approval",
     "Session",
     "Agent",
     "Status",
@@ -73,7 +54,6 @@ InjectionKind = Literal["intention", "status", "session", "agent"]
 IntentionStatus = Literal["open", "done", "dropped"]
 ProposalSource = Literal["intention", "status", "session", "agent"]
 ProposalOutcome = Literal["accepted", "deferred", "refused"]
-Lane = Literal["bridge", "answer"]
 MemoryKind = Literal[
     "episode",
     "fact",

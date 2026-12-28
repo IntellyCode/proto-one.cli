@@ -36,7 +36,7 @@ class Rig:
         self.typed = TypedMode()
         self.responder = FakeResponder(self.time, "unused")
         self.responder.inject_reply = "Told."
-        self.machine = TurnStateMachine(self.bus, self.time.now(), lambda: None)
+        self.machine = TurnStateMachine(self.bus, lambda: None)
         self.runner = ReplyRunner(self.machine, self.speech_out, self.responder, self.time.now)
         clock = ConversationClock(self.bus, FakeConversationStore(), self.log, self.time.now)
         self.recorder = TurnRecorder(self.log, self.bus, clock, "voice", self.time.now)
@@ -66,7 +66,7 @@ async def test_a_session_injection_is_told_and_written_as_a_proactive_turn():
     assert [i.lines for i in rig.responder.injected] == [
         ["[Session build]: finished all its work."]
     ]
-    assert rig.speech_out.said == [("answer", "Told.")]
+    assert rig.speech_out.said == ["Told."]
     (turn,) = rig.log.records
     assert (turn.end_of_turn_mode, turn.task_id, turn.channel) == ("proactive", None, "voice")
     assert [e.outcome for e in rig.bus.of(ProposalResolved)] == ["delivered"]
@@ -127,7 +127,7 @@ async def test_a_retell_speaks_and_writes_its_turn_outside_the_queue():
     rig.machine.enter("interjecting", rig.time.now())
     rig.runner.start(rig.interjection.retell(injection, rig.time.now()))
     await rig.time.advance(1.0)
-    assert rig.speech_out.said == [("answer", "Told.")]
+    assert rig.speech_out.said == ["Told."]
     assert len(rig.log.records) == 1
     assert rig.bus.of(ProposalResolved) == []
 
