@@ -1,32 +1,47 @@
-.venv/
-.idea/
-__pycache__/
-*.pyc
-data/
-models/
-/models
-plugins/
-/plugins
-research/repos/
-research/papers/
-research/voice_samples/
-config/local.yaml
+# Everything at the top level stays local unless it is listed here.
+/*
+!/.gitignore
+!/CLAUDE.md
+!/CONTRIBUTING.md
+!/LICENSE
+!/README.md
+!/pyproject.toml
+!/uv.lock
+!/config/
+!/docs/
+!/plugin/
+!/src/
+!/tests/
+!/tools/
+
+# Personal settings and notes
+*.local.*
+*.local
 .env
 .env.*
-.claude/*.lock
-.claude/settings.local.json
+
+# Recordings, databases, logs and keys, wherever they land
+*.wav
+!/config/voices/jarvis.wav
+*.mp3
+*.m4a
+*.flac
+*.aiff
+*.db
+*.db-*
+*.sqlite*
+*.pkl
+*.log
+*.jsonl
+*.pem
+*.key
+*.p12
+
+# Build products and caches
+__pycache__/
+*.pyc
 *.egg-info/
 .DS_Store
 .ruff_cache/
 .pytest_cache/
 .mypy_cache/
-# Plans and the coordination board: working files, never committed
-plans/
-
-# UI mockup renders stay local
-research/ui_mockups/
-
-backups/
-
-# Handoffs and temporary files, free to delete at any time
-scratch/
