@@ -142,7 +142,7 @@ def test_the_index_lists_open_essays_with_title_summary_and_time_and_closed_ones
     essays.close("desk-noise", "Settled by the owner.")
     index = essays.index()
     assert index == (
-        "## Essays\n### lamp-flicker (written 2026-12-29 22:15)\n"
+        "## Essays: 1\n### lamp-flicker (written 2026-12-29 22:15)\n"
         "Why the lamp flickers\n\nThe lamp is on a loose wire.\n\n"
         "## Closed essays\n- desk-noise: Why the lamp flickers "
         "(Closed 2026-12-29: Settled by the owner.)"
@@ -154,7 +154,7 @@ def test_an_essay_the_owner_wrote_without_a_summary_is_listed_by_its_title(essay
     folder.mkdir(parents=True)
     (folder / "lamp-flicker.md").write_text("Just a title I typed\n", encoding="utf-8")
     assert essays.find("lamp-flicker").title == "Just a title I typed"
-    assert essays.index().startswith("## Essays\n### lamp-flicker (written ")
+    assert essays.index().startswith("## Essays: 1\n### lamp-flicker (written ")
     assert essays.index().endswith("\nJust a title I typed")
 
 

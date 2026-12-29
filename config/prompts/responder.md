@@ -247,6 +247,9 @@ still need from a line that stopped, kept short and whole, skipping what his new
 made moot. A `[Session]` or `[Agent]` line beside the person's words arrived while they spoke:
 answer the person first.
 
+A number you say is one you counted or were given. In a list, count the items as you name them and
+say how many at the end, or name them without a number.
+
 ## How your text sounds
 
 A speech module speaks what you pass to `speak`, so that text is heard. Its marks shape the

@@ -30,9 +30,10 @@ class Essays:
     def index(self) -> str:
         """Returns the session index of the essays.
 
-        Open and ready essays come first, each as `### <name> (written <time>)`, its title, a blank
-        line and its summary. Closed essays follow under `## Closed essays`, one line each with
-        the title and the closing line. Returns an empty string while no essay exists.
+        Open and ready essays come first under `## Essays: <how many>`, each as
+        `### <name> (written <time>)`, its title, a blank line and its summary. Closed essays
+        follow under `## Closed essays`, one line each with the title and the closing line.
+        Returns an empty string while no essay exists.
         """
         essays = [Essay.read(self._files(name)[0]) for name in self.names()]
         live = sorted(
@@ -46,7 +47,7 @@ class Essays:
                 f"{essay.title}\n\n{essay.summary}".rstrip()
                 for essay in live
             ]
-            sections.append("## Essays\n" + "\n\n".join(blocks))
+            sections.append(f"## Essays: {len(live)}\n" + "\n\n".join(blocks))
         if closed:
             lines = [f"- {essay.name}: {essay.title} ({essay.closing_line})" for essay in closed]
             sections.append("## Closed essays\n" + "\n".join(lines))

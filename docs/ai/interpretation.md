@@ -89,3 +89,8 @@ first `[Status]` line names when the run ended.
 clock, `test_interpretation_run.py` through `run()`; both with the fake gateway (`UseTool` calls a
 session's real tool) and real notes and memory. `tests/scenarios/test_interpretation.py`: the whole
 app, off leaving no trace included.
+
+**Counting.** Asked for titles, System 1 sometimes opened with a number he had yet to count: "twelve" for
+thirteen (3 of 25 runs, each number wrong). Counted after the list it was right 15 of 15 times. So the
+index states how many essays stand in it, and `responder.md` says that a spoken number is counted or given.
+Both together: 41 of 41 numbers right (Sonnet 5.6, his real session prompt, 2026-12-29).
