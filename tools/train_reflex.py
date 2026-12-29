@@ -467,7 +467,7 @@ def main() -> None:
         )
     print(f"wrote {trained.gate}")
     print(f"wrote {trained.head}")
-    print(f"config: reflex.gate_threshold {trained.chosen.threshold:.3f}")
+    print(f"reflex.GATE_THRESHOLD = {trained.chosen.threshold:.3f}")
 
 
 if __name__ == "__main__":

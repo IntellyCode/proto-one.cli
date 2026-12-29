@@ -12,6 +12,9 @@ from jarvis.audio.echo_canceller import RATE
 
 Blocks = list[tuple[np.ndarray, np.ndarray, np.ndarray]]
 
+KEEP = 100
+"""The span folders kept: diagnostic recordings of about 1 MB each."""
+
 
 class EchoDump:
     """Writes the audio of each playback span under `root`, one folder per span.
@@ -23,7 +26,7 @@ class EchoDump:
     folders of `root`.
     """
 
-    def __init__(self, root: Path, keep: int) -> None:
+    def __init__(self, root: Path, keep: int = KEEP) -> None:
         self._root = root
         self._keep = keep
         self._queue: queue.SimpleQueue[tuple[str, Blocks]] = queue.SimpleQueue()

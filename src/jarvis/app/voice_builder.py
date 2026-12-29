@@ -5,7 +5,7 @@ from typing import Any
 from jarvis.app.app_parts import AppParts
 from jarvis.audio import SpeechInput
 from jarvis.audio.address_classifier import WEIGHTS, AddressClassifier
-from jarvis.audio.duplex_audio import DuplexAudio
+from jarvis.audio.duplex_audio import BLOCKSIZE, DuplexAudio
 from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.utterance_dump import UtteranceDump
 from jarvis.config import JarvisConfig
@@ -66,11 +66,7 @@ class VoiceBuilder:
         output_stream = self._output_stream
         if self._voice and input_stream is None and output_stream is None:
             audio = config.audio
-            dump = (
-                EchoDump(paths.data_dir / "echo_dumps", audio.echo_dump_keep)
-                if audio.echo_dump
-                else None
-            )
+            dump = EchoDump(paths.data_dir / "echo_dumps") if audio.echo_dump else None
 
             def audio_failed(text: str) -> None:
                 parts.startup.fail("microphone", text)
@@ -80,7 +76,7 @@ class VoiceBuilder:
             duplex = DuplexAudio(
                 audio.input_device,
                 config.tts.output_device,
-                config.tts.blocksize,
+                BLOCKSIZE,
                 audio.echo_cancel,
                 audio.noise_suppression,
                 audio_failed,
@@ -135,7 +131,7 @@ class VoiceBuilder:
                 turn=lambda: parts.controller.view,
                 connection_trouble=lambda: parts.brain.responder.connection_trouble,
                 playing=lambda: parts.speech_out.is_playing(),
-                chars_per_s=CHARS_PER_S[config.tts.engine](config.speech),
+                chars_per_s=CHARS_PER_S[config.tts.engine],
                 systems=lambda: {**parts.startup.systems, **parts.shutdown.systems},
                 agents=parts.agents,
                 clipboard=machine.clipboard,
@@ -150,7 +146,7 @@ class VoiceBuilder:
             def load_vad():
                 audio = config.audio
                 dump = (
-                    UtteranceDump(paths.data_dir / "utterance_dumps", audio.utterance_dump_keep)
+                    UtteranceDump(paths.data_dir / "utterance_dumps")
                     if audio.utterance_dump
                     else None
                 )
@@ -203,4 +199,4 @@ def address_classifier(config: JarvisConfig, parts: AppParts) -> Callable[[str],
     """
     if parts.embedder is None:
         return lambda text: True
-    return AddressClassifier(parts.embedder, WEIGHTS, config.listen.wake_threshold).addressed
+    return AddressClassifier(parts.embedder, WEIGHTS).addressed

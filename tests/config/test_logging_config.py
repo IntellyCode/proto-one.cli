@@ -3,7 +3,7 @@ from pydantic import ValidationError
 
 from jarvis.config.logging_config import LoggingConfig
 
-VALUES = {"debug": False, "keep_days": 14, "max_total_mb": 2048, "file_mb": 50, "heartbeat_min": 15}
+VALUES = {"debug": False, "keep_days": 14, "max_total_mb": 2048, "file_mb": 50}
 
 
 def test_the_shipped_values_validate():

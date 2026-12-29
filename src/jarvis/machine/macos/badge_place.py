@@ -38,7 +38,7 @@ class BadgePlace:
         kept = self._inside(origin, frame)
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps({"x": kept[0], "y": kept[1]}))
+            self._path.write_text(json.dumps({"x": kept[0], "y": kept[1]}), encoding="utf-8")
         except OSError as error:
             logger.warning("Badge position not saved: {}", error)
         return kept
@@ -52,7 +52,7 @@ class BadgePlace:
 
     def _read(self) -> tuple[float, float] | None:
         try:
-            data = json.loads(self._path.read_text())
+            data = json.loads(self._path.read_text(encoding="utf-8"))
             return (float(data["x"]), float(data["y"]))
         except (OSError, ValueError, KeyError, TypeError):
             return None

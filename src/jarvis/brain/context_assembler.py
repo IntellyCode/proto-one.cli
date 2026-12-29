@@ -14,9 +14,8 @@ from jarvis.contracts import (
     SignalLine,
     SignalTag,
 )
-from jarvis.memory.memory_folder import MemoryFolder
-from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.memory.turn_log import TurnLog
+from jarvis.notes import Notes
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.preset import default_preferences_path
@@ -48,7 +47,7 @@ class ContextAssembler:
         owner: OwnerName,
         config: JarvisConfig,
         tool_summary: str,
-        threads: ThreadFolder,
+        notes: Notes,
         held: Callable[[], Awaitable[list[str]]],
         listening: ListeningPort | None = None,
     ):
@@ -57,7 +56,7 @@ class ContextAssembler:
         self._prompts = prompts
         self._owner = owner
         self._tool_summary = tool_summary
-        self._threads = threads
+        self._notes = notes
         self._held = held
         self._listening = listening
         self._typed_as_spoken = config.ui.typed_as_spoken
@@ -67,11 +66,7 @@ class ContextAssembler:
         self._layers = CoreLayers(
             personality,
             StandingSections(
-                MemoryFolder(
-                    config.paths.data_dir / "memory",
-                    config.owner_skills_dir,
-                    config.memory_file.max_chars,
-                ),
+                notes,
                 default_preferences_path(config.paths.config_dir, config.personality.preset),
                 owner,
             ),
@@ -99,9 +94,6 @@ class ContextAssembler:
             conversation_id=conversation_id,
             started_ts=earlier[0].t_start if earlier else before,
             ended_ts=None,
-            n_turns=len(earlier) + 1,
-            ingested_ts=None,
-            captured_ts=None,
         )
         signals = [_line("Context", await self._personality.time.block(now, conversation))]
         unsure = [f'"{word}"' for line in lines for word in line.unsure]
@@ -168,7 +160,7 @@ class ContextAssembler:
         standing = self._layers.standing()
         if standing is not None:
             parts.append(standing)
-        index = self._threads.index()
+        index = self._notes.index()
         if index:
             parts.append(
                 "## Threads\n\nEach thread loads whole with `recall_thread`, by its name.\n\n"
@@ -186,7 +178,7 @@ class ContextAssembler:
         text = "\n\n".join(parts) + "\n"
         if summary is not None or carried:
             text += "\n" + _conversation(summary, carried)
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return SessionPrompt(path=path, summary=summary, carried=list(carried))
 
     def constitution(self) -> str:

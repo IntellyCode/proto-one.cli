@@ -1,7 +1,7 @@
 # tools: what a tool is, how it is served, which paths it touches
 
 **Owns.** A leaf package (it imports the SDK and contracts, nothing else of Jarvis): `Act`,
-`Tool`, `Toolset`, `Access`, `SendApproval`, `reply.text`.
+`Args`, `Tool`, `Toolset`, `Access`, `SendApproval`, `reply.text`.
 
 **Contract.** `Tool(name, description, schema, act, run, agents=False, reads=False)` states what a
 tool does, beside its definition. `Toolset(tools, timeout_s)` wraps each once: time limit, error
@@ -23,10 +23,17 @@ tool whose calls may run side by side (the CLI reads `readOnlyHint` as concurren
 that moves a view or writes memory leaves it unset). A tool above `CHANGE` with `agents=True`, and
 a `SEND` tool whose schema lacks `confirm`, refuse to build.
 
-**Adding a tool.** Write one method and one entry in the set's `tools()`:
+**Arguments.** `schema` is an `Args` subclass or a JSON schema dict. An `Args` class states each
+field once (description, default, limits); the model reads `served_schema()`, `run` receives the
+instance, a wrong field answers one sentence naming it, and `model_fields_set` names the fields the
+call gave. A dict schema hands `run` the call's dictionary. `run` returns a string or an MCP
+result.
+
+**Adding a tool.** Write the `Args` class, one method and one entry in the set's `tools()`
+([mac](mac.md)):
 
 ```python
-Tool("reminder_flag", "Flags a reminder.", SCHEMA, Act.CHANGE, self._flag, agents=True)
+Tool("reminder_flag", "Flags a reminder.", Flag, Act.CHANGE, self._flag, agents=True)
 ```
 
 Raise `ValueError` for a refusal; ask `readable`/`writable` for every path argument. A `SEND` tool

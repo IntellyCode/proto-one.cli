@@ -17,8 +17,6 @@ TTS = TtsConfig(
     engine="pocket",
     voice="alba",
     output_device=None,
-    blocksize=480,
-    frames_after_eos=2,
     pocket_volume_db=0.0,
     qwen_volume_db=0.0,
     qwen_size="small",
@@ -26,7 +24,6 @@ TTS = TtsConfig(
     qwen_large_model=Path("models/qwen-large"),
     voices_dir=Path("config/voices"),
     qwen_voice="jarvis",
-    qwen_streaming_interval_s=0.32,
 )
 
 

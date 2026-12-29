@@ -1,5 +1,3 @@
-import time
-
 from jarvis.contracts import Notice
 from jarvis.memory.database import Database
 from jarvis.memory.notice_store import NoticeStore
@@ -30,19 +28,3 @@ async def test_a_told_key_stays_told(database: Database):
     assert not await store.post(notice("a"))
     assert await store.waiting() == []
     assert await store.told_keys(["a", "b"]) == {"a"}
-
-
-async def test_the_rows_of_other_writers_are_never_waiting(database: Database):
-    await database.run(
-        lambda connection: connection.executemany(
-            "INSERT INTO proposals (proposal_id, source, source_ref, priority, created_ts, "
-            "expires_ts, outcome) VALUES (?, 'agent', ?, 2, ?, ?, ?)",
-            [
-                (f"Q-{n}", f"old-{n}", time.time(), time.time() + 600, outcome)
-                for n, outcome in enumerate(["deferred", "accepted", "delivered"])
-            ],
-        )
-    )
-    store = NoticeStore(database)
-    assert await store.waiting() == []
-    assert await store.told_keys(["old-0", "old-1", "old-2"]) == {"old-2"}

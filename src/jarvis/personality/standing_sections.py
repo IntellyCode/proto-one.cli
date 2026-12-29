@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.notes import Notes
 from jarvis.personality.owner_name import OwnerName
 
 DEFAULTS_HEADING = "# How you speak and act by default"
@@ -14,23 +14,27 @@ class StandingSections:
 
     `text()` returns `# How you speak and act by default` with the whole defaults file at
     `defaults_path`, then `# What you remember about <owner>`, opening with `MEMORY_OPENING` and
-    holding the memory file of `folder` whole. `<owner>` is the owner's label. A section whose file
+    holding the memory file of `notes` whole. `<owner>` is the owner's label. A section whose file
     is absent or empty is left out, and `text()` returns None when both are. Both files are read
     on each call.
     """
 
-    def __init__(self, folder: MemoryFolder, defaults_path: Path, owner: OwnerName):
-        self._folder = folder
+    def __init__(self, notes: Notes, defaults_path: Path, owner: OwnerName):
+        self._notes = notes
         self._defaults_path = defaults_path
         self._owner = owner
 
     def text(self) -> str | None:
         """Returns the defaults section and the memory section, None while both are empty."""
         sections = []
-        defaults = self._defaults_path.read_text().strip() if self._defaults_path.is_file() else ""
+        defaults = (
+            self._defaults_path.read_text(encoding="utf-8").strip()
+            if self._defaults_path.is_file()
+            else ""
+        )
         if defaults:
             sections.append(f"{DEFAULTS_HEADING}\n\n{defaults}")
-        memory = self._folder.memory().strip()
+        memory = self._notes.standing().strip()
         if memory:
             heading = f"# What you remember about {self._owner.label}"
             sections.append(f"{heading}\n\n{MEMORY_OPENING}\n\n{memory}")

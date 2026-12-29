@@ -7,7 +7,7 @@
    `SpeechStopped` at each stop edge.
 2. **Following** (`turns`). `UtteranceTracker`: after `turns.start_silence_s` (0.4 s) the state is
    `user_paused`; it reads `SpeechInput.transcript()` and, when its words differ from the draft's, calls
-   `Responder.listen` with the whole utterance as a `Line`; words below `audio.unsure_confidence`
+   `Responder.listen` with the whole utterance as a `Line`; words below `UNSURE_CONFIDENCE`
    ride along as `[Hearing]`. Speech that resumes during the pause calls `Responder.expect_more`, which
    opens a fork at the anchor (`Anchor`) ahead of the next draft.
 3. **Draft** (`brain`, D-563). Every submission is a draft of the whole utterance, sent on a fork rewound to the anchor. The reflex judges

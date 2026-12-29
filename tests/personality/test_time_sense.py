@@ -68,7 +68,7 @@ def test_parse_reads_naive_times_in_the_configured_zone(time_sense: TimeSense):
 
 async def test_block_renders_the_clock_in_words(time_sense, turns, conversations):
     await conversations.open("C-1", at(21, 0, day=5))
-    await conversations.close("C-1", at(22, 40, day=5), 4)
+    await conversations.close("C-1", at(22, 40, day=5))
     await conversations.open("C-2", NOW - 14 * 60)
     await turns.append(turn("T-1", "C-2", NOW - 201, "Are you there?", speaker="user"))
     block = await time_sense.block(NOW, current(NOW - 14 * 60))

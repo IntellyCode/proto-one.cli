@@ -40,7 +40,7 @@ class AgentPrompt:
         parts.append(f"## Your brief\n\n{record.task}")
         self._run_dir.mkdir(parents=True, exist_ok=True)
         path = (self._run_dir / f"{record.short_id}.md").absolute()
-        path.write_text("\n\n".join(parts) + "\n")
+        path.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
         return path
 
     def _writing(self) -> str:

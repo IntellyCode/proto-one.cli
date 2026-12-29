@@ -14,9 +14,8 @@ class PathsConfig(BaseModel):
     """Filesystem locations of runtime state, model weights, configuration and the folder.
 
     Every path is absolute after validation: a relative path resolves against the project folder.
-    `wiki_dir` takes `~` for the home folder and is the root folder Jarvis reads anywhere in;
-    the heartbeat finds the wikis inside it on its own. `workspace_dir` is the folder where Jarvis
-    keeps what it makes, `data_dir/workspace`.
+    `wiki_dir` takes `~` for the home folder and is the root folder Jarvis reads in.
+    `workspace_dir` is the folder where Jarvis keeps what it makes, `data_dir/workspace`.
     """
 
     data_dir: AbsolutePath

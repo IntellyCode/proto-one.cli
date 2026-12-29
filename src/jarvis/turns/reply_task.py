@@ -224,7 +224,6 @@ class ReplyTask:
                     end_of_turn_mode="proactive",
                     failed=self._failed,
                     source=self._source,
-                    bridge_source=None,
                     raw_text=text or None,
                     channel=self._channel,
                     utterance_id=self.reply_id,
@@ -241,9 +240,7 @@ class ReplyTask:
             failed=self._failed or self._trouble is not None,
             source=self._source,
             opener=joined_text(self._openers),
-            bridge_source="none",
             raw_text=text or None,
-            addressee_id=answered.person_id,
             channel=self._channel,
             utterance_id=self.reply_id,
         )

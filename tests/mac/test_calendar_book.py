@@ -6,7 +6,8 @@ import AppKit
 import Foundation
 import pytest
 
-from jarvis.mac.calendar_book import CalendarBook
+from jarvis.mac.calendar.calendar_book import CalendarBook
+from jarvis.mac.calendar.event_args import AddEvent, EditEvent
 from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.eventkit_records import color_hex
 from jarvis.mac.place import Place
@@ -524,8 +525,8 @@ def fake_eventkit(monkeypatch):
             raise ValueError("Give count or until, one of them.")
         return FakeRule(recurrence)
 
-    monkeypatch.setattr("jarvis.mac.calendar_book.EventKit", FakeEventKit)
-    monkeypatch.setattr("jarvis.mac.calendar_book.rule", fake_rule)
+    monkeypatch.setattr("jarvis.mac.calendar.calendar_book.EventKit", FakeEventKit)
+    monkeypatch.setattr("jarvis.mac.calendar.calendar_book.rule", fake_rule)
     monkeypatch.setattr(
         "jarvis.mac.eventkit_records.describe", lambda rule: rule.recurrence.frequency
     )
@@ -578,15 +579,17 @@ async def test_a_new_repeat_replaces_the_rule():
     event = FakeEvent("evt-1", "Standup", 100.0, 200.0)
     event.addRecurrenceRule_(FakeRule(Recurrence(frequency="weekly")))
     book, _ = make_book(FakeStore(events=(event,)))
-    await book.edit("evt-1", recurrence=Recurrence(frequency="monthly"))
+    await book.edit(EditEvent(event_id="evt-1", recurrence=Recurrence(frequency="monthly")))
     assert [rule.recurrence.frequency for rule in event.recurrenceRules()] == ["monthly"]
 
 
 async def test_a_new_place_replaces_the_place():
     event = FakeEvent("evt-1", "Standup", 100.0, 200.0)
     book, _ = make_book(FakeStore(events=(event,)))
-    await book.edit("evt-1", place=Place(title="Office", lat=1.0, lon=2.0))
-    record = await book.edit("evt-1", place=Place(title="Lab", lat=3.0, lon=4.0))
+    await book.edit(EditEvent(event_id="evt-1", place=Place(title="Office", lat=1.0, lon=2.0)))
+    record = await book.edit(
+        EditEvent(event_id="evt-1", place=Place(title="Lab", lat=3.0, lon=4.0))
+    )
     assert record.place == Place(title="Lab", lat=3.0, lon=4.0)
 
 
@@ -606,7 +609,7 @@ async def test_add_without_end_is_one_hour():
     home = FakeCalendar("Home")
     store = FakeStore(calendars=(home,), default=home)
     book, door = make_book(store)
-    record = await book.add("Dentist", "2026-11-15T09:00", "Home")
+    record = await book.add(AddEvent(title="Dentist", start="2026-11-15T09:00", calendar="Home"))
     saved, span = store.saved[0]
     assert span == 0
     elapsed = saved.endDate().timeIntervalSince1970() - saved.startDate().timeIntervalSince1970()
@@ -622,13 +625,15 @@ async def test_add_sets_the_url_availability_alarm_and_repeat():
     book, _ = make_book(store)
     recurrence = Recurrence(frequency="weekly", weekdays=["mon"])
     record = await book.add(
-        "Standup",
-        "2026-11-16T09:00",
-        "Home",
-        url="https://example.com/standup",
-        availability="free",
-        alarms_min=[10],
-        recurrence=recurrence,
+        AddEvent(
+            title="Standup",
+            start="2026-11-16T09:00",
+            calendar="Home",
+            url="https://example.com/standup",
+            availability="free",
+            alarms_min=[10],
+            recurrence=recurrence,
+        )
     )
     saved, _ = store.saved[0]
     assert saved.availability() == 1
@@ -650,7 +655,9 @@ async def test_an_add_to_an_unknown_account_names_every_calendar():
         ValueError,
         match=r"No calendar is Home in Gmail; the calendars are Home \(iCloud\), Work \(Work\).",
     ):
-        await book.add("Lunch", "2026-11-20T12:00", "Home", account="Gmail")
+        await book.add(
+            AddEvent(title="Lunch", start="2026-11-20T12:00", calendar="Home", account="Gmail")
+        )
     assert store.saved == []
 
 
@@ -662,14 +669,16 @@ async def test_a_read_only_calendar_refuses_the_add():
     with pytest.raises(
         ValueError, match="The calendar Work is read-only; the writable calendars are Home."
     ):
-        await book.add("Standup", "2026-11-16T09:00", "Work")
+        await book.add(AddEvent(title="Standup", start="2026-11-16T09:00", calendar="Work"))
 
 
 async def test_edit_changes_the_fields_named():
     event = FakeEvent("evt-1", "Dentist", 100.0, 200.0, alarms=(FakeAlarm(minutes=15),))
     store = FakeStore(events=(event,))
     book, door = make_book(store)
-    record = await book.edit("evt-1", title="Dentist visit", notes="Form", alarms_min=[5])
+    record = await book.edit(
+        EditEvent(event_id="evt-1", title="Dentist visit", notes="Form", alarms_min=[5])
+    )
     saved, span = store.saved[0]
     assert saved.title() == "Dentist visit"
     assert saved.notes() == "Form"
@@ -685,7 +694,7 @@ async def test_edit_moves_the_event_to_the_calendar_named():
     work = FakeCalendar("Work", "Google")
     store = FakeStore(calendars=(home, work), default=home, events=(event,))
     book, _ = make_book(store)
-    await book.edit("evt-1", calendar="Work", account="Google")
+    await book.edit(EditEvent(event_id="evt-1", calendar="Work", account="Google"))
     assert event.calendar() is work
 
 
@@ -694,7 +703,7 @@ async def test_clear_recurrence_removes_the_rules():
     event.addRecurrenceRule_(FakeRule(Recurrence(frequency="daily")))
     store = FakeStore(events=(event,))
     book, _ = make_book(store)
-    await book.edit("evt-1", clear_recurrence=True)
+    await book.edit(EditEvent(event_id="evt-1", clear_recurrence=True))
     assert event.recurrenceRules() == []
     assert event.hasRecurrenceRules() is False
 
@@ -717,7 +726,7 @@ async def test_delete_removes_the_occurrence_and_names_it():
     event = FakeEvent("evt-1", "Dentist", 100.0, 200.0, calendar=FakeCalendar("Home"))
     store = FakeStore(events=(event,))
     book, door = make_book(store)
-    line = await book.delete("evt-1")
+    line = await book.delete("evt-1", None, "this")
     assert line == "Dentist, Home"
     assert store.removed == [(event, 0)]
     assert door.calls == [("delete", True)]
@@ -769,12 +778,14 @@ async def test_a_sound_alarm_carries_its_sound():
     store = FakeStore(calendars=(home,), default=home)
     book, _ = make_book(store)
     await book.add(
-        "Standup",
-        "2026-11-16T09:00",
-        "Home",
-        alarms_min=[10],
-        alarm_kind="sound",
-        alarm_sound="Glass",
+        AddEvent(
+            title="Standup",
+            start="2026-11-16T09:00",
+            calendar="Home",
+            alarms_min=[10],
+            alarm_kind="sound",
+            alarm_sound="Glass",
+        )
     )
     saved, _ = store.saved[0]
     assert saved.alarms()[0].relativeOffset() == -600.0
@@ -786,12 +797,14 @@ async def test_a_mail_alarm_carries_the_address():
     store = FakeStore(calendars=(home,), default=home)
     book, _ = make_book(store)
     await book.add(
-        "Standup",
-        "2026-11-16T09:00",
-        "Home",
-        alarms_min=[10],
-        alarm_kind="mail",
-        alarm_email="alex@example.com",
+        AddEvent(
+            title="Standup",
+            start="2026-11-16T09:00",
+            calendar="Home",
+            alarms_min=[10],
+            alarm_kind="mail",
+            alarm_email="alex@example.com",
+        )
     )
     saved, _ = store.saved[0]
     assert saved.alarms()[0].relativeOffset() == -600.0
@@ -814,7 +827,7 @@ async def test_a_failed_save_raises_the_stores_error():
     store.save_ok = False
     book, _ = make_book(store)
     with pytest.raises(RuntimeError, match="the calendar refused the write"):
-        await book.add("Dentist", "2026-11-15T09:00", "Home")
+        await book.add(AddEvent(title="Dentist", start="2026-11-15T09:00", calendar="Home"))
 
 
 async def test_add_pins_the_place_zone_and_every_kind_of_alert():
@@ -823,15 +836,17 @@ async def test_add_pins_the_place_zone_and_every_kind_of_alert():
     book, _ = make_book(store)
     office = Place(title="Office", lat=48.1374, lon=11.5755, radius_m=150.0)
     record = await book.add(
-        "Review",
-        "2026-11-16T09:00",
-        "Home",
-        place=office,
-        time_zone="America/New_York",
-        alarms_min=[10],
-        alarm_at=["2026-11-15T18:00"],
-        alarm_place=office,
-        alarm_on="leave",
+        AddEvent(
+            title="Review",
+            start="2026-11-16T09:00",
+            calendar="Home",
+            place=office,
+            time_zone="America/New_York",
+            alarms_min=[10],
+            alarm_at=["2026-11-15T18:00"],
+            alarm_place=office,
+            alarm_on="leave",
+        )
     )
     saved, _ = store.saved[0]
     assert saved.timeZone().name() == "America/New_York"
@@ -848,7 +863,11 @@ async def test_an_unknown_time_zone_refuses_the_add():
     store = FakeStore(calendars=(home,), default=home)
     book, _ = make_book(store)
     with pytest.raises(ValueError, match="Mars/Olympus is no time zone"):
-        await book.add("Review", "2026-11-16T09:00", "Home", time_zone="Mars/Olympus")
+        await book.add(
+            AddEvent(
+                title="Review", start="2026-11-16T09:00", calendar="Home", time_zone="Mars/Olympus"
+            )
+        )
     assert store.saved == []
 
 
@@ -856,7 +875,7 @@ async def test_an_alert_in_an_edit_replaces_the_whole_set():
     event = FakeEvent("evt-1", "Dentist", 100.0, 200.0, alarms=(FakeAlarm(minutes=15),))
     store = FakeStore(events=(event,))
     book, _ = make_book(store)
-    record = await book.edit("evt-1", alarm_at=["2026-11-15T08:00"])
+    record = await book.edit(EditEvent(event_id="evt-1", alarm_at=["2026-11-15T08:00"]))
     assert record.alarms_min == []
     assert record.alarm_ts == [parse("2026-11-15T08:00")]
 
@@ -865,7 +884,7 @@ async def test_an_edit_naming_only_the_proximity_keeps_the_alerts():
     event = FakeEvent("evt-1", "Dentist", 100.0, 200.0, alarms=(FakeAlarm(minutes=15),))
     store = FakeStore(events=(event,))
     book, _ = make_book(store)
-    record = await book.edit("evt-1", alarm_on="leave")
+    record = await book.edit(EditEvent(event_id="evt-1", alarm_on="leave"))
     assert record.alarms_min == [15]
 
 
@@ -873,8 +892,10 @@ async def test_an_edit_takes_the_place_and_the_zone_away():
     event = FakeEvent("evt-1", "Dentist", 100.0, 200.0)
     store = FakeStore(events=(event,))
     book, _ = make_book(store)
-    await book.edit("evt-1", place=Place(title="Office", lat=1.0, lon=2.0), time_zone="UTC")
-    record = await book.edit("evt-1", place=None, time_zone=None)
+    await book.edit(
+        EditEvent(event_id="evt-1", place=Place(title="Office", lat=1.0, lon=2.0), time_zone="UTC")
+    )
+    record = await book.edit(EditEvent(event_id="evt-1", place=None, time_zone=None))
     assert record.place is None
     assert record.time_zone == ""
 

@@ -1,4 +1,4 @@
-from jarvis.mac.reminder_item import ReminderItem
+from jarvis.mac.reminders.reminder_item import ReminderItem
 
 
 def test_a_reminder_item_holds_the_eventkit_fields():

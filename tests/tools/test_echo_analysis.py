@@ -12,10 +12,8 @@ from tests.tools.synthetic_session import write_synthetic_session
 
 
 @pytest.mark.models
-def test_a_synthetic_session_analyses_into_both_tables(
-    base_config: JarvisConfig, migrated_database: Path, tmp_path: Path
-):
-    write_synthetic_session(tmp_path, base_config, migrated_database)
+def test_a_synthetic_session_analyses_into_both_tables(base_config: JarvisConfig, tmp_path: Path):
+    write_synthetic_session(tmp_path, base_config)
     report = EchoAnalysis(base_config).run(tmp_path)
     print(report)
     for row in ("Plain microphone", "AEC3 pywebrtc", "AEC3 livekit"):
@@ -25,9 +23,9 @@ def test_a_synthetic_session_analyses_into_both_tables(
 
 @pytest.mark.models
 def test_a_missing_run_is_reported_and_the_others_are_analysed(
-    base_config: JarvisConfig, migrated_database: Path, tmp_path: Path
+    base_config: JarvisConfig, tmp_path: Path
 ):
-    write_synthetic_session(tmp_path, base_config, migrated_database)
+    write_synthetic_session(tmp_path, base_config)
     (tmp_path / WAVS["voice"]).unlink()
     report = EchoAnalysis(base_config).run(tmp_path)
     assert "Missing runs: 2" in report

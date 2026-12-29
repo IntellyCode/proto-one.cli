@@ -6,19 +6,17 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import sqlite_vec
 from loguru import logger
 
-from jarvis.memory.migrator import SCHEMA_VERSION, Migrator
+from jarvis.memory.migrations import Migrator
 
-SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
+PRAGMAS = "PRAGMA journal_mode = WAL;\nPRAGMA foreign_keys = ON;\n"
 
 
 class Database:
     """The SQLite connection and the single `db` thread that runs every statement on it.
 
-    The connection loads sqlite-vec, runs in WAL mode with foreign keys on, and returns rows as
-    `sqlite3.Row`.
+    The connection runs in WAL mode with foreign keys on and returns rows as `sqlite3.Row`.
     """
 
     def __init__(self) -> None:
@@ -30,10 +28,7 @@ class Database:
     async def open(
         self, path: Path, backups_dir: Path | None = None, config_dir: Path | None = None
     ) -> None:
-        """Opens the database file at `path` on the db thread at schema version `SCHEMA_VERSION`.
-
-        The open runs `Migrator` on the connection, then applies `schema.sql` and sets
-        `PRAGMA user_version` to `SCHEMA_VERSION` when it holds another value.
+        """Opens the database file at `path` on the db thread; `Migrator` creates or upgrades it.
 
         Args:
             path: The database file.
@@ -113,13 +108,8 @@ def _connect(path: Path, backups_dir: Path, config_dir: Path | None) -> sqlite3.
     connection = sqlite3.connect(path)
     try:
         connection.row_factory = sqlite3.Row
-        connection.enable_load_extension(True)
-        sqlite_vec.load(connection)
-        connection.enable_load_extension(False)
         Migrator(connection, path, backups_dir, config_dir).run()
-        connection.executescript(SCHEMA)
-        if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        connection.executescript(PRAGMAS)
     except BaseException:
         connection.close()
         raise

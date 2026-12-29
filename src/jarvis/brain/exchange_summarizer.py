@@ -56,9 +56,7 @@ class ExchangeSummarizer:
         self._subscription = self._bus.subscribe(ExchangeRecorded)
         try:
             async for event in self._subscription:
-                if any(line.startswith("[Action]") for line in event.lines) and not (
-                    self._turns.off_record_in(event.conversation_id)
-                ):
+                if any(line.startswith("[Action]") for line in event.lines):
                     task = asyncio.create_task(self._summarize(event))
                     self._tasks.add(task)
                     task.add_done_callback(self._tasks.discard)
@@ -74,6 +72,8 @@ class ExchangeSummarizer:
             task.cancel()
 
     async def _summarize(self, event: ExchangeRecorded):
+        if await self._turns.off_record_in(event.conversation_id):
+            return
         system_prompt = self._prompts.file("exchange_summary")
         started = time.monotonic()
         try:

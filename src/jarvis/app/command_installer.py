@@ -27,9 +27,9 @@ class CommandInstaller:
         Raises:
             FileExistsError: `target` holds a file that lacks the launcher's marker.
         """
-        if target.exists() and MARKER not in target.read_text(errors="replace"):
+        if target.exists() and MARKER not in target.read_text(encoding="utf-8", errors="replace"):
             raise FileExistsError(f"{target} holds another program; the launcher leaves it")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(self.script())
+        target.write_text(self.script(), encoding="utf-8")
         target.chmod(0o755)
         return f"jarvis: launcher written to {target}; `jarvis` now starts {self._project}"

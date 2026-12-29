@@ -8,8 +8,6 @@ from rapidfuzz.distance import Levenshtein
 from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.records.correction import Correction
-from jarvis.contracts.records.lexicon_alias import LexiconAlias
-from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.contracts.records.word import Word
 from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.lexicon.phonetic_key import PhoneticKey
@@ -17,19 +15,21 @@ from jarvis.lexicon.phonetic_key import PhoneticKey
 CLAUSE_END = re.compile(r"[,.;:?!]$")
 TAIL = re.compile(r"\W*$")
 
-type Target = tuple[LexiconTerm, str, str]
-type Candidate = tuple[float, int, int, LexiconTerm | None, LexiconAlias | None]
+type Target = tuple[str, str, str]
+type Candidate = tuple[float, int, int, str | None, bool]
+"""Cost, first word, window size, the term (None for a protected window) and whether an alias
+mapped it."""
 
 
 class LexiconMatcher:
     """Corrects transcripts towards the lexicon's canonical terms.
 
     `correct_words` reads windows of 1 to `max_window` words that stay inside one clause, and
-    `correct` applies it to a final transcript. A window whose spelling key equals an active or
-    known term, or a blocked alias, protects its words; one equal to an active alias maps to its
-    term at cost 0; any other window is scored against the active terms of its bucket (first sound
-    symbol and key length) as `w_spell * spelling distance + w_sound * sound distance`, both
-    normalised Levenshtein. A fuzzy match needs both keys of at least `min_chars` letters, a length
+    `correct` applies it to a final transcript. A window whose spelling key equals a term, a known
+    spelling or a blocked form protects its words; one equal to an alias maps to its term at cost
+    0; any other window is scored against the terms of its bucket (first sound symbol and key
+    length) as `w_spell * spelling distance + w_sound * sound distance`, both normalised
+    Levenshtein. A fuzzy match needs both keys of at least `min_chars` letters, a length
     difference of at most max(2, 34 %), the same first sound symbol, a spelling distance of at most
     `max_spelling`, a runner-up at least `margin` costlier, and a cost of at most `threshold`, or
     `common_threshold` when every word of the window is ordinary. Matches apply cheapest first,
@@ -43,30 +43,35 @@ class LexiconMatcher:
     def __init__(self, config: LexiconConfig, ordinary: OrdinaryWords) -> None:
         self._config = config
         self._ordinary = ordinary
-        self.load([], [])
+        self.load([], [], [], [])
 
-    def load(self, terms: list[LexiconTerm], aliases: list[LexiconAlias]) -> None:
-        """Replaces the snapshot with `terms` and `aliases`.
+    def load(
+        self,
+        terms: list[str],
+        known: list[str],
+        aliases: list[tuple[str, str]],
+        blocked: list[str],
+    ) -> None:
+        """Replaces the snapshot.
 
-        Active and known terms protect their spelling and active terms are fuzzy targets; active
-        aliases map to their term and blocked aliases protect their spelling. Retired terms and
-        candidate and retired aliases take no part.
+        Args:
+            terms: The spellings that are protected and are fuzzy targets.
+            known: The spellings that are protected only.
+            aliases: `(heard, term)` pairs, the later pair winning; one whose term is neither a
+                term nor known takes no part.
+            blocked: The forms that stay as heard.
         """
-        self._terms = {term.term_id: term for term in terms if term.state != "retired"}
-        self._exact = {PhoneticKey.spelling(term.term): term for term in self._terms.values()}
+        targets = list(dict.fromkeys(terms))
+        self._exact = {PhoneticKey.spelling(term): term for term in [*known, *targets]}
+        spellings = {*known, *targets}
         self._mapped = {
-            PhoneticKey.spelling(alias.alias): alias
-            for alias in aliases
-            if alias.state == "active" and alias.term_id in self._terms
+            PhoneticKey.spelling(heard): term for heard, term in aliases if term in spellings
         }
-        self._blocked = {
-            PhoneticKey.spelling(alias.alias) for alias in aliases if alias.state == "blocked"
-        }
+        self._blocked = {PhoneticKey.spelling(heard) for heard in blocked}
         self._buckets: defaultdict[tuple[str, int], list[Target]] = defaultdict(list)
-        for term in self._terms.values():
-            if term.state == "active":
-                spelling, sound = PhoneticKey.spelling(term.term), PhoneticKey.sound(term.term)
-                self._buckets[self._bucket(sound), len(spelling)].append((term, spelling, sound))
+        for term in targets:
+            spelling, sound = PhoneticKey.spelling(term), PhoneticKey.sound(term)
+            self._buckets[self._bucket(sound), len(spelling)].append((term, spelling, sound))
 
     def correct(self, final: FinalTranscript) -> FinalTranscript:
         """Returns `final` with `text` corrected and one `Correction` per replaced window.
@@ -90,8 +95,8 @@ class LexiconMatcher:
         if not self._config.enabled:
             return " ".join(word.text for word in words), []
         chosen = {
-            start: (cost, size, term, alias)
-            for cost, start, size, term, alias in self._chosen([word.text for word in words])
+            start: (cost, size, term, mapped)
+            for cost, start, size, term, mapped in self._chosen([word.text for word in words])
             if term is not None
         }
         if not chosen:
@@ -106,37 +111,35 @@ class LexiconMatcher:
                 offset += len(words[i].text) + 1
                 i += 1
                 continue
-            cost, size, term, alias = chosen[i]
+            cost, size, term, mapped = chosen[i]
             span = words[i : i + size]
             tail = TAIL.search(span[-1].text).group(0)
             raw_span = " ".join(word.text for word in span)
-            texts.append(term.term + tail)
+            texts.append(term + tail)
             corrections.append(
                 Correction(
                     raw_span=raw_span[: len(raw_span) - len(tail)],
-                    term=term.term,
-                    term_id=term.term_id,
-                    alias_id=None if alias is None else alias.alias_id,
-                    method="fuzzy" if alias is None else "alias",
+                    term=term,
+                    method="alias" if mapped else "fuzzy",
                     cost=round(cost, 3),
                     start_ts=span[0].start_ts,
                     end_ts=span[-1].end_ts,
                     start=offset,
-                    end=offset + len(term.term),
+                    end=offset + len(term),
                 )
             )
-            offset += len(term.term) + len(tail) + 1
+            offset += len(term) + len(tail) + 1
             i += size
         return " ".join(texts), corrections
 
-    def mentions(self, text: str) -> list[LexiconTerm]:
-        """Returns the active and known terms that windows of `text` spell exactly."""
-        mentioned = {
-            term.term_id: term
+    def mentions(self, text: str) -> list[str]:
+        """Returns the terms and known spellings that windows of `text` spell exactly."""
+        mentioned = [
+            term
             for _, _, key in self._windows(text.split())
             if (term := self._exact.get(key)) is not None
-        }
-        return list(mentioned.values())
+        ]
+        return list(dict.fromkeys(mentioned))
 
     def _chosen(self, texts: list[str]) -> list[Candidate]:
         candidates = [
@@ -164,9 +167,9 @@ class LexiconMatcher:
 
     def _match(self, span: list[str], start: int, size: int, key: str) -> Candidate | None:
         if key in self._exact or key in self._blocked:
-            return -1.0, start, size, None, None
-        if (alias := self._mapped.get(key)) is not None:
-            return 0.0, start, size, self._terms[alias.term_id], alias
+            return -1.0, start, size, None, False
+        if (term := self._mapped.get(key)) is not None:
+            return 0.0, start, size, term, True
         config = self._config
         if len(key) < config.min_chars:
             return None
@@ -190,7 +193,7 @@ class LexiconMatcher:
             "Correction candidate: span={!r} best={!r} score={:.3f} spell={:.3f} sound={:.3f} "
             "threshold={:.2f} margin={} chosen={}",
             " ".join(span),
-            term.term,
+            term,
             best,
             Levenshtein.normalized_distance(key, spelling),
             Levenshtein.normalized_distance(sound, term_sound),
@@ -200,7 +203,7 @@ class LexiconMatcher:
         )
         if not chosen:
             return None
-        return best, start, size, term, None
+        return best, start, size, term, False
 
     def _targets(self, sound: str, length: int) -> Iterator[Target]:
         low = length - max(2, int(0.34 * length))

@@ -2,13 +2,8 @@ from jarvis.contracts import (
     ConversationRecord,
     Correction,
     Intention,
-    LexiconAlias,
-    LexiconTerm,
     Line,
-    Memory,
     Notice,
-    Person,
-    Place,
     PlaybackCut,
     SdkRunRecord,
     SignalLine,
@@ -40,30 +35,7 @@ TURN_RECORD = TurnRecord(
     latency_to_first_audio_ms=620.0,
     stt_mean_confidence=None,
     end_of_turn_mode="confident",
-    bridge_source="clip_bank",
-    bridge_text="Right,",
-    task_id=None,
-    user_valence=0.2,
-    user_arousal=None,
-    affect_conf=0.5,
-    injected_ids=["M-1", "M-2"],
     created_ts=TS + 2.1,
-)
-
-MEMORY = Memory(
-    id="M-1",
-    kind="fact",
-    text="Alex studies physics at university.",
-    attrs={"subject": "Alex"},
-    importance=0.8,
-    last_accessed_ts=TS,
-    created_ts=TS,
-    valid_from=None,
-    valid_to=None,
-    supersedes_id=None,
-    status="active",
-    source_turn_ids=["T-1"],
-    scope=None,
 )
 
 PLAYBACK_CUT = PlaybackCut(
@@ -102,9 +74,6 @@ CONVERSATION_RECORD = ConversationRecord(
     conversation_id="C-1",
     started_ts=TS,
     ended_ts=None,
-    n_turns=3,
-    ingested_ts=None,
-    captured_ts=None,
 )
 
 TOKEN = Token(text=" hel", start_ts=TS, end_ts=TS + 0.1, confidence=0.93)
@@ -112,8 +81,6 @@ TOKEN = Token(text=" hel", start_ts=TS, end_ts=TS + 0.1, confidence=0.93)
 CORRECTION = Correction(
     raw_span="nights",
     term="Knight",
-    term_id="L-1",
-    alias_id="AL-1",
     method="alias",
     cost=0.12,
     start_ts=TS,
@@ -121,34 +88,6 @@ CORRECTION = Correction(
 )
 
 TURN_VIEW = TurnView(state="user_thinking")
-
-
-LEXICON_TERM = LexiconTerm(
-    term_id="L-1",
-    term="Knight",
-    kind="name",
-    source="wiki",
-    state="active",
-    hits=3,
-    created_ts=TS,
-    last_seen_ts=None,
-)
-
-LEXICON_ALIAS = LexiconAlias(
-    alias_id="AL-1",
-    term_id="L-1",
-    alias="nights",
-    state="candidate",
-    confidence=0.8,
-    evidence=[{"turn_id": "T-1", "conversation_id": "C-1", "raw_span": "nights"}],
-    n_conversations=1,
-    hits=0,
-    undone=0,
-    created_ts=TS,
-    accepted_ts=None,
-    retired_ts=None,
-    retired_reason=None,
-)
 
 
 TURN_RECORD_V2 = TURN_RECORD.model_copy(
@@ -159,11 +98,7 @@ TURN_RECORD_V2 = TURN_RECORD.model_copy(
     }
 )
 
-TURN_RECORD_V3 = TURN_RECORD.model_copy(update={"person_id": "P-1", "addressee_id": "owner"})
-
 SIGNAL_LINE = SignalLine(tag="Person", label="Alex", text="Who wrote that paper?")
-
-PERSON = Person(person_id="P-1", name=None, guest_number=1, created_ts=TS, last_spoken_ts=TS + 30.0)
 
 
 LINE = Line(text="I think it was Landau.", unsure=["Landau"])
@@ -176,14 +111,10 @@ SPOKEN_CLAUSE = SpokenClause(text="It was Landau.")
 NOTICE = Notice(ts=TS, key="R-1", kind="status", text="[Status]: the reload succeeded.")
 
 
-PLACE = Place(path="notes", what="reading notes", last_used_ts=TS, uses=2, created_ts=TS)
-
 INTENTION = Intention(
     intention_id="I-1",
     text="ask about the draft",
-    trigger="clock",
     due_ts=TS + 60.0,
-    cue=None,
     status="open",
     created_ts=TS,
 )
@@ -192,7 +123,6 @@ INTENTION = Intention(
 RECORDS = [
     WORD,
     TURN_RECORD,
-    MEMORY,
     SPOKEN_RESULT,
     PLAYBACK_CUT,
     SDK_RUN_RECORD,
@@ -200,16 +130,11 @@ RECORDS = [
     TOKEN,
     CORRECTION,
     TURN_VIEW,
-    LEXICON_TERM,
-    LEXICON_ALIAS,
     TURN_RECORD_V2,
-    TURN_RECORD_V3,
     SIGNAL_LINE,
-    PERSON,
     LINE,
     SYSTEM_STATUS,
     SPOKEN_CLAUSE,
     NOTICE,
-    PLACE,
     INTENTION,
 ]

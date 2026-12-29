@@ -12,6 +12,4 @@ class StoredTurn(BaseModel):
     t_end: float
     text: str
     latency_to_first_audio_ms: float | None
-    bridge_source: str | None
-    bridge_text: str | None
     created_ts: float

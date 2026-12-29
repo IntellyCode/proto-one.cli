@@ -13,6 +13,8 @@ from jarvis.sdk.usage_pause import UsagePause
 
 PAUSE_KEY = "usage.pause"
 POLL_S = 60.0
+GRACE_S = 60.0
+"""How long after a known reset the probe runs, in seconds."""
 RESET = re.compile(r"resets?\s+(.+)", re.IGNORECASE)
 
 
@@ -23,7 +25,7 @@ class UsageGate:
     lies ahead, and `paused_unknown` when the reset time is known to have passed or is unknown.
     `observe_limit` starts a pause and `observe_success` ends it; each transition writes one
     `UsagePause` under `PAUSE_KEY`, and an empty value records availability. `seconds_until_probe`
-    is None while available, the wait to a known reset plus `probe_grace_s` when one lies ahead,
+    is None while available, the wait to a known reset plus `GRACE_S` when one lies ahead,
     and the wait after the last probe when the reset time is known to have passed or is unknown.
     `observe_failure` doubles the interval up to `probe_max_interval_s`. `run(probe)` asks
     `probe` when it is due and sleeps in steps of at most `POLL_S` between checks.
@@ -123,7 +125,7 @@ class UsageGate:
             return None
         now = self._now()
         if pause.resets_at is not None and pause.resets_at > now:
-            return max(0.0, pause.resets_at + self._config.probe_grace_s - now)
+            return max(0.0, pause.resets_at + GRACE_S - now)
         return max(0.0, (pause.last_probe_ts or 0.0) + pause.interval_s - now)
 
     async def run(self, probe: Callable[[], Awaitable[bool]]):

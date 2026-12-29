@@ -18,6 +18,8 @@ NO_REPLY = "The session finished without a reply."
 NEWS_S = 1800.0
 LOOK_S = 0.5
 SETTLE_S = 0.2
+RESYNC_S = 60.0
+"""The seconds between the watcher's safety reads of the registry."""
 LEADS = {
     "reply": "replied",
     "done": "finished all its work",
@@ -50,8 +52,8 @@ class SessionWatcher:
 
     `run` looks at the registry entry and the transcript of each watched session every `LOOK_S`
     seconds, polls `SETTLE_S` seconds after one changes, and polls every `resync_s` seconds
-    besides; a `resync_s` under `LOOK_S` sets the pace of both. A format mismatch publishes one
-    `[Status]` notice per distinct reason, and the watcher keeps polling.
+    (`RESYNC_S` by default) besides; a `resync_s` under `LOOK_S` sets the pace of both. A format
+    mismatch publishes one `[Status]` notice per distinct reason, and the watcher keeps polling.
     """
 
     def __init__(
@@ -59,12 +61,12 @@ class SessionWatcher:
         registry: SessionRegistry,
         transcript: SessionTranscript,
         bus: EventBus,
-        resync_s: float,
+        resync_s: float | None = None,
     ) -> None:
         self._registry = registry
         self._transcript = transcript
         self._bus = bus
-        self._resync_s = resync_s
+        self._resync_s = RESYNC_S if resync_s is None else resync_s
         self._watches: dict[str, _Watch] = {}
         self._fault: str | None = None
 

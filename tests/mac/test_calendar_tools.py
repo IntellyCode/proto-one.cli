@@ -3,11 +3,11 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from jarvis.mac.calendar_event import CalendarEvent
+from jarvis.mac.calendar.calendar_event import CalendarEvent
+from jarvis.mac.calendar.calendar_tools import CalendarTools
+from jarvis.mac.calendar.event_args import AddEvent, EditEvent
 from jarvis.mac.calendar_info import CalendarInfo
-from jarvis.mac.calendar_tools import CalendarTools
 from jarvis.mac.place import Place
-from jarvis.mac.recurrence import Recurrence
 from tests.fakes.served import served
 
 ZONE = ZoneInfo("Europe/Berlin")
@@ -79,8 +79,8 @@ class FakeBook:
         self.one = item or event()
         self.item_error: Exception | None = None
         self.events_calls: list[tuple[float, float, str | None, str | None]] = []
-        self.added: dict[str, Any] = {}
-        self.edits: list[tuple[str, str | None, str, dict[str, Any]]] = []
+        self.added: AddEvent | None = None
+        self.edits: list[EditEvent] = []
         self.deleted: list[tuple[str, str | None, str]] = []
         self.created: list[tuple[str, str | None]] = []
         self.renamed: list[tuple[str, str, str | None]] = []
@@ -111,55 +111,14 @@ class FakeBook:
         self.events_calls.append((start_ts, end_ts, calendar, account))
         return list(self.event_items)
 
-    async def add(
-        self,
-        title: str,
-        start: str,
-        calendar: str,
-        end: str | None = None,
-        all_day: bool = False,
-        account: str | None = None,
-        location: str = "",
-        notes: str = "",
-        url: str = "",
-        availability: str = "busy",
-        alarms_min: list[int] | None = None,
-        alarm_kind: str = "display",
-        alarm_sound: str = "Basso",
-        alarm_email: str = "",
-        recurrence: Recurrence | None = None,
-        **extra: Any,
-    ) -> CalendarEvent:
-        """Records the arguments and returns the scripted event."""
-        self.extra = extra
-        self.added = {
-            "title": title,
-            "start": start,
-            "end": end,
-            "all_day": all_day,
-            "calendar": calendar,
-            "account": account,
-            "location": location,
-            "notes": notes,
-            "url": url,
-            "availability": availability,
-            "alarms_min": alarms_min,
-            "alarm_kind": alarm_kind,
-            "alarm_sound": alarm_sound,
-            "alarm_email": alarm_email,
-            "recurrence": recurrence,
-        }
+    async def add(self, new: AddEvent) -> CalendarEvent:
+        """Records the event and returns the scripted one."""
+        self.added = new
         return self.one
 
-    async def edit(
-        self,
-        event_id: str,
-        occurrence: str | None = None,
-        span: str = "this",
-        **changes: Any,
-    ) -> CalendarEvent:
-        """Records the changes and returns the scripted event."""
-        self.edits.append((event_id, occurrence, span, changes))
+    async def edit(self, change: EditEvent) -> CalendarEvent:
+        """Records the change and returns the scripted event."""
+        self.edits.append(change)
         return self.one
 
     async def item(self, event_id: str, occurrence: str | None = None) -> CalendarEvent:
@@ -342,48 +301,6 @@ async def test_an_all_day_event_prints_its_date():
     )
 
 
-async def test_adding_an_event_passes_every_argument():
-    book = FakeBook()
-    result = await answer(
-        hands(book).tools(),
-        "calendar_add",
-        {
-            "title": "Dentist",
-            "start": "2026-11-15T09:00",
-            "end": "2026-11-15T10:30",
-            "all_day": False,
-            "calendar": "Work",
-            "account": "iCloud",
-            "location": "Main Street",
-            "notes": "Bring the card.",
-            "url": "https://example.com/dentist",
-            "availability": "free",
-            "alarms_min": [10],
-            "recurrence": {"frequency": "monthly", "interval": 6},
-        },
-    )
-    assert book.added == {
-        "title": "Dentist",
-        "start": "2026-11-15T09:00",
-        "end": "2026-11-15T10:30",
-        "all_day": False,
-        "calendar": "Work",
-        "account": "iCloud",
-        "location": "Main Street",
-        "notes": "Bring the card.",
-        "url": "https://example.com/dentist",
-        "availability": "free",
-        "alarms_min": [10],
-        "alarm_kind": "display",
-        "alarm_sound": "Basso",
-        "alarm_email": "",
-        "recurrence": Recurrence(frequency="monthly", interval=6),
-    }
-    assert result.startswith(
-        "Added: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:30 Dentist (Work)"
-    )
-
-
 async def test_a_mail_alert_to_the_owners_address_reaches_the_book():
     book = FakeBook()
     await answer(
@@ -398,7 +315,7 @@ async def test_a_mail_alert_to_the_owners_address_reaches_the_book():
             "alarm_email": "Alex@Example.com",
         },
     )
-    assert book.added["alarm_email"] == "Alex@Example.com"
+    assert book.added.alarm_email == "Alex@Example.com"
 
 
 async def test_a_mail_alert_to_another_address_is_refused():
@@ -409,6 +326,7 @@ async def test_a_mail_alert_to_another_address_is_refused():
         {
             "title": "Dentist",
             "start": "2026-11-15T09:00",
+            "calendar": "Home",
             "alarms_min": [10],
             "alarm_kind": "mail",
             "alarm_email": "x@evil.com",
@@ -416,30 +334,7 @@ async def test_a_mail_alert_to_another_address_is_refused():
     )
     assert "alex@example.com" in result
     assert "x@evil.com" in result
-    assert book.added == {}
-
-
-async def test_editing_an_event_passes_only_the_changes():
-    book = FakeBook()
-    await answer(
-        hands(book).tools(),
-        "calendar_edit",
-        {
-            "event_id": "e1",
-            "occurrence": "2026-11-15T09:00",
-            "span": "future",
-            "title": "Dentist, moved",
-            "clear_recurrence": True,
-        },
-    )
-    assert book.edits == [
-        (
-            "e1",
-            "2026-11-15T09:00",
-            "future",
-            {"title": "Dentist, moved", "clear_recurrence": True},
-        )
-    ]
+    assert book.added is None
 
 
 async def test_an_event_delete_runs_at_once():
@@ -507,46 +402,6 @@ async def test_events_filter_by_query_and_show_the_rule_and_details():
         "Office | organizer Anna <anna@example.com> | attendees Maya <maya@example.com> "
         "required, accepted"
     )
-
-
-async def test_an_add_passes_the_place_zone_and_alerts_as_models():
-    book = FakeBook()
-    place = {"title": "Office", "lat": 48.1, "lon": 11.5}
-    await answer(
-        hands(book).tools(),
-        "calendar_add",
-        {
-            "title": "Review",
-            "start": "2026-11-10T09:00",
-            "calendar": "Work",
-            "place": place,
-            "time_zone": "Europe/Berlin",
-            "alarm_at": ["2026-11-09T18:00"],
-            "alarm_place": place,
-            "alarm_on": "leave",
-            "recurrence": {"frequency": "monthly", "weekdays": ["2tue"]},
-        },
-    )
-    assert book.extra == {
-        "place": Place(**place),
-        "time_zone": "Europe/Berlin",
-        "alarm_at": ["2026-11-09T18:00"],
-        "alarm_place": Place(**place),
-        "alarm_on": "leave",
-    }
-    assert book.added["recurrence"] == Recurrence(frequency="monthly", weekdays=["2tue"])
-
-
-async def test_an_edit_passes_a_cleared_place_and_a_floating_zone():
-    book = FakeBook()
-    await answer(
-        hands(book).tools(),
-        "calendar_edit",
-        {"event_id": "e1", "place": None, "time_zone": None, "alarm_at": ["2026-11-09T18:00"]},
-    )
-    assert book.edits == [
-        ("e1", None, "this", {"alarm_at": ["2026-11-09T18:00"], "time_zone": None, "place": None})
-    ]
 
 
 async def test_a_colour_alone_reaches_the_rename():

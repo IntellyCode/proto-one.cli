@@ -1,20 +1,21 @@
 from loguru import logger
 
-from jarvis.memory.person_store import OWNER, PersonStore
+from jarvis.memory.kv_store import KvStore
 
 OWNER_LABEL = "the owner"
+NAME_KEY = "owner.name"
 
 
 class OwnerName:
-    """The owner's name: the one reader and writer of the name of person `owner`.
+    """The owner's name: the one reader and writer of `kv`'s `owner.name`.
 
-    `load` reads the stored name from `PersonStore`, and `learn` records a new name there. `name`
+    `load` reads the stored name and `learn` records a new one. `name`
     is the owner's name, None until it is known, and `label` the name, or "the owner" while it is
     unknown. Every prompt, transcript and line that names the owner reads `label` at its use.
     """
 
-    def __init__(self, persons: PersonStore) -> None:
-        self._persons = persons
+    def __init__(self, kv: KvStore) -> None:
+        self._kv = kv
         self.name: str | None = None
 
     @property
@@ -23,16 +24,12 @@ class OwnerName:
         return OWNER_LABEL if self.name is None else self.name
 
     async def load(self) -> None:
-        """Reads the owner's name from the stored person `owner`."""
-        self.name = (await self._persons.get(OWNER)).name
+        """Reads the stored name."""
+        self.name = await self._kv.get(NAME_KEY)
         logger.info("Owner's name: {}", self.label)
 
     async def learn(self, name: str) -> None:
-        """Records `name` as the owner's name.
-
-        Raises:
-            LostWriteError: The owner row holds another name on read-back.
-        """
-        await self._persons.rename(OWNER, name)
+        """Records `name` as the owner's name."""
+        await self._kv.set(NAME_KEY, name)
         self.name = name
         logger.debug("Learned the owner's name: name={}", name)

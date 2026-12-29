@@ -16,6 +16,13 @@ from jarvis.reflex.reflex_phrases import SPEAKING_FAMILIES, ReflexPhrases
 LANGUAGE = "en"
 GATE_LABELS = ["silence", "speak"]
 SPEAK = 1
+GATE_THRESHOLD = 0.928
+"""The speak probability at which the gate head opens a reply: the lowest, in thousandths, that
+keeps false openers on the real silence turns at or under 5% in cross-validation by conversation
+(`python -m tools.train_reflex` prints the table)."""
+
+CLASS_THRESHOLD = 0.4
+"""The class head's probability at which its phrase plays; below it the family fallback plays."""
 
 
 class Reflex:

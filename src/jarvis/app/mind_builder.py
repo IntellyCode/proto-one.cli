@@ -19,8 +19,7 @@ from jarvis.brain.thread_tools import ThreadTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
 from jarvis.machine.machine import Machine
-from jarvis.memory.memory_folder import MemoryFolder
-from jarvis.memory.thread_folder import ThreadFolder
+from jarvis.notes import Notes
 from jarvis.personality.preset import (
     Preset,
     default_preferences_path,
@@ -29,6 +28,7 @@ from jarvis.personality.preset import (
 )
 from jarvis.personality.standing_sections import StandingSections
 from jarvis.reflex import Reflex
+from jarvis.reflex.reflex import CLASS_THRESHOLD, GATE_THRESHOLD
 from jarvis.reflex.reflex_features import ReflexFeatures
 from jarvis.reflex.reflex_head import GATE_WEIGHTS, WEIGHTS, ReflexHead
 from jarvis.reflex.reflex_input import ReflexInput
@@ -41,17 +41,18 @@ from jarvis.turns.notices import Notices
 class MindBuilder:
     """Builds the mind of a run: the brain with every tool System 1 holds.
 
-    It sets `Agents` over the run's `Access`, the intentions, the reload trigger, the shutdown
-    trigger, the `Reflex` when `reflex.enabled` and the machine has an embedder (the head over the
-    shipped weights and the preset's phrases), the `Sessions` bridge when `sessions.enabled`, the
-    voice-mode `Listening` gate (or the `TextListening` port under `ui.typed_as_spoken`) and, when
-    `ui.global_keys` binds `transcribe` and the machine has a typer, transcription over that typer,
-    with the machine's badge, the `Notices`, and the brain, whose tools are the Mac tools, the send
-    gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`, `lexicon_correct`, the
-    intention tools, `recall_thread`, the agent tools of `Agents` and the Claude Code session tools,
-    and whose plugins are the owner's skills root `owner_plugin_dir`; then it restores the brain
-    from the saved state. It reads the parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas
-    read the brain, the turn controller and the speech parts at call time.
+    It builds the `Notes` once. It sets `Agents` over the run's `Access`, the intentions, the reload
+    trigger, the shutdown trigger, the `Reflex` when `reflex.enabled` and the machine has an
+    embedder (the head over the shipped weights and the preset's phrases), the `Sessions` bridge
+    when `sessions.enabled`, the voice-mode `Listening` gate (or the `TextListening` port under
+    `ui.typed_as_spoken`) and, when `ui.global_keys` binds `transcribe` and the machine has a typer,
+    transcription over that typer, with the machine's badge, the `Notices`, and the brain, whose
+    tools are the Mac tools, the send gate, the screen tools, `mute`, `reload` and `shut_down`,
+    `off_record`, `lexicon_correct`, the intention tools, `recall_thread`, the agent tools of
+    `Agents` and the Claude Code session tools, and whose plugins are the owner's skills root
+    `owner_plugin_dir`; then it restores the brain from the saved state. It reads the parts of
+    `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn controller and the
+    speech parts at call time.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool, machine: Machine):
@@ -67,12 +68,16 @@ class MindBuilder:
         """
         config = self._config
         memory = parts.memory
+        notes = Notes(
+            config.paths.data_dir / "memory",
+            config.owner_skills_dir,
+            config.memory_file.max_chars,
+        )
         parts.intentions = Intentions(
             memory.database,
             publish=parts.bus.publish,
             parse=lambda text: parts.brain.personality.time.parse(text),
-            time_text=lambda ts: parts.brain.personality.time.local(ts).strftime("%a %d %b %H:%M"),
-            conversation=lambda: parts.brain.responder.origin,
+            local=lambda ts: parts.brain.personality.time.local(ts),
             told=lambda keys: parts.notices.told_keys(keys),
         )
         parts.trigger = ReloadTrigger(
@@ -133,11 +138,7 @@ class MindBuilder:
             parts.prompts,
             parts.skills,
             StandingSections(
-                MemoryFolder(
-                    config.paths.data_dir / "memory",
-                    config.owner_skills_dir,
-                    config.memory_file.max_chars,
-                ),
+                notes,
                 default_preferences_path(config.paths.config_dir, config.personality.preset),
                 parts.owner,
             ),
@@ -158,13 +159,10 @@ class MindBuilder:
                     Preset(preset_path(config.paths.config_dir, config.personality.preset)).aliases,
                 ),
                 ReflexFeatures(),
-                ReflexPhrases(
-                    reflex_path(config.paths.config_dir, config.personality.preset),
-                    config.reflex.long_words,
-                ),
+                ReflexPhrases(reflex_path(config.paths.config_dir, config.personality.preset)),
                 lambda: parts.time_sense.local(time.time()),
-                config.reflex.gate_threshold,
-                config.reflex.class_threshold,
+                GATE_THRESHOLD,
+                CLASS_THRESHOLD,
                 random.Random(),
             )
             if config.reflex.enabled and parts.embedder is not None
@@ -190,7 +188,8 @@ class MindBuilder:
                     ),
                 ]
             ),
-            held=parts.intentions.held,
+            notes=notes,
+            intentions=parts.intentions,
             listening=parts.listening,
             notices=parts.notices,
             extra=[
@@ -198,9 +197,9 @@ class MindBuilder:
                 *self_tools.tools,
                 *RecordTools(memory.turns, lambda: parts.brain.responder.origin).tools,
                 *LexiconTools(parts.lexicon).tools,
-                *OwnerTools(parts.owner).tools,
+                *OwnerTools(parts.owner, parts.lexicon).tools,
                 *parts.intentions.tools(),
-                *ThreadTools(ThreadFolder(config.paths.data_dir / "memory" / "threads")).tools,
+                *ThreadTools(notes).tools,
                 *parts.agents.tools,
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],

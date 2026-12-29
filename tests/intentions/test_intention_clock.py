@@ -130,9 +130,9 @@ async def test_a_reminder_set_during_the_run_is_due_on_time(database: Database):
         await stop(task)
 
 
-async def test_a_cue_only_intention_is_never_fired_by_the_clock(database: Database):
+async def test_an_intention_without_a_time_is_never_fired_by_the_clock(database: Database):
     store = IntentionStore(database)
-    await store.add(intention("I-1", trigger="cue", due_ts=None, cue="the grant comes up"))
+    await store.add(intention("I-1", due_ts=None))
     clock = VirtualClock()
     made: list[Notice] = []
     told = Told()

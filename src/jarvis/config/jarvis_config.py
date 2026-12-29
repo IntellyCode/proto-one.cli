@@ -1,8 +1,7 @@
 from pathlib import Path
-from typing import Any, Self
+from typing import Self
 
-import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
 from jarvis.config.access_config import AccessConfig
 from jarvis.config.agents_config import AgentsConfig
@@ -19,6 +18,7 @@ from jarvis.config.personality_config import PersonalityConfig
 from jarvis.config.reflex_config import ReflexConfig
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.config.sessions_config import SessionsConfig
+from jarvis.config.settings_model import SettingsModel
 from jarvis.config.skills_config import SkillsConfig
 from jarvis.config.speech_config import SpeechConfig
 from jarvis.config.time_config import TimeConfig
@@ -28,7 +28,7 @@ from jarvis.config.ui_config import UiConfig
 from jarvis.config.usage_config import UsageConfig
 
 
-class JarvisConfig(BaseModel):
+class JarvisConfig(SettingsModel):
     """The complete Jarvis configuration, one section per component."""
 
     paths: PathsConfig
@@ -80,41 +80,16 @@ class JarvisConfig(BaseModel):
     def load(cls, path: Path, override: Path | None = None) -> Self:
         """Loads the configuration from a YAML defaults file and an optional override file.
 
-        Mappings in the override file merge into the defaults key by key; every other value in
-        the override replaces the default. Every configured path resolves to an absolute path
-        against the project folder.
+        Every configured path resolves to an absolute path against the project folder.
 
         Args:
             path: The defaults file, `config/jarvis.yaml`.
-            override: A YAML file holding only the values that differ from the defaults. An
-                empty file, or one holding only comments, overrides nothing. A section whose
-                entries are all comments keeps its defaults.
+            override: A YAML file holding only the values that differ from the defaults.
 
         Returns:
-            The validated configuration.
+            The validated configuration; `notices` names the removed keys the files hold.
 
         Raises:
-            ValueError: The override file holds something other than a mapping.
+            ConfigError: As `SettingsModel.from_files`.
         """
-        data = yaml.safe_load(path.read_text())
-        if override is not None:
-            loaded = yaml.safe_load(override.read_text()) or {}
-            if not isinstance(loaded, dict):
-                raise ValueError(
-                    f"{override} holds a {type(loaded).__name__}; an override file holds a "
-                    "mapping of settings."
-                )
-            data = _merge(data, loaded)
-        return cls.model_validate(data)
-
-
-def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(base)
-    for key, value in override.items():
-        if value is None and isinstance(merged.get(key), dict):
-            continue
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
+        return cls.from_files(path, *([] if override is None else [override]))

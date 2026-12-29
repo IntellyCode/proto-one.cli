@@ -1,7 +1,7 @@
 import pytest
 
 from jarvis.brain.thread_tools import ThreadTools
-from jarvis.memory.thread_folder import ThreadFolder
+from jarvis.notes import Notes
 from tests.fakes.served import served
 
 SPEAK = "Speak tool: spoken or held.\n\n## Summary\nThe tool speaks or holds.\n"
@@ -13,9 +13,9 @@ def text_of(result):
 
 @pytest.fixture
 def tools(tmp_path) -> ThreadTools:
-    folder = ThreadFolder(tmp_path / "threads")
-    folder.create("open", "speak-tool", SPEAK)
-    return ThreadTools(folder)
+    (tmp_path / "threads" / "open").mkdir(parents=True)
+    (tmp_path / "threads" / "open" / "speak-tool.md").write_text(SPEAK)
+    return ThreadTools(Notes(tmp_path, tmp_path / "skills", 1000))
 
 
 async def handler(tools: ThreadTools, name: str):

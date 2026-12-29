@@ -15,6 +15,8 @@ from jarvis.contracts import (
 from jarvis.sdk import ClaudeGateway
 
 MEGABYTE = 1024**2
+MINUTES = 15
+"""The minutes between the `Health:` lines of `jarvis.log`."""
 
 
 class HealthBeat:

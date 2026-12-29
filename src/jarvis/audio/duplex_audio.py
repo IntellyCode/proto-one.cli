@@ -44,6 +44,8 @@ PLAY_RING = PLAY_RATE
 FRAME_RING = 512
 ANOMALY_RING = 256
 KINDS = {DAC: "dac", LATE: "late", GAP: "gap", OVERRUN: "overrun"}
+BLOCKSIZE = 480
+"""The samples of one playback block, 20 ms at 24 kHz; at least the 48 of one clip-edge fade."""
 
 
 class DuplexAudio:

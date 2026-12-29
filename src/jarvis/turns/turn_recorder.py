@@ -14,7 +14,6 @@ from jarvis.contracts import (
     TurnSource,
 )
 from jarvis.ids import new_id
-from jarvis.memory.person_store import OWNER
 from jarvis.memory.turn_log import TurnLog
 from jarvis.speech.joined_text import joined_text
 from jarvis.turns.conversation_clock import ConversationClock
@@ -73,7 +72,6 @@ class TurnRecorder:
             "speaker": "user",
             "source": "owner",
             "created_ts": now,
-            "person_id": OWNER,
         }
         if isinstance(words, str):
             return TurnRecord(
@@ -102,13 +100,10 @@ class TurnRecorder:
         """Stores `record` and publishes it."""
         await self._turns.append(record)
         logger.debug(
-            "Turn recorded: turn={} conv={} speaker={} person_id={} addressee_id={} "
-            "latency_to_first_audio_ms={}",
+            "Turn recorded: turn={} conv={} speaker={} latency_to_first_audio_ms={}",
             record.turn_id,
             record.conversation_id,
             record.speaker,
-            record.person_id,
-            record.addressee_id,
             record.latency_to_first_audio_ms,
         )
         self._bus.publish(TurnRecorded(ts=self._now(), record=record))
@@ -161,8 +156,6 @@ class TurnRecorder:
             text=text,
             was_interrupted=stopped,
             interrupted_at_fraction=cut.fraction_played if cut is not None else None,
-            interrupted_clause_index=cut.clause_index if cut is not None else None,
-            interrupted_clause_text=cut.clause_text if cut is not None else None,
             latency_to_first_audio_ms=latency_ms,
             end_of_turn_mode=end_of_turn_mode or mode,
             created_ts=now,

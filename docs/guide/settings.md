@@ -12,38 +12,47 @@ tts:
 ```
 
 `config/local.yaml` overrides `config/jarvis.yaml` key by key: each setting you write replaces
-that one default, and every setting you leave out keeps its default. Only the exact keys listed
-on this page count. A misspelled or unknown key is ignored without a message, so check each
-name against this page. Save the file and start Jarvis again for a change to take effect. A
-list, such as `access.deny_read`, replaces the default list whole.
+that one default, and every setting you leave out keeps its default. A list, such as
+`access.deny_read`, replaces the default list whole. Save the file and start Jarvis again for a
+change to take effect.
+
+This page lists every setting. A key Jarvis does not know, or a value it refuses, stops the start
+with one line naming the key, the file and the nearest known key. A key of an earlier version that
+no setting answers to any more gets one line at start and is ignored.
 
 ## Files and permissions
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `paths.wiki_dir` | `~/Documents` | the root folder Jarvis reads, as a full path or beginning with `~` |
+| `paths.wiki_dir` | `~/Documents` | the root folder Jarvis reads in, as a full path or beginning with `~` |
+| `paths.data_dir` | `data` | the folder of his database, memory and logs; a relative path starts at the Jarvis folder |
+| `paths.models_dir` | `models` | the folder of the local model weights |
+| `paths.config_dir` | `config` | the folder of prompts, presets and voices |
 | `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
 | `claude.permissions` | `safe` | `safe` reads and moves views, and changes or sends nothing of yours; `auto` serves every tool and lets System 1 and the agents change files anywhere in the root outside the deny list |
-| `claude.tool_timeout_s` | `60` | seconds one tool call of System 1 or an agent may run; a longer call is stopped, answers that it stopped, and the reply goes on |
-| `responder.mcp_servers` | `{}` | external MCP servers Jarvis holds beside his own tools, by name; Fusion 360's add-in is `fusion360: {type: http, url: "http://127.0.0.1:27182/mcp"}`, and its tools are his while Fusion runs |
+| `claude.config_dir` | `null` | the folder of the Claude login; `null` uses the Claude CLI's own |
+| `claude.request_timeout_s` | `5` | seconds a reply waits for Anthropic before the request is given up |
+| `claude.request_retries` | `1` | how many times such a request is tried again |
+| `claude.tool_timeout_s` | `60` | seconds one tool call of System 1 or an agent may run; a longer call is stopped and the reply goes on |
+| `responder.mcp_servers` | `{}` | external MCP servers Jarvis holds beside his own tools, by name; Fusion 360's add-in is `fusion360: {type: http, url: "http://127.0.0.1:27182/mcp"}` |
 
 ## Mac apps
 
 Each switch is `false` by default. Set it to `true` to use that app.
 
-| Setting | App |
-| --- | --- |
-| `automation.calendar` | Calendar and Reminders |
-| `automation.mail` | Mail |
-| `automation.music` | Apple Music |
-| `automation.spotify` | Spotify |
-| `automation.safari` | Safari |
-| `automation.whatsapp` | WhatsApp |
-| `automation.books` | Apple Books |
-| `automation.iwork` | Pages, Keynote and Numbers |
-| `automation.terminal` | Terminal: windows opened in a folder, lines entered in a window, a window's text read (`automation.terminal_read_chars` bounds one read) |
-| `automation.screen` | looking at your screen, typing at your cursor, the clipboard |
-| `automation.chrome` | Chrome, through the Claude in Chrome extension |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `automation.calendar` | `false` | Calendar and Reminders |
+| `automation.mail` | `false` | Mail |
+| `automation.music` | `false` | Apple Music |
+| `automation.spotify` | `false` | Spotify |
+| `automation.safari` | `false` | Safari |
+| `automation.whatsapp` | `false` | WhatsApp |
+| `automation.books` | `false` | Apple Books |
+| `automation.iwork` | `false` | Pages, Keynote and Numbers |
+| `automation.terminal` | `false` | Terminal: windows opened in a folder, lines entered in a window, a window's text read |
+| `automation.screen` | `false` | looking at your screen, typing at your cursor, the clipboard |
+| `automation.chrome` | `false` | Chrome, through the Claude in Chrome extension |
 
 ## The Mac tools in Claude Code
 
@@ -88,30 +97,37 @@ to `ask` when a session should check with you first.
 | --- | --- | --- |
 | `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
 | `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
-| `listen.wake_threshold` | `0.5` | the address classifier's probability (0 to 1) at which a sentence holding his name speaks to him: it wakes him from mute. Higher wakes him less often by mistake and misses more calls |
-| `listen.wake_sound` | `null` | the on sound: his name or the mute key wakes him, or transcription starts. An absolute path to a sound file, for example `/System/Library/Sounds/Glass.aiff` on a Mac; `null` switches both sounds off. A path to a missing file plays nothing and prints one warning at start |
+| `listen.wake_sound` | `null` | the on sound, played when he wakes or a recording starts: a full path such as `/System/Library/Sounds/Glass.aiff`; `null` switches both sounds off |
 | `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
-| `listen.transcription_sound` | `true` | `true` plays the on sound when a recording starts and the off sound when the key ends it; `false` plays no sound there, and his listening sounds stay as set |
-| `listen.off_sound` | `derived` | the off sound: the mute key mutes him, or the transcription key ends transcription. `derived` is the on sound a minor third lower, made at every start; a full path plays that file instead |
-| `turns.step_wait_s` | `60.0` | the longest your new words wait for a tool call that is executing in the reply they interrupt; past it the call is cancelled |
-| `turns.commit_silence_s` | `1.0` | the silence after your last word at which your turn commits and his reply starts to play; speech inside it takes the reply back; raise it to give a slow speaker more room before his reply starts, lower it for a quicker reply |
-| `reflex.enabled` | `false` | a short fitting first line ("Good morning, sir.", "Yes, sir.") chosen from your whole utterance at every pause, played first when the turn commits |
-| `reflex.gate_threshold` | `0.928` | how sure the gate must be that your words want a reply before a first line plays; the shipped value is the lowest at which the gate fires on at most 5% of the real silence turns in cross-validation by conversation, each fold trained on four fifths of the real turns and scored on the held-out fifth (`python -m tools.train_reflex` prints the value and the table). Raise it for fewer first lines, lower it for more |
-| `reflex.class_threshold` | `0.4` | how sure the class head must be of the kind of your words before its phrase plays; below it, the fallback of the most likely family plays ("Mm, I see, sir.", "One moment, sir.", "Very well, sir.") |
-| `reflex.long_words` | `30` | an utterance of at least this many words draws the long phrase of its class ("That's a lot to think through, sir. Give me a moment.") where the class has one |
+| `listen.off_sound` | `derived` | the off sound: `derived` is the on sound a minor third lower; a full path plays that file |
+| `listen.transcription_sound` | `true` | `true` plays the on and off sounds around a recording too |
+| `turns.start_silence_s` | `0.4` | seconds of silence after which he starts to think about his reply |
+| `turns.commit_silence_s` | `1.0` | seconds of silence after your last word at which your turn commits and his reply plays; speech inside it takes the reply back |
+| `turns.silent_close_s` | `8.0` | seconds of silence after which an utterance he answers with nothing closes |
+| `turns.backchannel_ms` | `800` | while he prepares a reply, a sound running this long counts as you speaking; a shorter one, such as "mm-hm", is judged once it stops |
+| `turns.step_wait_s` | `60.0` | the longest your new words wait for a tool call of the reply they interrupt; then the call is cancelled |
+| `reflex.enabled` | `false` | a short fitting first line ("Good morning, sir.", "Yes, sir.") chosen from your whole utterance and played first |
 | `audio.input_device` | `null` | the microphone, by name or number; `null` uses the Mac's default |
-| `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
-| `tts.voice` | `stuart_bell` | his voice, a name from the Pocket TTS voice set |
+| `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, so your voice stops him while he speaks; `false` stops him listening while he speaks |
+| `audio.barge_in_ms` | `300` | milliseconds of your speech, within 1.5 seconds, that stop him while he speaks; lower reacts to shorter sounds |
+| `audio.foreground_margin_db` | `10.0` | how far above the room's noise a voice stands to interrupt or wake him, in decibels; lower for a quiet voice |
+| `audio.min_speech_dbfs` | `-55.0` | the quietest level that counts for the same, in decibels below full scale |
+| `audio.noise_suppression` | `false` | switches the echo canceller's noise suppression on |
+| `audio.stream_latency` | `null` | the latency of the audio stream: `low`, `high` or seconds; larger helps against gaps in his speech |
+| `audio.echo_dump` | `false` | saves microphone, speaker and cleaned audio of each playback under `data/echo_dumps/`, newest 100 kept |
+| `audio.utterance_dump` | `false` | saves each utterance's audio and transcripts under `data/utterance_dumps/`, newest 500 kept |
 | `tts.engine` | `pocket` | `pocket`, or `qwen` for the voice in `config/voices` |
-| `speech.speak_queue_s` | `30.0` | the most audio, in seconds estimated from characters, that his queued spoken paragraphs hold; his next paragraph waits until playback has made room |
-| `audio.echo_cancel` | `true` | Jarvis removes his own voice from the microphone, on any microphone and speaker, so any voice above the room's sound can stop him while he speaks; other sound, such as music, keeps its volume. `false` runs the same audio helper with the canceller off: the microphone reaches Jarvis as heard, through the high-pass filter, and he stops listening while he speaks |
-| `audio.echo_dump` | `false` | each stretch of playback saves the microphone, Jarvis's own signal and the cleaned audio as three WAV files under `data/echo_dumps/`, newest `audio.echo_dump_keep` kept |
-| `audio.echo_dump_keep` | `100` | the echo dump folders kept: diagnostic recordings, about 1 MB per span |
-| `audio.utterance_dump` | `false` | each utterance saves its audio, its speech start and stop times, its partial transcripts and its final text under `data/utterance_dumps/`, for turn-taking measurements |
-| `audio.utterance_dump_keep` | `500` | the utterance dump folders kept |
-| `audio.noise_suppression` | `false` | switches the echo canceller's noise suppression on for the cleaned microphone |
-| `audio.stream_latency` | `null` | the latency of the speaker-and-microphone stream in the audio helper: `low`, `high` or seconds; `null` keeps PortAudio's default; a larger value gives the audio callback more time between blocks; each playback span logs a WARNING `audio timing` line when the callback ran late, the output clock stepped, the speaker played a gap or a garbage collection paused |
-| `audio.barge_in_ms` | `300` | while Jarvis speaks, a voice that passes the foreground gate stops him once the speech heard within the last 1.5 seconds adds up to this many milliseconds, so a voice broken into short bursts counts as one; a lower value reacts to shorter sounds, such as a cough |
+| `tts.voice` | `stuart_bell` | his voice with `pocket`, a name from the Pocket TTS voice set |
+| `tts.output_device` | `null` | the speaker, by name or number; `null` uses the Mac's default |
+| `tts.pocket_volume_db` | `+12` | the loudness of the Pocket voice in decibels |
+| `tts.qwen_volume_db` | `0` | the loudness of the Qwen voice in decibels |
+| `tts.qwen_size` | `small` | the Qwen model: `small` or `large` |
+| `tts.qwen_voice` | `jarvis` | the voice the Qwen model clones, a name in `tts.voices_dir` |
+| `tts.voices_dir` | `config/voices` | the folder of voice clips and their words |
+| `tts.qwen_small_model` | a folder in `models` | the folder of the small Qwen model |
+| `tts.qwen_large_model` | a folder in `models` | the folder of the large Qwen model |
+| `speech.paragraph_pause_s` | `1.0` | seconds of silence between two paragraphs of one reply, on average |
+| `speech.speak_queue_s` | `30.0` | the most seconds of speech he queues ahead of what you hear |
 
 ## Optional models
 
@@ -128,29 +144,30 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `time.timezone` | `null` | the timezone he lives in, such as `Europe/Berlin`; `null` uses the Mac's |
+| `time.timezone` | `null` | the timezone you live in, such as `Europe/Berlin`; `null` uses the Mac's |
 
 ## Models
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `claude.roles.responder` | `sonnet` | the model he talks with: `haiku` is quicker, `sonnet` deeper; any role also takes a full model id such as `claude-sonnet-5` |
-| `responder.effort` | `medium` | how hard he thinks before he speaks: `low`, `medium` or `high` |
+| `claude.roles` | `responder`, `summary`, `memory`: `sonnet`; `exchange`, `probe`: `haiku` | the model of each role: the one he talks with, the handover summary, the reflector, the tool-call summaries, the usage check; `haiku`, `sonnet`, `opus` or a full id such as `claude-sonnet-5` |
+| `responder.effort` | `medium` | how hard he thinks before he speaks: `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
-| `responder.tool_search` | `true` | his tools load on demand through `ToolSearch`, each when he first reaches for it |
-| `responder.always_loaded` | `mute`, `chime`, `reload`, `lexicon_correct`, `hold_intention`, `drop_intention`, `recall_thread` and the 14 `safari_*` tools | these tools' schemas load with every session, beside the rest of his tools, which load through `ToolSearch` |
-| `claude.roles.memory` | `sonnet` | the model of the reflector |
-| `claude.roles.exchange` | `haiku` | the model that summarises the tool calls of each exchange |
-
-## Memory
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `memory_file.enabled` | `true` | the reflector runs at each quit, at each handover, and at a normal start in the background; a reload runs none |
-| `memory_file.shutdown_timeout_s` | `300` | seconds the quit waits for the last pass, a guard against a hung connection |
-| `memory_file.max_chars` | `160000` | the size guard of `data/memory/MEMORY.md` (about 40k tokens); a pass result over it is refused |
-| `memory_file.max_turns` | `400` | the most recent turns one pass reads |
-| `memory_file.budget_usd` | `1.0` | the usage cap of one pass |
+| `responder.tool_search` | `true` | his tools load on demand through `ToolSearch` |
+| `responder.read_files` | `true` | he reads and searches files in his folder |
+| `responder.warm_at_start` | `true` | one small request at start, so your first reply comes sooner |
+| `responder.connection_line` | two lines | what he says when the connection to Claude drops; `{owner}` is your name |
+| `responder.handover_at` | `500000` | conversation size in tokens at which he moves to a fresh session with a summary |
+| `responder.force_at` | `800000` | size in tokens at which the move happens without a new summary |
+| `responder.carry_verbatim` | `128000` | tokens of the latest conversation carried over word for word |
+| `responder.context_window` | `1000000` | the context window of the responder's model, in tokens |
+| `responder.summary_budget_usd` | `20.0` | the usage cap of one handover summary |
+| `responder.exchange_budget_usd` | `0.10` | the usage cap of one tool-call summary |
+| `usage.pause_line_until` | a line | what he says while your usage limit is spent and the reset time is known; `{owner}`, `{when}` |
+| `usage.pause_line_unknown` | a line | the same while the reset time is unknown |
+| `usage.probe_min_interval_s` | `600` | seconds before he first checks whether usage is back |
+| `usage.probe_max_interval_s` | `3600` | the longest wait between two checks, which double up to it |
+| `usage.probe_budget_usd` | `0.01` | the usage cap of one check |
 
 To run System 1 on Sonnet 5 without thinking, put these lines in `config/local.yaml`:
 
@@ -162,40 +179,59 @@ responder:
   thinking: disabled
 ```
 
-## Screen, sessions and log
+## Memory and word list
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `memory_file.enabled` | `true` | the reflector runs at each quit, at each handover, and at a normal start in the background |
+| `memory_file.shutdown_timeout_s` | `300` | seconds the quit waits for the last pass |
+| `memory_file.max_chars` | `160000` | the size guard of `data/memory/MEMORY.md`; a pass result over it is refused |
+| `memory_file.max_turns` | `2000` | the most recent turns one pass reads |
+| `memory_file.budget_usd` | `1.0` | the usage cap of one pass |
+| `memory.embed_model` | `mlx-community/embeddinggemma-300m-bf16` | the text embedding model that judges who a sentence speaks to |
+| `lexicon.enabled` | `true` | corrects misheard names from your word list |
+| `lexicon.seed` | `config/lexicon.yaml` | the file of names he spells right |
+| `lexicon.max_window` | `3` | the most words one correction spans |
+| `lexicon.min_chars` | `4` | the shortest word he corrects |
+| `lexicon.threshold` | `0.30` | how close a word sounds and reads to a name before it is corrected; higher corrects more |
+| `lexicon.common_threshold` | `0.12` | the same for everyday words |
+| `lexicon.max_spelling` | `0.50` | the furthest a corrected word's spelling is from the name |
+| `lexicon.margin` | `0.04` | how clearly the best name beats the next |
+| `lexicon.w_spell` | `0.55` | the weight of spelling in the match |
+| `lexicon.w_sound` | `0.45` | the weight of sound in the match |
+| `lexicon.same_first_sound` | `true` | a correction keeps the word's first sound |
+
+## Screen, sessions, agents and log
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ui.mode` | `plate` | `plate` for the full screen with the chip drawing, `lines` for plain lines of text |
-| `ui.typed_as_spoken` | `false` | in `--text`, each typed line reaches System 1 as a spoken turn: the same framing and context lines, and the voice tool set with `mute`, which in text mode records the request and does nothing else |
-| `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m` | Shortcuts that work from any app and under any keyboard layout, with no macOS permission. Modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by physical position (letters, digits, `space`, `grave`). `grave` is the key left of Z on an ISO keyboard. `transcribe` has no default: binding it (for example `transcribe: ctrl+cmd+z`) switches transcription on. A map with some of the names registers those, and `null` switches all of them off. Control+Option is VoiceOver's modifier pair; the defaults leave it free. |
+| `ui.show_partials` | `true` | your words appear while you speak |
+| `ui.status_line` | `true` | the status line is shown |
+| `ui.color_system` | `auto` | the colours of the screen: `auto`, `truecolor` or `256` |
+| `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m` | shortcuts that work from any app: modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by position; bind `transcribe` to switch dictation on; `null` switches them off |
+| `ui.typed_as_spoken` | `false` | in `--text`, each typed line reaches System 1 as a spoken turn |
 | `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
-| `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |
-| `sessions.start_wait_s` | `3.0` | seconds a message you sent watches whether the session starts its turn |
-| `sessions.read_max` | `10` | the most messages he reads back from a session at once |
-| `agents.max_running` | `16` | the most agents that start or run at once, a guard against runaway parallelism, and the number of cores; each runs a Claude Code process of about 210 MB |
-| `agents.keep_s` | `600` | seconds a finished agent keeps its card and its core before it moves to Recent on the Tasks page |
+| `sessions.registry_dir` | `~/.claude/sessions` | the folder where Claude Code lists its open sessions |
+| `sessions.projects_dir` | `~/.claude/projects` | the folder of Claude Code's session transcripts |
+| `agents.max_running` | `16` | the most agents that start or run at once |
+| `agents.keep_s` | `600` | seconds a finished agent keeps its card before it moves to Recent |
 | `agents.model` | `sonnet` | the model of every agent |
 | `agents.effort` | `medium` | the effort of every agent |
 | `agents.tool_search` | `true` | an agent's Jarvis tools load on demand |
-| `agents.read_count` | `5` | the entries Jarvis reads from an agent by default |
-| `agents.read_max` | `30` | the most entries he reads from an agent at once |
-| `agents.read_chars` | `2000` | the characters of one agent entry he reads |
-| `skills.owner_plugin_dir` | `null` | the plugin folder that holds your skills in its `skills` folder, every session loads it and the reflector writes the skills it learns into it; `null` selects `data/plugin` (created by `jarvis init`), a full path points at your own plugin root; a git repository around it keeps the history of the pass's writes; see [Skills](features.md#skills) |
-| `logging.debug` | `false` | `true` adds `debug.log` beside `jarvis.log`, with every DEBUG line of the run |
-| `logging.keep_days` | `14` | a log file whose last write is older is deleted, at rotation and at start |
+| `skills.owner_plugin_dir` | `null` | the plugin folder with your skills in its `skills` folder, where the reflector writes too; `null` is `data/plugin`; see [Skills](features.md#skills) |
+| `personality.preset` | `jarvis` | the character preset, `config/presets/<preset>.md` |
+| `logging.debug` | `false` | `true` adds `debug.log` beside `jarvis.log` |
+| `logging.keep_days` | `14` | a log file older than this is deleted |
 | `logging.max_total_mb` | `2048` | `data/logs/` is trimmed oldest first to this size |
-| `logging.file_mb` | `50` | each log file rotates at this size and when the local date changes; `max_total_mb` holds at least four files of this size |
-| `logging.heartbeat_min` | `15` | minutes between the `Health:` lines of `jarvis.log` |
+| `logging.file_mb` | `50` | each log file rotates at this size and at midnight; at most a quarter of `logging.max_total_mb` |
 
-`jarvis.log` holds the health of each run at INFO: its start, the readiness of each system, a `Health:` line every `logging.heartbeat_min` minutes, and its stop. `debug.log` holds the decisions with the values they compared, state changes, model calls with their sizes and timings, and each tool's name, outcome and duration. The only text in `debug.log` is the transcript that speech recognition returns for what you said. Replies, tool arguments and results, and memory text stay out of both files; your conversation is kept in the turn log. Both files are readable only by you.
+`jarvis.log` holds the health of each run at INFO: its start, the readiness of each system, a `Health:` line every 15 minutes, and its stop. `debug.log` holds the decisions with the values they compared, state changes, model calls with their sizes and timings, and each tool's name, outcome and duration. The only text in `debug.log` is the transcript that speech recognition returns for what you said. Replies, tool arguments and results, and memory text stay out of both files; your conversation is kept in the turn log. Both files are readable only by you.
 
-`personality.preset` names the character preset, `jarvis` by default. The preset is
-`config/presets/<preset>.md`: front matter holding the aliases of his name, then one essay of
-plain words, which is his constitution. Jarvis reads that file at each session, so an edit reaches
-the next one. The default standing preferences are `config/presets/<preset>.preferences.md`, read
-beside it.
-`config/lexicon.yaml` lists names he spells right in what he hears.
+The character preset is `config/presets/<preset>.md`: front matter holding the aliases of his
+name, then one essay of plain words, which is his constitution. Jarvis reads that file at each
+session, so an edit reaches the next one. The default standing preferences are
+`config/presets/<preset>.preferences.md`, read beside it.
 
 ## Starting options
 

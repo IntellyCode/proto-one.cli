@@ -44,7 +44,7 @@ from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 
 SIZE = (130, 42)
-CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", color_system="auto")
 COLOR_SYSTEM = "truecolor"
 CHARS_PER_S = 15.0
 SETTLE_S = 0.2
@@ -92,8 +92,6 @@ def _listening_correction() -> Correction:
     return Correction(
         raw_span="Jervis",
         term="Jarvis",
-        term_id="L-Jarvis",
-        alias_id=None,
         method="fuzzy",
         cost=0.1,
         start_ts=0.0,
@@ -229,8 +227,6 @@ async def _speak(scene: _Scene) -> None:
             now,
             was_interrupted=True,
             interrupted_at_fraction=0.5,
-            interrupted_clause_index=0,
-            interrupted_clause_text=CUT_CLAUSE,
         )
     )
     scene.change("idle")

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from loguru import logger
 
+from jarvis.audio.streaming_transcriber import CHUNK_S
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.turns_config import TurnsConfig
@@ -42,11 +43,20 @@ from jarvis.turns.utterance_tracker import UtteranceTracker
 if TYPE_CHECKING:
     from jarvis.brain.generation import Generation
 
+TICK_S = 0.1
+"""The beat of the turn loop, in seconds."""
+
+TRANSCRIPT_LEAD_S = 0.15
+"""How long after the VAD stop the utterance is transcribed, in seconds."""
+
+UNSURE_CONFIDENCE = 0.5
+"""The token confidence of Parakeet below which a word is named to System 1 as poorly heard."""
+
 
 class TurnController:
     """Who holds the floor: the owner, a draft of his words or a reply of Jarvis's.
 
-    `run` follows the bus and ticks every `tick_ms`; the controller alone starts and stops
+    `run` follows the bus and ticks every `TICK_S`; the controller alone starts and stops
     replies, one `ReplyTask` at a time. At each pause the owner's utterance goes to the responder
     as a draft, and a reply commits it. A sound holds a reply and a word takes the floor: a sound
     of his heard while a reply is silent holds its sound until it proves words or none. A typed
@@ -72,12 +82,12 @@ class TurnController:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         muted: Callable[[], bool] = lambda: False,
     ):
-        self._tick_s = config.tick_ms / 1000
+        self._tick_s = TICK_S
         self._start_silence_s = config.start_silence_s
-        self._transcript_lead_s = config.transcript_lead_s
+        self._transcript_lead_s = TRANSCRIPT_LEAD_S
         self._silent_close_s = config.silent_close_s
-        self._unsure = audio_config.unsure_confidence
-        self._first_words_s = audio_config.stt_chunk_s
+        self._unsure = UNSURE_CONFIDENCE
+        self._first_words_s = CHUNK_S
         self._muted = muted
         self._bus = bus
         self._speech_in = speech_in
@@ -132,7 +142,7 @@ class TurnController:
         return self._machine.state == "idle" and not self._waiting
 
     async def run(self, opened: asyncio.Event):
-        """Follows the bus and ticks every `tick_ms` from the moment `opened` is set.
+        """Follows the bus and ticks every `TICK_S` from the moment `opened` is set.
 
         The subscription opens at once, so the events published before `opened`, a typed line
         among them, wait in it. Runs until cancelled.

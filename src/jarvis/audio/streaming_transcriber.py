@@ -26,6 +26,14 @@ PARAKEET_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
 STOP_TIMEOUT_S = 5.0
 MIN_SILENCE_S = 0.2
 ENCODER_FRAME_S = 0.08
+CHUNK_S = 1.0
+"""The seconds of audio of one streamed partial, which also time the first words of a turn."""
+CONTEXT = (256, 256)
+"""Parakeet's streaming context, in encoder frames to the left and right."""
+WINDOW_S = 30.0
+"""The longest audio a final pass transcribes in one window, in seconds."""
+OVERLAP_S = 2.0
+"""The audio a window boundary repeats on the next window, in seconds."""
 
 
 class StreamingTranscriber:
@@ -48,10 +56,10 @@ class StreamingTranscriber:
     def __init__(
         self,
         model_dir: Path,
-        chunk_s: float,
-        context: tuple[int, int],
-        window_s: float = 30.0,
-        overlap_s: float = 2.0,
+        chunk_s: float = CHUNK_S,
+        context: tuple[int, int] = CONTEXT,
+        window_s: float = WINDOW_S,
+        overlap_s: float = OVERLAP_S,
     ):
         self._model_dir = model_dir
         self._chunk_samples = round(chunk_s * SAMPLE_RATE)

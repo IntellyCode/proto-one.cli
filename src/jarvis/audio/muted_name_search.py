@@ -7,7 +7,7 @@ from loguru import logger
 
 from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.mic_stream import SAMPLE_RATE
-from jarvis.audio.name_gate import NameGate
+from jarvis.audio.name_gate import BACK_S, NameGate
 from jarvis.audio.recognizer import Recognizer
 from jarvis.audio.silence_log import SilenceLog
 from jarvis.audio.streaming_transcriber import MIN_SILENCE_S
@@ -26,6 +26,15 @@ from jarvis.contracts.records.token import Token
 from jarvis.ids import new_id
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 
+SEGMENT_PREROLL_S = 0.5
+"""The audio before the speech onset that opens a muted segment, in seconds."""
+
+PAUSE_S = 1.0
+"""The longest pause a muted segment holds, in seconds."""
+
+WINDOW_S = 120.0
+"""The longest stretch of unbroken muted speech one transcription covers, in seconds."""
+
 
 class MutedNameSearch:
     """The name search that runs while the owner's listening gate is closed.
@@ -33,18 +42,18 @@ class MutedNameSearch:
     `feed(block, ts, rms)` takes one microphone block. It appends the block to `buffer`'s
     retained window, scores it with `vad`, publishes a muted `VadFrame` and follows the VAD
     edge with `hysteresis`. A start opens a fresh utterance id at the edge's onset, begins a
-    `transcriber` generation on the retained audio from `preroll_s` before that onset and feeds
-    each later block; a stop records the segment's offset. A start within `muted_pause_s` of
-    the offset continues the same generation, and a pause of `muted_pause_s` closes the segment
+    `transcriber` generation on the retained audio from `SEGMENT_PREROLL_S` before that onset and
+    feeds each later block; a stop records the segment's offset. A start within `PAUSE_S` of
+    the offset continues the same generation, and a pause of `PAUSE_S` closes the segment
     with a flush of the transcriber's tail and queues one batch pass on the segment's retained
     audio; the non-speech stretches of at least 200 ms travel with that audio. `feed` matches the
     batch tokens with `gate` once they arrive, and a segment that has already reopened skips its
     batch pass.
 
-    A segment that reaches `muted_window_s` rolls over: a new transcription generation starts
-    `wake_back_s` before the roll under the same utterance id, the name gate starts again, and
+    A segment that reaches `WINDOW_S` rolls over: a new transcription generation starts
+    `BACK_S` before the roll under the same utterance id, the name gate starts again, and
     the window's retained audio goes to one batch pass. The batch pass of a window covers the
-    retained audio, at most `wake_window_s`, stamped from its first retained sample.
+    retained audio, at most `RING_S`, stamped from its first retained sample.
 
     `hear(tokens)` takes one partial of that generation. It corrects and matches the tokens that
     arrived since the last search with `gate`. A hit wakes when `foreground` admits the retained
@@ -79,12 +88,12 @@ class MutedNameSearch:
         self._vad = vad
         self._speech_hysteresis = speech_hysteresis
         self._gate = NameGate(listen, lexicon, addressing)
-        self._hysteresis = VadHysteresis(config.vad_start, config.vad_stop)
+        self._hysteresis = VadHysteresis()
         self._utterance_id: str | None = None
-        self._preroll_s = listen.preroll_s
-        self._pause_s = listen.muted_pause_s
-        self._window_s = listen.muted_window_s
-        self._back_s = listen.wake_back_s
+        self._preroll_s = SEGMENT_PREROLL_S
+        self._pause_s = PAUSE_S
+        self._window_s = WINDOW_S
+        self._back_s = BACK_S
         self._onset_ts = 0.0
         self._start_ts = 0.0
         self._offset_ts: float | None = None
@@ -169,7 +178,7 @@ class MutedNameSearch:
         return self._buffer.slice(start_ts), start_ts
 
     def _roll(self, end_ts: float):
-        """Starts a new transcription `wake_back_s` before `end_ts` and queues its batch pass."""
+        """Starts a new transcription `BACK_S` before `end_ts` and queues its batch pass."""
         audio, start_ts = self._retained()
         silences = [(start, end) for start, end in self._open_silences(end_ts) if end > start_ts]
         new_start = end_ts - self._back_s

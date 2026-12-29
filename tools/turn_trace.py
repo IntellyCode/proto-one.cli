@@ -14,7 +14,6 @@ class TurnTrace(BaseModel):
     say: str
     commit_ts: float | None
     bridge_text: str | None
-    bridge_source: str | None
     first_answer_text: str | None
     answer_end_ts: float | None
     social: bool

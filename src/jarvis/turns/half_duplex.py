@@ -3,11 +3,14 @@ from loguru import logger
 from jarvis.config.audio_config import AudioConfig
 from jarvis.contracts import SpeechInputPort, SpeechOutputPort
 
+MUTE_TAIL_MS = 300
+"""How long the microphone stays guarded after playback ends, in milliseconds."""
+
 
 class HalfDuplex:
     """The microphone side of playback.
 
-    The microphone is guarded while a reply plays and for `mute_tail_ms` after playback ends.
+    The microphone is guarded while a reply plays and for `MUTE_TAIL_MS` after playback ends.
     Guarded, it hears the echo-cancelled stream while `echo_cancel` is set, where a voice above
     the foreground gate for `barge_in_ms` stops Jarvis; with `echo_cancel` unset it is muted.
     """
@@ -25,16 +28,13 @@ class HalfDuplex:
         self._guarded = False
 
     def update(self, now: float):
-        """Guards the microphone while playback is on or within `mute_tail_ms` of its end."""
+        """Guards the microphone while playback is on or within `MUTE_TAIL_MS` of its end."""
         if self._speech_in is None:
             return
         playing = self._speech_out.is_playing()
         if playing:
             self._played_ts = now
-        guarded = (
-            self._played_ts is not None
-            and (now - self._played_ts) * 1000 < self._config.mute_tail_ms
-        )
+        guarded = self._played_ts is not None and (now - self._played_ts) * 1000 < MUTE_TAIL_MS
         if guarded == self._guarded:
             return
         self._guarded = guarded

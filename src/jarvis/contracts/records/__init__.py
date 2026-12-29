@@ -8,14 +8,9 @@ from jarvis.contracts.records.correction import Correction
 from jarvis.contracts.records.exchange_summary import ExchangeSummary
 from jarvis.contracts.records.handover_state import HandoverState
 from jarvis.contracts.records.intention import Intention
-from jarvis.contracts.records.lexicon_alias import LexiconAlias
-from jarvis.contracts.records.lexicon_term import LexiconTerm
 from jarvis.contracts.records.line import Line
-from jarvis.contracts.records.memory import Memory
 from jarvis.contracts.records.name_hit import NameHit
 from jarvis.contracts.records.opener import Opener
-from jarvis.contracts.records.person import Person
-from jarvis.contracts.records.place import Place
 from jarvis.contracts.records.playback_cut import PlaybackCut
 from jarvis.contracts.records.sdk_run_record import SdkRunRecord
 from jarvis.contracts.records.signal_line import SignalLine
@@ -39,14 +34,9 @@ __all__ = [
     "ExchangeSummary",
     "HandoverState",
     "Intention",
-    "LexiconAlias",
-    "LexiconTerm",
     "Line",
-    "Memory",
     "NameHit",
     "Opener",
-    "Person",
-    "Place",
     "PlaybackCut",
     "SdkRunRecord",
     "SignalLine",

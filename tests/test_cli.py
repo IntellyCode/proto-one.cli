@@ -114,6 +114,28 @@ def test_the_config_flag_takes_the_place_of_the_local_file(
     assert app.config.ui.show_partials is True
 
 
+def test_a_misspelt_setting_stops_the_start_with_one_line(rig, tmp_path: Path, capsys):
+    override = tmp_path / "override.yaml"
+    override.write_text("ui:\n  show_partial: false\n")
+    assert main(["--config", str(override), "--data-dir", str(tmp_path)]) == 1
+    assert capsys.readouterr().err == (
+        f"jarvis: {override}: unknown setting ui.show_partial; did you mean ui.show_partials? "
+        "Correct or delete the line.\n"
+    )
+    assert rig.apps == []
+
+
+def test_a_removed_setting_is_said_once_logged_and_jarvis_starts(rig, tmp_path: Path, capsys):
+    override = tmp_path / "override.yaml"
+    override.write_text("turns:\n  tick_ms: 50\n")
+    assert main(["--config", str(override), "--data-dir", str(tmp_path)]) == 0
+    logger.complete()
+    line = f"{override}: turns.tick_ms is ignored: "
+    assert capsys.readouterr().err.count(line) == 1
+    assert line in (tmp_path / "logs" / "jarvis.log").read_text(encoding="utf-8")
+    assert len(rig.apps) == 1
+
+
 def test_preflight_errors_stop_the_run(rig, tmp_path: Path, capsys):
     rig.errors = ["wiki directory /absent is missing"]
     assert main(["--text", "--data-dir", str(tmp_path)]) == 1

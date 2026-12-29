@@ -22,7 +22,6 @@ PLATE = UiConfig(
     show_partials=True,
     status_line=True,
     mode="plate",
-    fps=15,
     color_system="auto",
     global_keys=None,
 )

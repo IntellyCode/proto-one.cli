@@ -56,6 +56,10 @@ def features(text: str) -> np.ndarray:
     return found
 
 
+THRESHOLD = 0.5
+"""The probability of the trained head at which a sentence holding the name speaks to it."""
+
+
 class AddressClassifier:
     """Judges whether a heard or typed sentence speaks to the assistant.
 
@@ -67,7 +71,7 @@ class AddressClassifier:
     ships in the repository); `addressed(text)` compares it with `threshold`.
     """
 
-    def __init__(self, embedder: TextEmbedder, path: Path, threshold: float):
+    def __init__(self, embedder: TextEmbedder, path: Path, threshold: float = THRESHOLD):
         weights = np.load(path)
         self._coef = weights["coef"].astype(np.float32)
         self._intercept = float(weights["intercept"])

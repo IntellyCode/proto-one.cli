@@ -28,7 +28,6 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMAND = ("uv", "run", "jarvis", "--text")
 STARTED = "Jarvis started in text mode"
 REPLY_POLL_S = 0.1
-BACKGROUND_OFF = {"character": {"enabled": False}, "narrator": {"enabled": False}}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -127,8 +126,6 @@ def _dialogue(args: argparse.Namespace) -> Dialogue:
 
 def _overlay(config: Path | None, out: Path, typed_as_spoken: bool) -> Path:
     data = {} if config is None else dict(yaml.safe_load(config.read_text(encoding="utf-8")))
-    for section, values in BACKGROUND_OFF.items():
-        data[section] = dict(data.get(section) or {}) | values
     ui = dict(data.get("ui") or {})
     ui["mode"] = "lines"
     if typed_as_spoken:

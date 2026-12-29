@@ -13,6 +13,14 @@ from jarvis.lexicon.phonetic_key import PhoneticKey
 
 SENTENCE_MARKS = ".!?"
 WINDOW = 2
+NAME_CONFIDENCE = 0.5
+"""The token confidence each word of a heard name reaches."""
+SENTENCE_GAP_S = 0.4
+"""The silence, in seconds, that starts a sentence."""
+KEEP_PREROLL_S = 0.3
+"""The audio kept before the sentence that holds the name, in seconds."""
+BACK_S = 10.0
+"""How far a sentence, a searched partial and a rolled segment reach back, in seconds."""
 
 type Span = tuple[str, float, float, float]
 type NameWindow = tuple[int, int]
@@ -25,16 +33,16 @@ class NameGate:
     them with `LexiconMatcher.correct_words`. The corrected words hold the name when a one- or
     two-word window spells it, ignoring case and punctuation, or when a correction replaced a
     window with it. A hit keeps a window whose every token confidence is at least
-    `name_confidence` and whose words address the assistant: the words in view, each name window
+    `NAME_CONFIDENCE` and whose words address the assistant: the words in view, each name window
     replaced by `PLACEHOLDER` with its trailing punctuation, go to `addressing` (the address
     classifier), which judges whether they speak to the assistant. Its
     sentence starts at the first word after a sentence mark or
-    `sentence_gap_ms` of silence, walking back at most `wake_back_s`, and its kept audio starts
-    `wake_preroll_ms` earlier. Each match that finds the name logs one DEBUG line with the
+    `SENTENCE_GAP_S` seconds of silence, walking back at most `BACK_S`, and its kept audio starts
+    `KEEP_PREROLL_S` earlier. Each match that finds the name logs one DEBUG line with the
     punctuation before and after it, the deciding pass and the decision, and one line with the
     words. `match_new`
     searches a growing partial from the first token of the previous search's last word, with
-    `wake_back_s` of earlier tokens as context, judges a name once a word or a punctuation mark
+    `BACK_S` of earlier tokens as context, judges a name once a word or a punctuation mark
     follows it, and judges each name window once; `reset` starts
     again for a new muted segment.
     """
@@ -48,10 +56,10 @@ class NameGate:
         self._lexicon = lexicon
         self._addressing = addressing
         self._name = PhoneticKey.spelling(config.name)
-        self._confidence = config.name_confidence
-        self._gap_s = config.sentence_gap_ms / 1000.0
-        self._preroll_s = config.wake_preroll_ms / 1000.0
-        self._back_s = config.wake_back_s
+        self._confidence = NAME_CONFIDENCE
+        self._gap_s = SENTENCE_GAP_S
+        self._preroll_s = KEEP_PREROLL_S
+        self._back_s = BACK_S
         self._searched = 0
         self._judged_ts: float | None = None
 
@@ -63,7 +71,7 @@ class NameGate:
     def match_new(self, tokens: list[Token], source: str = "streaming") -> NameHit | None:
         """Searches a growing partial from the first token of the previous search's last word.
 
-        The search takes `wake_back_s` of earlier tokens as context, so the punctuation before
+        The search takes `BACK_S` of earlier tokens as context, so the punctuation before
         the name and the sentence start read as in `match`. A name whose last word ends the
         partial with a letter waits for the next partial; every other name window is judged
         once per segment.

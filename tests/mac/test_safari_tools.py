@@ -2,8 +2,10 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from jarvis.mac.safari_tab import SafariTab
-from jarvis.mac.safari_tools import WEB_ONLY, SafariTools
+import pytest
+
+from jarvis.mac.safari.safari_tab import SafariTab
+from jarvis.mac.safari.safari_tools import SAFE_OPEN, WEB_ONLY, SafariTools
 from jarvis.tools.reply import text
 from tests.fakes.served import served
 
@@ -354,3 +356,10 @@ async def test_upload_reads_only_what_the_rules_grant(tmp_path):
         upload_tools(page, tmp_path / "granted"), "safari_upload", {"path": str(tmp_path / "x")}
     )
     assert "outside the read folders" in reply and page.uploads == []
+
+
+@pytest.mark.parametrize("to", ["reading_list", "mail"])
+async def test_under_safe_the_targets_that_change_something_are_refused(to: str):
+    hands = SafariTools(FakeApp(), FakePage(None), None, Gate(), None, None, safe=True)
+    reply = await call(hands, "safari_open", {"to": to, "url": "https://example.com"})
+    assert reply == SAFE_OPEN

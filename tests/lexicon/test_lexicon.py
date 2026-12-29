@@ -1,87 +1,102 @@
+from pathlib import Path
+
 import pytest
 
-from jarvis.config import JarvisConfig
+from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.lexicon import Lexicon
-from jarvis.memory import MemoryStore
-from tests.fakes.owner import owner as named_owner
-from tests.lexicon.samples import final, term
+from jarvis.lexicon.lexicon_file import LexiconFile
+from jarvis.lexicon.ordinary_words import OrdinaryWords
+from tests.lexicon.samples import final
 
 
 @pytest.fixture
-def lexicon(store: MemoryStore, config: JarvisConfig) -> Lexicon:
-    return Lexicon(store, named_owner(), config)
+def lexicon(folder: Path, lexicon_config: LexiconConfig, ordinary: OrdinaryWords) -> Lexicon:
+    return Lexicon(folder, lexicon_config, ordinary)
 
 
-async def test_start_plants_the_seed_and_loads_the_matcher(lexicon: Lexicon, store: MemoryStore):
+def heard(lexicon: Lexicon, text: str) -> str:
+    return lexicon.matcher.correct(final(text)).text
+
+
+async def test_start_loads_the_shipped_file(lexicon: Lexicon, folder: Path):
     await lexicon.start()
     corrected = lexicon.matcher.correct(final("Hey Javis, ask Jarba about maxmin."))
     assert corrected.text == "Hey Jarvis, ask Jarvis about maxmin."
     assert [c.method for c in corrected.corrections] == ["fuzzy", "alias"]
-    [maxmin] = [t for t in await store.lexicon.terms("shared", ["active"]) if t.term == "maxmin"]
-    assert maxmin.source == "seed"
+    assert heard(lexicon, "Jervis") == "Jarvis"
+    assert heard(lexicon, "Jarvik") == "Jarvik"
+    assert not folder.exists()
 
 
 @pytest.mark.parametrize(
     ("owner", "names"),
-    [("Alex", ["Alex"]), ("Jordan Moreau", ["Jordan", "Jordan Moreau", "Moreau"])],
+    [("Alex", ["Alex"]), ("Jordan Moreau", ["Jordan Moreau", "Jordan", "Moreau"])],
 )
-async def test_start_plants_the_owner_name_as_an_owner_typed_term(
-    store: MemoryStore, config: JarvisConfig, owner: str, names: list[str]
+async def test_the_owner_name_and_its_words_become_his_terms(
+    lexicon: Lexicon, folder: Path, owner: str, names: list[str]
 ):
-    lexicon = Lexicon(store, named_owner(owner), config)
     await lexicon.start()
-    await lexicon.start()
-    planted = [t for t in await store.lexicon.terms("shared", ["active"]) if t.source != "seed"]
-    assert [(t.term, t.source, t.kind) for t in planted] == [
-        (name, "owner_typed", "name") for name in names
-    ]
-    heard = final(f"This is {owner.replace('i', 'y', 1)}.")
-    assert lexicon.matcher.correct(heard).text == f"This is {owner}."
+    await lexicon.add_name(owner)
+    await lexicon.add_name(owner)
+    entries = LexiconFile(folder / "lexicon.yaml").read()
+    assert [(e.term, e.kind) for e in entries] == [(name, "name") for name in names]
+    assert heard(lexicon, f"This is {owner.replace('i', 'y', 1)}.") == f"This is {owner}."
 
 
-async def test_the_seed_blocks_its_blocked_spellings(lexicon: Lexicon):
-    await lexicon.start()
-    assert lexicon.matcher.correct(final("Jervis")).text == "Jarvis"
-    assert lexicon.matcher.correct(final("Jarvik")).text == "Jarvik"
-
-
-async def test_a_second_start_keeps_one_row_per_term(lexicon: Lexicon, store: MemoryStore):
-    await lexicon.start()
-    terms = await store.lexicon.terms("shared", ["known", "active"])
-    await lexicon.start()
-    assert await store.lexicon.terms("shared", ["known", "active"]) == terms
-
-
-async def test_a_stored_term_keeps_its_id_and_corrects(lexicon: Lexicon, store: MemoryStore):
-    await store.lexicon.upsert_term(
-        term("Ghirardato", term_id="L-9", state="active", source="wiki").model_copy(
-            update={"person_id": "shared"}
-        )
+async def test_his_entry_wins_over_the_shipped_one(lexicon: Lexicon, folder: Path):
+    folder.mkdir()
+    (folder / "lexicon.yaml").write_text(
+        "- term: JARVIS\n- term: Zorbian\n  aliases: [Jarba]\n  blocked:\n"
     )
     await lexicon.start()
-    corrected = lexicon.matcher.correct(final("ask Ghirardatto"))
-    assert corrected.text == "ask Ghirardato"
-    assert [c.term_id for c in corrected.corrections] == ["L-9"]
+    assert heard(lexicon, "Hey Javis") == "Hey JARVIS"
+    assert heard(lexicon, "Jarba") == "Zorbian"
 
 
-async def test_correct_now_teaches_a_term_and_an_alias_the_matcher_applies(
-    lexicon: Lexicon, store: MemoryStore
+async def test_a_known_spelling_stays_and_is_no_target(lexicon: Lexicon, folder: Path):
+    folder.mkdir()
+    (folder / "lexicon.yaml").write_text("- term: Mukherjee\n  aliases: [Mukkers]\n")
+    (folder / "lexicon_known.txt").write_text("Mukherjee\nMukarji\n")
+    await lexicon.start()
+    assert heard(lexicon, "Mukarji") == "Mukarji"
+    assert heard(lexicon, "Mukherji") == "Mukerji"
+    assert heard(lexicon, "Mukkers") == "Mukherjee"
+
+
+async def test_a_correction_is_written_and_holds_after_a_restart(
+    lexicon: Lexicon, folder: Path, lexicon_config: LexiconConfig, ordinary: OrdinaryWords
 ):
     await lexicon.start()
     line = await lexicon.correct_now("nigh tian", "Zorbian")
     assert line.startswith("Saved: nigh tian now reads as Zorbian.")
-    terms = await store.lexicon.terms("shared", ["active"])
-    [knightian] = [t for t in terms if t.term == "Zorbian"]
-    assert knightian.source == "correction"
-    assert lexicon.matcher.correct(final("a nigh tian risk")).text == "a Zorbian risk"
-    assert lexicon.matcher.correct(final("Hey Javis")).text == "Hey Jarvis"
+    assert heard(lexicon, "a nigh tian risk") == "a Zorbian risk"
     await lexicon.correct_now("nigh tian", "Zorbian")
-    assert len(await store.lexicon.aliases("owner", ["active"])) == 1
+    again = Lexicon(folder, lexicon_config, ordinary)
+    await again.start()
+    assert heard(again, "a nigh tian risk") == "a Zorbian risk"
+    [entry] = LexiconFile(folder / "lexicon.yaml").read()
+    assert (entry.term, entry.aliases) == ("Zorbian", ["nigh tian"])
 
 
-async def test_correct_now_keeps_a_single_ordinary_word_as_heard(lexicon: Lexicon):
+async def test_the_latest_correction_of_a_word_wins(lexicon: Lexicon, folder: Path):
     await lexicon.start()
-    assert (await lexicon.correct_now("the", "Zorbian")).startswith(
-        "the is an ordinary word; it stays as heard."
-    )
-    assert lexicon.matcher.correct(final("the risk")).text == "the risk"
+    await lexicon.correct_now("nigh tian", "Zorbian")
+    await lexicon.correct_now("nigh tian", "Quillon")
+    assert heard(lexicon, "nigh tian") == "Quillon"
+
+
+@pytest.mark.parametrize(
+    ("word", "reason"), [("the", "an ordinary word"), ("Ellsberg", "a stored term")]
+)
+async def test_correct_now_keeps_the_word_as_heard(lexicon: Lexicon, word: str, reason: str):
+    await lexicon.start()
+    line = await lexicon.correct_now(word, "Zorbian")
+    assert line.startswith(f"{word} is {reason}; it stays as heard.")
+    assert heard(lexicon, f"{word} risk") == f"{word} risk"
+
+
+async def test_a_broken_file_stops_the_start_naming_it(lexicon: Lexicon, folder: Path):
+    folder.mkdir()
+    (folder / "lexicon.yaml").write_text("term: [")
+    with pytest.raises(ValueError, match="lexicon.yaml"):
+        await lexicon.start()

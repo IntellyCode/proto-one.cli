@@ -3,9 +3,9 @@
 # follows unless needed), now (the assistant's line follows at once), wait (silence until the
 # result), or silence (no phrases: the class opens no reply). `time` is morning (05:00-12:00),
 # afternoon (12:00-18:00), evening (18:00-05:00) or any. `length: long` marks a variant that an
-# utterance of at least reflex.long_words words draws; a class without a long phrase draws its
+# utterance of at least LONG_WORDS words draws; a class without a long phrase draws its
 # short ones. The `fallbacks` hold one phrase per family, drawn when the class head's top
-# probability is below reflex.class_threshold. The phrases address the owner as "sir".
+# probability is below CLASS_THRESHOLD. The phrases address the owner as "sir".
 
 fallbacks:
   done: "Very well, sir."

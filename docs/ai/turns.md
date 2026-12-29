@@ -69,7 +69,7 @@ started waits while the sound is held, words deny it, and a wordless sound lets 
 a pause, one query holds them and the line. While he is saying words the line waits, and the next
 pause (`start_silence_s`) commits both, with no draft. Where the open sound holds no words the line
 is answered at once and the sound goes to the guard; a sound under way counts as wordless once it
-has run `audio.stt_chunk_s`, one transcription chunk. `TurnController.idle` (a reload, a shutdown)
+has run `CHUNK_S`, one transcription chunk. `TurnController.idle` (a reload, a shutdown)
 is false while a line waits.
 
 **News (D-572).** `Notices` alone knows whether a notice was told, and when Jarvis raises news by

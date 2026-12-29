@@ -1,5 +1,6 @@
 import asyncio
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -8,8 +9,9 @@ from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.config.time_config import TimeConfig
+from jarvis.intentions import Intentions
 from jarvis.memory import MemoryStore
-from jarvis.memory.thread_folder import ThreadFolder
+from jarvis.notes import Notes
 from jarvis.personality import Personality
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.preset import preset_path
@@ -84,6 +86,29 @@ async def no_held() -> list[str]:
     return []
 
 
+def notes_of(config: JarvisConfig) -> Notes:
+    """Returns the notes over the folders of `config`."""
+    return Notes(
+        config.paths.data_dir / "memory", config.owner_skills_dir, config.memory_file.max_chars
+    )
+
+
+async def told_none(keys: list[str]) -> set[str]:
+    """Returns no told keys."""
+    return set()
+
+
+def intentions_of(memory: MemoryStore, parse=float) -> Intentions:
+    """Returns the intentions over `memory`, their times in the machine's zone."""
+    return Intentions(memory.database, [].append, parse, datetime.fromtimestamp, told_none)
+
+
+@pytest.fixture
+def brain_parts(config: JarvisConfig, memory: MemoryStore) -> dict:
+    """The parts of the app that `Brain` takes."""
+    return {"notes": notes_of(config), "intentions": intentions_of(memory)}
+
+
 @pytest.fixture
 def context(config: JarvisConfig, memory: MemoryStore, prompts: PromptLibrary) -> ContextAssembler:
     return ContextAssembler(
@@ -93,6 +118,6 @@ def context(config: JarvisConfig, memory: MemoryStore, prompts: PromptLibrary) -
         owner(),
         config,
         "",
-        ThreadFolder(config.paths.data_dir / "memory" / "threads"),
+        notes_of(config),
         no_held,
     )

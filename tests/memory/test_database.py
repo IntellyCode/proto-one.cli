@@ -10,18 +10,17 @@ import pytest
 from jarvis.memory.database import Database
 
 
-async def test_open_sets_wal_foreign_keys_and_sqlite_vec(tmp_path: Path):
+async def test_open_sets_wal_and_foreign_keys(tmp_path: Path):
     def pragmas(connection: sqlite3.Connection):
         return (
             connection.execute("PRAGMA journal_mode").fetchone()[0],
             connection.execute("PRAGMA foreign_keys").fetchone()[0],
-            connection.execute("SELECT vec_version()").fetchone()[0],
         )
 
     database = Database()
     try:
         await database.open(tmp_path / "jarvis.db")
-        assert await database.run(pragmas) == ("wal", 1, "v0.1.9")
+        assert await database.run(pragmas) == ("wal", 1)
     finally:
         await database.close()
 

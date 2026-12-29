@@ -107,6 +107,9 @@ HIGHLIGHTS = (
     },
 )
 
+GUARD = 40000
+"""The most characters of book text one reply returns."""
+
 
 class BooksTools:
     """The Apple Books tools of a worker, every one a read.
@@ -130,7 +133,7 @@ class BooksTools:
         file: BookFile,
         quartz: Any,
         readable: Callable[[str], str | None],
-        guard: int,
+        guard: int = GUARD,
     ):
         self._library = library
         self._notes = notes

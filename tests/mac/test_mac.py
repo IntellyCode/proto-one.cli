@@ -19,34 +19,7 @@ QUEUE_FILE = Path("music_queue.json")
 
 def automation(**changes) -> AutomationConfig:
     """Returns the automation block of `config/jarvis.yaml` with `changes` applied."""
-    values = {
-        "chrome": False,
-        "chrome_bundle": "com.google.Chrome",
-        "chrome_ready_s": 20.0,
-        "calendar": False,
-        "eventkit_timeout_s": 10.0,
-        "mail": False,
-        "mail_timeout_s": 480.0,
-        "mail_guard": 40000,
-        "mail_search_days": 90,
-        "mail_search_box_s": 15.0,
-        "music": False,
-        "spotify": False,
-        "safari": False,
-        "whatsapp": False,
-        "books": False,
-        "books_guard": 40000,
-        "books_download_s": 120.0,
-        "iwork": False,
-        "iwork_guard": 40000,
-        "iwork_timeout_s": 120.0,
-        "screen": False,
-        "terminal": False,
-        "terminal_read_chars": 20000,
-        "osa_timeout_s": 15.0,
-        "library_timeout_s": 60.0,
-        "poll_s": 0.25,
-    }
+    values = dict.fromkeys(AutomationConfig.model_fields, False)
     return AutomationConfig(**{**values, **changes})
 
 
@@ -66,15 +39,13 @@ def readable(path: str) -> str | None:
 
 
 class FakeStore:
-    """Stand-in for `EventStore` that holds its timeout."""
-
-    def __init__(self, timeout_s: float):
-        self.timeout_s = timeout_s
+    """Stand-in for `EventStore`."""
 
 
 def make_mac(
     config: AutomationConfig,
     readable: Callable[[str], str | None] = readable,
+    safe: bool = False,
 ) -> Mac:
     """Builds `Mac` over `config` with the album queue's name and file."""
     return Mac(
@@ -89,6 +60,7 @@ def make_mac(
         chrome_env={},
         typer=object(),
         clipboard=object(),
+        safe=safe,
     )
 
 
@@ -272,3 +244,15 @@ async def test_whatsapp_adds_its_six_tools_when_on_and_none_when_off():
         "whatsapp_call",
     }
     assert make_mac(automation()).tools.tools() == []
+
+
+async def test_under_safe_an_apps_line_names_what_is_served(monkeypatch):
+    monkeypatch.setattr("jarvis.mac.event_store.EventStore", FakeStore)
+    config = automation(calendar=True, spotify=True, terminal=True)
+    assert make_mac(config, safe=True).tools.summary()[:4] == [
+        "- Reminders: lists, open and completed reminders.",
+        "- Calendar: calendars, events and their invitees.",
+        "- Spotify: now playing.",
+        "- Terminal: read a window, list the windows.",
+    ]
+    assert "add, edit" in make_mac(config).tools.summary()[0]

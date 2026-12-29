@@ -14,6 +14,8 @@ _AUTOMATION_MESSAGE = (
     "Privacy & Security, Automation."
 )
 _START_MESSAGE = "{name} is still starting; the call can run again in a moment."
+TIMEOUT_S = 120.0
+"""The longest one iWork call takes, in seconds."""
 
 
 class IWorkApp:
@@ -28,7 +30,9 @@ class IWorkApp:
     `AccessError` naming the grant.
     """
 
-    def __init__(self, runner: OsaRunner, launcher: AppLauncher, name: str, timeout_s: float):
+    def __init__(
+        self, runner: OsaRunner, launcher: AppLauncher, name: str, timeout_s: float = TIMEOUT_S
+    ):
         self.name = name
         self.bundle = f"com.apple.iWork.{name}"
         self._runner = runner

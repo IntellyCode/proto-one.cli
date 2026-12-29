@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 type HomePath = Annotated[Path, AfterValidator(lambda path: path.expanduser().resolve())]
 
@@ -11,10 +11,6 @@ class SessionsConfig(BaseModel):
 
     `registry_dir` holds one `<pid>.json` file per live session and `projects_dir` holds their
     transcripts (`claude.config_dir`, when set, supplies `<config_dir>/projects` in its place).
-    The watcher polls the registry when a watched file changes and every `resync_s` seconds. A
-    sent message watches the receiver's
-    status for up to `start_wait_s` seconds.
-    `read_max` caps the messages one `read_session` call returns.
     """
 
     model_config = ConfigDict(validate_default=True)
@@ -22,6 +18,3 @@ class SessionsConfig(BaseModel):
     enabled: bool = False
     registry_dir: HomePath = Path("~/.claude/sessions")
     projects_dir: HomePath = Path("~/.claude/projects")
-    resync_s: float = Field(default=60.0, gt=0)
-    start_wait_s: float = Field(default=3.0, gt=0)
-    read_max: int = Field(default=10, ge=1)

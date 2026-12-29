@@ -1,5 +1,5 @@
 from jarvis.mac.now_playing import NowPlaying
-from jarvis.mac.spotify_tools import SpotifyTools
+from jarvis.mac.spotify.spotify_tools import SpotifyTools
 from tests.fakes.served import served
 
 LINE = "So What by Miles Davis, from Kind of Blue: playing, 1:05 of 9:05."
@@ -9,15 +9,15 @@ class FakePlayer:
     """Stand-in for `PlayerRemote` that records every call and reports a playing track."""
 
     def __init__(self):
-        self.nows: list[str] = []
-        self.actions: list[tuple[str, str]] = []
-        self.settings: list[tuple[str, int | None, bool | None, bool | None, float | None]] = []
+        self.nows = 0
+        self.actions: list[str] = []
+        self.settings: list[dict] = []
 
-    async def now(self, app: str) -> NowPlaying:
-        """Records the read and returns the scripted track."""
-        self.nows.append(app)
+    async def now(self) -> NowPlaying:
+        """Counts the read and returns the scripted track."""
+        self.nows += 1
         return NowPlaying(
-            app=app,
+            app="spotify",
             state="playing",
             title="So What",
             artist="Miles Davis",
@@ -26,22 +26,15 @@ class FakePlayer:
             duration_s=545.0,
         )
 
-    async def act(self, app: str, action: str) -> NowPlaying:
+    async def act(self, action: str) -> NowPlaying:
         """Records the action and returns the scripted track."""
-        self.actions.append((app, action))
-        return await self.now(app)
+        self.actions.append(action)
+        return await self.now()
 
-    async def set(
-        self,
-        app: str,
-        volume: int | None = None,
-        shuffle: bool | None = None,
-        repeat: bool | None = None,
-        position_s: float | None = None,
-    ) -> NowPlaying:
+    async def set(self, **settings) -> NowPlaying:
         """Records the settings and returns the scripted track."""
-        self.settings.append((app, volume, shuffle, repeat, position_s))
-        return await self.now(app)
+        self.settings.append(settings)
+        return await self.now()
 
 
 class FakeRemote:
@@ -86,14 +79,14 @@ async def test_now_playing_reads_spotify_and_answers_the_line():
     player = FakePlayer()
     result = await handler(spotify(player=player), "spotify_now_playing")({})
     assert text_of(result) == LINE
-    assert player.nows == ["spotify"]
+    assert player.nows == 1
 
 
 async def test_now_playing_adds_the_uri_and_details_line():
     class Detailed(FakePlayer):
-        async def now(self, app: str) -> NowPlaying:
+        async def now(self) -> NowPlaying:
             """Returns a track with its URI and album artist."""
-            record = await super().now(app)
+            record = await super().now()
             return record.model_copy(
                 update={"url": "spotify:track:abc", "album_artist": "Miles Davis"}
             )
@@ -105,14 +98,14 @@ async def test_now_playing_adds_the_uri_and_details_line():
 async def test_control_takes_playpause():
     player = FakePlayer()
     await handler(spotify(player=player), "spotify_control")({"action": "playpause"})
-    assert player.actions == [("spotify", "playpause")]
+    assert player.actions == ["playpause"]
 
 
 async def test_control_sends_the_action_and_answers_the_line():
     player = FakePlayer()
     result = await handler(spotify(player=player), "spotify_control")({"action": "pause"})
     assert text_of(result) == LINE
-    assert player.actions == [("spotify", "pause")]
+    assert player.actions == ["pause"]
 
 
 async def test_set_writes_every_setting_and_answers_the_line():
@@ -121,7 +114,7 @@ async def test_set_writes_every_setting_and_answers_the_line():
         {"volume": 25, "shuffle": False, "repeat": True, "position_s": 12.0}
     )
     assert text_of(result) == LINE
-    assert player.settings == [("spotify", 25, False, True, 12.0)]
+    assert player.settings == [{"volume": 25, "shuffle": False, "repeat": True, "position_s": 12.0}]
 
 
 async def test_play_plays_the_uri_in_its_context_and_answers_the_line():
@@ -131,7 +124,7 @@ async def test_play_plays_the_uri_in_its_context_and_answers_the_line():
     )
     assert text_of(result) == LINE
     assert remote.calls == [("spotify:track:abc", "spotify:album:xyz")]
-    assert player.nows == ["spotify"]
+    assert player.nows == 1
 
 
 async def test_a_refused_uri_comes_back_as_text():

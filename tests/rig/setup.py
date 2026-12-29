@@ -27,15 +27,12 @@ def scenario_config(base: JarvisConfig, tmp_path: Path) -> JarvisConfig:
         sessions={
             "registry_dir": tmp_path / "registry",
             "projects_dir": tmp_path / "projects",
-            "resync_s": 0.1,
         },
         listen={"wake_sound": None},
         tts={"pocket_volume_db": 0.0, "qwen_volume_db": 0.0},
         turns={
             "start_silence_s": 0.15,
             "commit_silence_s": 0.3,
-            "transcript_lead_s": 0.05,
-            "tick_ms": 20,
         },
     )
 

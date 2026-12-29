@@ -19,11 +19,16 @@ class AgentStore:
         """Returns the stored records."""
         if not self._path.is_file():
             return []
-        return [AgentRecord.model_validate(raw) for raw in json.loads(self._path.read_text())]
+        return [
+            AgentRecord.model_validate(raw)
+            for raw in json.loads(self._path.read_text(encoding="utf-8"))
+        ]
 
     def save(self, records: list[AgentRecord]) -> None:
         """Replaces the file with `records`."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
         temp = self._path.with_suffix(".tmp")
-        temp.write_text(json.dumps([record.model_dump(mode="json") for record in records]))
+        temp.write_text(
+            json.dumps([record.model_dump(mode="json") for record in records]), encoding="utf-8"
+        )
         os.replace(temp, self._path)

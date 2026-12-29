@@ -34,8 +34,6 @@ def usage_config(**update) -> UsageConfig:
         "pause_line_unknown": "Usage is spent, {owner}. I keep checking.",
         "probe_min_interval_s": 600,
         "probe_max_interval_s": 3600,
-        "probe_grace_s": 60.0,
-        "probe_timeout_s": 120.0,
         "probe_budget_usd": 0.01,
     }
     return UsageConfig(**{**fields, **update})

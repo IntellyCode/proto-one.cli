@@ -9,13 +9,14 @@ What the owner said becomes, in the background, lasting text System 1 reads at i
    shutdown: one Sonnet query, no tools, effort medium. Its message: today's date, the character
    essay, the responder brief, the default preferences, `MEMORY.md`, owned skills, every thread
    whole, a `# Review today` section (each open thread's slug, last change, open questions), a
-   `# Held for later` section (each open clock intention), and the earliest `max_turns` kept turns
+   `# Held for later` section (each open clock intention), and the earliest `max_turns` on-record turns
    after `memory_pass.last_ts`, with their exchange summaries. Its system prompt:
    `config/prompts/reflector.md` plus the `landau-thinking` and `skill-template` skills.
 3. **Its reply** is `NOTHING NEW` or `=== <path>` blocks: `MemoryEdits` operations on `MEMORY.md`
    or a thread, a whole new thread or skill, `=== close threads/open/<slug>.md` with a one-sentence
-   reason, or `intentions/<slug>.md` with a `due:` local time. Code applies them, refuses a memory
-   file over `max_chars` (its turns wait), moves the watermark to the last turn read.
+   reason, or `intentions/<slug>.md` with a `due:` local time. `Notes.apply` writes them, refuses a memory
+   file over `max_chars` (its turns wait), `Intentions.hold` stores the intentions,
+   and the watermark moves to the last turn read.
 4. **System 1 reads** at session start: the defaults file and `MEMORY.md` whole
    (`StandingSections`), then the thread index appended by code (open threads with their summaries,
    closed threads as subheading lines) under `## Threads`, and open clock intentions under

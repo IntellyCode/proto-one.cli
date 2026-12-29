@@ -32,13 +32,7 @@ class Desk:
 
 def computer(config: JarvisConfig, **drivers) -> Machine:
     """Returns a `Machine` with the speech engines, the embedder and one `Desk`; `drivers` win."""
-    audio, desk = config.audio, Desk()
-    recognizer = StreamingTranscriber(
-        config.paths.models_dir / PARAKEET_DIR,
-        audio.stt_chunk_s,
-        audio.stt_context,
-        window_s=audio.final_window_s,
-        overlap_s=audio.final_overlap_s,
-    )
+    desk = Desk()
+    recognizer = StreamingTranscriber(config.paths.models_dir / PARAKEET_DIR)
     fields = {"recognizer": recognizer, "embedder": Vectors(), "clipboard": desk, "typer": desk}
     return Machine(**fields | drivers)

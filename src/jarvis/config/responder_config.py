@@ -19,8 +19,7 @@ class ResponderConfig(BaseModel):
     first turn; a resumed session is warm and receives none.
     `read_files` gives System 1 the `Read`, `Glob` and `Grep` tools over its folder.
     `tool_search` defers the schemas of System 1's tools behind `ToolSearch`, so each tool's
-    schema loads when System 1 first reaches for it. `always_loaded` names the `jarvis` tools
-    whose schemas load with every session; a listed name absent from the run is skipped.
+    schema loads when System 1 first reaches for it.
     `mcp_servers` are external MCP server
     entries System 1 holds beside its own tools, by name, such as the Fusion 360 add-in's
     `{"type": "http", "url": ...}`; a server that refuses connection leaves the session usable.
@@ -35,7 +34,6 @@ class ResponderConfig(BaseModel):
     warm_at_start: bool
     read_files: bool = True
     tool_search: bool
-    always_loaded: list[str]
     mcp_servers: dict[str, dict[str, Any]]
     carry_verbatim: int
     handover_at: int

@@ -26,8 +26,6 @@ from tests.contracts.samples import TS, TURN_RECORD
 CORRECTION = Correction(
     raw_span="Jervis",
     term="Jarvis",
-    term_id="L-Jarvis",
-    alias_id=None,
     method="fuzzy",
     cost=0.2,
     start_ts=TS,
@@ -36,7 +34,7 @@ CORRECTION = Correction(
     end=10,
 )
 
-CONFIG = UiConfig(show_partials=True, status_line=True, mode="lines", fps=15, color_system="auto")
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="lines", color_system="auto")
 
 
 def view(state: str) -> TurnView:

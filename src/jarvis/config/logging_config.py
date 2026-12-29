@@ -6,15 +6,13 @@ class LoggingConfig(BaseModel):
 
     `jarvis.log` holds INFO and above. `debug` adds `debug.log`, which holds every DEBUG line.
     `keep_days` is the age after which a log file is deleted, `max_total_mb` the size that
-    `data/logs/` is trimmed to, `file_mb` the size at which a log file rotates, and
-    `heartbeat_min` the minutes between the `Health:` lines of `jarvis.log`.
+    `data/logs/` is trimmed to, and `file_mb` the size at which a log file rotates.
     """
 
     debug: bool
     keep_days: PositiveInt
     max_total_mb: PositiveInt
     file_mb: PositiveInt
-    heartbeat_min: PositiveInt
 
     @model_validator(mode="after")
     def _budget_holds_four_files(self) -> "LoggingConfig":

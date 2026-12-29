@@ -2,17 +2,19 @@ import re
 
 import pytest
 
-from jarvis.mac.access_error import AccessError
 from jarvis.mac.player_remote import (
     ACT,
-    BUNDLES,
     MUSIC_ACT,
+    MUSIC_ONLY,
     SETTINGS_MUSIC,
     STATE_MUSIC,
-    STATE_SPOTIFY,
     PlayerRemote,
 )
+from jarvis.mac.scripted_app import ScriptedApp
+from jarvis.mac.spotify.spotify_remote import SETTINGS as SETTINGS_SPOTIFY
+from jarvis.mac.spotify.spotify_remote import STATE as STATE_SPOTIFY
 
+BUNDLES = {"music": "com.apple.Music", "spotify": "com.spotify.client"}
 ACTIONS = {ACT.format(bundle=bundle) for bundle in BUNDLES.values()} | {MUSIC_ACT}
 
 
@@ -103,22 +105,25 @@ class FakeClock:
 
 
 def player(
+    name: str,
     runner: FakeRunner,
     launcher: FakeLauncher,
     keeper: FakeKeeper | None = None,
-    clock: FakeClock | None = None,
     deadline_s: float = 3.0,
 ) -> PlayerRemote:
-    """Builds a `PlayerRemote` over the fakes with a zero poll interval."""
-    return PlayerRemote(
-        runner, launcher, keeper or FakeKeeper(), 0.0, deadline_s, clock or FakeClock()
-    )
+    """Builds the player `name` over the fakes with a zero poll interval."""
+    app = ScriptedApp(name.title(), BUNDLES[name], runner, launcher, keeper or FakeKeeper())
+    if name == "music":
+        scripts = (STATE_MUSIC, SETTINGS_MUSIC, MUSIC_ACT, MUSIC_ONLY)
+    else:
+        scripts = (STATE_SPOTIFY, SETTINGS_SPOTIFY)
+    return PlayerRemote(app, *scripts, poll_s=0.0, deadline_s=deadline_s, clock=FakeClock())
 
 
 async def test_now_on_a_closed_app_reports_stopped_without_a_launch():
     runner = FakeRunner()
     launcher = FakeLauncher([False])
-    playing = await player(runner, launcher).now("spotify")
+    playing = await player("spotify", runner, launcher).now()
     assert playing.state == "stopped"
     assert launcher.launched == []
     assert runner.calls == []
@@ -127,24 +132,16 @@ async def test_now_on_a_closed_app_reports_stopped_without_a_launch():
 async def test_play_on_a_closed_app_launches_it_hidden():
     runner = FakeRunner(["playing\t\t\t\t0\t0"])
     launcher = FakeLauncher([False, True])
-    playing = await player(runner, launcher).act("spotify", "play")
+    playing = await player("spotify", runner, launcher).act("play")
     assert playing.state == "playing"
     assert launcher.launched == [BUNDLES["spotify"]]
     assert (ACT.format(bundle=BUNDLES["spotify"]), ("play",)) in runner.calls
 
 
-async def test_a_player_slow_to_start_answers_with_the_starting_line():
-    runner = FakeRunner()
-    launcher = FakeLauncher([False], starts=False)
-    with pytest.raises(AccessError) as error:
-        await player(runner, launcher).act("spotify", "play")
-    assert str(error.value) == ("Spotify is still starting; the request can run again in a moment.")
-
-
 async def test_spotify_duration_is_read_in_milliseconds():
     runner = FakeRunner(["playing\tAurora\tMaya\tNight\t12.5\t240000"])
     launcher = FakeLauncher([True])
-    playing = await player(runner, launcher).now("spotify")
+    playing = await player("spotify", runner, launcher).now()
     assert playing.position_s == 12.5
     assert playing.duration_s == 240.0
     assert runner.calls == [(STATE_SPOTIFY, ())]
@@ -176,30 +173,22 @@ def test_state_scripts_assign_no_dictionary_term(script):
 async def test_the_action_word_goes_as_argv():
     runner = FakeRunner(["playing\t\t\t\t0\t0"])
     launcher = FakeLauncher([True])
-    await player(runner, launcher).act("music", "next")
+    await player("music", runner, launcher).act("next")
     assert (ACT.format(bundle=BUNDLES["music"]), ("next",)) in runner.calls
 
 
 async def test_stop_runs_the_music_script_and_waits_for_stopped():
     runner = FakeRunner(["playing\tAurora\tMaya\tNight\t12.5\t185", "stopped"])
     launcher = FakeLauncher([True])
-    record = await player(runner, launcher).act("music", "stop")
+    record = await player("music", runner, launcher).act("stop")
     assert record.state == "stopped"
     assert (MUSIC_ACT, ("stop",)) in runner.calls
-
-
-async def test_a_music_only_action_on_spotify_raises():
-    runner = FakeRunner()
-    with pytest.raises(ValueError) as error:
-        await player(runner, FakeLauncher([True])).act("spotify", "stop")
-    assert str(error.value) == "Spotify takes play, pause, playpause, next and previous."
-    assert runner.calls == []
 
 
 async def test_a_player_that_never_shows_the_act_returns_at_the_deadline():
     runner = FakeRunner(["stopped"])
     launcher = FakeLauncher([True])
-    record = await player(runner, launcher, deadline_s=3.0).act("spotify", "play")
+    record = await player("spotify", runner, launcher, deadline_s=3.0).act("play")
     assert record.state == "stopped"
     assert runner.reads <= 5
 
@@ -210,7 +199,7 @@ async def test_the_front_goes_back_after_play():
     )
     launcher = FakeLauncher([False, True])
     keeper = FakeKeeper((501, "com.apple.Terminal"))
-    record = await player(runner, launcher, keeper).act("spotify", "play")
+    record = await player("spotify", runner, launcher, keeper).act("play")
     assert record.state == "playing"
     assert keeper.fronts == [(501, "com.apple.Terminal")]
     assert keeper.restores == [((501, "com.apple.Terminal"), "com.spotify.client")]
@@ -219,8 +208,8 @@ async def test_the_front_goes_back_after_play():
 async def test_set_music_writes_the_fields_as_one_json_argv():
     runner = FakeRunner(["playing\tAurora\tMaya\tNight\t12.5\t185"])
     launcher = FakeLauncher([True])
-    record = await player(runner, launcher).set(
-        "music", volume=40, shuffle=True, repeat="all", position_s=12.5
+    record = await player("music", runner, launcher).set(
+        volume=40, shuffle=True, repeat="all", position_s=12.5
     )
     assert runner.jxa_calls == [
         (
@@ -235,7 +224,7 @@ async def test_playpause_waits_for_the_state_to_change():
     runner = FakeRunner(
         ["playing\tAurora\tMaya\tNight\t1\t240000", "paused\tAurora\tMaya\tNight\t1\t240000"]
     )
-    record = await player(runner, FakeLauncher([True])).act("spotify", "playpause")
+    record = await player("spotify", runner, FakeLauncher([True])).act("playpause")
     assert record.state == "paused"
     assert (ACT.format(bundle=BUNDLES["spotify"]), ("playpause",)) in runner.calls
 
@@ -245,7 +234,7 @@ async def test_spotify_details_fill_the_record():
         ["playing", "Aurora", "Maya", "Night", "12.5", "240000", "spotify:track:abc", "true"]
         + ["Maya B", "3", "1", "42", "https://img/x", "true", ""]
     )
-    record = await player(FakeRunner([reply]), FakeLauncher([True])).now("spotify")
+    record = await player("spotify", FakeRunner([reply]), FakeLauncher([True])).now()
     assert (record.url, record.album_artist, record.track_number) == (
         "spotify:track:abc",
         "Maya B",
@@ -264,7 +253,7 @@ async def test_missing_value_fields_read_as_unknown():
         ["playing", "Episode", "Host", "Show", "1", "60000", "spotify:episode:abc"]
         + ["missing value"] * 7
     )
-    record = await player(FakeRunner([reply]), FakeLauncher([True])).now("spotify")
+    record = await player("spotify", FakeRunner([reply]), FakeLauncher([True])).now()
     assert (record.track_number, record.disc_number, record.played_count) == (0, 0, 0)
     assert (record.album_artist, record.artwork_url) == ("", "")
     assert (record.starred, record.repeating_enabled, record.shuffling_enabled) == (

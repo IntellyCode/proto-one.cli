@@ -16,7 +16,6 @@ COLUMNS = (
     "stream",
     "total",
     "slowest",
-    "bridge",
 )
 
 
@@ -70,7 +69,6 @@ class DialogueReport(BaseModel):
             _ms(timings.stream_ms),
             _ms(timings.total_ms),
             timings.slowest or "-",
-            turn.bridge_source or "-",
         )
 
     def _roles(self) -> str:
@@ -79,10 +77,7 @@ class DialogueReport(BaseModel):
     def _details(self) -> list[str]:
         lines = []
         for turn in self.turns:
-            lines.append(
-                f"  {turn.index + 1}  bridge {turn.bridge_source or '-'}: "
-                f"{_quote(turn.bridge_text)}"
-            )
+            lines.append(f"  {turn.index + 1}  bridge: {_quote(turn.bridge_text)}")
             lines.append(f"     first answer: {_quote(turn.first_answer_text)}")
             lines.append(f"     answer end: {_clock(turn.answer_end_ts)}")
             states = ", ".join(

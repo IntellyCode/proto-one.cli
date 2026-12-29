@@ -9,13 +9,12 @@ from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Line, TurnRecord
 from jarvis.memory import MemoryStore
-from jarvis.memory.memory_folder import MemoryFolder
-from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.standing_sections import StandingSections
+from tests.brain.conftest import notes_of
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
 
@@ -45,7 +44,7 @@ def assembler(
         named,
         config,
         "- Reminders: lists and reminders.",
-        ThreadFolder(paths.data_dir / "memory" / "threads"),
+        notes_of(config),
         held_lines,
         listening,
     )
@@ -60,11 +59,11 @@ def tags(text: str) -> list[str]:
 
 
 async def spoken(
-    memory: MemoryStore, conversation_id: str, now: float, *lines: tuple[str, str, str | None]
+    memory: MemoryStore, conversation_id: str, now: float, *lines: tuple[str, str]
 ) -> TurnRecord:
-    """Stores one assistant turn per `(turn id, text, bridge text)` and returns a user turn."""
+    """Stores one assistant turn per `(turn id, text)` and returns a user turn."""
     await memory.conversations.open(conversation_id, now - 600)
-    for index, (turn_id, text, bridge_text) in enumerate(lines):
+    for index, (turn_id, text) in enumerate(lines):
         await memory.turns.append(
             turn(
                 turn_id,
@@ -72,7 +71,6 @@ async def spoken(
                 now - 60 + index,
                 text,
                 speaker="assistant",
-                bridge_text=bridge_text,
                 was_interrupted=False,
             )
         )
@@ -89,8 +87,8 @@ async def test_the_previous_line_is_the_stored_text_of_the_last_assistant_turn_o
         memory,
         "C-1",
         now,
-        ("T-a1", "The urn holds more.", "Right, two urns."),
-        ("T-a2", "The second urn is ambiguous.", None),
+        ("T-a1", "The urn holds more."),
+        ("T-a2", "The second urn is ambiguous."),
     )
     context = await answer(assembler(config, memory), current)
     assert context.previous_line == "The second urn is ambiguous."
@@ -217,9 +215,7 @@ async def test_the_thread_and_held_sections_are_left_out_while_empty(config, mem
 async def test_the_standing_text_is_the_same_with_threads_and_held_intentions(config, memory):
     paths = config.paths
     standing = StandingSections(
-        MemoryFolder(
-            paths.data_dir / "memory", config.owner_skills_dir, config.memory_file.max_chars
-        ),
+        notes_of(config),
         default_preferences_path(paths.config_dir, config.personality.preset),
         owner(),
     )

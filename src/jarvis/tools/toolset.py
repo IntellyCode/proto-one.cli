@@ -1,6 +1,7 @@
 import asyncio
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, ToolAnnotations, create_sdk_mcp_server
@@ -13,6 +14,7 @@ from jarvis.tools.tool import Run, Tool
 
 ALWAYS_LOADED = "anthropic/alwaysLoad"
 """The `_meta` key that loads a tool's schema with every session instead of behind ToolSearch."""
+_ANY_ARGUMENTS = {"type": "object", "properties": {}}
 
 
 class Toolset:
@@ -21,7 +23,8 @@ class Toolset:
     A call that runs past `timeout_s` seconds is cancelled and answers `The tool stopped after
     <n> s`. A `ValueError`, `RuntimeError` or `TimeoutError` answers its message, and any other
     exception `The tool failed: <error>`, logged with its traceback. Each of these, and a result
-    the tool marks itself, carries `is_error`. Each call logs one DEBUG line, `Tool returned:
+    the tool marks itself, carries `is_error`. A tool with an `Args` class receives its instance,
+    and arguments it refuses answer its sentence. Each call logs one DEBUG line, `Tool returned:
     name= outcome= took_s=`, with the outcome `ok`, `failed` or `stopped`. `heard` receives the
     name, arguments and text of each call that answered: every outcome except a stop and an
     unexpected exception. `wrapped` holds the SDK tools as served, in the order of `tools`.
@@ -53,7 +56,7 @@ class Toolset:
             SdkMcpTool(
                 name=tool.name,
                 description=tool.description,
-                input_schema=tool.schema,
+                input_schema=tool.input_schema(),
                 handler=self._wrap(tool),
                 annotations=_annotations(tool),
             )
@@ -71,8 +74,18 @@ class Toolset:
     def server(self, name: str, *acts: Act) -> McpSdkServerConfig:
         """Returns a new in-process MCP server `name` with the tools of `acts`, or every tool."""
         served = set(self.names(*acts))
-        config = create_sdk_mcp_server(name, tools=[t for t in self.wrapped if t.name in served])
+        # The SDK checks each call against the schema it is given, so a tool with an `Args` class
+        # registers an open one and words its refusals itself; the list serves the true schema.
+        modelled = {t.name: t.input_schema() for t in self.tools if not isinstance(t.schema, dict)}
+        tools = [
+            replace(t, input_schema=_ANY_ARGUMENTS) if t.name in modelled else t
+            for t in self.wrapped
+            if t.name in served
+        ]
+        config = create_sdk_mcp_server(name, tools=tools)
         for listed in _listed_tools(config["instance"]):
+            if listed.name in modelled:
+                listed.input_schema = modelled[listed.name]
             if listed.name in self._always_loaded:
                 listed.meta = {**(listed.meta or {}), ALWAYS_LOADED: True}
         return config
@@ -83,7 +96,9 @@ class Toolset:
             outcome, heard = "failed", True
             try:
                 async with asyncio.timeout(self._timeout_s) as limit:
-                    result = await tool.run(args)
+                    result = await tool.run(tool.arguments(args))
+                if isinstance(result, str):
+                    result = text(result)
                 if not result.get("is_error"):
                     outcome = "ok"
             except Exception as error:

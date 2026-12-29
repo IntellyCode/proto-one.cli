@@ -8,14 +8,11 @@ from parakeet_mlx import BaseParakeet, from_pretrained
 
 from jarvis.audio.address_classifier import WEIGHTS, AddressClassifier
 from jarvis.audio.name_gate import NameGate
-from jarvis.audio.streaming_transcriber import PARAKEET_DIR
+from jarvis.audio.streaming_transcriber import OVERLAP_S, PARAKEET_DIR, WINDOW_S
 from jarvis.config import JarvisConfig
-from jarvis.lexicon.lexicon_matcher import LexiconMatcher
+from jarvis.lexicon import Lexicon
 from jarvis.lexicon.ordinary_words import OrdinaryWords
-from jarvis.memory.database import Database
 from jarvis.memory.embedder import Embedder
-from jarvis.memory.lexicon_store import LexiconStore
-from jarvis.memory.person_store import OWNER, PersonStore
 from jarvis.speech.windowed_pass import WindowedPass
 from tools.echo_check.echo_canceller import Backend, EchoCanceller
 from tools.echo_check.echo_metrics import EchoMetrics
@@ -24,7 +21,6 @@ from tools.echo_check.echo_session import WAVS, EchoSession
 SAMPLE_RATE = 16000
 SPEAK_WINDOW_S = 4.0
 BACKENDS: tuple[Backend, ...] = ("pywebrtc", "livekit")
-SHARED = "shared"
 RUN_SIGNALS = {
     1: ("room",),
     2: ("voice",),
@@ -36,7 +32,7 @@ RUN_SIGNALS = {
 class EchoAnalysis:
     """Turns a recorded echo session into the three numbers that decide the echo path.
 
-    `run` reads `session.json`, the WAV files and the database copy of a session folder and returns
+    `run` reads `session.json`, the WAV files and the lexicon copy of a session folder and returns
     a Markdown report of two tables. Runs without their WAV files read `missing` in their rows and
     the report names them; the others are analysed. The echo table covers the playback span of the
     echo-only runs: the plain microphone, each AEC3 backend of `EchoCanceller` fed the plain
@@ -163,12 +159,7 @@ class EchoAnalysis:
         }
         parakeet = self._parakeet()
         names = asyncio.run(self._names(out_dir))
-        windowed = WindowedPass(
-            parakeet,
-            SAMPLE_RATE,
-            self._config.audio.final_window_s,
-            self._config.audio.final_overlap_s,
-        )
+        windowed = WindowedPass(parakeet, SAMPLE_RATE, WINDOW_S, OVERLAP_S)
         lines = ["| Signal | Transcript | Name found |", "|---|---|---|"]
         for label, (samples, at_s) in rows.items():
             if samples is None:
@@ -191,23 +182,11 @@ class EchoAnalysis:
 
     async def _names(self, out_dir: Path) -> NameGate:
         config = self._config
-        database = Database()
-        await database.open(out_dir / "jarvis.db", out_dir / "backups")
-        try:
-            lexicon = LexiconStore(database)
-            people = await PersonStore(database).persons()
-            matcher = LexiconMatcher(config.lexicon, OrdinaryWords(config.paths.models_dir))
-            aliases = [
-                alias
-                for person_id in dict.fromkeys([OWNER, *(person.person_id for person in people)])
-                for alias in await lexicon.aliases(person_id, ["active", "blocked"])
-            ]
-            matcher.load(await lexicon.terms(SHARED, ["known", "active"]), aliases)
-        finally:
-            await database.close()
+        lexicon = Lexicon(out_dir, config.lexicon, OrdinaryWords(config.paths.models_dir))
+        await lexicon.start()
         embedder = Embedder(config.memory.embed_model, config.paths.models_dir)
-        classifier = AddressClassifier(embedder, WEIGHTS, config.listen.wake_threshold)
-        return NameGate(config.listen, matcher, classifier.addressed)
+        classifier = AddressClassifier(embedder, WEIGHTS)
+        return NameGate(config.listen, lexicon.matcher, classifier.addressed)
 
 
 def _cancel(

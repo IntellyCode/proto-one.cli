@@ -5,7 +5,7 @@ import pytest
 from jarvis.config import JarvisConfig
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
-from jarvis.memory.person_store import PersonStore
+from jarvis.memory.kv_store import KvStore
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.time_sense import TimeSense
 from tests.db_template import preopened
@@ -38,11 +38,8 @@ def conversations(database: Database) -> ConversationStore:
 
 
 @pytest.fixture
-async def persons(database: Database) -> PersonStore:
-    store = PersonStore(database)
-    await store.seed_owner()
-    await store.rename("owner", "Alex")
-    return store
+def kv(database: Database) -> KvStore:
+    return KvStore(database)
 
 
 @pytest.fixture

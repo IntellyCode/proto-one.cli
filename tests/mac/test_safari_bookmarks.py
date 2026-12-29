@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.mac.access_error import AccessError
-from jarvis.mac.safari_bookmarks import READING_LIST, SafariBookmarks
+from jarvis.mac.safari.safari_bookmarks import READING_LIST, SafariBookmarks
 
 
 def bookmark(title: str, url: str) -> dict:

@@ -10,8 +10,8 @@ heads (`reflex_gate.npz` silence/speak, `reflex_head.npz` 26 classes, hidden 256
 silence; phrases by language, time window and length; one fallback per family).
 
 **Example (illustrative numbers).** "Can you check my mail?" after Jarvis said "Morning, sir." The gate gives speak 0.97
-(above `reflex.gate_threshold` 0.928); the class head gives `task_lookup` 0.71 (above
-`reflex.class_threshold` 0.4); "Let me check, sir." plays from a kept clip when the turn commits
+(above `GATE_THRESHOLD` 0.928); the class head gives `task_lookup` 0.71 (above
+`CLASS_THRESHOLD` 0.4); "Let me check, sir." plays from a kept clip when the turn commits
 and enters System 1's session as its own queued speak call (D-560), so one voice speaks.
 
 **Record.** The opener is recorded as `opener_text` on the reply's assistant turn (source

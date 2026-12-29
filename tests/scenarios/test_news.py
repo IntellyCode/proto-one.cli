@@ -4,10 +4,12 @@ import asyncio
 import json
 import sqlite3
 import time
+from contextlib import closing
 from datetime import datetime
 
 import pytest
 
+from jarvis.memory.migrations.to_19 import SCHEMA as VERSION_19
 from tests.rig.claude_code import ClaudeCodeSession
 from tests.rig.steps import lose, say, silent, use, wait, write
 
@@ -317,9 +319,11 @@ async def test_news_he_speaks_ahead_of_after_a_restart_rides_with_his_words(rig,
 
 async def test_the_rows_of_earlier_runs_stay_told(rig):
     rig.claude.mind = mind()
-    async with rig.run():
-        pass
     now = time.time()
+    database = rig.config.paths.data_dir / "jarvis.db"
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database)) as connection:
+        connection.executescript(f"{VERSION_19}PRAGMA user_version = 19;")
     for n, outcome in enumerate(["deferred", "accepted", "refused", "expired", "delivered"]):
         line = f"[Agent old] finished: old report {n}"
         rows(
@@ -439,8 +443,8 @@ async def test_a_reminder_due_while_jarvis_was_off_says_its_time(rig):
         pass
     rows(
         rig,
-        "INSERT INTO intentions (intention_id, kind, text, trigger, due_ts, status, created_ts) "
-        "VALUES ('I-1', 'say', 'stretch your legs', 'clock', ?, 'open', ?)",
+        "INSERT INTO intentions (intention_id, text, due_ts, status, created_ts) "
+        "VALUES ('I-1', 'stretch your legs', ?, 'open', ?)",
         time.time() - 3600,
         time.time() - 7200,
     )

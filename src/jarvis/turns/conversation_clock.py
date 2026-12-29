@@ -82,7 +82,7 @@ class ConversationClock:
         started_ts, ended_ts = self._started_ts, self._last_ts
         self._conversation_id = None
         n_turns = len(await self._turns.conversation(conversation_id))
-        await self._conversations.close(conversation_id, ended_ts, n_turns)
+        await self._conversations.close(conversation_id, ended_ts)
         self._bus.publish(
             ConversationEnded(
                 ts=self._now(),

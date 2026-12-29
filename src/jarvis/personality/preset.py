@@ -27,6 +27,6 @@ class Preset:
     """
 
     def __init__(self, path: Path) -> None:
-        _, front, body = path.read_text().split("---\n", 2)
+        _, front, body = path.read_text(encoding="utf-8").split("---\n", 2)
         self.aliases: list[str] = yaml.safe_load(front)["aliases"]
         self.essay = body.split("\n", 1)[1].strip() + "\n"

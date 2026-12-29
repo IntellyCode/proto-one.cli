@@ -21,8 +21,9 @@ from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.mac import event_store, osa_runner
 from jarvis.memory.turn_log import TurnLog
 from jarvis.sdk import claude_gateway, usage_gate
+from jarvis.sessions import session_watcher
 from jarvis.speech import speech_output, windowed_pass
-from jarvis.turns import notices
+from jarvis.turns import notices, turn_controller
 from tests.rig.ears import Ears
 from tests.rig.fake_client import FakeClient
 from tests.rig.mouth import Mouth
@@ -35,6 +36,15 @@ RETRY_S = 1.0
 
 TICK_S = 0.2
 """The wait between two looks at the due reminders, and at a spent usage pause."""
+
+TURN_TICK_S = 0.02
+"""The beat of the turn loop."""
+
+TRANSCRIPT_LEAD_S = 0.05
+"""How long after the VAD stop the utterance is transcribed."""
+
+RESYNC_S = 0.1
+"""The wait between two safety reads of the session registry."""
 
 PYOBJC = ("AppKit", "ApplicationServices", "Quartz", "Foundation")
 
@@ -82,9 +92,12 @@ def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list, events:
     monkeypatch.setattr(
         claude_gateway, "ClaudeSDKClient", lambda options: FakeClient(claude, options)
     )
-    monkeypatch.setattr(reload_preflight, "IMPORT_CHECK", "pass")
+    monkeypatch.setattr(reload_preflight, "START_CHECK", "pass")
     monkeypatch.setattr(notices, "RETRY_S", RETRY_S)
     monkeypatch.setattr(usage_gate, "POLL_S", TICK_S)
+    monkeypatch.setattr(turn_controller, "TICK_S", TURN_TICK_S)
+    monkeypatch.setattr(turn_controller, "TRANSCRIPT_LEAD_S", TRANSCRIPT_LEAD_S)
+    monkeypatch.setattr(session_watcher, "RESYNC_S", RESYNC_S)
     monkeypatch.setattr(
         intentions,
         "IntentionClock",

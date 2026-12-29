@@ -1,33 +1,43 @@
 import asyncio
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from loguru import logger
 
 CHECK_TIMEOUT_S = 120.0
-IMPORT_CHECK = "import jarvis.cli"
+START_CHECK = """
+import sys
+from pathlib import Path
+import jarvis.cli
+from jarvis.config import JarvisConfig
+if files := sys.argv[1:]:
+    JarvisConfig.load(*map(Path, files))
+"""
 
 
 class ReloadPreflight:
-    """Checks that the code on disk imports before a reload closes the running Jarvis.
+    """Checks that Jarvis on disk would start before a reload closes the running one.
 
     `check` runs `uv sync` in `project` when its `pyproject.toml` changed since this object was
-    built, then imports `jarvis.cli` in an isolated interpreter subprocess.
+    built, then imports `jarvis.cli` and loads the `settings` files, the defaults
+    first, in an isolated interpreter subprocess.
     """
 
-    def __init__(self, project: Path) -> None:
+    def __init__(self, project: Path, settings: Sequence[Path] = ()) -> None:
+        self._settings = settings
         self._project = project
         self._pyproject = project / "pyproject.toml"
         self._built_mtime = self._mtime()
 
     async def check(self) -> str | None:
-        """Returns the last line of the error output, or None when the new code imports."""
+        """Returns the last line of the error output, or None when Jarvis would start."""
         if self._mtime() != self._built_mtime:
             error = await self._run("uv", "sync")
             if error is not None:
                 return error
             self._built_mtime = self._mtime()
-        return await self._run(sys.executable, "-I", "-c", IMPORT_CHECK)
+        return await self._run(sys.executable, "-I", "-c", START_CHECK, *map(str, self._settings))
 
     def _mtime(self) -> float:
         return self._pyproject.stat().st_mtime if self._pyproject.exists() else 0.0

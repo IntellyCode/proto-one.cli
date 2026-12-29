@@ -29,6 +29,7 @@ from jarvis.contracts import (
 from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.machine.machine import Machine
 from jarvis.memory import MemoryStore
+from jarvis.notes import Notes
 from jarvis.sdk.run_result import RunResult
 from jarvis.ui import TerminalUI, terminal_ui
 from jarvis.ui.jarvis_tui import JarvisTui
@@ -416,7 +417,7 @@ def reloads(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         await reloads.requests.get()
 
     monkeypatch.setattr(TerminalUI, "wait_reload", wait_reload)
-    monkeypatch.setattr(app_lifecycle, "ReloadPreflight", lambda path: SimpleNamespace(check=check))
+    monkeypatch.setattr(app_lifecycle, "ReloadPreflight", lambda *_: SimpleNamespace(check=check))
     return reloads
 
 
@@ -490,3 +491,26 @@ async def test_a_failing_preflight_keeps_the_running_jarvis_and_shows_the_error(
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
     assert len(of_type(events, ConversationEnded)) == 1
+
+
+async def test_a_run_has_one_owner_of_the_notes(
+    config: JarvisConfig, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+):
+    built: list[Notes] = []
+    build = Notes.__init__
+
+    def record(self, *args):
+        built.append(self)
+        build(self, *args)
+
+    monkeypatch.setattr(Notes, "__init__", record)
+    rig.gateway.script("responder")
+    with (
+        create_pipe_input() as pipe,
+        create_app_session(input=pipe, output=PlainTextOutput(io.StringIO())),
+    ):
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
+        await until(lambda: rig.brains and rig.gateway.opens, app=run)
+        pipe.send_text("\x04")
+        assert await asyncio.wait_for(run, 10.0) == 0
+    assert len(built) == 1

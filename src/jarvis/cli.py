@@ -17,7 +17,7 @@ from jarvis.app.jarvis_app import RELOAD_CODE
 from jarvis.app.log_setup import LogSetup
 from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
-from jarvis.config import JarvisConfig
+from jarvis.config import ConfigError, JarvisConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.machine.this_machine import this_machine
 from jarvis.skills.skills import BUNDLED_PLUGIN
@@ -48,13 +48,22 @@ def main(argv: list[str] | None = None) -> int:
     goes to `<data_dir>/logs/jarvis.log` at INFO, and `logging.debug` adds `debug.log` with every
     DEBUG line; `LogSetup` rotates, sweeps and sizes both; a traceback carries no variable values.
     The override file is `--config` when given, else `config/local.yaml` in the project folder when
-    it exists. `fetch-models` without names
+    it exists; a file with an unknown key or a refused value gets one line per fault and exit
+    code 1, and each removed key it holds gets one line, on stderr and in the log. `fetch-models`
+    without names
     downloads the models the configuration needs; the optional models download by name. A start
     whose `DataFolder` steps are pending prints one line naming `jarvis init` and starts.
     """
     args = _parser().parse_args(argv)
     override = args.config or (LOCAL if LOCAL.exists() else None)
-    config = JarvisConfig.load(DEFAULTS, override)
+    try:
+        config = JarvisConfig.load(DEFAULTS, override)
+    except ConfigError as exc:
+        for line in str(exc).splitlines():
+            print(f"jarvis: {line}", file=sys.stderr)
+        return 1
+    for notice in config.notices:
+        print(f"jarvis: {notice}", file=sys.stderr)
     if args.data_dir is not None:
         data_dir = args.data_dir.resolve()
         paths = PathsConfig.model_validate(config.paths.model_dump() | {"data_dir": data_dir})
@@ -100,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"jarvis: {error}", file=sys.stderr)
         return 1
     _log_to(config)
+    for notice in config.notices:
+        logger.warning("{}", notice)
     if args.command == "fetch-models":
         fetcher = ModelFetcher(config, machine)
         fetcher.fetch(args.names or fetcher.required())

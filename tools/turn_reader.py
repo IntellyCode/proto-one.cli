@@ -6,7 +6,7 @@ from tools.stored_turn import StoredTurn
 
 COLUMNS = (
     "turn_id, conversation_id, speaker, channel, t_start, t_end, text, "
-    "latency_to_first_audio_ms, bridge_source, bridge_text, created_ts"
+    "latency_to_first_audio_ms, created_ts"
 )
 TURNS = f"SELECT {COLUMNS} FROM turns ORDER BY created_ts, rowid"
 ROLES = "SELECT role, COUNT(*) AS n FROM sdk_runs WHERE started_ts >= ? GROUP BY role"

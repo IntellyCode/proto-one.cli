@@ -58,13 +58,13 @@ class RecordTools:
 
     async def _off_record(self, args: dict[str, Any]) -> dict[str, Any]:
         conversation_id, turn_id = self._origin()
-        if args["on"] == self._turns.off_record_in(conversation_id):
+        if args["on"] == await self._turns.off_record_in(conversation_id):
             return text("Already off the record." if args["on"] else "Already on the record.")
         if not args["on"]:
-            self._turns.end_off_record()
+            await self._turns.end_off_record(conversation_id)
             logger.debug("Off the record: on=False")
             return text("Back on the record.")
-        self._turns.begin_off_record(conversation_id)
+        await self._turns.begin_off_record(conversation_id)
         logger.debug("Off the record: on=True")
         asking = None if turn_id is None else await self._turns.get(turn_id)
         if asking is not None:

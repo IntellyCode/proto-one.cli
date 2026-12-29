@@ -33,7 +33,7 @@ from tests.contracts.samples import TS, TURN_RECORD
 from tests.fakes.held_events import take_held
 from tests.ui.test_transcript import partial
 
-CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", color_system="auto")
 SIZE = (130, 42)
 LOOP_P99_MS = 7.7
 FRAMES = 32

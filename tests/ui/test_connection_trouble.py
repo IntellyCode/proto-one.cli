@@ -11,7 +11,7 @@ from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.palette import WARM
 from jarvis.ui.ui_sources import UiSources
 
-CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", color_system="auto")
 SIZE = (130, 42)
 IDLE = TurnView(state="idle")
 

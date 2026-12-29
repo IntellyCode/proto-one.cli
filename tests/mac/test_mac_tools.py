@@ -8,17 +8,19 @@ import pytest
 
 from jarvis.mac.app_front_tools import AppFrontTools
 from jarvis.mac.books_tools import BooksTools
-from jarvis.mac.calendar_tools import CalendarTools
+from jarvis.mac.calendar.calendar_tools import CalendarTools
 from jarvis.mac.iwork_tools import IWorkTools
 from jarvis.mac.mac_tools import MacTools
-from jarvis.mac.mail_settings_tools import MailSettingsTools
-from jarvis.mac.mail_tools import MailTools
+from jarvis.mac.mail.draft_tools import DraftTools
+from jarvis.mac.mail.mailbox_tools import MailboxTools
+from jarvis.mac.mail.message_tools import MessageTools
+from jarvis.mac.mail.settings_tools import SettingsTools
 from jarvis.mac.music_tools import MusicTools
-from jarvis.mac.reminders_tools import RemindersTools
-from jarvis.mac.safari_tools import SafariTools
+from jarvis.mac.reminders.reminders_tools import RemindersTools
+from jarvis.mac.safari.safari_tools import SafariTools
 from jarvis.mac.screen_tools import ScreenTools
-from jarvis.mac.spotify_tools import SpotifyTools
-from jarvis.mac.terminal_tools import TerminalTools
+from jarvis.mac.spotify.spotify_tools import SpotifyTools
+from jarvis.mac.terminal.terminal_tools import TerminalTools
 from jarvis.mac.whatsapp_tools import WhatsAppTools
 from jarvis.tools import Act, SendApproval, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA, text
@@ -77,8 +79,10 @@ TOOL_SETS = [
     BooksTools,
     CalendarTools,
     IWorkTools,
-    MailSettingsTools,
-    MailTools,
+    DraftTools,
+    MailboxTools,
+    MessageTools,
+    SettingsTools,
     MusicTools,
     RemindersTools,
     SafariTools,
@@ -87,11 +91,6 @@ TOOL_SETS = [
     TerminalTools,
     WhatsAppTools,
 ]
-
-
-@pytest.mark.parametrize("tool_set", TOOL_SETS)
-def test_every_tool_set_carries_a_summary_string(tool_set):
-    assert isinstance(tool_set.SUMMARY, str)
 
 
 def built(tool_set, **given) -> list[Tool]:
@@ -126,8 +125,8 @@ def test_the_judged_tools_are_the_deletes_the_calls_and_the_code_runners():
 
 
 SENDS = {
-    "mail_send": (MailTools, {"draft": 1, "subject": "Lab"}),
-    "mail_redirect": (MailTools, {"message_id": 1, "to": ["kim@example.com"]}),
+    "mail_send": (DraftTools, {"draft": 1, "subject": "Lab"}),
+    "mail_redirect": (MessageTools, {"message_id": 1, "to": ["kim@example.com"]}),
     "safari_click": (SafariTools, {"selector": "a"}),
     "safari_submit": (SafariTools, {"selector": "form"}),
     "whatsapp_send": (WhatsAppTools, {"chat": "Kim", "message": "hi"}),

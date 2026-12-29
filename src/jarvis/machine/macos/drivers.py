@@ -10,16 +10,10 @@ from jarvis.memory.embedder import Embedder
 
 def macos(config: JarvisConfig) -> Machine:
     """A Mac's drivers: Parakeet, EmbeddingGemma, the pasteboard, Carbon keys and the badge."""
-    audio, models_dir = config.audio, config.paths.models_dir
+    models_dir = config.paths.models_dir
     clipboard, typer = caret()
     return Machine(
-        recognizer=StreamingTranscriber(
-            models_dir / PARAKEET_DIR,
-            audio.stt_chunk_s,
-            audio.stt_context,
-            window_s=audio.final_window_s,
-            overlap_s=audio.final_overlap_s,
-        ),
+        recognizer=StreamingTranscriber(models_dir / PARAKEET_DIR),
         embedder=Embedder(config.memory.embed_model, models_dir),
         clipboard=clipboard,
         typer=typer,

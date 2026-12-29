@@ -10,6 +10,8 @@ from jarvis.sessions.session_registry import SessionRegistry
 
 PEER_LABEL = "jarvis"
 LOOK_S = 0.25
+START_WAIT_S = 3.0
+"""How long a sent message watches whether the session starts its turn, in seconds."""
 
 
 class SessionMessenger:
@@ -20,7 +22,9 @@ class SessionMessenger:
     and then every `LOOK_S` seconds for up to `start_wait_s` seconds.
     """
 
-    def __init__(self, registry: SessionRegistry, owner: str, start_wait_s: float) -> None:
+    def __init__(
+        self, registry: SessionRegistry, owner: str, start_wait_s: float = START_WAIT_S
+    ) -> None:
         self._registry = registry
         self._owner = owner
         self._start_wait_s = start_wait_s

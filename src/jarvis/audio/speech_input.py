@@ -19,7 +19,7 @@ from jarvis.audio.silence_log import SilenceLog
 from jarvis.audio.streaming_transcriber import MIN_SILENCE_S
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.utterance_dump import UtteranceDump
-from jarvis.audio.vad_hysteresis import EDGE_FRAMES, VadHysteresis
+from jarvis.audio.vad_hysteresis import EDGE_FRAMES, VAD_START, VAD_STOP, VadHysteresis
 from jarvis.audio.vad_model import VadModel
 from jarvis.bus import EventBus
 from jarvis.config.audio_config import AudioConfig
@@ -41,6 +41,9 @@ BARGE_WINDOW_S = 1.5
 """Sliding window of the barge-in sum; in echo dump 20261122-220226 the VAD marks the carved
 voice as bursts of 120-220 ms spaced up to 1.4 s apart; one frame above the VAD stop
 threshold opens a burst."""
+
+PARTIAL_TAIL_WORDS = 50
+"""The last words of a partial that the lexicon corrects again as speech grows."""
 
 
 class SpeechInput:
@@ -104,8 +107,10 @@ class SpeechInput:
         stream_factory: Callable[..., Any] = sounddevice.InputStream,
         dump: UtteranceDump | None = None,
         turn_text_only: Callable[[], bool] = lambda: False,
+        partial_tail_words: int = PARTIAL_TAIL_WORDS,
     ):
         self._config = config
+        self._tail_words = partial_tail_words
         self._foreground = ForegroundGate(config)
         self._barge_s = config.barge_in_ms / 1000
         self._barging = False
@@ -129,8 +134,8 @@ class SpeechInput:
         self._partials: list[dict[str, Any]] = []
         self._mic = MicStream(config.input_device, self._on_block, stream_factory)
         self._vad = VadModel()
-        self._hysteresis = VadHysteresis(config.vad_start, config.vad_stop)
-        self._buffer = UtteranceBuffer(config.pre_roll_ms, listen.wake_window_s)
+        self._hysteresis = VadHysteresis()
+        self._buffer = UtteranceBuffer()
         self._settled_text = ""
         self._settled_count = 0
         self._settled_corrections: list[Correction] = []
@@ -228,9 +233,7 @@ class SpeechInput:
             self._stats = GuardStats()
         self._echo_listening = active
         self._hysteresis.start_frames = 1 if active else EDGE_FRAMES
-        self._hysteresis.start_threshold = (
-            self._config.vad_stop if active else self._config.vad_start
-        )
+        self._hysteresis.start_threshold = VAD_STOP if active else VAD_START
         if active:
             self.abandon()
             self._vad.reset()
@@ -650,7 +653,7 @@ class SpeechInput:
         The settled prefix grows up to the tail's first word and ends before any correction
         that spans that word, so a multi-word term is corrected whole.
         """
-        tail_start = max(0, len(words) - self._config.partial_tail_words)
+        tail_start = max(0, len(words) - self._tail_words)
         if tail_start < self._settled_count:
             self._reset_partial_correction()
         if tail_start > self._settled_count:

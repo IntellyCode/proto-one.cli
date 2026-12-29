@@ -5,8 +5,12 @@ from typing import Any
 
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.contracts.ports.clipboard_port import ClipboardPort
-from jarvis.mac.app_launcher import AppLauncher
+from jarvis.mac.app import App
+from jarvis.mac.app_launcher import POLL_S, AppLauncher
+from jarvis.mac.apps import CALENDAR, MAIL, REMINDERS, SAFARI, SPOTIFY, TERMINAL
+from jarvis.mac.built_app import BuiltApp
 from jarvis.mac.caret_typer import CaretTyper
+from jarvis.mac.context import MacContext
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mac_tools import MacTools
 from jarvis.mac.osa_runner import OsaRunner
@@ -14,27 +18,13 @@ from jarvis.tools import SendApproval
 
 
 class Mac:
-    """Jarvis's hands on the Mac: the app classes, the Chrome opener and the tools.
+    """Jarvis's hands on the Mac: the apps as tools and the Chrome opener.
 
-    `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None;
-    `summary()` returns one line per tool set switched on, and Chrome's line while `chrome` is set.
-    `typer` is the run's typer, which `mail` and `screen` need; `clipboard` is its clipboard,
-    which `whatsapp` needs.
-    The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
-    The sends of Mail, WhatsApp and Safari take a `confirm` code through one `SendApproval`: a
-    call without it answers the preview and a code, a call with it sends; every other tool runs
-    at once. `queue_name` and `queue_file` name the playlist that plays albums and the file that
-    holds its persistent id. With `screen`, the screen tools join the sets. Mail alerts of the
-    calendar go to the addresses of Mail's accounts, read through the Mail reader while `mail`
-    is on. `readable` returns None for a readable path and the policy's reason for any other;
-    `mail_draft_open` and `whatsapp_send_file` ask it for each attachment, and the Books tools
-    for every database and book file they open. `writable` returns None for a path inside the
-    write folders and the policy's reason for any other; the iWork tools ask it for every
-    document they create, change, save, export to or move to the Trash, `mail_read` for the
-    folder it saves attachments into. With any driven app on,
-    `show_app` brings the window Jarvis worked in for an app forward. `chrome_env` is the
-    environment the Chrome bridge adds to the bundled CLI's process (the CLI's config folder,
-    when set).
+    `tools` is the `MacTools` of every app switched on; `chrome` is the `ChromeOpener` when
+    `chrome` is on, else None. A declared app (`jarvis.mac.apps`) builds itself from one
+    `MacContext`; the other apps are built here. The sends of Mail, WhatsApp and Safari take a
+    `confirm` code through one `SendApproval`. With any driven app on, `show_app` brings the
+    window Jarvis worked in for an app forward.
     """
 
     def __init__(
@@ -50,88 +40,76 @@ class Mac:
         chrome_env: Mapping[str, str],
         typer: CaretTyper | None,
         clipboard: ClipboardPort | None,
+        safe: bool = False,
     ):
+        """Builds the apps `config` switches on.
+
+        Args:
+            config: The `automation` switches.
+            owner_label: What the owner is called in replies.
+            parse: Returns the epoch seconds of a local ISO date-time.
+            local: Returns epoch seconds as a local datetime.
+            queue_name: The playlist that plays albums.
+            queue_file: The file that holds its persistent id.
+            readable: Returns None for a readable path, else why it is closed; asked for every
+                attachment, book and document read.
+            writable: The same for every file written, saved, exported or moved to the Trash.
+            chrome_env: The environment the Chrome bridge adds to the bundled CLI's process.
+            typer: Types into the field in front; `mail` and `screen` need it.
+            clipboard: The clipboard; `whatsapp` needs it.
+            safe: `claude.permissions: safe` holds, so the apps say and do only what looks.
+        """
         approval = SendApproval()
-        runner = OsaRunner(config.osa_timeout_s)
-        launcher = AppLauncher(runner, config.poll_s, config.osa_timeout_s)
+        runner = OsaRunner()
+        launcher = AppLauncher(runner)
         keeper = FocusKeeper(runner)
         sets: list[Any] = []
-        mail = player = safari = terminal = None
         bundles: dict[str, str] = {}
 
-        async def addresses() -> set[str]:
-            return set() if mail is None else await mail.addresses()
+        context = MacContext(
+            runner=runner,
+            launcher=launcher,
+            keeper=keeper,
+            approval=approval,
+            readable=readable,
+            writable=writable,
+            parse=parse,
+            local=local,
+            owner=owner_label,
+            queue_name=queue_name,
+            queue_file=queue_file,
+            typer=typer,
+            clipboard=clipboard,
+            safe=safe,
+        )
 
-        if config.calendar:
-            bundles |= {"Calendar": "com.apple.iCal", "Reminders": "com.apple.reminders"}
-            from jarvis.mac.calendar_book import CalendarBook
-            from jarvis.mac.calendar_tools import CalendarTools
-            from jarvis.mac.event_store import EventStore
-            from jarvis.mac.reminder_book import ReminderBook
-            from jarvis.mac.reminder_flags import ReminderFlags
-            from jarvis.mac.reminders_tools import RemindersTools
+        def declared(app: App):
+            if getattr(config, app.switch):
+                bundles.update(app.windows)
+                sets.append(BuiltApp(app.look_line if safe else app.line, app.tools(context)))
 
-            store = EventStore(config.eventkit_timeout_s)
-            sets.append(
-                RemindersTools(
-                    ReminderBook(store, parse),
-                    ReminderFlags(runner, launcher, keeper),
-                    owner_label,
-                    parse,
-                    local,
-                )
-            )
-            sets.append(
-                CalendarTools(
-                    CalendarBook(store, parse),
-                    owner_label,
-                    parse,
-                    local,
-                    addresses,
-                )
-            )
-        if config.mail:
-            bundles["Mail"] = "com.apple.mail"
-            from jarvis.mac.mail_app import MailApp
-            from jarvis.mac.mail_editor import MailEditor
-            from jarvis.mac.mail_lister import MailLister
-            from jarvis.mac.mail_reader import MailReader
-            from jarvis.mac.mail_sender import MailSender
-            from jarvis.mac.mail_settings import MailSettings
-            from jarvis.mac.mail_settings_tools import MailSettingsTools
-            from jarvis.mac.mail_tools import MailTools
-
-            app = MailApp(runner, launcher, config.mail_timeout_s, config.poll_s)
-            mail = MailReader(
-                app,
-                keeper,
-                config.mail_guard,
-                config.mail_search_days,
-                config.mail_search_box_s,
-            )
-            sets.append(
-                MailTools(
-                    mail,
-                    MailLister(app, keeper),
-                    MailEditor(app, keeper),
-                    MailSender(app, keeper, config.mail_timeout_s),
-                    typer,
-                    approval,
-                    local,
-                    readable,
-                    writable,
-                )
-            )
-            sets.append(MailSettingsTools(MailSettings(app, keeper)))
-        if config.music or config.spotify:
-            from jarvis.mac.player_remote import PlayerRemote
-
-            player = PlayerRemote(runner, launcher, keeper, config.poll_s, config.osa_timeout_s)
+        declared(REMINDERS)
+        declared(CALENDAR)
+        declared(MAIL)
         if config.music:
             bundles["Music"] = "com.apple.Music"
-            from jarvis.mac.music_library import MusicLibrary
+            from jarvis.mac.music_library import TIMEOUT_S, MusicLibrary
             from jarvis.mac.music_tools import MusicTools
+            from jarvis.mac.player_remote import (
+                MUSIC_ACT,
+                MUSIC_ONLY,
+                SETTINGS_MUSIC,
+                STATE_MUSIC,
+                PlayerRemote,
+            )
 
+            player = PlayerRemote(
+                context.app("Music", "com.apple.Music"),
+                STATE_MUSIC,
+                SETTINGS_MUSIC,
+                MUSIC_ACT,
+                MUSIC_ONLY,
+            )
             sets.append(
                 MusicTools(
                     player,
@@ -139,17 +117,13 @@ class Mac:
                         runner,
                         launcher,
                         keeper,
-                        config.library_timeout_s,
+                        TIMEOUT_S,
                         queue_name,
                         queue_file,
                     ),
                 )
             )
-        if config.spotify:
-            from jarvis.mac.spotify_remote import SpotifyRemote
-            from jarvis.mac.spotify_tools import SpotifyTools
-
-            sets.append(SpotifyTools(player, SpotifyRemote(runner, launcher, keeper)))
+        declared(SPOTIFY)
         if config.whatsapp:
             bundles["WhatsApp"] = "net.whatsapp.WhatsApp"
             import AppKit
@@ -161,42 +135,14 @@ class Mac:
 
             sets.append(
                 WhatsAppTools(
-                    WhatsAppApp(
-                        ApplicationServices,
-                        AppKit,
-                        Quartz,
-                        clipboard,
-                        config.poll_s,
-                        config.osa_timeout_s,
-                    ),
+                    WhatsAppApp(ApplicationServices, AppKit, Quartz, clipboard),
                     keeper,
                     approval,
                     readable,
                 )
             )
-        if config.safari:
-            from jarvis.mac.safari_app import SafariApp
-            from jarvis.mac.safari_bookmarks import BOOKMARKS, SafariBookmarks
-            from jarvis.mac.safari_page import SafariPage
-            from jarvis.mac.safari_tools import SafariTools
-
-            safari = SafariApp(runner, launcher, keeper)
-            sets.append(
-                SafariTools(
-                    safari,
-                    SafariPage(safari),
-                    SafariBookmarks(BOOKMARKS),
-                    approval,
-                    readable,
-                    writable,
-                )
-            )
-        if config.terminal:
-            from jarvis.mac.terminal_app import TerminalApp
-            from jarvis.mac.terminal_tools import TerminalTools
-
-            terminal = TerminalApp(runner)
-            sets.append(TerminalTools(terminal, config.terminal_read_chars))
+        declared(SAFARI)
+        declared(TERMINAL)
         if config.books:
             bundles["Books"] = "com.apple.iBooksX"
             import Foundation
@@ -211,10 +157,9 @@ class Mac:
                 BooksTools(
                     BooksLibrary(LIBRARY_DIR),
                     BookNotes(ANNOTATION_DIR),
-                    BookFile(Foundation, config.poll_s, config.books_download_s),
+                    BookFile(Foundation),
                     Quartz,
                     readable,
-                    config.books_guard,
                 )
             )
         if config.iwork:
@@ -234,8 +179,7 @@ class Mac:
             from jarvis.mac.pages_document import PagesDocument
 
             pages, keynote, numbers = (
-                IWorkApp(runner, launcher, name, config.iwork_timeout_s)
-                for name in ("Pages", "Keynote", "Numbers")
+                IWorkApp(runner, launcher, name) for name in ("Pages", "Keynote", "Numbers")
             )
             sets.append(
                 IWorkTools(
@@ -243,8 +187,6 @@ class Mac:
                         {".pages": pages, ".key": keynote, ".numbers": numbers},
                         keeper,
                         Foundation,
-                        config.poll_s,
-                        config.iwork_timeout_s,
                     ),
                     PagesDocument(pages),
                     KeynoteDocument(keynote),
@@ -253,7 +195,6 @@ class Mac:
                     owner_label,
                     readable,
                     writable,
-                    config.iwork_guard,
                 )
             )
         self.chrome = None
@@ -261,7 +202,7 @@ class Mac:
             import claude_agent_sdk
 
             from jarvis.mac.chrome_bridge import ChromeBridge
-            from jarvis.mac.chrome_opener import BRIDGE_DIR, ChromeOpener
+            from jarvis.mac.chrome_opener import BRIDGE_DIR, BUNDLE, READY_S, ChromeOpener
 
             cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
 
@@ -269,11 +210,11 @@ class Mac:
                 runner,
                 launcher,
                 keeper,
-                config.chrome_bundle,
-                config.poll_s,
-                config.chrome_ready_s,
+                BUNDLE,
+                POLL_S,
+                READY_S,
                 sockets=BRIDGE_DIR,
-                bridge=ChromeBridge(cli, chrome_env, config.poll_s),
+                bridge=ChromeBridge(cli, chrome_env),
             )
         if config.screen:
             import Quartz
@@ -290,12 +231,12 @@ class Mac:
                     owner_label,
                 )
             )
-        if bundles or safari is not None or terminal is not None:
+        if bundles or context.own_windows:
             from jarvis.mac.app_front import AppFront
             from jarvis.mac.app_front_tools import AppFrontTools
 
             bundles["Notes"] = "com.apple.Notes"
-            sets.append(AppFrontTools(AppFront(runner, launcher, bundles, safari, terminal)))
+            sets.append(AppFrontTools(AppFront(runner, bundles, context.own_windows)))
         self.tools = MacTools(sets)
 
     def summary(self) -> list[str]:

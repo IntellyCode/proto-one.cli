@@ -140,5 +140,5 @@ class ClientFactory:
     def _write_settings(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         rules = {"permissions": {"deny": self._access.cli_rules()}}
-        path.write_text(json.dumps(rules, indent=2) + "\n")
+        path.write_text(json.dumps(rules, indent=2) + "\n", encoding="utf-8")
         os.chmod(path, 0o600)

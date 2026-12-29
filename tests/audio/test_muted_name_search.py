@@ -6,8 +6,9 @@ import pytest
 
 from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
-from jarvis.audio.muted_name_search import MutedNameSearch
-from jarvis.audio.utterance_buffer import UtteranceBuffer
+from jarvis.audio.muted_name_search import SEGMENT_PREROLL_S, WINDOW_S, MutedNameSearch
+from jarvis.audio.name_gate import BACK_S
+from jarvis.audio.utterance_buffer import RING_S, UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
 from jarvis.config import JarvisConfig
 from jarvis.contracts import NameHeard, NameHit, Token
@@ -131,7 +132,7 @@ class Run:
             )
         self.foreground = ForegroundGate(config.audio)
         self.listen = config.listen
-        self.preroll_s = config.listen.preroll_s
+        self.preroll_s = SEGMENT_PREROLL_S
         self.bus = FakeBus()
         self.gate = FakeGate()
         self.transcriber = FakeTranscriber() if transcriber is None else transcriber
@@ -139,10 +140,10 @@ class Run:
             config.audio,
             config.listen,
             self.bus,
-            UtteranceBuffer(config.audio.pre_roll_ms, config.listen.wake_window_s),
+            UtteranceBuffer(),
             self.transcriber,
             FakeVad(),
-            VadHysteresis(config.audio.vad_start, config.audio.vad_stop),
+            VadHysteresis(),
             lexicon=None,
             foreground=self.foreground,
             addressing=lambda text: True,
@@ -256,7 +257,7 @@ def test_a_name_wakes_when_its_sentence_is_foreground(first, wakes):
 
 def test_ten_minutes_of_unbroken_speech_stay_inside_the_window():
     run = Run(LengthTranscriber())
-    window_s, back_s = run.listen.muted_window_s, run.listen.wake_back_s
+    window_s, back_s = WINDOW_S, BACK_S
     run.play(SILENCE, 1.5)
     run.play(SPEECH, 600)
     for lengths in run.transcriber.lengths:
@@ -265,9 +266,9 @@ def test_ten_minutes_of_unbroken_speech_stay_inside_the_window():
     starts = run.transcriber.began
     for previous, current in zip(starts, starts[1:], strict=False):
         assert current[1] == pytest.approx(previous[1] + window_s - back_s, abs=BLOCK_S)
-    assert len(run.search._buffer.slice(0.0)) <= (run.listen.wake_window_s + BLOCK_S) * SAMPLE_RATE
+    assert len(run.search._buffer.slice(0.0)) <= (RING_S + BLOCK_S) * SAMPLE_RATE
     for audio, _, _ in run.transcriber.batches:
-        assert len(audio) <= (run.listen.wake_window_s + BLOCK_S) * SAMPLE_RATE
+        assert len(audio) <= (RING_S + BLOCK_S) * SAMPLE_RATE
 
 
 def test_a_name_in_the_overlap_wakes_once(run):

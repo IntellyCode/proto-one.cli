@@ -8,8 +8,7 @@ class ReloadState(BaseModel):
 
     `conversation_id` is None when no conversation is open, `mind` the responder's history,
     `muted` the microphone gate, `typed` the typed-mode flag and `requester_turn_id` the turn that
-    asked for the reload. `by_mind` marks a reload asked for by System 1's `reload` tool, and
-    `off_record` a conversation inside an off-the-record span.
+    asked for the reload. `by_mind` marks a reload asked for by System 1's `reload` tool.
     """
 
     saved_ts: float
@@ -21,4 +20,3 @@ class ReloadState(BaseModel):
     typed: bool = False
     requester_turn_id: str | None = None
     by_mind: bool = False
-    off_record: bool = False

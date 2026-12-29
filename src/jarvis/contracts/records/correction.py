@@ -6,14 +6,12 @@ from pydantic import BaseModel
 class Correction(BaseModel):
     """One lexicon correction of a raw transcript span to a canonical term.
 
-    `start` and `end` are the term's offsets in the corrected text. `alias_id` names the alias
-    that matched when `method` is `alias`.
+    `start` and `end` are the term's offsets in the corrected text. `method` is `alias` when an
+    alias mapped the span and `fuzzy` when its sound and spelling did.
     """
 
     raw_span: str
     term: str
-    term_id: str
-    alias_id: str | None
     method: Literal["alias", "fuzzy"]
     cost: float
     start_ts: float

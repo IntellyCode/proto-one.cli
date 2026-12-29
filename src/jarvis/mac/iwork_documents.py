@@ -7,8 +7,9 @@ from typing import Any
 
 from loguru import logger
 
+from jarvis.mac.app_launcher import POLL_S
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.iwork_app import IWorkApp
+from jarvis.mac.iwork_app import TIMEOUT_S, IWorkApp
 
 FIND = """function find(app,p){const ds=app.documents();for(let i=0;i<ds.length;i++){
 let f=null;try{f=ds[i].file()}catch(e){}
@@ -102,8 +103,8 @@ class IWorkDocuments:
         apps: dict[str, IWorkApp],
         keeper: FocusKeeper,
         foundation: Any,
-        poll_s: float,
-        timeout_s: float,
+        poll_s: float = POLL_S,
+        timeout_s: float = TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
     ):
         self._apps = apps

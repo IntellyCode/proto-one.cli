@@ -13,9 +13,8 @@ SINE = (0.1 * np.sin(2 * np.pi * 440 * np.arange(CHUNK) / 24_000)).astype(np.flo
 class FakeEngine:
     """Synthesises one 480-sample sine chunk per word and records every call and its thread."""
 
-    def __init__(self, voice: str, frames_after_eos: int | None):
+    def __init__(self, voice: str):
         self.voice = voice
-        self.frames_after_eos = frames_after_eos
         self.threads: list[str] = []
         self.texts: list[str] = []
         self.stops: list[threading.Event] = []

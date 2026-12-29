@@ -96,6 +96,8 @@ MARGINED = (
 SLIDE_S = 0.15
 FADE_S = 1.0
 COPIED_S = 1.0
+FPS = 15
+"""The brain view's animation frame rate, in frames a second."""
 
 
 class JarvisTui(App[None]):
@@ -210,7 +212,7 @@ class JarvisTui(App[None]):
         self.state = BrainState()
         self._seed_systems()
         self.state.playing = sources.playing()
-        self.plate = DiePlate(self.state, config.fps, id="plate")
+        self.plate = DiePlate(self.state, FPS, id="plate")
         conversation = Transcript(sources.chars_per_s, config.show_partials, sources.agents)
         self.transcript = TranscriptView(conversation, id="log")
         self.live = LiveText(id="live")
@@ -223,7 +225,7 @@ class JarvisTui(App[None]):
         self._copier = None if sources.clipboard is None else SelectionCopier(sources.clipboard)
         self._confirm: str | None = None
         self.bar = StatusBar(self.state, id="status")
-        self._fps = config.fps
+        self._fps = FPS
         self._bus = bus
         self._subscription: Subscription | None = None
         self._reducer = BrainReducer()

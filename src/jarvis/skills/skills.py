@@ -66,14 +66,14 @@ def _exists(root: Path | None) -> bool:
 def _plugin_name(root: Path) -> str:
     manifest = root / ".claude-plugin" / "plugin.json"
     if manifest.is_file():
-        name = json.loads(manifest.read_text()).get("name")
+        name = json.loads(manifest.read_text(encoding="utf-8")).get("name")
         if isinstance(name, str):
             return name
     return root.name
 
 
 def _front_matter(skill_file: Path) -> dict:
-    parts = skill_file.read_text().split("---", 2)
+    parts = skill_file.read_text(encoding="utf-8").split("---", 2)
     if len(parts) < 3 or parts[0].strip():
         return {}
     try:

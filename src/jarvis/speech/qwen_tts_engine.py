@@ -24,6 +24,12 @@ QWEN = {
     ),
 }
 
+STREAMING_INTERVAL_S = 0.32
+"""The seconds of audio of one streamed chunk."""
+
+LEAD_MS = 300
+"""The audio a clause buffers before it plays and again after it runs dry, in milliseconds."""
+
 
 class QwenTtsEngine:
     """Qwen3-TTS synthesis cloning a voice of the voices folder, streamed as 24 kHz float32 chunks.
@@ -32,7 +38,7 @@ class QwenTtsEngine:
     `tts.voices_dir` once, averaged to mono and resampled to the model's rate, reads the words of
     `<tts.qwen_voice>.txt`, and speaks `WARM_TEXT` once, so the reference's encode and the first
     call's compile run at start. `synthesize` streams a clause with the prepared reference and the
-    voice's words, one chunk per `tts.qwen_streaming_interval_s` seconds of audio, and ends at the
+    voice's words, one chunk per `STREAMING_INTERVAL_S` seconds of audio, and ends at the
     next chunk once `stop` is set. Every method runs on the tts thread.
     """
 
@@ -84,7 +90,7 @@ class QwenTtsEngine:
         if rate != self._model.sample_rate:
             audio = librosa.resample(audio, orig_sr=rate, target_sr=self._model.sample_rate)
         self._reference = mx.array(audio.astype(np.float32))
-        self._text = (voices / f"{self._config.qwen_voice}.txt").read_text().strip()
+        self._text = (voices / f"{self._config.qwen_voice}.txt").read_text(encoding="utf-8").strip()
         started = time.perf_counter()
         warm_audio = 0
         for chunk in self.synthesize(WARM_TEXT, threading.Event()):
@@ -119,7 +125,7 @@ class QwenTtsEngine:
             ref_text=self._text,
             lang_code=LANGUAGE,
             stream=True,
-            streaming_interval=self._config.qwen_streaming_interval_s,
+            streaming_interval=STREAMING_INTERVAL_S,
             verbose=False,
         )
         try:

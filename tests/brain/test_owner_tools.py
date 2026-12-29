@@ -13,12 +13,23 @@ class FakeOwner:
         self.learned.append(name)
 
 
-async def test_owner_name_writes_the_name_through_the_owner_and_says_when_it_holds():
-    owner = FakeOwner()
-    [definition] = served(OwnerTools(owner).tools)
+class FakeLexicon:
+    """Lexicon that records the names it takes."""
+
+    def __init__(self):
+        self.names: list[str] = []
+
+    async def add_name(self, name: str) -> None:
+        """Records `name`."""
+        self.names.append(name)
+
+
+async def test_owner_name_writes_the_name_to_the_owner_and_the_lexicon():
+    owner, lexicon = FakeOwner(), FakeLexicon()
+    [definition] = served(OwnerTools(owner, lexicon).tools)
     result = await definition.handler({"name": " Tavros "})
     assert definition.name == "owner_name"
-    assert owner.learned == ["Tavros"]
+    assert owner.learned == lexicon.names == ["Tavros"]
     assert result["content"][0]["text"] == (
         "Saved: the owner is Tavros. The name holds from the next session."
     )

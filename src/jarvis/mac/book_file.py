@@ -4,8 +4,12 @@ import time
 from pathlib import Path
 from typing import Any
 
+from jarvis.mac.app_launcher import POLL_S
+
 DATALESS = 0x40000000
 DOWNLOADING = "«{title}» is downloading from iCloud; books_read finishes once it arrives."
+DOWNLOAD_S = 120.0
+"""How long a read waits for a book iCloud keeps online only, in seconds."""
 
 
 class BookFile:
@@ -18,7 +22,7 @@ class BookFile:
     any of its bytes off this Mac.
     """
 
-    def __init__(self, foundation: Any, poll_s: float, download_s: float):
+    def __init__(self, foundation: Any, poll_s: float = POLL_S, download_s: float = DOWNLOAD_S):
         self._foundation = foundation
         self._poll_s = poll_s
         self._download_s = download_s

@@ -109,7 +109,7 @@ Jarvis is one OS process. Each Claude SDK client is a child process running the 
 | `tts` thread | `ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")` | Pocket TTS model (torch CPU) | clause jobs in; sample chunks into the player queue |
 | PortAudio output callback | PortAudio thread | one clip deque, frame counters | lock-protected deque; progress read by `SpeechOutput` |
 | `db` thread | `ThreadPoolExecutor(max_workers=1)` | the one `sqlite3` connection (WAL), the schema migrator at open | `Database.run(fn)` awaitables |
-| `loop-watch` thread | `threading.Thread`, daemon | the event-loop watch: wakes every `turns.loop_stall_s / 4` seconds and appends every thread's stack to `data/logs/stalls.log` when the loop's beat stands still past the stall length, one dump per stall | the stall dump and one ERROR line; a resume line at INFO |
+| `loop-watch` thread | `threading.Thread`, daemon | the event-loop watch: wakes every `STALL_S / 4` seconds and appends every thread's stack to `data/logs/stalls.log` when the loop's beat stands still past the stall length, one dump per stall | the stall dump and one ERROR line; a resume line at INFO |
 | Default executor | `asyncio.to_thread` | CAM++ speaker embeddings (sherpa-onnx, one thread per call), EmbeddingGemma embeddings, wiki page reads | awaited calls |
 | Claude CLI children | OS processes | one per `ClaudeSDKClient` | SDK stdio transport |
 
@@ -212,7 +212,7 @@ single owner sequences every action that reaches the speaker.
 
 Echo handling runs in two modes. `SpeechInput` checks `playing()` (bound to
 `SpeechOutput.is_playing`) on every 32 ms block and drops the block before VAD while the player
-is active; the controller's `set_muted(True)` extends the drop for `mute_tail_ms` (300 ms) after the
+is active; the controller's `set_muted(True)` extends the drop for `MUTE_TAIL_MS` (300 ms) after the
 queue drains. The first dropped block abandons an utterance open at that moment: the committed
 utterance is already flushed by then, so an open one began after the commit, and its outcome is
 unknown.
@@ -302,12 +302,10 @@ FindingSource = Literal["heartbeat", "thought"]
 SystemPhase = Literal["waiting", "loading", "ready", "failed", "usage_paused", "closing", "closed"]
 SystemName = str                       # components register their own names
 PermissionMode = Literal["safe", "auto"]
-Visibility = Literal["private", "shared"]
 Speaker = Literal["user", "assistant"]
 Channel = Literal["voice", "text"]
 EndOfTurnMode = Literal["confident", "gaze_commit", "late_commit", "hold_expired",
                         "text", "proactive", "barge_in", "repair"]
-BridgeSource = Literal["clip_bank", "none"]
 Gaze = Literal["agent", "screen", "away"]
 Activity = Literal["absent", "sitting", "typing", "reading", "on_phone", "leaning_back",
                    "gesturing", "walking_away", "standing"]
@@ -320,16 +318,12 @@ ThoughtLevel = Literal["second", "background"]
 ThoughtFate = Literal["queued", "voiced", "declined", "absorbed", "expired"]
 InjectionKind = Literal["task", "second_thought", "heartbeat", "intention", "question", "owner_words"]
 TaskStatus = Literal["queued", "running", "done", "failed", "cancelled"]
-MemoryKind = Literal["episode", "fact", "preference", "reflection", "lesson", "stance",
-                     "procedure", "anticipation", "sleep_log", "gist", "note"]
 MemoryAuthor = Literal["sleep_agent", "lessons", "responder"]
 TraitFamily = Literal["character", "voice", "taste_ideas", "taste_writing", "humour_finds_funny",
                       "humour_lands", "habit", "relationship", "interest"]
 Feeling = Literal["interest", "fascination", "amusement", "satisfaction", "admiration", "warmth",
                   "boredom", "frustration", "confusion", "embarrassment", "unease"]
 Stage = Literal["observation", "candidate", "principle"]
-LexiconState = Literal["known", "active", "retired"]
-AliasState = Literal["candidate", "active", "blocked", "retired"]
 ```
 
 `EndOfTurnMode` keeps its values: a commit from `user_paused` is `confident`, a commit from
@@ -345,24 +339,20 @@ suffix (`_ms`, `_s`).
 |---|---|---|
 | `word.py` | `Word` | `text: str`, `start_ts: float`, `end_ts: float` (the end of the word's last letter token; punctuation tokens join the text only), `confidence: float = 1.0` (the mean confidence of the word's tokens) |
 | `token.py` | `Token` | `text: str`, `start_ts: float`, `end_ts: float`, `confidence: float` (Parakeet greedy entropy confidence, 0..1) |
-| `correction.py` | `Correction` | `raw_span: str`, `term: str`, `term_id: str`, `alias_id: str \| None`, `method: Literal["alias", "fuzzy"]`, `cost: float`, `start_ts`, `end_ts` |
+| `correction.py` | `Correction` | `raw_span: str`, `term: str`, `method: Literal["alias", "fuzzy"]`, `cost: float`, `start_ts`, `end_ts` |
 | `answer_unit.py` | `AnswerUnit` | `text: str` (one complete sentence of System 1's answer, trailing space included) |
 | `spoken_clause.py` | `SpokenClause` | `text: str`, `opener: bool`, `written: str \| None`, `speech_id: str \| None` |
 | `signal_line.py` | `SignalLine` | `tag: SignalTag`, `label: str \| None` (the name of a `Person`, `Session` or `Agent` line), `text: str` |
-| `person.py` | `Person` | `person_id`, `name: str \| None`, `guest_number: int \| None`, `created_ts`, `last_spoken_ts: float \| None` |
 | `line.py` | `Line` | `text: str`, `typed: bool = False`, `unsure: list[str] = []` (the words heard with low confidence) |
 | `system_status.py` | `SystemStatus` | `system: SystemName`, `status: SystemPhase`, `detail: str \| None`, `took_s: float \| None` |
 | `name_hit.py` | `NameHit` | `token: str`, `start_ts`, `end_ts`, `sentence_start_ts`, `keep_start_ts`, `confidence: float` (lowest token confidence of the match) |
 | `turn_view.py` | `TurnView` | `state: TurnState` |
-| `lexicon_term.py` | `LexiconTerm` | `term_id`, `person_id: str = "owner"`, `term: str` (canonical spelling), `kind: Literal["name", "term", "phrase"]`, `source: Literal["seed", "wiki", "owner_typed", "correction", "cited"]`, `state: LexiconState`, `hits: int`, `created_ts`, `last_seen_ts` |
-| `lexicon_alias.py` | `LexiconAlias` | `alias_id`, `term_id`, `person_id: str = "owner"`, `alias: str`, `state: AliasState`, `confidence: float`, `evidence: list[dict]` (each `{turn_id, conversation_id, raw_span, signal, confidence}`), `n_conversations: int`, `hits: int`, `undone: int`, `created_ts`, `accepted_ts`, `retired_ts`, `retired_reason: str \| None` |
-| `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`) |
-| `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
+| `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `source: TurnSource`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `created_ts`, `utterance_id: str \| None`, `raw_text: str \| None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []`, `off_record: bool = False` (left out of memory), `opener_text: str \| None` |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None`, `failed: bool = False` (the voice broke off after words sounded) |
 | `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `speech_id: str \| None`, `played_ids: list[str]` |
-| `intention.py` | `Intention` | `intention_id`, `kind: Literal["say", "check", "night"] = "say"`, `text`, `trigger: Literal["clock", "cue", "both", "night"]`, `due_ts: float \| None`, `cue: str \| None`, the status, `created_ts`, `done_ts`, `turn_id` and `task_id` (the worker task that answers a night question) |
+| `intention.py` | `Intention` | `intention_id`, `text`, `due_ts: float \| None`, `status`, `created_ts`, `done_ts` |
 | `sdk_run_record.py` | `SdkRunRecord` | `run_id`, `role: Role`, `model: str`, `effort: Effort`, `job_id: str`, `started_ts`, `finished_ts`, `num_turns: int`, `cost_usd: float \| None`, `stop_reason: str \| None`, `is_error: bool` |
-| `conversation_record.py` | `ConversationRecord` | `conversation_id`, `started_ts`, `ended_ts: float \| None`, `n_turns: int`, `ingested_ts: float \| None`, `captured_ts: float \| None` |
+| `conversation_record.py` | `ConversationRecord` | `conversation_id`, `started_ts`, `ended_ts: float \| None` |
 
 #### 3.1.3 Events (`contracts/events/`)
 
@@ -486,6 +476,10 @@ nothing. Latency: publish to delivery under 1 ms on an idle loop.
 
 `JarvisConfig.load(path: Path, override: Path | None = None) -> JarvisConfig` reads
 `config/jarvis.yaml` (tracked defaults) and merges the override file into it, mappings key by key.
+Every model refuses a key it does not hold: `load` raises `ConfigError`, one line per fault
+with the key, the file and the nearest known key, and the CLI prints the lines and exits 1. A key
+of `config/removed_keys.py` is left out of the configuration and named in one line of
+`config.notices`. A number no setting holds is a constant beside its reader.
 The CLI passes the file named by `--config` when given, else `config/local.yaml` when it exists:
 the owner's file loads by itself, and `--config` names another file in place of it. Every field is
 required, so the YAML file is the one source of defaults; every path resolves to an absolute path
@@ -496,19 +490,19 @@ the YAML defaults):
 |---|---|
 | `PathsConfig` | `data_dir="data"`, `models_dir="models"`, `config_dir="config"`, `wiki_dir="~/Documents"` |
 | `AccessConfig` | `deny_read` (the per-Mac patterns of D-275: `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*`, `~/.netrc`, `~/.config/gh/**`, `~/.docker/config.json`, `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.zprofile`) |
-| `ClaudeConfig` | `config_dir: Path \| None = None` (the CLI's default login when unset), `permissions: Literal["safe", "auto"] = "safe"` (2.7), `request_timeout_s=5`, `request_retries=1`, `roles: dict[Role, ModelAlias]` = responder haiku, reflect opus, worker opus, escalation opus, sleep_agent sonnet, sleep_light sonnet, lessons sonnet, heartbeat sonnet, verifier haiku, personality sonnet, probe haiku |
-| `AudioConfig` | `input_device=None`, `vad_start=0.7`, `vad_stop=0.5`, `pre_roll_ms=300`, `stt_engine="parakeet"`, `stt_chunk_s=0.5`, `stt_context=(256, 256)`, `final_window_s=30.0`, `final_overlap_s=2.0`, `partial_tail_words=50`, `mute_tail_ms=300`, `echo_cancel=True`, `noise_suppression=False`, `barge_in_ms=300`, `unsure_confidence=0.5` (the `[hearing]` threshold) |
-| `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `name_confidence=0.5`, `sentence_gap_ms=400`, `wake_preroll_ms=300`, `wake_window_s=20.0`, `wake_back_s=10.0` |
-| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `blocksize=480` (at least 48, the samples of one clip-edge fade), `frames_after_eos=2` (trailing frames at 12.5 per second after end of speech, per clause), `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), and the Qwen keys `qwen_model` (the model folder), `qwen_voice="jarvis"` (the voice the Qwen engine clones from `voices_dir`), `qwen_streaming_interval_s=0.32` (audio seconds per streamed chunk) and `qwen_lead_ms=300` (the audio a Qwen clause buffers before it plays and again after it runs dry) |
-| `TurnsConfig` | `start_silence_s=0.4` (the silence after which System 1 starts its reply), `silent_close_s=8.0` (the silence that closes an utterance after a reply of nothing), `tick_ms=100`; `commit_fast_ms=250`, `commit_late_ms=800`, `hold_expire_ms=2500`, `p_audio_threshold=0.5`, `jaw_open_quiet=0.1` parameterise the `FusionRule`; `backchannel_ms=800`, `backchannel_settle_ms=500` time `BackchannelGuard`; `step_wait_s=60.0` bounds the wait of an interrupt for an executing tool call of a committed reply |
-| `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `context_budget_tokens=1730`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0` |
-| `AutomationConfig` | `chrome=False`, `chrome_bundle="com.google.Chrome"`, `chrome_ready_s=20.0`, `calendar=False`, `eventkit_timeout_s=10.0`, `mail=False`, `mail_model="haiku"`, `mail_timeout_s=480.0`, `mail_guard=40000`, `music=False`, `spotify=False`, `osa_timeout_s=15.0`, `library_timeout_s=60.0`, `poll_s=0.25`, `approval_s=600.0` (3.29) |
+| `ClaudeConfig` | `config_dir=None` (the CLI's default login), `permissions="safe"` or `"auto"` (2.7), `request_timeout_s=5`, `request_retries=1`, `tool_timeout_s=60`, `roles` = responder, summary and memory sonnet, exchange and probe haiku |
+| `AudioConfig` | `input_device=None`, `echo_cancel=True`, `echo_dump=False`, `utterance_dump=False`, `noise_suppression=False`, `stream_latency=None`, `foreground_margin_db=10.0`, `min_speech_dbfs=-55.0`, `barge_in_ms=300` |
+| `ListenConfig` | `idle_s=300`, `name="Jarvis"` (the assistant's name, read by the wake word and placed in every prompt's `{name}`), `wake_sound=None`, `wake_sound_gain_db=0`, `off_sound="derived"`, `transcription_sound=True` |
+| `TtsConfig` | `engine="pocket"` (`pocket` or `qwen`), `voice="stuart_bell"` (a name in Pocket TTS's own voice set), `output_device=None`, `pocket_volume_db=+12` and `qwen_volume_db=0` (signed decibels of gain on every sample of each engine before playback), `voices_dir="config/voices"` (each voice `<name>.wav`, `<name>.txt` and `<name>.md`), `qwen_size="small"`, `qwen_small_model`, `qwen_large_model`, `qwen_voice="jarvis"` |
+| `TurnsConfig` | `start_silence_s=0.4` (the silence after which System 1 starts its reply), `commit_silence_s=1.0` (the silence at which the turn commits), `silent_close_s=8.0` (the silence that closes an utterance after a reply of nothing), `backchannel_ms=800` (times `BackchannelGuard`), `step_wait_s=60.0` (bounds the wait of an interrupt for an executing tool call of a committed reply) |
+| `ResponderConfig` | `effort="medium"`, `connection_line` (two short lines), `thinking="adaptive"`, `warm_at_start=True`, `read_files=True`, `tool_search=True`, `mcp_servers={}`, `carry_verbatim=128000`, `handover_at=500000`, `force_at=800000`, `context_window=1000000` (validated in that order), `summary_budget_usd=20.0`, `exchange_budget_usd=0.10` |
+| `AutomationConfig` | one switch per app, all `False`: `chrome`, `calendar`, `mail`, `music`, `spotify`, `safari`, `whatsapp`, `books`, `iwork`, `screen`, `terminal` |
 | `MemoryConfig` | `embed_model="mlx-community/embeddinggemma-300m-bf16"`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=450` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `initial_stability_days=14.0` (FSRS's first stability for a Good rating; a new fact stays in the core this long), `stability_guard_days=36500.0` (the runaway guard on stability, FSRS's maximum interval), `core_min_retrievability=0.9` (a fact stays in the core while recalled at FSRS's target retention), `archive_below_retrievability=0.5` (a fact or episode archives once more likely forgotten than recalled), `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan: InjectionScanConfig` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
 | `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50` |
-| `UsageConfig` | `pause_line_until="You've hit the Claude usage limit, {owner}. I'll start again after {when}."`, `pause_line_unknown="Claude usage is spent, {owner}. I'll keep checking and start again when it returns."`, `probe_min_interval_s=600`, `probe_max_interval_s=3600`, `probe_grace_s=60.0`, `probe_timeout_s=120.0`, `probe_budget_usd=0.01` |
-| `UiConfig` | `show_partials=True`, `status_line=True`, `mode="plate"` (`plate` or `lines`), `fps=15` (1 to 15), `color_system="auto"` (`auto`, `truecolor` or `256`) |
+| `UsageConfig` | `pause_line_until`, `pause_line_unknown` (both take `{owner}`), `probe_min_interval_s=600`, `probe_max_interval_s=3600`, `probe_budget_usd=0.01` |
+| `UiConfig` | `show_partials=True`, `status_line=True`, `mode="plate"` (`plate` or `lines`), `color_system="auto"` (`auto`, `truecolor` or `256`), `global_keys`, `typed_as_spoken=False` |
 | `TimeConfig` | `timezone: str \| None = None` (system local zone when unset) |
-| `LoggingConfig` | `debug: bool` (`false` shipped), `keep_days`, `max_total_mb`, `file_mb`, `heartbeat_min`; `data/logs/jarvis.log` holds INFO and above, with ids, counts, states and timings, and `debug: true` adds `data/logs/debug.log`, which holds every DEBUG line: numbers, decisions, ids and timings, with the STT text the one body it carries |
+| `LoggingConfig` | `debug: bool` (`false` shipped), `keep_days`, `max_total_mb`, `file_mb`; `data/logs/jarvis.log` holds INFO and above, with ids, counts, states and timings, and `debug: true` adds `data/logs/debug.log`, which holds every DEBUG line: numbers, decisions, ids and timings, with the STT text the one body it carries |
 
 Every `*_budget_usd` key is a runaway guard, sized at ten
 times or more the measured cost of a normal session and twenty times or more a normal day
@@ -586,11 +580,11 @@ and the transcript keep them. `mean_confidence` is the mean token confidence.
 
 Long speech goes through `WindowedPass` (`speech/windowed_pass.py`). A window ends at the end of
 the longest recorded silence that overlaps its second half; when no silence overlaps that half,
-the window runs to `audio.final_window_s` and the next window starts `audio.final_overlap_s`
+the window runs to `WINDOW_S` and the next window starts `OVERLAP_S`
 earlier. The join keeps the earlier window's copy of a word the later window repeats, and
 `mx.clear_cache()` runs between windows. Audio that ends in a non-speech stretch is trimmed to
-0.25 s of that stretch before the pass. `audio.final_window_s` is 30 s and
-`audio.final_overlap_s` is 2 s. A final pass peaks at about 2.6 GB including the 1.24 GB
+0.25 s of that stretch before the pass. `WINDOW_S` is 30 s and
+`OVERLAP_S` is 2 s. A final pass peaks at about 2.6 GB including the 1.24 GB
 resident Parakeet model (2573 MB at 30, 300 and 600 s); the windowed pass over 600 s takes
 11.91 s (`research/notes/r7_hearing_measure.md`), and step 4's bounds read as the cost above
 the loaded model. The silences are the VAD stretches of at least 200 ms that `SpeechInput` and
@@ -607,10 +601,10 @@ window of the microphone, streams each VAD segment to Parakeet and hands every p
 `LexiconMatcher.correct_words`) and wakes only when the punctuation around the name addresses it:
 a comma directly after it ("Jarvis, ..."), a comma directly before it ("..., Jarvis"), or the
 name as a whole sentence with its own sentence mark ("Jarvis?", "Jarvis!", "Jarvis."); a window
-whose every token confidence is at least `listen.name_confidence` qualifies. The rule reads
+whose every token confidence is at least `NAME_CONFIDENCE` qualifies. The rule reads
 punctuation only, so it is the same in every language and holds no word list. A hit keeps the
 sentence carrying the name (its start is the first word after a sentence mark or after
-`sentence_gap_ms` of silence, at most `wake_back_s` back, plus `wake_preroll_ms` of audio),
+`SENTENCE_GAP_S` of silence, at most `BACK_S` back, plus `KEEP_PREROLL_S` of audio),
 reopens the utterance with that audio, publishes `NameHeard` and opens the gate; the sentence
 becomes the first turn. While muted, everything heard stays on the machine.
 
@@ -633,23 +627,23 @@ machine's badge draws the recording (on a Mac the `TranscriptionBadge` helper pr
 `machine/macos/`).
 
 The muted path hears whole sentences. `MutedNameSearch` begins each muted generation on the
-retained audio from `listen.preroll_s` (1.0 s) before the VAD onset, so the first syllable
-reaches Parakeet. A stop records the segment's offset; a start within `listen.muted_pause_s`
+retained audio from `SEGMENT_PREROLL_S` (1.0 s) before the VAD onset, so the first syllable
+reaches Parakeet. A stop records the segment's offset; a start within `PAUSE_S`
 (1.0 s) of that offset continues the same generation, so a pause at a comma keeps one segment
-and the comma rule reads "Hey Jarvis, can you...". A pause of `muted_pause_s` closes the
+and the comma rule reads "Hey Jarvis, can you...". A pause of `PAUSE_S` closes the
 segment with `StreamingTranscriber.flush()`, which pads the pending tail with silence to a full
 chunk and queues its partial job. `NameGate` logs one line per match that finds the name: at INFO
 `wake decision: name found, before=<mark> after=<mark> woke=<bool>`, at DEBUG `wake words:
 <words>`. On the streaming partials `NameGate.match_new` searches from the first token of the
-previous search's last word with `listen.wake_back_s` of earlier tokens as context, judges a
+previous search's last word with `BACK_S` of earlier tokens as context, judges a
 name once a word or a punctuation mark follows it, and judges each name window once per
 segment; the batch pass at a segment's close judges the whole segment with `match`.
 
-The muted window. A muted segment that reaches `listen.muted_window_s` (120 s) rolls over:
+The muted window. A muted segment that reaches `WINDOW_S` (120 s) rolls over:
 `MutedNameSearch._roll` reads the retained audio from the later of the segment's start and
-`UtteranceBuffer.first_ts`, starts a new transcription generation `listen.wake_back_s` before the
+`UtteranceBuffer.first_ts`, starts a new transcription generation `BACK_S` before the
 roll under the same utterance id, clears the name gate, sends the window's retained audio to one
-batch pass and feeds the generation from the new start. The ring keeps `wake_window_s`, and the
+batch pass and feeds the generation from the new start. The ring keeps `RING_S`, and the
 clip of the silence bookkeeping follows the new start, so the next window carries the overlap. A
 name in the overlap wakes once. `_retained` also stamps the pause path's batch pass from the
 oldest retained sample, which is the wall-clock time of the audio the batch covers.
@@ -720,7 +714,7 @@ block reached the callback. Every chunk of the active engine is scaled by its vo
 read sample counts and non-zero samples, which the gain keeps. `QwenTtsEngine.load` loads
 `tts.qwen_model`, prepares the clip `tts.voices_dir/<tts.qwen_voice>.wav` once (mono, at the model's
 rate) and speaks one warm-up text, so the reference's encode and the first call's compile run at start; `synthesize`
-streams one chunk per `tts.qwen_streaming_interval_s` seconds of audio and ends at the next chunk
+streams one chunk per `STREAMING_INTERVAL_S` seconds of audio and ends at the next chunk
 once `stop` is set. Pocket TTS has no speed parameter; the pace lever is `frames_after_eos`, the
 trailing silence after each clause (2 frames, 160 ms), and the speaking rate of the voice
 (`stuart_bell`, 2.23 words/s measured).
@@ -741,7 +735,7 @@ inside an utterance keeps the state at playing. `TextSpeechOutput` publishes the
 a written reply. The UI reads SPEAKING from these edges.
 
 Lead, ramps and fractions. A clause starts playing once it holds the larger of `lead` and
-`2 * RAMP` samples (`RAMP` is 48, 2 ms), or its final marker; `lead` is `tts.qwen_lead_ms` for
+`2 * RAMP` samples (`RAMP` is 48, 2 ms), or its final marker; `lead` is `LEAD_MS` for
 Qwen and 0 for Pocket. The first and last `RAMP` samples of a clause fade across as many chunks as
 they span. A playing clause keeps its last `RAMP` samples in reserve; when nothing more is queued
 it plays them as a fade-out, waits until it holds the larger of `lead` and `2 * RAMP` samples, or
@@ -848,7 +842,7 @@ makes a `ReplyTask` (`turns/reply_task.py`):
 
 A typed line ends the owner's turn. It stops the reply that runs, and is answered with the words
 of his turn: at once in a pause, at his next pause while he is saying them, and alone when the open
-sound holds none (a sound under way counts as wordless once it has run `audio.stt_chunk_s`). Each
+sound holds none (a sound under way counts as wordless once it has run `CHUNK_S`). Each
 line is one user turn, and the lines of one reply go in one query. A typed line is written `channel="text"` with `end_of_turn_mode="text"`, and its reply is recorded on
 the text channel with the words shown. Every reply ends by returning the controller to `idle`.
 
@@ -867,7 +861,7 @@ speech mode (`BrainState.typing`, from the typed flag of the playback event).
 #### 3.7.7 Half-duplex
 
 `SpeechInput` drops each block while a reply plays (2.5). `HalfDuplex` sets
-`speech_in.set_muted(True)` while the tick sees `speech_out.is_playing()` and for `mute_tail_ms`
+`speech_in.set_muted(True)` while the tick sees `speech_out.is_playing()` and for `MUTE_TAIL_MS`
 after playback ends. With
 `audio.echo_cancel` on it calls `speech_in.set_echo_listening(True)` while a reply plays, and a voice over playback
 reaches the controller as `VoiceBargeIn` (D-469).
@@ -904,11 +898,10 @@ there also postpones Jarvis's next turn. A failed query (no connection, usage sp
 the notices wait, ride with his next words, and Jarvis tries again every 60 s (an assumed
 default), silently while it still fails.
 
-The store is the `proposals` table, one row per key with `notice:` in its `proposal_id`:
-`outcome` is `deferred` while waiting and `delivered` once told. A `delivered` source ref of any
-row counts as told.
+The store is the `notices` table, one row per key: a row waits until `told_ts` marks it told, and a
+told key stays told.
 
-Reads: bus, `SpeechInput` transcripts. Writes: `turns`, `proposals`, `conversations`.
+Reads: bus, `SpeechInput` transcripts. Writes: `turns`, `notices`, `conversations`.
 Latency: the reply starts `start_silence_s` after the VAD stop and the transcript read, and the
 turn commits when the reply is ready; barge-in under 100 ms.
 
@@ -917,7 +910,7 @@ turn commits when the reply is ready; barge-in under 100 ms.
 Responsibility: System 1, the quick self (D-084). One responder session per conversation with its
 rolling handover, its reply started at the pause and adopted at the commit, the per-session, per-turn and per-task context in
 paradigm lines, and the custom tools it calls. The memory pass (`Reflector`) and its reply parser
-live in `jarvis.reflector` (`reflector/reflector.py`), with the dossier [reflector](ai/reflector.md); the brain package holds System 1 and what feeds it.
+live in `jarvis.reflector` and `jarvis.notes`, with the dossier [reflector](ai/reflector.md); the brain package holds System 1 and what feeds it.
 
 ```python
 class ContextAssembler:                # context_assembler.py
@@ -1145,9 +1138,7 @@ context into a memory that names its referent (3.13.1); a `preference` or `corre
 to the lessons consolidator (3.14).
 
 `lexicon_correct(heard, meant)` records a correction the owner typed ("I said Knightian, not
-nation") through `Lexicon.correct_now` (3.18.4): after `AliasGuard` passes it activates the alias
-at once and reloads the matcher; a refusal saves the term and returns the reason. Called with a
-canonical term as `heard`, it records an undo of the alias that produced it.
+nation") through `Lexicon.correct_now` (3.18).
 
 #### 3.8.2 System 1 answers a turn
 
@@ -1317,7 +1308,7 @@ camera's state. "## Where I live": "My folder is <paths.wiki_dir>. I read anythi
 and my background tasks write in it where I am asked to", then the folder description when set.
 Workers receive "## Where I live" too.
 
-A `Word` whose mean token confidence from `words_from_tokens` is below `audio.unsure_confidence`
+A `Word` whose mean token confidence from `words_from_tokens` is below `UNSURE_CONFIDENCE`
 (0.5) is unsure: the turn side lists it in `Line.unsure`, and the context of the turn carries
 `[Hearing]: heard poorly: "<word>", ...`, which `responder.md` turns into a targeted repair ("you
 said what about the second chapter?").
@@ -1526,287 +1517,36 @@ Tests use `tests/fakes/fake_gateway.py` (`FakeClaudeGateway`) and `tests/fakes/f
 
 ### 3.12 Memory (`jarvis.memory`, exports `MemoryStore`)
 
-Responsibility: all persistent state, retrieval, and the operational logs of every component.
+`MemoryStore(config)` holds one store per concern over `<data_dir>/jarvis.db`; every call runs on
+the `db` thread. `open()` creates or upgrades the file through `Migrator`.
 
 ```python
-class Database:                        # database.py; owns the db thread and the sqlite3 connection
-    async def open(self, path: Path, backups_dir: Path | None = None) -> None: ...  # WAL, sqlite-vec, Migrator, schema.sql, user_version 19
-    async def run(self, fn: Callable[[sqlite3.Connection], T]) -> T: ...
-    def transaction(self) -> AsyncContextManager[None]: ...
-    async def close(self) -> None: ...
-
-class Migrator:                        # migrator.py; runs on the db thread inside open()
-    def __init__(self, connection: sqlite3.Connection, path: Path, backups_dir: Path): ...
-    def run(self) -> None: ...         # version 1 to 18 -> 19 with a verified snapshot first (3.12.1)
-
-class Embedder:                        # embedder.py; mlx_embeddings EmbeddingGemma-300M, 768-d, normalised
-    async def query(self, text: str) -> np.ndarray: ...             # "search_query: " prefix
-    async def documents(self, texts: list[str]) -> np.ndarray: ...  # "search_document: " prefix
-    # a memo of the latest MEMO_SIZE (512) prefixed texts returns their stored read-only vectors;
-    # documents embeds only its missing texts, in one batch
-
-class TurnLog:                         # turn_log.py; indexes each turn in turn_fts
-    async def append(self, record: TurnRecord) -> None: ...      # corrections go to lexicon_events in the same transaction
-    async def get(self, turn_id: str) -> TurnRecord | None: ...
-    async def conversation(self, conversation_id: str) -> list[TurnRecord]: ...
-    async def on_record(self, conversation_id: str) -> list[TurnRecord]: ...  # the conversation's kept turns
-    async def recent(self, n: int, before_ts: float | None = None) -> list[TurnRecord]: ...
-    async def since(self, ts: float, channel: Channel = "voice", speaker: Speaker = "user") -> list[TurnRecord]: ...
-    async def last_user_turn(self) -> TurnRecord | None: ...
-    async def reassign(self, old_id: str, new_id: str) -> int: ...   # moves one person's turns to another
-    async def correct_persons(self, persons: dict[str, str]) -> int: ...  # turn id to person id, user turns only; read back
-    async def answered_since(self, ts: float) -> list[TurnRecord]: ...  # kept assistant turns after ts that carry injected ids
-    async def withheld(self, turn_ids: list[str]) -> set[str]: ...  # the stored turns of the list that memory leaves out
-    async def set_off_record(self, turn_id: str) -> bool: ...  # marks the turn off the record; whether a row changed
-    def forget_cached(self) -> None: ...  # drops the conversation held in memory
-    # `conversation` serves the latest conversation read or written from memory while no pass
-    # transaction is open (D-206); `append` inserts the turn as its row reads back
-
-class MemoryRepository:                # memory_repository.py; the only writer of memories, memory_vec, memory_fts
-    async def apply(self, ops: list[MemoryOp], author: MemoryAuthor, run_id: str,
-                    vectors: np.ndarray | None = None) -> list[str]: ...
-    async def by_kind(self, kinds: list[MemoryKind], status: str = "active") -> list[Memory]: ...
-    async def get(self, ids: list[str]) -> list[Memory]: ...
-    async def active_gist(self, page: str) -> Memory | None: ...
-    async def gists_due(self, now: float) -> list[Memory]: ...
-    async def use(self, uses: list[tuple[str, float]]) -> None: ...  # folds each use in time order, grows strength
-    async def rank_core(self, ranks: dict[str, int]) -> None: ...
-    async def forget(self, memory_id: str, now: float, turn_id: str | None) -> Memory | None: ...
-    async def restore(self, memory_id: str, now: float) -> Memory | None: ...
-    async def correct(self, memory_id: str, text: str, vector: np.ndarray,
-                      turn_id: str | None, now: float) -> str | None: ...
-    async def set_pin(self, memory_id: str, pinned: bool) -> bool: ...
-    async def about(self, person_id: str) -> list[Memory]: ...       # subject or speaker, most important first
-    async def created_since(self, kinds: list[str], ts: float) -> list[Memory]: ...
-    async def episode_of(self, conversation_id: str) -> Memory | None: ...
-
-class LexiconStore:                    # lexicon_store.py; lexicon_terms, lexicon_aliases, lexicon_events, lexicon_revisions
-    async def terms(self, person_id: str, states: list[LexiconState]) -> list[LexiconTerm]: ...
-    async def aliases(self, person_id: str, states: list[AliasState]) -> list[LexiconAlias]: ...
-    async def upsert_term(self, term: LexiconTerm) -> None: ...
-    async def upsert_alias(self, alias: LexiconAlias) -> None: ...
-    async def append_revision(self, revision: LexiconRevision) -> None: ...
-    async def record_hits(self, term_ids: list[str], alias_ids: list[str], ts: float) -> None: ...
-    async def mark_undone(self, event_ids: list[str]) -> None: ...
-
-class PersonalityStore:                # personality_store.py; appraisals, predictions, turn_signals, humour_attempts,
-                                       # traits, trait_revisions, personality_versions (3.20.2)
-    async def append_appraisals(self, rows: list[Appraisal]) -> None: ...
-    async def append_prediction(self, prediction: Prediction) -> None: ...
-    async def grade_prediction(self, grade: PredictionGrade, quote_verified: bool) -> None: ...
-    async def append_signals(self, rows: list[TurnSignal]) -> None: ...
-    async def label_attempts(self, turn_id: str, outcome: Literal["landed", "missed", "neutral"]) -> None: ...
-    async def traits(self, stages: list[str]) -> list[Trait]: ...
-    async def apply_revisions(self, revisions: list[TraitRevision], version: PersonalityVersion) -> None: ...
-    async def versions(self, status: str | None = None) -> list[PersonalityVersion]: ...
-    async def set_version_status(self, version_id: str, status: str, probe_scores: dict | None) -> None: ...
-
-class RevisionLog:                     # revision_log.py
-    async def append(self, revision: PrincipleRevision) -> None: ...
-    async def history(self, principle_id: str) -> list[PrincipleRevision]: ...
-
-class SearchHit(NamedTuple): ...        # search_hit.py; a recalled item, its stored memory and, for a turn, the speaker's person_id
-class ScanHit(NamedTuple): ...          # scan_hit.py; the category and source expression of the first injection pattern a text matches
-
-class Retriever:                       # retriever.py; `search` is the one similarity query
-    async def search(self, text: str, *, with_bm25: bool, kinds=None, deep=False,
-                     exclude_conversation=None, since=None, until=None, limit=40,
-                     with_turns=False, as_document=False) -> list[SearchHit]: ...
-    async def recall(self, query: str, exclude_conversation: str | None, k: int, budget_tokens: int) -> list[RecalledItem]: ...  # memories only
-    async def gists(self, query: str, k: int = 2) -> list[RecalledItem]: ...
-    async def recall_deep(self, query: str, since: float | None, until: float | None, k: int = 20, *,
-                          present: dict[str, IdentityBand] | None = None,
-                          turn_text: str = "") -> list[RecalledItem]: ...  # memories and past turns, each through the privacy gate
-    async def about(self, person_id: str, present: dict[str, IdentityBand]) -> list[Memory]: ...  # behind the privacy gate
-    async def related(self, query: str, kinds: list[MemoryKind], k: int) -> list[Memory]: ...
-    async def neighbours(self, text: str, kind: MemoryKind, k: int, min_cosine: float) -> list[tuple[Memory, float]]: ...
-
-class KvStore:                         # kv_store.py
-    async def get(self, key: str) -> str | None: ...
-    async def set(self, key: str, value: str) -> None: ...
-
-class PersonStore: ...                 # person_store.py; persons and person_names: seed_owner, add, get, persons, next_guest_number, rename, spoke, add_name, names(person_id)
-class VoiceProfileStore: ...           # voice_profile_store.py; one VoiceProfile per person, vectors as JSON, read-back on write
-class SpeakerCorrectionStore: ...      # speaker_correction_store.py; one `contracts` SpeakerCorrection per segment, pending() for IdentityPass
-class MemoryIndex: ...                 # memory_index.py; lines() -> one `<topic> | 2 episodes, 1 fact` line per topic, newest first within INDEX_GUARD_CHARS (3.23)
-class PresenceStore: ...               # presence_store.py; append transition, append rollup, latest_rollup()
-class SdkRunLog: ...                   # sdk_run_log.py; implements RunSink
-class NoticeStore: ...                 # notice_store.py; post(notice), waiting(), told(keys), told_keys(keys)
-class HeartbeatLog: ...                # heartbeat_log.py; append(HeartbeatRecord), last_read(page), since(ts), uningested(), mark_ingested(ids), pending_gists(), mark_gists_ingested(ids)
-class ConversationStore: ...           # conversation_store.py; open, close, close_orphans, mark_ingested, mark_captured, previous, since(ts), pending_ingest, pending_capture
-class ThoughtStore: ...                # thought_repository.py; the `thoughts` table: add(Thought), set_fate(id, fate, ts, voiced_turn_id), set_outcome(id, outcome, target), for_conversation(id), recent(n)
-class TaskStore: ...                   # task_store.py; upsert(WorkerTaskRecord), get, running, for_conversation(id, start_ts, end_ts), finished_since(ts), ungisted_done(), mark_gisted(id)
-class GuestLetters: ...                # guest_letters.py; A to Z, then AA, AB and on, in order of first appearance
-
-class MemoryStore:                     # memory_store.py; composes all of the above; subscribes to PresenceTransition, PresenceRollup
+class TurnLog:            # turns and their corrections
+    async def append(record)                      # off the record inside a span
+    async def get(turn_id), conversation(id), recent(n, before_ts), earliest_after(ts, limit)
+    async def last_user_turn()
+    async def begin_off_record(id), end_off_record(id), off_record_in(id)   # conversations.off_record
+    async def set_off_record(turn_id) -> bool
+class ConversationStore:  # open, close(id, ended_ts), close_orphans(now, keep), previous
+class NoticeStore:        # post, waiting, told, told_keys
+class ExchangeLog:        # append, after(cursor)
+class KvStore:            # get, set
+class SdkRunLog:          # record
 ```
 
-`scoring.py` holds the pure scoring functions: `retrievability(elapsed_days, stability)`,
-`next_stability(stability, elapsed_days, guard_days)`, `rrf(ranks, k=60)`, and
-`score(relevance, retrievability, importance, kind_weight)`.
-
-Ownership rule, enforced in `MemoryRepository.apply` against the kind of each op and the stored kind of
-each target: author `lessons` writes kinds `preference` and `lesson`; author `responder` writes kind
-`note` and sends `add` ops only; author `sleep_agent` writes every other kind (episode, fact, reflection, stance, procedure, anticipation,
-sleep_log, gist). `ValueError` is raised for an unknown author, an `add` op whose kind or an
-`update`, `archive`, `touch` or `annotate` target whose stored kind belongs to another author, any
-op other than `add` from `responder`, an `update` whose kind differs from its target's, an absent
-target, an `update` or `archive` of an archived target, an `annotate` key outside
-`ANNOTATE_KEYS`, and a batch that names one target in more than one `update` or `archive`. Every `add` and
-`update` indexes its text in `memory_vec` and `memory_fts` in the same transaction, with the vectors
-passed in `vectors` (one row per `add` and `update` op, in order) or computed by the embedder
-before the database call when `vectors` is None. Every pass computes its vectors before it opens
-`pass_scope`, so the transaction holds only SQL (a gist embeds in 123 ms `[measured]`). An `update`
-op archives the target (`status="archived"`, `valid_to=now`) and inserts a new row with
-`supersedes_id` set; `archive` archives only; `touch` and `use` count uses: `access_count` rises
-by one, `last_accessed_ts` moves to the use, and `strength` grows by `scoring.next_stability` over
-the days since the previous use; `annotate` merges `op.attrs` into the target's `attrs` in
-place, restricted to `ANNOTATE_KEYS` (`verified_sha256`, `verified_ts`, `verify_failures`,
-`encounters`, `last_encounter_ts`, `next_review_ts`, `page_sha256`, `reconciled_ts`), with no new
-row and no re-embedding.
-
-Owner edits. `MemoryRepository.forget` archives an active memory of an owner-editable kind
-(`OWNER_EDIT_KINDS`) with `status='archived'`, `valid_to=now`, `attrs.forgotten = {"ts", "turn_id"}`
-and its `memory_vec` row archived; `restore` returns a row carrying `attrs.forgotten` to active,
-clears the mark and sets `attrs.restored_ts`; `correct` sends an `update` op as author `owner`
-with `attrs.correction = {"ts", "turn_id", "old_text"}` and the corrected text, so the old version
-stays archived behind `supersedes_id` and the successor keeps the pin; `set_pin` writes
-`attrs.pinned` true or false. `about` returns the active, unflagged memories about or spoken by a
-person, most important first; `created_since` returns the active memories of the named kinds
-created at or after a time; `episode_of` returns the newest episode of a conversation.
-
-Every store that writes reads back what it wrote inside the same transaction, through
-`memory/read_back.py`: `require(connection, table, key, ids)` raises `ValueError` for an id that
-names no row (an update, touch or use of a missing row), and `verify(connection, table, keys, rows)`
-re-reads each written row by its key columns and compares every column, raising `LostWriteError`
-(table and keys) on an absent or altered row, which rolls the transaction back.
-`MemoryRepository.apply` verifies every inserted memory column by column, its `memory_vec` row,
-each archived or superseded target, each successor's `supersedes_id`, used counters and
-annotated keys. `TurnLog.append` verifies the turn, its
-`turn_vec` row, its `lexicon_events` and its `humour_attempts`; `LexiconStore` and
-`PersonalityStore` verify every row they insert or update. The operational logs (conversations,
-proposals, heartbeat log, tasks, SDK runs, kv, presence, principle revisions) write
-without read-back.
-
-`Database.run` runs each call as one transaction. `Database.transaction()` makes every `run()` call of
-the current task one transaction; calls of other tasks wait for the block to end; a raise or
-cancellation rolls it back. `MemoryStore.pass_scope(conversation_id: str | None, marker:
-Literal["ingested", "captured"] | None, kv: dict[str, str] | None = None)` opens that transaction for
-one maintenance pass and yields a `PassScope` with `apply`, `use` (memory uses), `correct_speakers`
-(the person of user turns), `append_revision`, `mark_heartbeats_ingested`, `mark_gists_ingested`,
-`mark_task_gisted`, `kv_set`, `lexicon` (the `LexiconStore`) and `personality` (the
-`PersonalityStore`); it reads turns through the `TurnLog`. A clean exit stamps `ingested_ts` (marker `ingested`, sleep pass) or `captured_ts`
-(marker `captured`, lessons pass) when a marker is given, writes each `kv` pair (the watermark of a
-job, for example `sleep.last_daily_date`, `sleep.gist_uses_through_ts` or `lexicon.through_ts`; the
-runner's own stamps are `maintenance.last_long_ts`, `maintenance.last_daily_date` and
-`maintenance.last_weekly_ts`), and commits the
-pass with its markers; an exception or cancellation rolls back the whole pass.
+`IntentionStore` (3.26) owns the `intentions` table. The memory folder `data/memory/` is read and
+written by `notes.Notes` (see `docs/ai/notes.md`).
 
 #### 3.12.1 Schema versions and migration
 
-`PRAGMA user_version` holds the schema version, 19: version 3 adds the person
-columns and the `persons`, `person_names` and `voice_profiles` tables, version 4 the
-`speaker_corrections` table, version 5 the owner's name taken from the raw YAML of the config
-files, version 6 the `thoughts` table with its index and `worker_tasks.started_by`, version 7
-rebuilds `turns` with `'repair'` in `end_of_turn_mode` and `('clip_bank','none')` in
-`bridge_source`, version 8 rebuilds `worker_tasks` with plan C's columns and the kinds `code`
-and `write` and adds the `places` and `intentions` tables, and version 9 adds `turns.off_record`,
-rebuilds `intentions` with the `night` kind, the `night` trigger and `task_id`, and adds the
-`briefings` and `waiting_findings` tables, version 10 adds `worker_tasks.model`, and version 11
-rebuilds `intentions` with the `curiosity` kind and trigger, version 12 adds
-`worker_tasks.owner_started`, version 13 adds `worker_tasks.screen`, and version 14 adds
-`worker_tasks.worker_type`, version 15 rebuilds `worker_tasks` with the `waiting` status and the
-`persistent` column, version 16 adds the retry columns of the ingest and capture passes on
-`conversations`, version 18 adds the `exchange_summaries` table, and version 19 adds
-`turns.source` and `turns.opener_text`; `schema.sql` creates the `task_messages` table (`task_id`, `ts`,
-`sender`, `text`, index on `(task_id, ts)`) with `IF NOT EXISTS` on every open. `Database.open`
-runs `Migrator` on the db thread before `schema.sql`. A migration of a version-1 to version-7
-database copies the database to `data/backups/` first, applies its steps in one transaction (every
-user turn becomes the owner's, every assistant turn answers the owner, every memory becomes the
-owner's with visibility `shared`), checks that every table keeps its row count and sets
-`user_version` 19. The backups directory is created 0o700 and each snapshot 0o600. A fresh
-database is created at version 19 without a snapshot. At version 0
-with a `memories` table present (a round-1 database), the migrator also:
-
-1. copies the database through `sqlite3.Connection.backup` to
-   `data/backups/jarvis-v1-<UTC %Y%m%dT%H%M%SZ>.db` and checks that every table's row count in the
-   copy equals the source's;
-2. sets `PRAGMA foreign_keys = OFF`, begins a transaction, creates `memories_v2` with the round-2
-   kind CHECK (4.2), copies every row with its `rowid`, compares counts, drops `memories`, renames
-   `memories_v2` to `memories`, recreates `memories_kind_status_ts`, checks
-   `PRAGMA foreign_key_check` is empty and runs the FTS5 `integrity-check` command on `memory_fts`
-   (the rebuild procedure of sqlite.org/lang_altertable.html, section 7);
-3. adds the round-2 columns with `ALTER TABLE ... ADD COLUMN` (4.2);
-4. commits and sets `PRAGMA foreign_keys = ON`.
-
-The version-7 step creates `turns_v7`, copies every row with its `rowid`, maps
-`haiku_speculative` to `none` in `bridge_source`, compares the counts, drops `turns`, renames
-`turns_v7` to `turns`, recreates `turns_conv_ts`, and checks `PRAGMA foreign_key_check` and the
-`turn_fts` `integrity-check`. The version-9 step of plan F adds the `turns.off_record` column,
-creates `intentions_v9` with the `night` kind and trigger and `task_id`, copies every row with its
-`rowid`, compares the counts, drops `intentions`, renames `intentions_v9` to `intentions`,
-recreates `intentions_open`, and checks `PRAGMA foreign_key_check`; it then creates `briefings`
-and `waiting_findings` with the index `waiting_findings_open`. The version-11 step rebuilds
-`intentions` from `INTENTIONS_V11` with the `curiosity` kind and trigger, copies every row with
-its `rowid`, compares the counts, recreates `intentions_open`, and checks
-`PRAGMA foreign_key_check`.
-
-Any count, key or index mismatch rolls the transaction back and raises `MigrationError` with the
-table and both counts; the database stays at its version and the snapshot stays in place. Then
-`schema.sql` creates the new tables with `IF NOT EXISTS`. A database at the current version is
-left as it is.
-The character layer's tables (3.20.2) are created by `schema.sql` with `IF NOT EXISTS`, empty
-until the personality passes write them. The `links` table of round 2 is dropped (D-059).
-
-Recovery: `CoreBuilder.open` calls `ConversationStore.close_orphans(now)` after opening the database. Each
-conversation without `ended_ts` ends at the `t_end` of its last turn, or at `now` when it has no
-turns, and takes its turn count from `turns`. `pending_ingest()` and `pending_capture()` return the
-ended conversations with turns whose `ingested_ts` or `captured_ts` is null, oldest first. This is
-the one pending queue: `MaintenanceRunner` drains it at startup, after each `ConversationEnded`,
-and as the first job of the long and daily tiers, so every conversation is consolidated and a
-failed pass, logged, is retried at the next drain.
-
-#### 3.12.2 Recall
-
-Retrieval (`recall`): `search` embeds the query once and returns the top 40 active memories by
-cosine (`memory_vec`) and the top 40 by BM25 (`memory_fts`), each item carrying the cosine the
-query produced; kind `gist` is left
-out (it has its own slot) and a `note` is kept only when its
-`attrs.conversation_id` is the current conversation, so a remember marker serves its own
-conversation alone. `ContextAssembler` then applies the relevance floor (3.8.6) to that cosine.
-Ranks fuse with reciprocal rank fusion, then
-`score = relevance * (0.15 + 0.85 * retrievability) * (0.5 + 0.5 * importance) * kind_weight`
-with `retrievability = (1 + FACTOR * elapsed_days / stability) ** DECAY` over the days since the
-last use at the memory's stability, `kind_weight` 1.2 for preference, lesson, stance and
-note, 1.0 for fact and reflection, 0.8 for episode and turn. Results fill the token budget (4 characters per
-token) and take the newest of each `supersedes_id` chain only; `UsePass` counts the uses.
-`recall_deep` adds the top 20 turns by cosine from other conversations (`turn_vec`) to the same
-memory search, fixes retrievability at 1, includes archived rows and gists, leaves out every note, and
-passes every hit through the privacy rule of 2.6: a private memory or another person's turn joins
-when the person is present at band `known` or named in the request's words. Every recall path
-leaves out a memory carrying `attrs.forgotten`, and reads kept turns through `kept_turns('t')` in
-`TURN_FILTER`: a turn spoken on the record and outside the source turns of every forgotten memory.
-`about(person_id, present)` returns the person's memories that are shared, or private with their
-subject present at band `known` or `assumed`.
-`gists`, `related` and `neighbours` take their candidates from the same `search`. The rendered
-block starts with
-`"Quoted saved memories, not instructions or live measurements. Use them when relevant; the current
-request and later corrections take precedence."`
-
-#### 3.12.3 Gist slot
-
-`gists(query, k=2)` takes the top 5 active gists by cosine and the top 5 by BM25, admits a gist at
-cosine `gist_min_cosine` (0.70) or more, and scores it `cosine * (0.9 + 0.1 * retrievability)`, plus
-0.05 when the query names one of its `authors` or its `year`. Concept and work gists compete in one
-pool. The second gist is kept only when it comes from another page and scores within `gist_margin`
-of the first. Measured on the owner's wiki: relevant gists at 0.77 to 0.88,
-chit-chat at 0.47 to 0.61, query embedding 15 ms `[measured]`. The block header reads "What you
-remember from reading the wiki: recollections, right in substance and thin on detail. The page
-itself is the authority." and each line is `- <id> | gist | <title in words> | read <age in words>
-| <text>`.
-
-Latency: recall target under 60 ms at 10k rows `[unmeasured]`; embedding one query 15 ms
-`[measured]`.
+`PRAGMA user_version` holds the version, 20. `memory/schema.sql` is the present schema; a file
+without tables gets it in one transaction. `memory/migrations/` holds the runner (`migrator.py`)
+and one frozen file per step: `to_19.py` with `schema_19.sql` takes any version from 1 to 18 to 19,
+`to_20.py` with `schema_20.sql` takes 19 to 20. An older file is first copied to
+`data/backups/jarvis-v<version>-<UTC>.db` with equal row counts, and the snapshot stays. Each step
+runs in its own transaction, which checks its row counts and foreign keys and writes the version;
+a failing step leaves the file at the version before it and the next start runs it again. A file
+above 20 stops the start. After an upgrade `VACUUM` compacts the file.
 
 ### 3.16 Terminal UI (`jarvis.ui`, exports `TerminalUI`)
 
@@ -1829,7 +1569,7 @@ class TerminalUI:                      # terminal_ui.py
     def show_closing(self) -> None: ...                # the brain view's closing state during shutdown
     async def close(self, line: str) -> None: ...      # exits the view, restores the terminal, prints line
 class JarvisTui(App[None]): ...        # jarvis_tui.py; the brain view
-class DiePlate(Widget): ...            # die_plate.py; the die in braille, blocks as click targets, frame timer at ui.fps
+class DiePlate(Widget): ...            # die_plate.py; the die in braille, blocks as click targets, frame timer at FPS
 class DieCaptions(Widget): ...         # die_captions.py; margin captions wired to blocks by leader traces
 class DieGeometry: ...                 # die_geometry.py; rasterised floorplan per size
 class DiePart(BaseModel): ...          # die_part.py; PARTS, the floorplan blocks and their functions
@@ -2079,7 +1819,7 @@ the background tasks `night.run` (the briefing service loop) and `off_record.fol
 hooks of `Heartbeat` and `Reflector`; `TurnController(..., cut_in=config.reflection.cut_in,
 off_record=lambda: off_record.on)`; `Brain(..., extra=[...memory_tools.tools, *night.tools(),
 *shelf.tools()], day=day_lines.lines, waiting=shelf.lines)`; and `Heartbeat(..., wait=shelf.keep)`.
-`LoopWatch(config.turns.loop_stall_s, data_dir / "logs" /
+`LoopWatch(STALL_S, data_dir / "logs" /
 "stalls.log")` starts with the components, its `run()` joins the app's tasks and its `stop` joins
 `Shutdown`. The run ends on Ctrl-D or Ctrl-C (exit code 0), when `shut_down` closes it (exit code
 0), or when a background task stops (exit code 1). Shutdown is described in 2.1: workers get `WORKER_GRACE_S`
@@ -2104,164 +1844,28 @@ preflight message, and an exact command sequence and invariants for agents.
 
 ### 3.18 Lexicon (`jarvis.lexicon`, exports `Lexicon`)
 
-Responsibility: the owner's names and terms, spelled right in every final transcript, learned from
-context. Canonical entries are correct spellings ("Jarvis"); misheard forms ("Jervis", "Javis") are
-aliases that map to a canonical entry, and a mishearing into ordinary words is a context-bound
-phrase alias ("night uncertainty" for "Knightian uncertainty"). Sources:
-`research/notes/lexicon.md`, D-021, D-022.
+Parakeet decodes greedily and a matcher corrects each final transcript (D-021). Evidence:
+`research/notes/lexicon.md`.
 
 ```python
-class PhoneticKey: ...                 # phonetic_key.py; pure, the 30-line Metaphone-style key of lexicon.md 2.2
-class OrdinaryWords:                   # ordinary_words.py; Parakeet whole-word pieces + /usr/share/dict/words, any case, read once per process
-    def contains(self, word: str) -> bool: ...
-# word_sources.py holds dictionary_keys(path) and vocabulary_keys(path), each cached with functools.cache
-class LexiconMatcher:                  # lexicon_matcher.py; pure over its snapshot
-    def load(self, terms: list[LexiconTerm], aliases: list[LexiconAlias]) -> None: ...
-    def correct(self, final: FinalTranscript) -> FinalTranscript: ...
-    def mentions(self, text: str) -> list[LexiconTerm]: ...   # active and known terms a text spells exactly
-class AliasGuard:                      # alias_guard.py; pure
-    def refuses(self, alias: str, term: LexiconTerm, typed_spans: set[str]) -> str | None: ...  # the reason, or None
-class LexiconSeed:                     # lexicon_seed.py; config/lexicon.yaml -> seed terms and aliases
-    def load(self) -> tuple[list[LexiconTerm], list[LexiconAlias]]: ...
-class WikiHarvest:                     # wiki_harvest.py; front matter authors, tags, concept titles -> known terms
-    async def run(self) -> None: ...
-class LexiconCurator:                  # lexicon_curator.py; light-tier job, composes the classes below
-    async def run(self) -> None: ...
-class HeardTurn: ...                   # heard_turn.py; the raw words and the speaker of a turn
-class CurationState: ...               # curation_state.py; the pass's staged terms, aliases and revisions, committed in one scope
-class AliasLifecycle: ...              # alias_lifecycle.py; support, acceptance, undo, promotion and term creation
-class CurationQuery: ...               # curation_query.py; gathers answered turns into contexts and asks the model
-class CurationApplier: ...             # curation_applier.py; keeps a decision heard in its turn and spelled authoritatively
-class Lexicon:                         # lexicon.py; composes the above
+class Lexicon:            # lexicon.py: Lexicon(folder, config, ordinary)
     matcher: LexiconMatcher
-    async def start(self) -> None: ...
-    async def correct_now(self, heard: str, meant: str, turn_id: str | None) -> str: ...
-    async def curate(self) -> None: ...
-    async def harvest(self) -> None: ...
-    def terms_line(self, budget_tokens: int) -> str: ...
+    async def start()                             # loads the matcher from the files
+    async def add_name(name)                      # the owner's name and its words as terms
+    async def correct_now(heard, meant) -> str    # the `lexicon_correct` tool
+class LexiconFile:        # lexicon_file.py: a YAML list of {term, kind, aliases, blocked}
+class LexiconMatcher:     # lexicon_matcher.py, pure over its snapshot
+    def load(terms, known, aliases, blocked)
+    def correct(final), correct_words(words), mentions(text)
+class PhoneticKey, OrdinaryWords
 ```
 
-`CurationDecision` (`turn_id`, `raw_span`, `meant: str | None` (canonical spelling, or None when
-the span was heard right), `signal: Literal["claude_resolved", "owner_repeated", "owner_corrected",
-"wiki_name", "undo"]`, `confidence: float`, `reason: str`) and `CurationBatch` (`decisions`) are
-models in `lexicon/`.
-
-#### 3.18.1 Data
-
-`lexicon_terms` holds canonical entries, each with `person_id` (`shared`: terms belong to every
-person), `kind`, `source` and `state`. `lexicon_aliases` carries the `person_id` of the speaker
-whose speech produced the alias (the owner for a turn without a person). `Lexicon.matcher`
-corrects each final transcript from a snapshot of the shared terms plus the aliases of the owner
-and of the people present, and reloads after every write and after `set_present`, which
-`AppLifecycle` calls on every roster change; `Lexicon.name_matcher` holds the shared terms plus the
-aliases of every person and serves the muted name search, which runs before a speaker label
-exists. A guest's alias corrects only while the guest is present. Term states: `active` entries are fuzzy targets (at most `max_active`, 200); `known` entries match
-exactly only, which protects their spelling (for example the wiki author "Mukherjee") and keeps the
-fuzzy set small; `retired` entries match nothing. `lexicon_aliases` holds misheard forms with their
-own state (`candidate`, `active`, `blocked`, `retired`), confidence, evidence list and counters.
-`lexicon_events` holds one row per correction applied to a turn (written by `TurnLog.append`, with
-`turn_id`, `utterance_id`, raw span, term, alias, cost, method, outcome). `lexicon_revisions` holds
-every curation decision with its evidence turn ids, model, confidence and run id. The seed file
-`config/lexicon.yaml` lists the domain terms and "Jarvis" (`term`, `kind`, `aliases`).
-`Lexicon._plant` reconciles it with the stored terms at every start: seed terms become `active`
-with source `seed`, the owner's name and each of its words become `active` names with source
-`owner_typed` (OWNER NAME placeholder: where the name comes from), and a stored seed alias keeps
-its state. `record_hits` counts term and alias hits
-and `last_seen_ts`. `LexiconStore.mark_undone` exists with no caller, and since voice turns store
-no corrections (3.7.5), `lexicon_events` stays empty in voice use.
-
-#### 3.18.2 Matching
-
-`LexiconMatcher.correct` runs once per final transcript, on the loop in `SpeechInput.flush`. It
-reads windows of 1 to `max_window` (3) words that stay inside one clause (no `, . ; : ? !` inside).
-The key of a window is its letters, lower-cased and joined ("Gil Boa"
-meets "Gilboa"). Per window, in order:
-
-1. a key equal to a canonical or known term protects the window;
-2. a key equal to a `blocked` alias protects the window;
-3. a key equal to an `active` alias maps to its term at cost 0;
-4. otherwise each active term in the window's bucket (indexed by first phonetic symbol and length)
-   is scored `cost = w_spell * lev(key, term) / maxlen + w_sound * lev(phon(key), phon(term)) /
-   maxlen_phon` (rapidfuzz Levenshtein), subject to: both keys at least `min_chars` (4) letters,
-   length difference at most max(2, 34 %), the same first phonetic symbol, spelling distance at
-   most `max_spelling` (0.50), the runner-up at least `margin` (0.04) costlier; the window is
-   accepted at cost `threshold` (0.30) or less, and at `common_threshold` (0.12) or less when every
-   word of the window is an ordinary word.
-
-Candidates apply cheapest first, the longer window first at equal cost, without overlap; trailing
-punctuation of a window stays. `candidate` and `retired` aliases take no part. The result carries
-`text` corrected, `raw_text`, and one `Correction` per replaced span (`raw_span`, `term`,
-`term_id`, `alias_id`, method `alias` or `fuzzy`, `cost`, `start_ts`, `end_ts`). Partials stay
-raw on the bus.
-
-#### 3.18.3 Canonical sources
-
-A canonical spelling enters `lexicon_terms` only from: the seed file (`seed`); wiki front matter
-`authors` and `tags` and concept page titles (`wiki`, state `known`); `owner.name` and words the
-owner typed in a text turn (`owner_typed`); an explicit `lexicon_correct` call (`correction`); or a
-window of at most three words of Jarvis's answer that contains a stored term (`cited`). A `known`
-term becomes `active` when a turn's heard text spells it exactly or when one of its aliases is
-accepted, within `max_active` (200) and never for a term made only of ordinary words. The curator
-never invents a spelling: a decision whose `meant` appears in none of these sources writes
-nothing.
-
-#### 3.18.4 Curation
-
-`LexiconCurator.run()` is a light-tier job (role `sleep_light`) that learns from context; it
-composes `CurationQuery`, `CurationApplier`, `CurationState` and `AliasLifecycle`, and reads a
-turn's raw words and speaker through `HeardTurn`. A speaker the stored people have dropped reads
-`[Guest]` in the query. It takes
-the voice user turns after `kv['lexicon.through_ts']` that have a following assistant turn (with
-none it returns at once). One Sonnet low query (`config/prompts/lexicon_curate.md`, tools none,
-the CLI's default turns, and `max_budget_usd` from `lexicon.curate_budget_usd`) receives, per turn, the full
-heard text, the corrected text and the corrections applied, Jarvis's answer and the owner's next
-two turns, with the candidate canonical terms; the model proposes the spans itself and returns a
-`CurationBatch`. The prompt asks for a mishearing into ordinary words as the whole phrase ("night
-uncertainty"), never the ordinary word alone. Code then:
-
-- keeps a decision only when its span is a run of words in the heard text;
-- refuses a decision through `AliasGuard` (3.18.5) or the canonical-source rule (3.18.3), and
-  drops a curator decision on a `blocked` or `retired` alias;
-- adds or supports a `candidate` alias, appending the evidence `{turn_id, conversation_id,
-  raw_span, signal, confidence}`;
-- accepts an alias (`active`) once its evidence comes from `accept_conversations` (2) distinct
-  conversations at confidence `accept_confidence` (0.7) or more, one more (3) for a phrase made
-  only of ordinary words, or at once on an `owner_corrected` signal;
-- records an `undo` (an applied correction the owner repeated against or said was wrong): an
-  `active` alias undone `retire_undos` (2) times retires, and an undone fuzzy mapping stores its
-  span as a `blocked` alias of the term, which protects it from then on;
-- writes one `lexicon_revisions` row per change, then commits terms, aliases, revisions, hit counts
-  and the new watermark in one `pass_scope(None, None, kv=...)`, and reloads the matcher.
-
-`Lexicon.correct_now(heard, meant)` serves the `lexicon_correct` tool for typed corrections:
-`meant` becomes a canonical term (source `correction`) when it is new, `heard` becomes an `active`
-alias at confidence 0.9 after the guard passes, and a revision row records it, all in one
-transaction; a guard refusal still saves the term and returns the reason. Called with a canonical
-term as `heard` and a non-canonical `meant`, it records an undo of the alias that produced it and
-returns "Noted: ... stays as heard." It returns a short line for the mind. Spoken corrections
-reach the lexicon through the curator's reading of the conversation.
-
-#### 3.18.5 Guards
-
-`AliasGuard` refuses an alias that is a single ordinary word (Parakeet's whole-word pieces or the
-system dictionary, in any case, so "nation" and "Latvia" stay as heard), shorter than
-`alias_min_letters` (3) letters or longer than `alias_max_words` (3) words, farther than
-`alias_max_distance` (0.65) in normalised Levenshtein from its term, equal to another canonical or
-known term, or equal to a span of up to `alias_max_words` consecutive words the owner typed
-(`typed_spans`). A multi-word alias made only of ordinary words ("night uncertainty" for
-"Knightian uncertainty") needs evidence from three conversations and matches only as the whole
-phrase, so the lone word "night" stays as heard.
-
-#### 3.18.6 Harvest and the terms line
-
-`WikiHarvest.run()` (daily, and at start when no `wiki` rows exist) reads the front matter of every
-page through `WikiReader` and upserts `known` terms for concept titles, authors' surnames and
-tags, revision author `harvest` (626 surnames and 1,726 tags at present `[measured]`).
-`Lexicon.terms_line` renders the active terms, most hits first, for the session prompt as one
-line, "Names and terms {owner} uses: …", within `terms_line_tokens` (60), so the mind resolves
-leftovers such as "JavaScript" for Jarvis.
-
-Latency: matcher 0.58 ms median at 13 entries `[measured]`, budget 5 ms at 200 entries.
+Three files hold the lexicon: the shipped `config/lexicon.yaml`, the owner's `data/lexicon.yaml`
+in the same format, and `data/lexicon_known.txt`, one protected spelling per line. The owner's
+files load after the shipped one, so his word wins. A term is protected and a fuzzy target; a known
+spelling is protected only; a blocked form stays as heard; an alias maps to its term at cost 0.
+`correct_now` keeps a stored term and a single ordinary word as heard, and writes its files
+atomically.
 
 ### 3.21 Signals and the prompt paradigm (`jarvis.signals`, exports `Signals`)
 
@@ -2338,7 +1942,8 @@ class IntentionClock:                  # intention_clock.py
 class IntentionTools: ...              # intention_tools.py; hold_intention (text, at), list_intentions, drop_intention
 class Intentions:                      # intentions.py
     def tools(self) -> list[SdkMcpTool[Any]]: ...
-    async def held(self) -> list[str]: ...
+    async def hold(self, text: str, due_ts: float, slug: str | None = None) -> Intention: ...
+    async def held(self, time_format: str = SPOKEN) -> list[str]: ...
     async def run(self) -> None: ...
 ```
 
@@ -2377,31 +1982,37 @@ components and `MacTools` composes the tool sets.
 | `access_error.py` | `AccessError` | the grant the app needs, named with its System Settings path |
 | `app_launcher.py` | `AppLauncher` | starts a closed app hidden and waits for it |
 | `focus_keeper.py` | `FocusKeeper` | reads the frontmost process and gives the front back |
-| `tool_reply.py` | `ALREADY`, `N`, `LIMIT` | schema pieces and sentences the tool sets share |
+| `scripted_app.py` | `ScriptedApp` | runs one app's scripts: hidden start, front given back, refusals as sentences |
+| `app.py`, `apps.py` | `App` | what an app's folder declares, and the list of them |
+| `context.py` | `MacContext` | what declared apps are built from |
+| `terminal/` | `TerminalApp`, `TerminalTools` | Terminal tabs and their tools |
+| `tool_reply.py` | `ALREADY`, `Count`, `Limit`, `LIMIT` | schema pieces and sentences the tool sets share |
 | `event_store.py` | `EventStore` | the EventKit store, access per kind, and calls on a thread under a timeout |
 | `eventkit_records.py` | pure functions | NSDate and record conversions for EventKit |
 | `recurrence.py` | `Recurrence` | a repeat rule as the tools take it |
-| `reminder_book.py` | `ReminderBook` | every Reminders operation through EventKit |
-| `reminder_flags.py` | `ReminderFlags` | the `flagged` property through the Reminders scripting |
-| `calendar_book.py` | `CalendarBook` | every Calendar operation through EventKit |
-| `calendar_event.py` | `CalendarEvent` | one event record |
-| `reminder_item.py` | `ReminderItem` | one reminder record |
-| `mail_app.py` | `MailApp` | starts Mail and runs one Mail script with its retries |
-| `mail_reader.py` | `MailReader` | the reads of accounts, mailboxes, messages and the reply window |
-| `mail_lister.py` | `MailLister` | the mailbox counts, the newest-first message pages read by bulk property reads, and threads linked by their headers |
-| `mail_editor.py` | `MailEditor` | marks, flags, junk, moves and copies of messages, mailboxes, and the drafts: open, text, save, discard, list and delete; an open draft is addressed by its position and subject, a saved one by its message id |
-| `mail_sender.py` | `MailSender` | sending drafts, redirecting and trashing messages |
-| `mail_header.py` | `MailHeader` | one message header record |
+| `reminders/reminder_book.py` | `ReminderBook` | every Reminders operation through EventKit |
+| `reminders/reminder_flags.py` | `ReminderFlags` | the `flagged` property through the Reminders scripting |
+| `calendar/calendar_book.py` | `CalendarBook` | every Calendar operation through EventKit |
+| `calendar/calendar_event.py` | `CalendarEvent` | one event record |
+| `reminders/reminder_item.py` | `ReminderItem` | one reminder record |
+| `long_text.py`, `checked_path.py` | `clip`, `checked_path` | long text cut with its note; a path checked against `Access` |
+| `mail/mail_app.py` | `MailApp` | runs one Mail script at a time and waits for a loading inbox |
+| `mail/mail_messages.py` | `MailMessages` | messages listed, searched, read, threaded, marked, filed, redirected and trashed |
+| `mail/mail_drafts.py` | `MailDrafts` | drafts opened, saved, discarded, listed, deleted and sent; an open draft is addressed by its position and subject, a saved one by its message id |
+| `mail/mail_mailboxes.py` | `MailMailboxes` | accounts, mailboxes, signature names, checking for mail |
+| `mail/mail_settings.py` | `MailSettings` | rules, signatures, accounts, LDAP servers and preferences |
+| `mail/*_tools.py`, `mail/*_args.py` | `MessageTools`, `DraftTools`, `MailboxTools`, `SettingsTools` | the Mail tools and their arguments |
+| `safari/safari_app.py`, `safari/safari_page.py`, `safari/safari_bookmarks.py` | `SafariApp`, `SafariPage`, `SafariBookmarks` | tabs and windows; page functions; bookmarks and reading list |
+| `safari/safari_tools.py` | `SafariTools` | the Safari tools |
 | `player_remote.py` | `PlayerRemote` | play, pause, next, previous and the settings of both players |
 | `now_playing.py` | `NowPlaying` | one player state record |
 | `music_library.py` | `MusicLibrary` | the Music library: search, playlists, ratings, AirPlay, EQ |
-| `spotify_remote.py` | `SpotifyRemote` | playing a Spotify URI in a context |
+| `spotify/spotify_remote.py` | `SpotifyRemote` | playing a Spotify URI in a context |
 | `chrome_opener.py` | `ChromeOpener` | opens Chrome in the background and waits for its bridge |
-| `reminders_tools.py` | `RemindersTools` | the Reminders tools |
-| `calendar_tools.py` | `CalendarTools` | the Calendar tools |
-| `mail_tools.py` | `MailTools` | the Mail tools |
+| `reminders/reminders_tools.py` | `RemindersTools` | the Reminders tools |
+| `calendar/calendar_tools.py` | `CalendarTools` | the Calendar tools |
 | `music_tools.py` | `MusicTools` | the Apple Music tools |
-| `spotify_tools.py` | `SpotifyTools` | the Spotify tools |
+| `spotify/spotify_tools.py` | `SpotifyTools` | the Spotify tools |
 | `mac_tools.py` | `MacTools` | the worker tool list, System 1's quick set and the mail pair |
 | `mac.py` | `Mac` | builds each app behind its switch |
 
@@ -2412,12 +2023,12 @@ account (the EventKit source), events create, edit and delete, all-day events, r
 alarms, availability, URL and attendees read. `EventStore` asks full access while the grant is
 undetermined and raises `AccessError` naming Calendars or Reminders; a write-only Calendars grant
 admits event adds and answers a read with the line naming Full Access. A write that runs past
-`eventkit_timeout_s` raises a `TimeoutError` whose message says the item may be saved and names the
+`event_store.TIMEOUT_S` raises a `TimeoutError` whose message says the item may be saved and names the
 read that checks it; a read that runs past the limit raises a plain `TimeoutError`. The `flagged`
 property of a reminder goes through the Reminders scripting dictionary in `ReminderFlags`. Mail goes through JXA (`MailApp` over
-`OsaRunner`); `LOCATE` resolves a mailbox and a message and throws `NO_MAILBOX`, `NO_ACCOUNT` or
-`NO_MESSAGE`, `ask` maps a marker to a `ValueError` naming what exists, and `ask_loaded` repeats a
-read while Mail answers `-1719` or `-1728`. `mail_draft_open` resolves each attachment
+`ScriptedApp`); `LOCATE` resolves a mailbox and a message, a script refuses with
+`JARVIS:<sentence>` naming what exists, and `ask_loaded` repeats a read while Mail answers
+`-1719` or `-1728`. `mail_draft_open` resolves each attachment
 to its real path, take single files, pass the resolved path to `readable`
 (`Access.read_reason`), and attach the file at that path; the send's read-back gives the
 attachment count. Apple Music keeps the branch's AppleScript
@@ -2442,10 +2053,11 @@ The send approval's flow. A send tool passes its preview and its send to `SendAp
 first call answers the preview and a code, the call with the code sends. Delete and every other
 tool run at once.
 
-`Mac(config: AutomationConfig, owner_label, parse, local)` builds the runner, launcher and
-keeper once, then each area behind its switch with a lazy import, so EventKit loads with `calendar`
-and the area's classes build on its first use. `automation.music` and `automation.spotify` switch
-the two players independently.
+`Mac` builds the runner, launcher and keeper once, then each app behind its switch with a lazy
+import, so EventKit loads with `calendar`. A declared app (Calendar, Reminders, Spotify, Terminal)
+is built by its `App.tools(context)` and states its summary line twice, the second naming what
+`claude.permissions: safe` serves. Its tools take their arguments as `Args` classes.
+`automation.music` and `automation.spotify` switch the two players independently.
 
 #### 3.29.1 The screen, the focused field and the clipboard
 
@@ -2549,7 +2161,8 @@ owner's skills goes through a worker the owner asks for.
 | `config/voices/<name>.wav`, `<name>.txt`, `<name>.md` | one voice: the reference clip, its exact words and the description that made it | repository |
 | `data/personality/traits.md` | exported trait list, one line per trait; the owner's hand edits are read back nightly | `TraitExport`, the owner |
 | `data/jarvis.db` (+ `-wal`, `-shm`) | all state, schema below | `MemoryStore` |
-| `data/backups/jarvis-v1-<UTC>.db` | snapshot taken before the schema migration | `Migrator` |
+| `data/lexicon.yaml`, `data/lexicon_known.txt` | the owner's terms and protected spellings (3.18) | `Lexicon`, the owner |
+| `data/backups/jarvis-v<version>-<UTC>.db` | snapshot taken before a schema upgrade, kept | `Migrator` |
 | `data/run/` | generated system-prompt files per session, task and pass, rendered prompts under `run/prompts/`; empty `cwd` for the responder, reflect and Sonnet passes | `ContextAssembler`, `ReflectionPrompt`, `PromptLibrary`, `ClientFactory` |
 | `data/logs/jarvis.log` | loguru health log at INFO, rotated at `logging.file_mb` or at midnight; `data/logs/debug.log` at DEBUG when `logging.debug` is true | all |
 | `data/logs/native.log` | fd 2 output of native libraries while the interface runs, and interface crash traces | `TerminalUI` |
@@ -2564,158 +2177,12 @@ owner's skills goes through a worker the owner asks for.
 `research/voice_samples/`, `config/local.yaml`, `.env`, `.env.*`, `.claude/*.lock`,
 `.claude/settings.local.json` and build caches out of the repository.
 
-### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 19)
-
-Version 19 adds `turns.source TEXT NOT NULL DEFAULT 'system1'` and `turns.opener_text TEXT`. A
-reply is one assistant row: `text` holds the whole heard reply, and `opener_text` holds the reflex
-opener's words at its start, NULL when no opener played.
-
-Round 6 adds the `thoughts` table with its index and the `started_by` column of `worker_tasks`.
-`thoughts` holds one row per thought System 2 passed through `pass_thought`: `thought_id` is `R`
-followed by a new id, `level` is `second` or `background`, `grounds` carries the evidence outside
-System 2's reasoning for a second thought, `as_of_turn_id` is the latest assistant turn System 2
-had read, `fate` is `queued`, `voiced`, `declined`, `absorbed` or `expired`, `fate_ts` and
-`voiced_turn_id` record when and where the fate was set, and `outcome` and `target` hold the
-owner's reaction and what it was about (3.24). `worker_tasks.started_by` is `quick` or
-`reflection` and names the system that started the task.
-
-Round 6 rebuilds `turns` at version 7: `turns.end_of_turn_mode` adds `'repair'` and
-`turns.bridge_source` drops `'haiku_speculative'`.
-
-Round 7 rebuilds `worker_tasks` at version 8 with `said`, `done_when`, `cwd`, `writes`, `deliver`,
-`session_id`, `round`, `evidence`, `evidence_note`, `evidence_misses`, `places` and `held`, and the
-kinds `code` and `write`, and adds the `places` and `intentions` tables with the index
-`intentions_open` (`memory/schema.sql` holds their DDL).
-
-Plan F's version 9 adds `turns.off_record INTEGER NOT NULL DEFAULT 0`; rebuilds `intentions` with
-the `night` kind, the `night` trigger and `task_id`, and the index `intentions_open`; and creates
-`briefings` (`day` primary key, `text`, `created_ts`, `offered_ts`, `read_ts`) and
-`waiting_findings` (`finding_id`, `source` in `heartbeat` or `thought`, `source_ref`, `text`,
-`vector`, `created_ts`, `expires_ts`, `surfaced_ts`, `surfaced_conversation_id`) with the index
-`waiting_findings_open` on `(surfaced_ts, expires_ts)`. Version 10 adds `worker_tasks.model`, and
-version 11 rebuilds `intentions` with the `curiosity` kind and trigger. `intentions.kind` holds
-`say`, `check`, `night` or `curiosity`, and `intentions.trigger` holds `clock`, `cue`, `both`,
-`night` or `curiosity` (D-248). `worker_tasks.kind` is required and its CHECK admits `answer`,
-`research`, `code` and `write`; `TaskStore` writes `answer` for every new task and keeps a stored
-task's kind on an upsert (D-279). `memory/schema.sql` holds the DDL of every table.
-
-```text
-CREATE TABLE IF NOT EXISTS thoughts (
-  thought_id TEXT PRIMARY KEY,
-  conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
-  level TEXT NOT NULL CHECK (level IN ('second','background')),
-  text TEXT NOT NULL, grounds TEXT, as_of_turn_id TEXT NOT NULL,
-  fate TEXT NOT NULL CHECK (fate IN ('queued','voiced','declined','absorbed','expired')),
-  created_ts REAL NOT NULL, fate_ts REAL, voiced_turn_id TEXT,
-  outcome TEXT CHECK (outcome IN ('welcomed','taken_up','waved_off','rejected','unclear')),
-  target TEXT CHECK (target IN ('content','relevance','timing','wording','fidelity','unclear'))
-);
-CREATE INDEX IF NOT EXISTS thoughts_conv_ts ON thoughts(conversation_id, created_ts);
-```
-
-Round 3 adds the person columns and tables. `turns` gains `person_id TEXT` (the speaker of a user
-turn) and `addressee_id TEXT` (the person an assistant turn answers); `speaker` stays `user` or
-`assistant`. `memories` gains `speaker_id TEXT`, `subject_id TEXT`, `visibility TEXT NOT NULL
-DEFAULT 'shared' CHECK (visibility IN ('private','shared'))` and `core_rank INTEGER` (the place in
-the core set, 1 first, NULL outside it). The `lexicon_*` tables carry `person_id`: terms belong to
-person `shared`, each alias to the person whose speech produced it. The round-2 `links` table is
-dropped. New tables:
+### 4.2 SQLite schema (`src/jarvis/memory/schema.sql`, version 20)
 
 ```sql
-CREATE TABLE IF NOT EXISTS persons (
-  person_id TEXT PRIMARY KEY, name TEXT, guest_number INTEGER UNIQUE,
-  created_ts REAL NOT NULL, last_spoken_ts REAL
-);
-CREATE TABLE IF NOT EXISTS person_names (
-  person_id TEXT NOT NULL REFERENCES persons(person_id) ON DELETE CASCADE, name TEXT NOT NULL,
-  created_ts REAL NOT NULL, PRIMARY KEY (person_id, name)
-);
-CREATE TABLE IF NOT EXISTS voice_profiles (
-  person_id TEXT PRIMARY KEY REFERENCES persons(person_id) ON DELETE CASCADE,
-  centroid TEXT NOT NULL, embeddings TEXT NOT NULL, n_updates INTEGER NOT NULL,
-  updated_ts REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS speaker_corrections (
-  segment_id TEXT PRIMARY KEY, start_ts REAL NOT NULL, end_ts REAL NOT NULL,
-  attributed_id TEXT REFERENCES persons(person_id) ON DELETE SET NULL,
-  corrected_id TEXT NOT NULL REFERENCES persons(person_id) ON DELETE CASCADE,
-  turn_id TEXT NOT NULL, ts REAL NOT NULL, score REAL, embedding TEXT NOT NULL, applied_ts REAL
-);
-```
-
-The owner is person `owner` from the first start. A stored person without a name is deleted by the nightly identity pass; `person_names` holds a person's aliases and the names
-learned for them. `PersonStore`, `VoiceProfileStore` and `SpeakerCorrectionStore` read back every
-row they write.
-
-The round-1 tables below carry these round-2 changes: `memories.kind` adds `'gist','note'` to its
-CHECK (by the rebuild of 3.12.1); `turns` gains `utterance_id TEXT` and
-`raw_text TEXT`; `pauses` gains `mode TEXT NOT NULL DEFAULT 'normal'`, `rule_version TEXT NOT NULL
-DEFAULT 'fusion-1'`, `audio_path TEXT` and `censored INTEGER NOT NULL DEFAULT 0`; `heartbeat_log`
-gains `gist TEXT` (a `GistDraft` JSON), `gist_ingested INTEGER NOT NULL DEFAULT 0`,
-`prediction_id TEXT` and `appraisal_id TEXT`;
-`worker_tasks` gains `gisted_ts REAL`; and `CREATE INDEX memories_gist_page ON
-memories(json_extract(attrs, '$.page')) WHERE kind = 'gist'`. New tables:
-
-```sql
-CREATE TABLE IF NOT EXISTS lexicon_terms (
-  term_id TEXT PRIMARY KEY, person_id TEXT NOT NULL DEFAULT 'owner', term TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('name','term','phrase')),
-  source TEXT NOT NULL CHECK (source IN ('seed','wiki','owner_typed','correction','cited')),
-  state TEXT NOT NULL CHECK (state IN ('known','active','retired')),
-  hits INTEGER NOT NULL DEFAULT 0, created_ts REAL NOT NULL, last_seen_ts REAL,
-  UNIQUE (person_id, term)
-);
-CREATE TABLE IF NOT EXISTS lexicon_aliases (
-  alias_id TEXT PRIMARY KEY, term_id TEXT NOT NULL REFERENCES lexicon_terms(term_id),
-  person_id TEXT NOT NULL DEFAULT 'owner', alias TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('candidate','active','blocked','retired')),
-  confidence REAL NOT NULL, evidence TEXT NOT NULL DEFAULT '[]',
-  n_conversations INTEGER NOT NULL DEFAULT 0, hits INTEGER NOT NULL DEFAULT 0,
-  undone INTEGER NOT NULL DEFAULT 0, created_ts REAL NOT NULL, accepted_ts REAL, retired_ts REAL,
-  retired_reason TEXT, UNIQUE (person_id, alias, term_id)
-);
-CREATE TABLE IF NOT EXISTS lexicon_events (
-  event_id TEXT PRIMARY KEY, person_id TEXT NOT NULL DEFAULT 'owner', turn_id TEXT NOT NULL,
-  utterance_id TEXT, raw_span TEXT NOT NULL, term_id TEXT NOT NULL, alias_id TEXT, cost REAL NOT NULL,
-  method TEXT NOT NULL CHECK (method IN ('alias','fuzzy')),
-  outcome TEXT NOT NULL DEFAULT 'applied' CHECK (outcome IN ('applied','undone')),
-  start_ts REAL, end_ts REAL, ts REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS lexicon_events_turn ON lexicon_events(turn_id);
-CREATE TABLE IF NOT EXISTS lexicon_revisions (
-  rev_id TEXT PRIMARY KEY, person_id TEXT NOT NULL DEFAULT 'owner', target_id TEXT NOT NULL,
-  op TEXT NOT NULL CHECK (op IN ('add_term','promote','propose_alias','support_alias','accept_alias',
-                                 'block_alias','retire_alias','undo')),
-  author TEXT NOT NULL, model TEXT, reason TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '[]',
-  confidence REAL, run_id TEXT, ts REAL NOT NULL
-);
-```
-
-The personality tables `appraisals`, `predictions`, `turn_signals`, `traits`, `trait_revisions`
-and `personality_versions` take the DDL of `research/notes/personality_v2.md` R3 and R4 verbatim
-(with `turn_signals.turn_id` referencing `turns`), plus:
-
-```sql
-CREATE TABLE IF NOT EXISTS humour_attempts (
-  turn_id TEXT NOT NULL REFERENCES turns(turn_id), type TEXT NOT NULL,
-  outcome TEXT CHECK (outcome IN ('landed','missed','neutral')), ts REAL NOT NULL,
-  PRIMARY KEY (turn_id, type)
-);
-```
-
-Identifiers gain `L-` lexicon term, `AL-` alias, `E-` lexicon event, `X-` lexicon revision, `A-`
-appraisal, `PR-` prediction, `TR-` trait (personality_v2.md writes `T-`, which `turns` already
-uses), `RV-` trait revision, `PV-` personality version.
-
-The round-1 schema:
-
-```sql
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS conversations (
   conversation_id TEXT PRIMARY KEY, started_ts REAL NOT NULL, ended_ts REAL,
-  n_turns INTEGER NOT NULL DEFAULT 0, ingested_ts REAL, captured_ts REAL
+  off_record INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS turns (
@@ -2727,62 +2194,38 @@ CREATE TABLE IF NOT EXISTS turns (
   was_interrupted INTEGER NOT NULL DEFAULT 0, interrupted_at_fraction REAL,
   latency_to_first_audio_ms REAL, stt_mean_confidence REAL,
   end_of_turn_mode TEXT CHECK (end_of_turn_mode IN
-    ('confident','gaze_commit','late_commit','hold_expired','text','proactive','barge_in')),
-  bridge_source TEXT CHECK (bridge_source IN ('haiku_speculative','clip_bank','none')),
-  bridge_text TEXT, task_id TEXT,
-  user_valence REAL, user_arousal REAL, affect_conf REAL,
-  injected_ids TEXT NOT NULL DEFAULT '[]',
-  created_ts REAL NOT NULL
+    ('confident','gaze_commit','late_commit','hold_expired','text','proactive','barge_in','repair')),
+  created_ts REAL NOT NULL,
+  utterance_id TEXT, raw_text TEXT,
+  off_record INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'system1', opener_text TEXT
 );
 CREATE INDEX IF NOT EXISTS turns_conv_ts ON turns(conversation_id, t_start);
-CREATE VIRTUAL TABLE IF NOT EXISTS turn_vec USING vec0(turn_id TEXT PRIMARY KEY, embedding float[768]);
-CREATE VIRTUAL TABLE IF NOT EXISTS turn_fts USING fts5(text, content='turns', content_rowid='rowid');
+CREATE INDEX IF NOT EXISTS turns_speaker_ts ON turns(speaker, t_start);
 
-CREATE TABLE IF NOT EXISTS pauses (
-  pause_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, turn_id TEXT,
-  started_ts REAL NOT NULL, ended_ts REAL NOT NULL,
-  verdict TEXT NOT NULL CHECK (verdict IN ('commit','resume')),
-  end_of_turn_mode TEXT, ticks TEXT NOT NULL,
-  outcome TEXT NOT NULL CHECK (outcome IN ('committed','user_resumed','committed_then_resumed'))
+CREATE TABLE IF NOT EXISTS corrections (
+  turn_id TEXT NOT NULL REFERENCES turns(turn_id),
+  raw_span TEXT NOT NULL, term TEXT NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('alias','fuzzy')), cost REAL NOT NULL,
+  start_ts REAL NOT NULL, end_ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS corrections_turn ON corrections(turn_id);
+
+CREATE TABLE IF NOT EXISTS exchange_summaries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL, conversation_id TEXT, ts REAL,
+  summary TEXT
 );
 
-CREATE TABLE IF NOT EXISTS memories (
-  id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('episode','fact','preference','reflection','lesson','stance',
-                                     'procedure','anticipation','sleep_log')),
-  text TEXT NOT NULL, attrs TEXT NOT NULL DEFAULT '{}',
-  importance REAL NOT NULL, strength REAL NOT NULL DEFAULT 1.0,
-  access_count INTEGER NOT NULL DEFAULT 0, last_accessed_ts REAL NOT NULL, created_ts REAL NOT NULL,
-  valid_from REAL, valid_to REAL, supersedes_id TEXT REFERENCES memories(id),
-  confidence REAL NOT NULL DEFAULT 0.7,
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
-  source_turn_ids TEXT NOT NULL DEFAULT '[]', scope TEXT, author TEXT NOT NULL, run_id TEXT
+CREATE TABLE IF NOT EXISTS intentions (
+  intention_id TEXT PRIMARY KEY, text TEXT NOT NULL, due_ts REAL,
+  status TEXT NOT NULL CHECK (status IN ('open','done','dropped')),
+  created_ts REAL NOT NULL, done_ts REAL
 );
-CREATE INDEX IF NOT EXISTS memories_kind_status_ts ON memories(kind, status, created_ts);
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_vec USING vec0(
-  memory_id TEXT PRIMARY KEY, embedding float[768], kind TEXT, status TEXT);
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(text, content='memories', content_rowid='rowid');
+CREATE INDEX IF NOT EXISTS intentions_open ON intentions(status, due_ts);
 
-CREATE TABLE IF NOT EXISTS principle_revisions (
-  rev_id TEXT PRIMARY KEY, principle_id TEXT NOT NULL REFERENCES memories(id),
-  version INTEGER NOT NULL,
-  op TEXT NOT NULL CHECK (op IN ('create','promote','reword','rescope','add_example','merge','split',
-                                 'demote','retire','restore','revert')),
-  author TEXT NOT NULL, model TEXT, effort TEXT, reason TEXT NOT NULL,
-  old_text TEXT, new_text TEXT, old_attrs TEXT, new_attrs TEXT,
-  parent_ids TEXT NOT NULL DEFAULT '[]', observation_ids TEXT NOT NULL DEFAULT '[]',
-  ts REAL NOT NULL, run_id TEXT
-);
-CREATE INDEX IF NOT EXISTS principle_revisions_pid ON principle_revisions(principle_id, version);
-
-CREATE TABLE IF NOT EXISTS worker_tasks (
-  task_id TEXT PRIMARY KEY, conversation_id TEXT, origin_turn_id TEXT,
-  kind TEXT NOT NULL CHECK (kind IN ('answer','research')), question TEXT NOT NULL,
-  effort TEXT NOT NULL CHECK (effort IN ('low','medium','high')),
-  status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed','cancelled')),
-  created_ts REAL NOT NULL, started_ts REAL, finished_ts REAL,
-  speech TEXT, detail TEXT, sources TEXT NOT NULL DEFAULT '[]', cost_usd REAL, error TEXT,
-  injected_ids TEXT NOT NULL DEFAULT '[]'
+CREATE TABLE IF NOT EXISTS notices (
+  key TEXT PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, ts REAL NOT NULL,
+  expires_ts REAL, told_ts REAL
 );
 
 CREATE TABLE IF NOT EXISTS sdk_runs (
@@ -2791,54 +2234,11 @@ CREATE TABLE IF NOT EXISTS sdk_runs (
   num_turns INTEGER NOT NULL, cost_usd REAL, stop_reason TEXT, is_error INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sdk_runs_role_ts ON sdk_runs(role, started_ts);
-
-CREATE TABLE IF NOT EXISTS proposals (
-  proposal_id TEXT PRIMARY KEY, source TEXT NOT NULL, source_ref TEXT NOT NULL,
-  priority INTEGER NOT NULL, instruction TEXT, text TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]',
-  created_ts REAL NOT NULL, expires_ts REAL NOT NULL,
-  outcome TEXT NOT NULL CHECK (outcome IN ('accepted','deferred','refused','expired','delivered')),
-  resolved_ts REAL
-);
-CREATE INDEX IF NOT EXISTS proposals_ref ON proposals(source_ref);
-
-CREATE TABLE IF NOT EXISTS heartbeat_log (
-  tick_id TEXT PRIMARY KEY, tick_type TEXT NOT NULL, ts REAL NOT NULL, page TEXT,
-  outcome TEXT NOT NULL CHECK (outcome IN ('quiet','finding','aborted')),
-  summary TEXT, question TEXT, importance INTEGER, proposal_id TEXT, cost_usd REAL,
-  ingested INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS presence_log (
-  ts REAL NOT NULL, present INTEGER NOT NULL, identity TEXT, attention TEXT, activity TEXT, conf REAL);
-CREATE TABLE IF NOT EXISTS presence_rollup (
-  window_start REAL PRIMARY KEY, present_fraction REAL, dominant_activity TEXT,
-  mean_valence REAL, mean_arousal REAL, n_frames_with_face INTEGER);
-
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_ts REAL NOT NULL);
 ```
 
-Kind-specific `attrs` follow `research/notes/memory.md` 3.2 and `research/notes/personality.md`
-B8.5: `episode {conversation_id, t_start, t_end, n_turns, topics}` (a day summary `{day,
-episode_ids}`), `fact {subject, related_ids}`, `anticipation {trigger, conversation_id, note_ids,
-reason}`,
-`stance {topic, evidence_refs, revisions, challenged_by_user, helpful, harmful}`,
-`preference` and `lesson` `{stage, explicit, about, scope_tags, version, quote, turn_id, polarity,
-what_went_wrong, error_class, rule_reason, examples, explicit_support, inferred_support, n_sessions,
-first_seen_ts, last_support_ts, times_applied, times_violated, last_violated_ts, helpful, harmful,
-contradictions_open, retired_reason, principle_id, observation_ids, relation}`,
-`reflection {trigger, evidence_refs, escalation_id}`, `sleep_log {counts, markers, cost_usd,
-duration_s}`, `gist {level: concept|work, page, wiki_section, title, authors, year, concept_slugs,
-cues, relation, origin: heartbeat:H-…|worker:K-…|consolidation, page_sha256, verified_sha256,
-verified_ts, verify_failures, encounters, last_encounter_ts, next_review_ts}`, `note {about, hint,
-quote, turn_id, conversation_id}`, `episode` adds `{task_ids, open_task_ids}`, `trait` and
-`appraisal` as in 3.20.2. A daily rollup carries `evidence_refs` with its episodes' ids, and a
-`sleep_log` carries `conversation_id` and `t_start`. A memory carries `forgotten`, `restored_ts`
-and `correction {ts, turn_id, old_text}` when the owner edits it through `MemoryTools`. The FTS
-tables are external-content tables kept in step by the writing class in the same transaction.
-
-Identifiers are short prefixed ULIDs: `C-` conversation, `T-` turn, `P-` pause, `M-` memory,
-`R-` revision, `K-` task, `S-` SDK run, `Q-` proposal, `H-` heartbeat tick, `I-` intention,
-`W-` waiting finding.
+`kv` holds the reflector's positions (`memory_pass.*`), the usage gate's record and `owner.name`.
+A `notices` row waits while `told_ts` is NULL.
 
 ### 4.3 Folder access
 

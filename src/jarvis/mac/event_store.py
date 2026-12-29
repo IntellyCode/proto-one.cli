@@ -32,6 +32,9 @@ _REQUESTS = {
     REMINDER: "requestFullAccessToRemindersWithCompletion_",
 }
 
+TIMEOUT_S = 10.0
+"""The longest one Calendar or Reminders call takes, in seconds."""
+
 
 class EventStore:
     """The door to EventKit: one EKEventStore, access per kind, calls on a thread with a deadline.
@@ -48,7 +51,7 @@ class EventStore:
 
     def __init__(
         self,
-        timeout_s: float,
+        timeout_s: float = TIMEOUT_S,
         store: Any = None,
         status: Callable[[int], int] | None = None,
     ):

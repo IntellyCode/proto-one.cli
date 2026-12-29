@@ -13,6 +13,8 @@ SAMPLE_RATE = 24_000
 POCKET_REPO = "kyutai/pocket-tts-without-voice-cloning"
 ONSET_THRESHOLD = 10 ** (-45 / 20)
 ONSET_MARGIN_SAMPLES = SAMPLE_RATE * 20 // 1000
+FRAMES_AFTER_EOS = 2
+"""The frames generated after the end of speech in each clause, at 12.5 a second."""
 
 
 class PocketTtsEngine:
@@ -35,10 +37,10 @@ class PocketTtsEngine:
             name=cls.NAME,
             repo=POCKET_REPO,
             folder=Path(constants.HF_HUB_CACHE) / folder,
-            load=lambda: cls(config.voice, config.frames_after_eos).load(),
+            load=lambda: cls(config.voice).load(),
         )
 
-    def __init__(self, voice: str, frames_after_eos: int | None):
+    def __init__(self, voice: str, frames_after_eos: int | None = FRAMES_AFTER_EOS):
         self._voice = voice
         self._frames_after_eos = frames_after_eos
 

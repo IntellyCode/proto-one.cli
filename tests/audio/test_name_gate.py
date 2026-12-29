@@ -3,14 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.audio.name_gate import NameGate
+from jarvis.audio.name_gate import KEEP_PREROLL_S, NameGate
 from jarvis.config import JarvisConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.contracts import Token
+from jarvis.lexicon import Lexicon
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
-from jarvis.lexicon.lexicon_seed import LexiconSeed
 from jarvis.lexicon.ordinary_words import VOCABULARY, OrdinaryWords
-from tests.lexicon.samples import alias
 from tests.turns.fakes import tokens
 
 ROOT = Path(__file__).parents[2]
@@ -31,11 +30,10 @@ def ordinary(tmp_path_factory: pytest.TempPathFactory) -> OrdinaryWords:
 
 
 @pytest.fixture
-def lexicon(config: JarvisConfig, ordinary: OrdinaryWords) -> LexiconMatcher:
-    terms, aliases = LexiconSeed(config.lexicon.seed).load()
-    matcher = LexiconMatcher(config.lexicon, ordinary)
-    matcher.load(terms, aliases)
-    return matcher
+async def lexicon(config: JarvisConfig, ordinary: OrdinaryWords, tmp_path: Path) -> LexiconMatcher:
+    lexicon = Lexicon(tmp_path, config.lexicon, ordinary)
+    await lexicon.start()
+    return lexicon.matcher
 
 
 @pytest.fixture
@@ -90,10 +88,8 @@ def test_a_misheard_name_is_corrected_and_matches(gate):
     assert hit.token == "Jervis,"
 
 
-def test_a_learned_alias_matches(gate, lexicon, config):
-    terms, aliases = LexiconSeed(config.lexicon.seed).load()
-    jarvis = next(term for term in terms if term.term == "Jarvis")
-    lexicon.load(terms, [*aliases, alias("Boss", jarvis.term_id, "active")])
+def test_a_learned_alias_matches(gate, lexicon):
+    lexicon.load(["Jarvis"], [], [("Boss", "Jarvis")], [])
     assert gate.match(tokens("Boss!", 100.0)) is not None
 
 
@@ -165,9 +161,7 @@ def test_the_name_mid_sentence_starts_at_the_sentence(gate, listen):
     assert hit is not None
     assert hit.token == "Jarvis,"
     assert hit.sentence_start_ts == pytest.approx(word(spans, "so").start_ts)
-    assert hit.keep_start_ts == pytest.approx(
-        hit.sentence_start_ts - listen.wake_preroll_ms / 1000.0
-    )
+    assert hit.keep_start_ts == pytest.approx(hit.sentence_start_ts - KEEP_PREROLL_S)
 
 
 def test_a_sentence_mark_stops_the_trim(gate):

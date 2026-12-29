@@ -7,7 +7,7 @@ from typing import Any
 from loguru import logger
 
 from jarvis.app.app_parts import AppParts
-from jarvis.app.health_beat import HealthBeat
+from jarvis.app.health_beat import MINUTES, HealthBeat
 from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import ReloadState
 from jarvis.app.reload_watch import ReloadWatch
@@ -63,7 +63,7 @@ class AppLifecycle:
             parts.bus,
             parts.gateway,
             SYSTEMS[config.tts.engine],
-            config.logging.heartbeat_min,
+            MINUTES,
         )
         opened = asyncio.Event()
         parts.tasks.append(asyncio.create_task(parts.controller.run(opened), name="controller"))
@@ -74,7 +74,7 @@ class AppLifecycle:
         if parts.cues is not None:
             parts.tasks.append(asyncio.create_task(parts.cues.run(), name="cues"))
         self._terminal = asyncio.create_task(parts.ui.run(), name="terminal")
-        reload_check = ReloadPreflight(paths.config_dir.parent)
+        reload_check = ReloadPreflight(paths.config_dir.parent, config.files)
         self._reload_watch = asyncio.create_task(
             ReloadWatch(
                 parts.trigger.wait,
@@ -191,8 +191,6 @@ class AppLifecycle:
         await asyncio.sleep(0)
         if resume.conversation_id is not None:
             parts.clock.resume(resume.conversation_id, resume.started_ts, resume.last_ts)
-            if resume.off_record:
-                parts.memory.turns.begin_off_record(resume.conversation_id)
         if parts.listening is not None and resume.muted:
             parts.listening.restore_muted()
         parts.typed.on = resume.typed
@@ -227,8 +225,6 @@ class AppLifecycle:
                 typed=parts.typed.on,
                 requester_turn_id=parts.trigger.requester_turn_id,
                 by_mind=parts.trigger.by_mind,
-                off_record=parts.clock.conversation_id is not None
-                and parts.memory.turns.off_record_in(parts.clock.conversation_id),
             )
         )
         logger.info("Reload state saved for {}", parts.clock.conversation_id)

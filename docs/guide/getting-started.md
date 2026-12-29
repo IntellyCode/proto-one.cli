@@ -67,6 +67,10 @@ Jarvis learns go to `data/plugin/skills/`; the two skills the reflector reads,
 using your own skills folder, set `skills.owner_plugin_dir` to its plugin root (a folder holding
 `skills/`).
 
+The first start after an update that changes the database copies it to
+`data/backups/jarvis-v<version>-<time>.db` and keeps that copy; an older Jarvis opens your data
+again only from it.
+
 `fetch-models` downloads the default models, named `parakeet` (hearing), `embedder` (the turn
 log's search) and `pocket-tts` (speaking); the optional `qwen` voice downloads by name, see
 [Settings](settings.md#optional-models). Parakeet, the embedder and Qwen land in `models/` in the

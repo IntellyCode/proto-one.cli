@@ -541,15 +541,15 @@ class FakeConversationStore:
 
     def __init__(self):
         self.opened: list[tuple[str, float]] = []
-        self.closed: list[tuple[str, float, int]] = []
+        self.closed: list[tuple[str, float]] = []
 
     async def open(self, conversation_id: str, started_ts: float):
         """Records the opening."""
         self.opened.append((conversation_id, started_ts))
 
-    async def close(self, conversation_id: str, ended_ts: float, n_turns: int):
+    async def close(self, conversation_id: str, ended_ts: float):
         """Records the closing."""
-        self.closed.append((conversation_id, ended_ts, n_turns))
+        self.closed.append((conversation_id, ended_ts))
 
 
 def notice(kind: str, now: float, key: str = "S-1") -> Notice:
@@ -575,12 +575,6 @@ def turn(conversation_id: str, text: str = "hello") -> TurnRecord:
         latency_to_first_audio_ms=None,
         stt_mean_confidence=None,
         end_of_turn_mode="confident",
-        bridge_source=None,
-        bridge_text=None,
-        task_id=None,
-        user_valence=None,
-        user_arousal=None,
-        affect_conf=None,
         created_ts=1.0,
     )
 

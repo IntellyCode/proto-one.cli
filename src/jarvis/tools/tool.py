@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from jarvis.tools.act import Act
+from jarvis.tools.args import Args
 
-Run = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+Run = Callable[[Any], Awaitable[str | dict[str, Any]]]
 
 
 @dataclass(frozen=True)
@@ -14,10 +15,12 @@ class Tool:
     Attributes:
         name: The name the model calls.
         description: The text the model reads.
-        schema: The JSON schema of the arguments.
+        schema: The `Args` class of the arguments, or their JSON schema.
         act: What a call does, which decides how it is let through.
-        run: Takes the arguments and returns the MCP result. A `ValueError`, `RuntimeError` or
-            `TimeoutError` it raises is answered as its message, marked as an error.
+        run: Takes the arguments, an instance of `schema` when it is a class and the given dict
+            otherwise, and returns the reply's text or the MCP result. A `ValueError`,
+            `RuntimeError` or `TimeoutError` it raises is answered as its message, marked as an
+            error.
         agents: Whether Jarvis's agents hold the tool too; an act above `CHANGE` refuses it.
         reads: Whether a `LOOK` tool only reads, so the CLI runs its calls side by side
             (`readOnlyHint`).
@@ -29,7 +32,7 @@ class Tool:
 
     name: str
     description: str
-    schema: dict[str, Any]
+    schema: dict[str, Any] | type[Args]
     act: Act
     run: Run
     agents: bool = False
@@ -40,5 +43,17 @@ class Tool:
             raise ValueError(f"{self.name} is a {self.act} tool; agents hold look and change tools")
         if self.reads and self.act is not Act.LOOK:
             raise ValueError(f"{self.name} is a {self.act} tool; only a look tool reads")
-        if self.act is Act.SEND and "confirm" not in self.schema.get("properties", {}):
+        if self.act is Act.SEND and "confirm" not in self.input_schema().get("properties", {}):
             raise ValueError(f"{self.name} sends without a confirm code")
+
+    def input_schema(self) -> dict[str, Any]:
+        """Returns the JSON schema the tool is served with."""
+        return self.schema if isinstance(self.schema, dict) else self.schema.served_schema()
+
+    def arguments(self, given: dict[str, Any]) -> Any:
+        """Returns what `run` takes for the call's arguments `given`.
+
+        Raises:
+            ValueError: As `Args.read`.
+        """
+        return given if isinstance(self.schema, dict) else self.schema.read(given)

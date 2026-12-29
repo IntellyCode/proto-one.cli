@@ -9,6 +9,7 @@ import numpy as np
 import sounddevice
 from loguru import logger
 
+from jarvis.audio.duplex_audio import BLOCKSIZE
 from jarvis.bus import EventBus
 from jarvis.config.speech_config import SpeechConfig
 from jarvis.config.tts_config import TtsConfig
@@ -17,11 +18,11 @@ from jarvis.speech.audio_player import SAMPLE_RATE, AudioPlayer
 from jarvis.speech.clause_state import UNPLAYED, ClauseState
 from jarvis.speech.joined_text import joined_text
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
-from jarvis.speech.qwen_tts_engine import QwenTtsEngine
+from jarvis.speech.qwen_tts_engine import LEAD_MS, QwenTtsEngine
 from jarvis.speech.utterance_cut import utterance_cut
 
 ENGINES: dict[str, Callable[[TtsConfig], PocketTtsEngine | QwenTtsEngine]] = {
-    "pocket": lambda config: PocketTtsEngine(config.voice, config.frames_after_eos),
+    "pocket": lambda config: PocketTtsEngine(config.voice),
     "qwen": QwenTtsEngine,
 }
 SYSTEMS = {"pocket": "pocket_tts", "qwen": "qwen_tts"}
@@ -31,12 +32,12 @@ VOLUMES_DB: dict[str, Callable[[TtsConfig], float]] = {
 }
 LEADS_MS: dict[str, Callable[[TtsConfig], int]] = {
     "pocket": lambda config: 0,
-    "qwen": lambda config: config.qwen_lead_ms,
+    "qwen": lambda config: LEAD_MS,
 }
-CHARS_PER_S: dict[str, Callable[[SpeechConfig], float]] = {
-    "pocket": lambda speech: speech.pocket_chars_per_s,
-    "qwen": lambda speech: speech.qwen_chars_per_s,
-}
+CHARS_PER_S = {"pocket": 15.5, "qwen": 14.0}
+"""Characters of spoken text per second of audio; Pocket's is measured, Qwen's an estimate."""
+PAUSE_SD_S = 0.15
+"""The standard deviation of the silence between two paragraphs, in seconds."""
 POLL_S = 0.005
 EMPTY = np.zeros(0, np.float32)
 
@@ -51,7 +52,7 @@ class SpeechOutput:
     in the voice `tts.voice`, and feeds the chunks of a group into its clause of the player; a
     group's clause text joins its clauses with spaces. Before a group that follows a paragraph
     break, the player plays a silence drawn from a normal distribution with
-    `speech.paragraph_pause_s` and `speech.paragraph_pause_sd_s`, clipped to two standard
+    `speech.paragraph_pause_s` and `PAUSE_SD_S`, clipped to two standard
     deviations around the mean, less the time the player has already been idle; the silence belongs
     to no clause. `unplayed_s()` is the audio still to play, estimated from the characters of
     every clause not yet played.
@@ -61,7 +62,7 @@ class SpeechOutput:
     it, empties the player and starts a fresh event for later utterances. The player publishes
     `PlaybackChanged` on `bus`; an utterance stays open to the player from `say()` until every
     clause has played. `SYSTEMS` names the startup system of each engine. The player buffers
-    `tts.qwen_lead_ms` of a Qwen clause before it plays and after it runs dry, and starts and
+    `LEAD_MS` of a Qwen clause before it plays and after it runs dry, and starts and
     resumes a Pocket clause on its first samples. `keep()` renders a text once and stores its
     samples; a group of that text plays them in place of an engine call. `play_cue()` mixes a
     short sound into the same stream outside the queue, so `is_playing()` and the playback events
@@ -74,15 +75,17 @@ class SpeechOutput:
         speech: SpeechConfig,
         bus: EventBus,
         stream_factory: Callable[..., Any] = sounddevice.OutputStream,
+        blocksize: int = BLOCKSIZE,
     ):
         self._config = config
+        self._blocksize = blocksize
         self._speech = speech
         self._rng = np.random.default_rng()
         self._bus = bus
         self._stream_factory = stream_factory
         self._engine = ENGINES[config.engine](config)
         self._gain = 10 ** (VOLUMES_DB[config.engine](config) / 20)
-        self._chars_per_s = CHARS_PER_S[config.engine](speech)
+        self._chars_per_s = CHARS_PER_S[config.engine]
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -106,7 +109,7 @@ class SpeechOutput:
         await asyncio.get_running_loop().run_in_executor(self._executor, self._load)
         self._player = AudioPlayer(
             self._config.output_device,
-            self._config.blocksize,
+            self._blocksize,
             self._bus,
             asyncio.get_running_loop(),
             self._stream_factory,
@@ -182,7 +185,7 @@ class SpeechOutput:
             utterance are heard whole, its first other clause contributes the words heard of it,
             and every later clause, queued, synthesising or still to come, is unheard. The words
             heard of an unsealed clause are the words that end within its played seconds at the
-            engine's speaking rate, `speech.pocket_chars_per_s` or `speech.qwen_chars_per_s`. The
+            engine's speaking rate, `CHARS_PER_S`. The
             answer is None when every clause of the utterance has played all its samples and its
             feed has ended, and before the utterance's first sample plays.
         """
@@ -318,8 +321,8 @@ class SpeechOutput:
         self._jobs[utterance_id].append(job)
 
     def _pause_s(self) -> float:
-        draw = self._rng.normal(self._speech.paragraph_pause_s, self._speech.paragraph_pause_sd_s)
-        mean, sd = self._speech.paragraph_pause_s, self._speech.paragraph_pause_sd_s
+        mean, sd = self._speech.paragraph_pause_s, PAUSE_SD_S
+        draw = self._rng.normal(mean, sd)
         return float(np.clip(draw, mean - 2 * sd, mean + 2 * sd))
 
     def _synthesize(self, clause_id: str, text: str, stop: threading.Event, pause: float) -> None:

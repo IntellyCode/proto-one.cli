@@ -7,7 +7,9 @@ from loguru import logger
 
 from jarvis.contracts.ports.clipboard_port import ClipboardPort
 from jarvis.mac.access_error import AX_ACCESS
+from jarvis.mac.app_launcher import POLL_S
 from jarvis.mac.front_app import FrontApp
+from jarvis.mac.osa_runner import TIMEOUT_S
 from jarvis.mac.running_app import RunningApp
 
 BUNDLE = "net.whatsapp.WhatsApp"
@@ -66,8 +68,8 @@ class WhatsAppApp:
         apps: Any,
         quartz: Any,
         clipboard: ClipboardPort,
-        poll_s: float,
-        timeout_s: float,
+        poll_s: float = POLL_S,
+        timeout_s: float = TIMEOUT_S,
     ):
         self._ax = ax
         self._apps = apps

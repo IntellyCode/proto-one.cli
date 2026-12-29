@@ -33,7 +33,8 @@ class ToolsBuilder:
         config_dir = config.claude.config_dir
         chrome_env = {"CLAUDE_CONFIG_DIR": str(config_dir)} if config_dir else {}
         automation = config.automation
-        if config.claude.permissions == "safe":
+        safe = config.claude.permissions == "safe"
+        if safe:
             automation = automation.model_copy(update={"chrome": False})
         machine = self._machine
         lacking = [
@@ -55,5 +56,6 @@ class ToolsBuilder:
             chrome_env=chrome_env,
             typer=machine.typer,
             clipboard=machine.clipboard,
+            safe=safe,
         )
         parts.skills = Skills(BUNDLED_PLUGIN, config.owner_plugin_dir)

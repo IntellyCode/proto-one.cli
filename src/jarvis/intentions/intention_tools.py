@@ -1,9 +1,8 @@
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from jarvis.contracts import Intention
-from jarvis.ids import new_id
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.tools import Act, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA, text
@@ -43,13 +42,13 @@ class IntentionTools:
     def __init__(
         self,
         store: IntentionStore,
-        conversation: Callable[[], tuple[str | None, str | None]],
+        hold: Callable[[str, float], Awaitable[Intention]],
         parse: Callable[[str], float],
         time_text: Callable[[float], str],
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._store = store
-        self._conversation = conversation
+        self._hold_intention = hold
         self._parse = parse
         self._time_text = time_text
         self._clock = clock
@@ -90,17 +89,7 @@ class IntentionTools:
             return text(f"{at} is not a time I can read; give it as 2026-11-14T09:30.")
         if due_ts <= self._clock():
             return text(f"{at} has passed; give a time still to come.")
-        intention = Intention(
-            intention_id=new_id("I"),
-            text=words,
-            trigger="clock",
-            due_ts=due_ts,
-            cue=None,
-            status="open",
-            created_ts=self._clock(),
-            turn_id=self._conversation()[1],
-        )
-        await self._store.add(intention)
+        intention = await self._hold_intention(words, due_ts)
         when = _when(intention, self._time_text)
         return text(f"Held as {intention.intention_id}: {words}; {when}.")
 
@@ -123,13 +112,6 @@ class IntentionTools:
 
 
 def _when(intention: Intention, time_text: Callable[[float], str]) -> str:
-    if intention.trigger == "curiosity":
-        return "while you read on your own"
-    if intention.trigger == "night":
-        return "tonight"
-    parts = []
-    if intention.due_ts is not None:
-        parts.append(f"at {time_text(intention.due_ts)}")
-    if intention.cue is not None:
-        parts.append(f"when {intention.cue}")
-    return " or ".join(parts)
+    if intention.due_ts is None:
+        return "no time set"
+    return f"at {time_text(intention.due_ts)}"

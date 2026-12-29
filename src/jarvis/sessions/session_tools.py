@@ -61,6 +61,8 @@ _RECENT_SCHEMA = {
 }
 _CLIP_CHARS = 4000
 _OPENING_CHARS = 300
+READ_MAX = 10
+"""The most messages one `read_session` call returns."""
 
 
 class SessionTools:
@@ -83,7 +85,7 @@ class SessionTools:
         watcher: SessionWatcher,
         transcript: SessionTranscript,
         index: SessionIndex,
-        read_max: int,
+        read_max: int = READ_MAX,
     ) -> None:
         self._registry = registry
         self._transcript = transcript

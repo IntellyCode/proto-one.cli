@@ -6,6 +6,9 @@ from loguru import logger
 
 from jarvis.mac.osa_error import OsaError
 
+TIMEOUT_S = 15.0
+"""The longest one osascript call takes, in seconds."""
+
 
 class OsaRunner:
     """Runs osascript and `open` as child processes, each within `timeout_s` seconds.
@@ -24,7 +27,7 @@ class OsaRunner:
 
     def __init__(
         self,
-        timeout_s: float,
+        timeout_s: float = TIMEOUT_S,
         spawn: Callable[..., Awaitable[asyncio.subprocess.Process]] = (
             asyncio.create_subprocess_exec
         ),

@@ -124,7 +124,8 @@ async def test_an_exchange_inside_an_off_the_record_span_stores_no_summary(
 ):
     install_prompt(config)
     gateway.script("exchange", [TextDelta(text="Searched."), RESULT])
-    memory.turns.begin_off_record("C-1")
+    await memory.conversations.open("C-1", 1.0)
+    await memory.turns.begin_off_record("C-1")
     summarizer = ExchangeSummarizer(
         bus, gateway, prompts, memory.exchanges, memory.turns, config.responder.exchange_budget_usd
     )

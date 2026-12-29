@@ -94,7 +94,7 @@ class SessionRegistry:
         if not _ENTRY_NAME.fullmatch(path.name):
             return None
         try:
-            return RegistryEntry.model_validate(json.loads(path.read_text()))
+            return RegistryEntry.model_validate(json.loads(path.read_text(encoding="utf-8")))
         except FileNotFoundError:
             return None
         except json.JSONDecodeError as exc:

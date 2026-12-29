@@ -7,6 +7,8 @@ from loguru import logger
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from jarvis.mac.app_launcher import POLL_S
+
 
 class ChromeBridge:
     """Reads the browsers registered on the Claude in Chrome bridge through the bundled CLI.
@@ -19,7 +21,7 @@ class ChromeBridge:
     holds the login and Jarvis code reads and sends no token.
     """
 
-    def __init__(self, cli: Path, env: Mapping[str, str], poll_s: float):
+    def __init__(self, cli: Path, env: Mapping[str, str], poll_s: float = POLL_S):
         self._params = StdioServerParameters(
             command=str(cli), args=["--claude-in-chrome-mcp"], env=dict(env)
         )

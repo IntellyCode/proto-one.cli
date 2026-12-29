@@ -39,8 +39,7 @@ startup, and he continues behind it without saying it again. The model reads you
 sentence by sentence together with his previous line, so "yeah" after "Shall I send it?" lets
 him go ahead, "yeah" after a question gets "I see, sir.", and a trouble you share gets "I'm
 sorry to hear that, sir." A closing "okay" after his result, a stray word and a thought you have
-not finished get no first line; a typed line gets none either. `reflex.gate_threshold` sets how
-sure the gate must be (`docs/guide/settings.md`), and `turns.commit_silence_s` sets the silence
+not finished get no first line; a typed line gets none either. `turns.commit_silence_s` sets the silence
 before any reply starts. When the model is unsure which kind of words these are, the most likely
 family plays a general line ("Mm, I see, sir.", "One moment, sir." or "Very well, sir."). The phrases live in
 `config/presets/jarvis.reflex.yaml`.
@@ -49,7 +48,6 @@ While he is muted, his name wakes him when the sentence around it speaks to him 
 time is it?", "Thanks, Jarvis.") and leaves him muted when it mentions him ("I told Jarvis
 yesterday", "Hey Max, have you seen what Jarvis is doing?"). A small model on your Mac judges the
 sentence, the same for any name you give him, in about 20 ms.
-`listen.wake_threshold` sets how sure the model must be.
 
 Asks for: the Microphone permission, asked at the first start. Always on.
 
@@ -134,7 +132,7 @@ Safari stays in the background; the form stays unsent until you say so.
 Jarvis opens a Terminal tab in the folder in the background and runs the command in it, `claude`
 included; your focus stays where it is, and the tab stays yours ("Bring up the Terminal" shows
 it). Every command runs. He reads a window's text: the end of its scrollback,
-up to `automation.terminal_read_chars` characters.
+up to 20,000 characters.
 
 Asks for: `automation.terminal: true` and Automation of Terminal.
 
@@ -234,8 +232,7 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
   latest reply; a folder limits the list to one project. To continue one, he opens a Terminal in
   the session's folder and runs `claude --resume <id>` there.
 
-Asks for: `sessions.enabled` (on by default). `sessions.resync_s`, `sessions.start_wait_s` and
-`sessions.read_max` tune it; see [Settings](settings.md).
+Asks for: `sessions.enabled` (on by default).
 
 ## Skills
 
@@ -372,7 +369,7 @@ Asks for: nothing; `memory_file.enabled` switches it off.
 - "Off the record." / "Forget what I just said." / "Back on the record."
 
 Jarvis takes the conversation off the record: from your word until you go back on, Jarvis
-shuts down, or the 500k handover ends the conversation, every turn, yours and his, stays in the
+or the conversation ends, every turn, yours and his, stays in the
 conversation and out of his memory.
 "Forget what I just said" takes your last remark and his reply to it off the record too. Speech
 that Jarvis answers with nothing, meant for someone else, stays out of memory as well.
@@ -381,8 +378,10 @@ that Jarvis answers with nothing, meant for someone else, stays out of memory as
 
 - Say how he heard a word and what you meant ("you heard nation, I said Knightian"); Jarvis teaches
   the transcript the word, and every later sentence carries the right spelling.
-- Add names to `config/lexicon.yaml`, one `term` each, with the misheard forms under `aliases`;
-  the lexicon corrects what he hears and recognises his own name.
+- What you teach him lives in `data/lexicon.yaml`, one `term` each, with the misheard forms under
+  `aliases` and the forms that stay as heard under `blocked`. Edit it as you like, and add one word
+  a line to `data/lexicon_known.txt` to keep that spelling as heard. Both are read at start, and
+  your word wins over the terms shipped in `config/lexicon.yaml`.
 
 Telling Jarvis your name ("I'm Tavros") records it as the owner's name through the `owner_name`
 tool; every prompt carries it from the next session, after a reload or a handover.

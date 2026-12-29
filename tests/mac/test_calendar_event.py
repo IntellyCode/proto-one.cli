@@ -1,4 +1,4 @@
-from jarvis.mac.calendar_event import CalendarEvent
+from jarvis.mac.calendar.calendar_event import CalendarEvent
 
 
 def test_a_calendar_event_holds_the_eventkit_fields():

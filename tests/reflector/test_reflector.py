@@ -8,12 +8,12 @@ from loguru import logger
 
 from jarvis.contracts import ExchangeSummary, Intention
 from jarvis.intentions.intention_store import IntentionStore
-from jarvis.memory.memory_folder import MemoryFolder
-from jarvis.memory.thread_folder import ThreadFolder
+from jarvis.notes import Notes
+from jarvis.notes.memory_folder import MemoryFolder
 from jarvis.reflector.reflector import LAST_TS, Reflector
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
-from tests.brain.conftest import REPO_CONFIG
+from tests.brain.conftest import REPO_CONFIG, intentions_of
 from tests.fakes.fake_sdk_session import Hold
 from tests.fakes.owner import owner
 from tests.memory.samples import memory_file, turn
@@ -52,6 +52,7 @@ def settings(config):
 
 @pytest.fixture
 def folder(config, tmp_path) -> MemoryFolder:
+    """The files the reflector keeps, to seed and to read."""
     skills = config.owner_skills_dir
     folder = MemoryFolder(config.paths.data_dir / "memory", skills, 6000)
     for slug, text in (
@@ -78,6 +79,11 @@ def plugin(tmp_path):
         (root / "skills" / slug).mkdir(parents=True)
         (root / "skills" / slug / "SKILL.md").write_text(text)
     return root
+
+
+def capped(config) -> Notes:
+    """Returns the notes over the folders of `folder`."""
+    return Notes(config.paths.data_dir / "memory", config.owner_skills_dir, 6000)
 
 
 def new_york_time(text: str) -> float:
@@ -107,9 +113,8 @@ async def learner(
         memory.turns,
         memory.exchanges,
         memory.kv,
-        folder,
-        ThreadFolder(folder.root / "threads"),
-        IntentionStore(memory.database),
+        capped(config),
+        intentions_of(memory),
         settings,
         owner(),
         "Jarvis",
@@ -161,7 +166,7 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert "# The owner's skills named in the conversation\nnone" in message
     assert message.endswith(
         f"{stamp(1_000.0, day=True)} Alex: Draft the Mouser email.\n"
-        f"{stamp(1_002.0)} Jarvis [reply]: Right, Dear Sir or Madam, ...\n"
+        f"{stamp(1_002.0)} Jarvis [reply]: Dear Sir or Madam, ...\n"
         f"{stamp(1_004.0)} Alex: No, open with Ben's first name."
     )
     await learner.run()
@@ -207,7 +212,7 @@ async def test_a_reply_without_the_three_sections_writes_nothing(learner, gatewa
 async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_wait(
     config, memory, gateway, prompts, settings, learner, character, plugin, defaults
 ):
-    guarded = MemoryFolder(config.paths.data_dir / "memory", config.owner_skills_dir, 500)
+    guarded = Notes(config.paths.data_dir / "memory", config.owner_skills_dir, 500)
     guard = Reflector(
         gateway,
         prompts,
@@ -215,8 +220,7 @@ async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_w
         memory.exchanges,
         memory.kv,
         guarded,
-        ThreadFolder(guarded.root / "threads"),
-        IntentionStore(memory.database),
+        intentions_of(memory),
         settings,
         owner(),
         "Jarvis",
@@ -232,7 +236,7 @@ async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_w
     )
     await guard.run()
     logger.remove(sink)
-    assert guarded.memory() == ""
+    assert guarded.standing() == ""
     assert await memory.kv.get(LAST_TS) is None
     assert len(gateway.sessions) == 1
     assert any("refused" in record["message"] for record in messages)
@@ -266,7 +270,7 @@ async def test_start_runs_in_the_background_and_close_waits_then_runs_again(
 
 
 async def test_a_switched_off_pass_runs_never(
-    memory, gateway, prompts, folder, settings, character, plugin, defaults
+    config, memory, gateway, prompts, folder, settings, character, plugin, defaults
 ):
     off = settings.model_copy(update={"enabled": False})
     learner = Reflector(
@@ -275,9 +279,8 @@ async def test_a_switched_off_pass_runs_never(
         memory.turns,
         memory.exchanges,
         memory.kv,
-        folder,
-        ThreadFolder(folder.root / "threads"),
-        IntentionStore(memory.database),
+        capped(config),
+        intentions_of(memory),
         off,
         owner(),
         "Jarvis",
@@ -349,7 +352,7 @@ async def test_the_pass_edits_a_skill_it_owns(learner, gateway, folder, memory):
 
 
 async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
-    memory, gateway, prompts, folder, settings, learner, character, plugin, defaults
+    config, memory, gateway, prompts, folder, settings, learner, character, plugin, defaults
 ):
     short = settings.model_copy(update={"shutdown_timeout_s": 0.1})
     cut = Reflector(
@@ -358,9 +361,8 @@ async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
         memory.turns,
         memory.exchanges,
         memory.kv,
-        folder,
-        ThreadFolder(folder.root / "threads"),
-        IntentionStore(memory.database),
+        capped(config),
+        intentions_of(memory),
         short,
         owner(),
         "Jarvis",
@@ -488,7 +490,7 @@ async def test_each_turn_is_followed_by_the_exchange_summaries_stamped_before_th
     assert "# The conversation C-1 since the last pass\n" in prompt
     assert prompt.endswith(
         f"[{day}] Alex: Draft the Mouser email.\n"
-        f"[{clock}] Jarvis [reply]: Right, Dear Sir or Madam, ...\n"
+        f"[{clock}] Jarvis [reply]: Dear Sir or Madam, ...\n"
         "(Jarvis's tools: searched the mail)\n"
         f"[{later}] Alex: No, open with Ben's first name."
     )
@@ -561,9 +563,7 @@ async def test_the_message_holds_the_open_clock_intentions_after_review_today(
         Intention(
             intention_id="I-1",
             text="Ask Anna whether the quote came in.",
-            trigger="clock",
             due_ts=datetime.datetime(2026, 3, 9, 9, 0).timestamp(),
-            cue=None,
             status="open",
             created_ts=1_000.0,
         )
@@ -653,7 +653,6 @@ async def test_a_timed_intention_block_is_stored_as_an_open_clock_intention(
     await learner.run()
     (held,) = await IntentionStore(memory.database).open()
     assert held.text == "Ask Anna whether the quote came in."
-    assert held.trigger == "clock"
     assert (
         held.due_ts
         == datetime.datetime(2026, 3, 9, 9, 0, tzinfo=ZoneInfo("America/New_York")).timestamp()
@@ -768,3 +767,17 @@ async def test_an_exchange_summary_of_an_off_the_record_turn_is_left_out(learner
     gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
     await learner.run()
     assert "searched the mail" not in gateway.sessions[0].prompts[0]
+
+
+async def test_a_reminder_with_an_impossible_date_leaves_the_held_one_open(
+    learner, gateway, memory
+):
+    for due in ("2026-03-09 09:00", "2026-13-01 09:00"):
+        reply = f"=== intentions/quote-mira-vance.md\ndue: {due}\nAsk about the quote."
+        gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    await memory.turns.append(turn("T-4", "C-1", 1_006.0, "Thanks.", speaker="user"))
+    await learner.run()
+    (held,) = await IntentionStore(memory.database).open()
+    assert held.text == "Ask about the quote."
+    assert await memory.kv.get(LAST_TS) == "1004.0"

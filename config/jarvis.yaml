@@ -34,49 +34,23 @@ claude:
 
 audio:
   input_device: null
-  vad_start: 0.7
-  vad_stop: 0.5
-  pre_roll_ms: 300
-  stt_engine: parakeet
-  stt_chunk_s: 1.0
-  stt_context: [256, 256]
-  # The longest audio a final pass transcribes in one window.
-  final_window_s: 30.0
-  # The audio a window boundary repeats on the next window.
-  final_overlap_s: 2.0
-  # The last words of a partial that the lexicon re-corrects as speech grows.
-  partial_tail_words: 50
-  mute_tail_ms: 300
   # Jarvis removes its own voice from the microphone with AEC3, on any device; false runs the
   # audio helper with AEC3 off.
   echo_cancel: true
   # Each playback span saves its microphone, reference and cleaned audio under data/echo_dumps.
   echo_dump: false
-  # Echo dump folders kept: diagnostic recordings, about 1 MB per span.
-  echo_dump_keep: 100
   # Each utterance saves its audio, speech edges, partial transcripts and final text under
   # data/utterance_dumps.
   utterance_dump: false
-  # Utterance dump folders kept: turn-taking measurements on the owner's speech.
-  utterance_dump_keep: 500
   # The canceller's noise suppression, applied to the cleaned microphone.
   noise_suppression: false
   # The duplex stream's output latency: low, high or seconds; null keeps PortAudio's default.
   stream_latency: null
-  # Speech over Jarvis's playback, and the sentence of a name hit, pass when they stand above the
-  # room's background: the floor is the floor_percentile of the block levels of the last
-  # floor_window_s seconds of room sound outside playback and utterances, a span's level the
-  # segment_level_percentile of its blocks. A span passes at foreground_margin_db above the floor
-  # and at min_speech_dbfs or louder.
-  floor_window_s: 10.0
-  floor_percentile: 50
-  segment_level_percentile: 90
   foreground_margin_db: 10.0
   min_speech_dbfs: -55.0
   # While Jarvis speaks, speech on the cleaned stream that passes the foreground gate for this
   # many milliseconds stops him; a smaller value reacts to shorter sounds.
   barge_in_ms: 300
-  unsure_confidence: 0.5
 
 personality:
   # The character preset: config/presets/<preset>.md is the character and
@@ -87,19 +61,6 @@ listen:
   idle_s: 300
   # The assistant's name: the wake word and every prompt's {name}.
   name: Jarvis
-  # The address classifier (src/jarvis/audio/address_classifier.npz, trained by
-  # tools/train_address_classifier.py) judges whether a muted name or a typed line during a reply
-  # speaks to Jarvis; this probability or more counts as addressed.
-  wake_threshold: 0.5
-  name_confidence: 0.5
-  sentence_gap_ms: 400
-  wake_preroll_ms: 300
-  wake_window_s: 20.0
-  wake_back_s: 10.0
-  preroll_s: 0.5
-  muted_pause_s: 1.0
-  # The longest stretch of unbroken muted speech one transcription covers.
-  muted_window_s: 120.0
   # The on cue: the name or the mute key opens listening, or transcription starts; an absolute
   # path to any sound file, and null switches both cues off.
   wake_sound: null
@@ -115,8 +76,6 @@ tts:
   engine: pocket
   voice: stuart_bell
   output_device: null
-  blocksize: 480
-  frames_after_eos: 2
   pocket_volume_db: +12
   qwen_volume_db: 0
   # The folder of voices: <name>.wav (the clip), <name>.txt (its exact words), <name>.md (the
@@ -129,19 +88,10 @@ tts:
   qwen_small_model: models/models--mlx-community--Qwen3-TTS-12Hz-0.6B-Base-8bit/snapshots/50f45ef0047cde7e84c2ef04326acb8ada2436a7
   qwen_large_model: models/models--mlx-community--Qwen3-TTS-12Hz-1.7B-Base-8bit/snapshots/e7dd0585652209fa0d7783659aad4e8a324de11c
   qwen_voice: jarvis
-  qwen_streaming_interval_s: 0.32
-  qwen_lead_ms: 300
 
-# The spoken reply's rhythm: the silence between two paragraphs of one reply is a draw from a
-# normal distribution with this mean and standard deviation in seconds, clipped to two standard
-# deviations around the mean.
+# The spoken reply's rhythm: the mean silence in seconds between two paragraphs of one reply.
 speech:
   paragraph_pause_s: 1.0
-  paragraph_pause_sd_s: 0.15
-  # Characters of spoken text per second of audio, read by a cut to find the words of an unsealed
-  # clause that played. The Pocket value is measured; the Qwen value is an estimate.
-  pocket_chars_per_s: 15.5
-  qwen_chars_per_s: 14.0
   # The most unplayed audio, in seconds estimated from characters, that queued speak lines hold.
   # A speak call that would exceed it returns once playback has made room. 30 s covers the up to
   # about 10 s System 1 thinks between two calls, with margin; the value is an assumption the
@@ -151,17 +101,12 @@ speech:
 turns:
   # System 1 starts its reply once the speaker has been silent this long.
   start_silence_s: 0.4
-  transcript_lead_s: 0.15
   # The turn commits, and the reply starts to play, once the silence after your last word
   # reaches this length. Speech inside it rewinds the reply.
   commit_silence_s: 1.0
   # After a reply of nothing, the utterance closes as a turn with no reply at this silence.
   silent_close_s: 8.0
-  tick_ms: 100
   backchannel_ms: 800
-  backchannel_settle_ms: 500
-  # A loop stall longer than this writes every thread's stack to logs/stalls.log.
-  loop_stall_s: 5.0
   # The longest new words wait for an executing tool call of the reply they interrupt; past it
   # the interrupt cancels the call. An assumption you tune.
   step_wait_s: 60.0
@@ -170,18 +115,6 @@ reflex:
   # A short content-free opener ("Good morning, sir.", "Yes, sir.") chosen from your whole
   # utterance at every pause; it plays first when the turn commits. false switches the reflex off.
   enabled: false
-  # The gate opens the reflex when its speak probability reaches this value. The value is the
-  # lowest (in thousandths) that keeps false openers on the real silence turns at or under 5% in
-  # cross-validation by conversation (python -m tools.train_reflex prints the table; the heads are
-  # a hidden layer of 256 units with a gate and a class output, trained on the v3.1 rows). Raise
-  # it for fewer openers.
-  gate_threshold: 0.928
-  # The class head's top speaking class plays its phrase at this probability; below it, the
-  # fallback phrase of the leading promise family plays (config/presets/jarvis.reflex.yaml).
-  class_threshold: 0.4
-  # An utterance of at least this many words draws a phrase of the preset's long variants, where
-  # its class has them.
-  long_words: 30
 
 responder:
   effort: medium
@@ -189,31 +122,6 @@ responder:
   read_files: true
   # System 1's tool schemas load on demand through ToolSearch.
   tool_search: true
-  # The jarvis tools whose schemas load with every session: the speak,
-  # mute, chime and reload tools and every Safari tool.
-  always_loaded:
-    - speak
-    - mute
-    - chime
-    - reload
-    - lexicon_correct
-    - hold_intention
-    - drop_intention
-    - recall_thread
-    - safari_tabs
-    - safari_read
-    - safari_find
-    - safari_links
-    - safari_bookmarks
-    - safari_open
-    - safari_navigate
-    - safari_scroll
-    - safari_click
-    - safari_fill
-    - safari_submit
-    - safari_upload
-    - safari_close_tab
-    - safari_js
   # External MCP servers System 1 holds, by name; local.yaml sets the Fusion 360 add-in's
   # local server, {type: http, url: ...}, connected while Fusion runs.
   mcp_servers: {}
@@ -232,50 +140,30 @@ responder:
   exchange_budget_usd: 0.10
 
 automation:
-  # Claude in Chrome for System 1; Chrome opens in the background on the first browser call and
-  # is ready when its paired extension is listed on the bridge, within chrome_ready_s seconds.
+  # Claude in Chrome for System 1; Chrome opens in the background on the first browser call.
   chrome: false
-  chrome_bundle: com.google.Chrome
-  chrome_ready_s: 20.0
-  # Calendar and Reminders through EventKit, each call ending within eventkit_timeout_s seconds.
+  # Calendar and Reminders through EventKit.
   calendar: false
-  eventkit_timeout_s: 10.0
-  # Mail: one Mail call ends within mail_timeout_s seconds (ten times the measured 48 s);
-  # mail_guard bounds one message body. A send shows its preview and waits for the owner's yes.
+  # Mail; a send shows its preview and waits for the owner's yes.
   mail: false
-  mail_timeout_s: 480.0
-  mail_guard: 40000
-  mail_search_days: 90
-  mail_search_box_s: 15.0
   # Apple Music and Spotify, each its own tool set.
   music: false
   spotify: false
   # Terminal: a window opened in a folder and lines entered in a window; every command runs.
   terminal: false
-  # terminal_read_chars bounds one terminal_read reply: the end of the window's scrollback.
-  terminal_read_chars: 20000
   # Safari: tabs, page text, links, bookmarks, clicks, fills and file uploads; a submit waits for
   # his yes.
   safari: false
   # WhatsApp: chats, messages, files and calls; a sent message waits for his yes.
   whatsapp: false
-  # Apple Books: the library, a book's contents and text, highlights and notes;
-  # books_guard bounds one text reply, books_download_s the wait for an iCloud download.
+  # Apple Books: the library, a book's contents and text, highlights and notes.
   books: false
-  books_guard: 40000
-  books_download_s: 120.0
   # Pages, Keynote and Numbers: reads under the read rules, changes and moves to the Trash inside
-  # Jarvis's root under claude.permissions auto. iwork_guard bounds one read.
+  # Jarvis's root under claude.permissions auto.
   iwork: false
-  iwork_guard: 40000
-  iwork_timeout_s: 120.0
   # The screen tools: a look at the front window or display, typing at the caret of the focused
   # field, and the clipboard.
   screen: false
-  # Seconds one osascript call may take, one Music library call, and between two state reads.
-  osa_timeout_s: 15.0
-  library_timeout_s: 60.0
-  poll_s: 0.25
 
 memory:
   # Hugging Face repo of the text embedding model; loads on MLX from the pinned snapshot.
@@ -320,9 +208,6 @@ sessions:
   enabled: true
   registry_dir: ~/.claude/sessions
   projects_dir: ~/.claude/projects
-  resync_s: 60.0  # seconds between safety reads of the session registry
-  start_wait_s: 3.0  # seconds a sent message watches the receiver's status
-  read_max: 10  # most messages one read_session call returns
 
 agents:
   # Jarvis's own agents: Claude Code research helpers Jarvis opens for long tasks.
@@ -331,24 +216,18 @@ agents:
   model: sonnet  # the model of every agent (the model key of agent sessions)
   effort: medium  # the effort of every agent
   tool_search: true  # the agent's jarvis tool schemas load on demand through ToolSearch
-  read_count: 5  # entries agent_read shows by default
-  read_max: 30  # most entries one agent_read call shows
-  read_chars: 2000  # characters of one entry agent_read shows
 
 usage:
   pause_line_until: "You've hit the Claude usage limit, {owner}. I'll start again after {when}."
   pause_line_unknown: "Claude usage is spent, {owner}. I'll keep checking and start again when it returns."
   probe_min_interval_s: 600
   probe_max_interval_s: 3600
-  probe_grace_s: 60
-  probe_timeout_s: 120
   probe_budget_usd: 0.01
 
 ui:
   show_partials: true
   status_line: true
   mode: plate
-  fps: 15
   color_system: auto
   # Global keys, active in every app and keyboard layout, with no macOS permission. interrupt
   # stops Jarvis speaking; mute toggles the owner's microphone mute (the M key's action).
@@ -373,4 +252,3 @@ logging:
   keep_days: 14        # a log file whose last write is older is deleted, at rotation and at start
   max_total_mb: 2048   # data/logs/ is trimmed oldest first to this size
   file_mb: 50          # each log file rotates at this size and at midnight
-  heartbeat_min: 15    # minutes between the Health lines of jarvis.log

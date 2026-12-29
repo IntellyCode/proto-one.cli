@@ -13,13 +13,11 @@ from jarvis.ui.palette import BRASS
 from jarvis.ui.ui_sources import UiSources
 from tests.contracts.samples import TS, TURN_RECORD
 
-CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", color_system="auto")
 SIZE = (130, 42)
 CORRECTION = Correction(
     raw_span="Jervis",
     term="Jarvis",
-    term_id="L-Jarvis",
-    alias_id=None,
     method="fuzzy",
     cost=0.1,
     start_ts=TS,

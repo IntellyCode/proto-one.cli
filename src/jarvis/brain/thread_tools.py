@@ -1,7 +1,7 @@
 import difflib
 from typing import Any
 
-from jarvis.memory.thread_folder import ThreadFolder
+from jarvis.notes import Notes
 from jarvis.tools import Act, Tool
 from jarvis.tools.reply import text
 
@@ -21,13 +21,13 @@ RECALL_THREAD_SCHEMA = {
 
 
 class ThreadTools:
-    """The tool `recall_thread`, which returns one thread of the memory folder whole.
+    """The tool `recall_thread`, which returns one thread of the notes whole.
 
     A name that matches no thread answers with the closest thread names.
     """
 
-    def __init__(self, folder: ThreadFolder) -> None:
-        self._folder = folder
+    def __init__(self, notes: Notes) -> None:
+        self._notes = notes
 
     @property
     def tools(self) -> list[Tool]:
@@ -46,10 +46,10 @@ class ThreadTools:
 
     async def _recall(self, args: dict[str, Any]) -> dict[str, Any]:
         name = args["name"]
-        thread = self._folder.thread(name)
+        thread = self._notes.thread(name)
         if thread is not None:
             return text(f"Thread {thread.slug} ({thread.folder}):\n\n{thread.text}")
-        names = [item.slug for item in self._folder.threads()]
+        names = self._notes.thread_names()
         close = difflib.get_close_matches(name, names, n=3)
         if close:
             return text(f"No thread {name}. Closest: {', '.join(close)}.")

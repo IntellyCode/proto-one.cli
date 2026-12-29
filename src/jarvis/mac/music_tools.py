@@ -336,14 +336,13 @@ class MusicTools:
         ]
 
     async def _now_playing(self, args: dict[str, Any]) -> dict[str, Any]:
-        return text(playing_line(await self._player.now("music")))
+        return text(playing_line(await self._player.now()))
 
     async def _control(self, args: dict[str, Any]) -> dict[str, Any]:
-        return text(playing_line(await self._player.act("music", args["action"])))
+        return text(playing_line(await self._player.act(args["action"])))
 
     async def _set(self, args: dict[str, Any]) -> dict[str, Any]:
         record = await self._player.set(
-            "music",
             volume=args.get("volume"),
             shuffle=args.get("shuffle"),
             repeat=args.get("repeat"),
@@ -372,7 +371,7 @@ class MusicTools:
             await self._library.play_album(
                 args["album"], args.get("artist", ""), args.get("shuffle")
             )
-        return text(playing_line(await self._player.now("music")))
+        return text(playing_line(await self._player.now()))
 
     async def _playlists(self, args: dict[str, Any]) -> dict[str, Any]:
         playlists = await self._library.playlists()

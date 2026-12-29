@@ -1,13 +1,13 @@
 from jarvis.config import JarvisConfig
 
-ENGINES = {"parakeet": "Parakeet", "pocket": "Pocket TTS", "qwen": "Qwen3-TTS"}
+ENGINES = {"pocket": "Pocket TTS", "qwen": "Qwen3-TTS"}
 
 
 class BodyFacts:
     """What Jarvis thinks, speaks, hears and remembers with, and where it lives, from config.
 
-    Each clause comes from one config value: the mind's effort, the speech-to-text and
-    text-to-speech engines, the voice, the areas that send (`mail`, `whatsapp` and `safari`), the
+    Each clause comes from one config value: the mind's effort, the
+    text-to-speech engine, the voice, the areas that send (`mail`, `whatsapp` and `safari`), the
     folder's path, in which System 1 also writes under `claude.permissions: auto`, where the
     workspace sentence names `paths.workspace_dir`.
     """
@@ -21,7 +21,7 @@ class BodyFacts:
         lines = [
             f"I think here, on this computer, at {config.responder.effort} effort.",
             "I speak my thoughts as I form them, sentence by sentence.",
-            f"I hear you through {_engine(config.audio.stt_engine)}, a speech recogniser running "
+            "I hear you through Parakeet, a speech recogniser running "
             f"on this computer, and I speak with the {_engine(config.tts.engine)} voice "
             f"{config.tts.voice}, also on this computer.",
             "I read files myself." + self._writes(),

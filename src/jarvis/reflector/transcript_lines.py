@@ -50,16 +50,14 @@ class TranscriptLines:
         if turn.speaker == "user":
             return [f"{self._owner.label}: {turn.text}"]
         if not turn.opener_text:
-            words = " ".join(part for part in (turn.bridge_text, turn.text) if part)
-            return [f"{self._name} [{PARTS[turn.source]}]: {words}"]
+            return [f"{self._name} [{PARTS[turn.source]}]: {turn.text}"]
         opener = turn.opener_text
         rest = turn.text.removeprefix(opener).strip()
         if rest == CUT_MARK:
             opener, rest = opener + CUT_MARK, ""
-        words = " ".join(part for part in (turn.bridge_text, rest) if part)
         rows = [f"{self._name} [reflex]: {opener}"]
-        if words:
-            rows.append(f"{self._name} [reply]: {words}")
+        if rest:
+            rows.append(f"{self._name} [reply]: {rest}")
         return rows
 
     def _tools_line(self, exchange: ExchangeSummary) -> str:

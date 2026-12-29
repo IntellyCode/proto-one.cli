@@ -2,9 +2,11 @@ import asyncio
 import time
 from collections.abc import Callable
 
-from jarvis.mac.osa_runner import OsaRunner
+from jarvis.mac.osa_runner import TIMEOUT_S, OsaRunner
 
 RUNNING = "function run(a){return String(Application(a[0]).running())}"
+POLL_S = 0.25
+"""The seconds between two reads of an app's state."""
 
 
 class AppLauncher:
@@ -18,8 +20,8 @@ class AppLauncher:
     def __init__(
         self,
         runner: OsaRunner,
-        poll_s: float,
-        deadline_s: float,
+        poll_s: float = POLL_S,
+        deadline_s: float = TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
     ):
         self._runner = runner

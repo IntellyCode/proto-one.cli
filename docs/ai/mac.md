@@ -1,16 +1,61 @@
 # mac: the owner's Mac apps as tools
 
-**Owns.** 76 files. `Mac` composes the tool sets, each behind an `automation.*` switch,
-each with a one-line `SUMMARY`; every tool states its act ([tools](tools.md)):
-Calendar and Reminders through EventKit; Mail through JXA (reader, lister, editor, drafts, sender);
+**Owns.** `Mac` builds each app behind its `automation.*` switch, with a line for System 1's
+prompt; every tool states its act ([tools](tools.md)):
+Calendar and Reminders through EventKit; Mail through JXA (messages, drafts, mailboxes, settings);
 Music and Spotify; WhatsApp; Safari through JXA (tabs, page functions, bookmarks, upload); Terminal
 (`terminal_run` in a background tab, `terminal_read`); `show_app`; the screen set (`look_at_screen`,
 `type_text` pasting into the front app, `copy_text`, through a `CaretTyper`). `OsaRunner` runs
 one script with `--` before argv (D-301); `FocusKeeper` gives the front back (D-292).
 
+**Add a tool.** In the app's `*_tools.py`, write the arguments, one entry in `tools()` and the
+method:
+
+```python
+class Type(Window):
+    """A line for a window."""
+
+    text: str = Field(description="The line to enter.")
+
+Tool("terminal_type", "Enters a line ...", Type, Act.JUDGED, self._type)
+
+async def _type(self, args: Type) -> str:
+```
+
+Give it a row in `tests/scenarios/test_permissions.py`.
+
+**Add an app.** A folder `mac/<app>/` declares it in `__init__.py`, and `apps.py` lists it:
+
+```python
+def _tools(context: MacContext) -> list[Tool]:  # import the folder's modules in here
+    return TerminalTools(TerminalApp(context.app("Terminal", "com.apple.Terminal"))).tools()
+
+TERMINAL = App(switch="terminal", line="Terminal: run a command, ...",
+    look_line="Terminal: read a window, ...", tools=_tools, automation=("Terminal",))
+```
+
+The adapter calls `ScriptedApp.ask(script, *args)`: it starts a closed app hidden, gives the
+front back, and answers the refusals. A script refuses by throwing `JARVIS:<sentence>`. Add the
+`automation.<app>` switch in `config/`, the `declared(APP)` call in `mac.py` where its tools stand
+in the served order, and for a permission check its row in `machine/macos/permissions.py`.
+
+**Layout.** `calendar/`, `mail/`, `reminders/`, `safari/`, `spotify/` and `terminal/` are declared
+apps; Music, WhatsApp, iWork, Books, Chrome and the screen are tool sets with a `SUMMARY`, built in
+`mac.py`. Shared by apps, in `mac/`: `ScriptedApp`, `MacContext`, `Recurrence`, `Place`,
+`eventkit_records`, `EventStore`, `PlayerRemote` (Music and Spotify), `clip` (long text with its
+note), `checked_path` (a path against `Access`).
+
+**Mail.** `MailApp` runs one script at a time over `ScriptedApp` and waits for a loading inbox.
+Each handled thing has its class, arguments and tools: messages, drafts, mailboxes, settings.
+`mail_read`, `mail_mark`, `mail_move` and `mail_copy` find a message by the mailbox the call names,
+else where the last listing saw it, else the unified inbox. `context.addresses` gives Calendar the
+owner's addresses. `ORDER` in `mail/__init__.py` is the served order.
+
 **Contract.** The typer and clipboard are the machine's ([machine](machine.md)); `mac/` names the
 `CaretTyper` it needs and imports no driver. `Mac` takes the owner's label, the time parser and formatter, the album queue's
-name and file, `readable`, `writable` (the two answers of `Access`) and the Chrome environment. `MacTools.tools()` returns every
+name and file, `readable`, `writable` (the two answers of `Access`), the Chrome environment and
+`safe` (`claude.permissions: safe`: the summary lines name what only looks, and `safari_open`
+refuses its reading-list and mail targets). `MacTools.tools()` returns every
 tool of every switched-on set in set order. A tool description
 is one sentence then `- ` bullets of operational facts. A path refusal and an adapter error answer their
 sentence with `is_error` (`Toolset`).
@@ -36,4 +81,8 @@ its own repository (agreed 2026-11-26, not started).
 **Open (agreed, not started).** Messages, Contacts, Notes, Shortcuts tool sets; the tool package
 as its own repository.
 
-**Tests.** `tests/mac/`.
+**Tests.** `tests/mac/`: `test_contract.py` walks every served tool, `test_scripted_app.py` the
+app behaviour, `test_eventkit_fields.py` what each Calendar and Reminders field writes to the
+store (`eventkit_fields.json`), `test_mail_safari_fields.py` what each Mail and Safari argument
+sends to the scripts and replies (`mail_safari_fields.json`). `script_fake.py` stands in at the scripting boundary,
+`eventkit_fake.py` at EventKit's.

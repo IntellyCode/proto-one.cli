@@ -1,6 +1,5 @@
 """Writes a synthetic echo-check session: Pocket TTS speech through a synthetic room."""
 
-import shutil
 import threading
 from pathlib import Path
 
@@ -41,12 +40,11 @@ def _room_response(rng: np.random.Generator) -> np.ndarray:
     return response.astype(np.float32)
 
 
-def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Path) -> None:
+def write_synthetic_session(out_dir: Path, config: JarvisConfig) -> None:
     """Writes the files of a session into `out_dir`.
 
     The Jarvis sentence plays through a synthetic room response at -30 dBFS and a second voice
-    says the wake sentence over it at -22 dBFS. `template_db` is an empty migrated database that
-    receives the talker as the owner.
+    says the wake sentence over it at -22 dBFS.
     """
     rng = np.random.default_rng(3)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -93,4 +91,3 @@ def write_synthetic_session(out_dir: Path, config: JarvisConfig, template_db: Pa
         name=config.listen.name,
     )
     (out_dir / "session.json").write_text(session.model_dump_json(indent=2))
-    shutil.copy(template_db, out_dir / "jarvis.db")

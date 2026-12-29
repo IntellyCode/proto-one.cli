@@ -17,6 +17,11 @@ HOST = "chrome-native-host"
 BRIDGE_ROOT = Path("/tmp")
 BRIDGE_DIR = BRIDGE_ROOT / f"claude-mcp-browser-bridge-{pwd.getpwuid(os.getuid()).pw_name}"
 LAUNCH = 'function run(a){Application(a[0]).launch();return "ok"}'
+BUNDLE = "com.google.Chrome"
+"""The app Jarvis drives."""
+
+READY_S = 20.0
+"""The longest the wait for Chrome's extension takes, in seconds."""
 
 
 class ChromeOpener:

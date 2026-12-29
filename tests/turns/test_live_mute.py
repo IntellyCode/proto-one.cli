@@ -107,7 +107,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
     bus = EventBus(asyncio.get_running_loop())
     memory = MemoryStore(config)
     await memory.open()
-    owner = OwnerName(memory.persons)
+    owner = OwnerName(memory.kv)
     await owner.learn("Alex")
     listening = FakeListening(scenario.woken_by_name)
     gateway = ClaudeGateway(config.claude, memory.runs, bus, access=Access([], [], []))

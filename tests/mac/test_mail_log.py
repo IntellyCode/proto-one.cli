@@ -1,7 +1,7 @@
 import pytest
 from loguru import logger
 
-from jarvis.mac.mail_log import logged
+from jarvis.mac.mail.mail_log import logged
 
 
 async def test_a_failed_action_logs_its_submission_and_its_failure_then_raises():

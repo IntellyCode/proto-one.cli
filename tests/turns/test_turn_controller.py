@@ -248,7 +248,6 @@ async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_rea
     assert rig.speech_in.flushes == 0
     assert rig.responder.calls == [user]
     assert assistant.text == REPLY
-    assert assistant.injected_ids == []
     assert assistant.latency_to_first_audio_ms == pytest.approx(1030, abs=1)
 
 
@@ -575,7 +574,7 @@ async def test_typed_text_turn_runs_in_text_mode(make):
     user, assistant = rig.turns.records
     assert (user.channel, user.end_of_turn_mode, user.text) == ("text", "text", "hello there")
     assert rig.responder.calls == [user]
-    assert (assistant.channel, assistant.bridge_source) == ("text", "none")
+    assert assistant.channel == "text"
     assert rig.speech_out.said == [REPLY]
     assert rig.states() == ["answer_speaking", "idle"]
 

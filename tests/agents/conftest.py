@@ -7,7 +7,7 @@ from jarvis.agents import Agents
 from jarvis.bus import EventBus
 from jarvis.config.agents_config import AgentsConfig
 from jarvis.config.paths_config import PathsConfig
-from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.notes import Notes
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.standing_sections import StandingSections
 from jarvis.skills.skills import Skills
@@ -31,8 +31,8 @@ def standing(root: Path, memory: str = MEMORY) -> StandingSections:
     (root / "memory").mkdir(parents=True, exist_ok=True)
     (root / "memory" / "MEMORY.md").write_text(memory)
     (root / "preferences.md").write_text(DEFAULTS)
-    folder = MemoryFolder(root / "memory", root / "skills", 10_000)
-    return StandingSections(folder, root / "preferences.md", owner())
+    notes = Notes(root / "memory", root / "skills", 10_000)
+    return StandingSections(notes, root / "preferences.md", owner())
 
 
 async def noop(args: dict) -> dict:

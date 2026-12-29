@@ -1,13 +1,17 @@
 from jarvis.config import JarvisConfig
+from jarvis.mac.mail import MAIL
+from jarvis.mac.safari import SAFARI
+from jarvis.mac.spotify import SPOTIFY
+from jarvis.mac.terminal import TERMINAL
 
 EVENTKIT_FULL_ACCESS = 3
 
 AUTOMATION_APPS = {
-    "mail": ("Mail",),
+    "mail": MAIL.automation,
     "music": ("Music",),
-    "spotify": ("Spotify",),
-    "terminal": ("Terminal",),
-    "safari": ("Safari",),
+    "spotify": SPOTIFY.automation,
+    "terminal": TERMINAL.automation,
+    "safari": SAFARI.automation,
     "whatsapp": ("WhatsApp",),
     "books": ("Books",),
     "iwork": ("Pages", "Keynote", "Numbers"),

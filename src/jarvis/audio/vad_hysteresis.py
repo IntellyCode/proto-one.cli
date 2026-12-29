@@ -3,6 +3,11 @@ from typing import Literal
 from loguru import logger
 
 EDGE_FRAMES = 2
+VAD_START = 0.7
+"""The speech probability of the Silero model at which speech starts."""
+
+VAD_STOP = 0.5
+"""The speech probability below which speech stops."""
 
 
 class VadHysteresis:
@@ -15,7 +20,7 @@ class VadHysteresis:
     candidate is logged at DEBUG when the start edge opens it and when it ends without opening.
     """
 
-    def __init__(self, start_threshold: float, stop_threshold: float):
+    def __init__(self, start_threshold: float = VAD_START, stop_threshold: float = VAD_STOP):
         self.start_threshold = start_threshold
         self.stop_threshold = stop_threshold
         self.start_frames = EDGE_FRAMES

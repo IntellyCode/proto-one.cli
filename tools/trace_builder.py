@@ -76,9 +76,6 @@ class TraceBuilder:
         commit_ts = user.created_ts if user is not None else None
         floor = _floor(events, commit_ts)
         bridge_text = floor.value if floor is not None else None
-        if bridge_text is None and assistant is not None:
-            bridge_text = assistant.bridge_text
-        bridge_source = assistant.bridge_source if assistant is not None else None
         speech = [
             line
             for line in lines
@@ -111,7 +108,6 @@ class TraceBuilder:
             say=say,
             commit_ts=commit_ts,
             bridge_text=bridge_text,
-            bridge_source=bridge_source,
             first_answer_text=_answer_text(answer, social, bridge_text, assistant),
             answer_end_ts=answer_end_ts,
             social=social,

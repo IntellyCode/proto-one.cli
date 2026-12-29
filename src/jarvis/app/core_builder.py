@@ -4,13 +4,14 @@ import time
 from loguru import logger
 
 from jarvis.app.app_parts import AppParts
-from jarvis.app.loop_watch import LoopWatch
+from jarvis.app.loop_watch import STALL_S, LoopWatch
 from jarvis.app.reload_store import ReloadStore
 from jarvis.app.shutdown import Shutdown
 from jarvis.app.startup import Startup
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.lexicon import Lexicon
+from jarvis.lexicon.ordinary_words import OrdinaryWords
 from jarvis.machine.machine import Machine
 from jarvis.memory import MemoryStore
 from jarvis.personality.owner_name import OwnerName
@@ -55,9 +56,7 @@ class CoreBuilder:
         config = self._config
         paths = config.paths
         run_dir = paths.data_dir / "run"
-        parts.loop_watch = LoopWatch(
-            config.turns.loop_stall_s, paths.data_dir / "logs" / "stalls.log"
-        )
+        parts.loop_watch = LoopWatch(STALL_S, paths.data_dir / "logs" / "stalls.log")
         roots = [paths.wiki_dir, paths.workspace_dir]
         parts.access = Access(
             roots,
@@ -70,7 +69,7 @@ class CoreBuilder:
         parts.bus = EventBus(asyncio.get_running_loop())
         parts.embedder = self._machine.embedder
         parts.memory = MemoryStore(config)
-        parts.owner = OwnerName(parts.memory.persons)
+        parts.owner = OwnerName(parts.memory.kv)
         parts.time_sense = TimeSense(
             parts.memory.turns, parts.memory.conversations, config.time.timezone, parts.owner
         )
@@ -130,5 +129,11 @@ class CoreBuilder:
             await parts.gateway.usage.load()
         for name in DATA_FOLDERS:
             (paths.data_dir / name).mkdir(mode=0o700, parents=True, exist_ok=True)
-        parts.lexicon = Lexicon(memory, parts.owner, config)
-        parts.startup.register("lexicon", parts.lexicon.start)
+        parts.lexicon = Lexicon(paths.data_dir, config.lexicon, OrdinaryWords(paths.models_dir))
+
+        async def load_lexicon():
+            await parts.lexicon.start()
+            if parts.owner.name is not None:
+                await parts.lexicon.add_name(parts.owner.name)
+
+        parts.startup.register("lexicon", load_lexicon)

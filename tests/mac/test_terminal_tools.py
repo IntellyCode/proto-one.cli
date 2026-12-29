@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from jarvis.mac.terminal_tools import TerminalTools
+from jarvis.mac.terminal.terminal_tools import TerminalTools
 from tests.fakes.served import served
 
 

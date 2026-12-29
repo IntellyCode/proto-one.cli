@@ -1,4 +1,4 @@
-from jarvis.mac.mail_header import MailHeader
+from jarvis.mac.mail.mail_header import MailHeader
 
 
 def test_a_mail_header_holds_the_message_fields():

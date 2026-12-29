@@ -4,6 +4,12 @@ import numpy as np
 
 from jarvis.audio.mic_stream import SAMPLE_RATE
 
+PRE_ROLL_MS = 300
+"""The audio before the speech onset that opens an utterance, in milliseconds."""
+
+RING_S = 20.0
+"""The latest audio the ring keeps, in seconds, which a name heard while muted reaches into."""
+
 
 class UtteranceBuffer:
     """A timestamped ring of the latest audio plus the audio of the open utterance at 16 kHz.
@@ -17,7 +23,7 @@ class UtteranceBuffer:
     that grows by doubling as blocks arrive; callers treat every returned array as read-only.
     """
 
-    def __init__(self, pre_roll_ms: int, window_s: float):
+    def __init__(self, pre_roll_ms: int = PRE_ROLL_MS, window_s: float = RING_S):
         self._pre_roll_samples = pre_roll_ms * SAMPLE_RATE // 1000
         self._window_s = window_s
         self._ring: deque[tuple[np.ndarray, float]] = deque()

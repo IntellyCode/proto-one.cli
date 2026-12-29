@@ -19,6 +19,10 @@ def window(hour: int) -> TimeWindow:
     return "evening"
 
 
+LONG_WORDS = 30
+"""The word count of an utterance from which it draws the long phrases of its class."""
+
+
 class ReflexPhrases:
     """The opener phrases and fallbacks of a preset, loaded from `path` and validated.
 
@@ -30,8 +34,8 @@ class ReflexPhrases:
     template and every fallback.
     """
 
-    def __init__(self, path: Path, long_words: int) -> None:
-        loaded = PresetFile.model_validate(yaml.safe_load(path.read_text()))
+    def __init__(self, path: Path, long_words: int = LONG_WORDS) -> None:
+        loaded = PresetFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
         for label, head_class in loaded.classes.items():
             if (head_class.family == "silence") != (not head_class.phrases):
                 raise ValueError(f"Class {label} holds phrases exactly when it speaks")

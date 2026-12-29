@@ -8,11 +8,11 @@ import EventKit
 import Foundation
 import objc
 
-from jarvis.mac.calendar_event import CalendarEvent
+from jarvis.mac.calendar.calendar_event import CalendarEvent
 from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
-from jarvis.mac.reminder_item import ReminderItem
+from jarvis.mac.reminders.reminder_item import ReminderItem
 
 PRIORITIES = {"none": 0, "high": 1, "medium": 5, "low": 9}
 COLORS = {
@@ -169,11 +169,17 @@ def reminder_record(reminder: Any) -> ReminderItem:
     )
 
 
+def account_of(calendar: Any) -> str:
+    """Returns the name of the account the calendar belongs to, empty without one."""
+    source = calendar.source()
+    return source.title() if source else ""
+
+
 def calendar_info(calendar: Any, default: Any) -> CalendarInfo:
     """Returns the calendar as a `CalendarInfo`, with `default` the store's default calendar."""
     return CalendarInfo(
         title=calendar.title(),
-        account=_account(calendar),
+        account=account_of(calendar),
         writable=bool(calendar.allowsContentModifications()),
         default=default is not None
         and calendar.calendarIdentifier() == default.calendarIdentifier(),
@@ -361,7 +367,8 @@ def _place(location: Any) -> Place | None:
         return None
     lat, lon = location.geoLocation().coordinate()
     radius = float(location.radius())
-    return Place(title=location.title() or "", lat=lat, lon=lon, radius_m=radius or None)
+    given = {"radius_m": radius} if radius else {}
+    return Place(title=location.title() or "", lat=lat, lon=lon, **given)
 
 
 def _rule_text(item: Any) -> str:
@@ -375,11 +382,6 @@ def _epoch_or_none(date: Any) -> float | None:
 
 def _flags(mask: int, names: dict[int, str]) -> list[Any]:
     return [name for bit, name in names.items() if mask & bit]
-
-
-def _account(calendar: Any) -> str:
-    source = calendar.source()
-    return source.title() if source else ""
 
 
 def _zone_name(time_zone: Any) -> str:

@@ -29,7 +29,7 @@ def test_microphone_levels_enter_the_wave_on_a_decibel_scale():
 
 def test_a_voice_turn_counts_and_pulses_the_responder():
     state = BrainState()
-    REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 2.0)
+    REDUCER.apply(state, turn(speaker="user"), 2.0)
     assert state.turns == 1 and state.pulses == {"responder": 2.0}
 
 
@@ -48,7 +48,7 @@ def test_a_provisional_utterance_holds_until_withdrawn_or_recorded():
     REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 4.0)
     assert not state.provisional
     REDUCER.apply(state, risk, 6.0)
-    REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 7.0)
+    REDUCER.apply(state, turn(speaker="user"), 7.0)
     assert not state.provisional
 
 

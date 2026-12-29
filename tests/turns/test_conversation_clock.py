@@ -62,7 +62,7 @@ async def test_a_handover_ends_the_conversation_and_the_next_touch_opens_another
         started + 300,
         3,
     )
-    assert store.closed == [(conversation_id, started + 300, 3)]
+    assert store.closed == [(conversation_id, started + 300)]
     assert clock.conversation_id is None
     next_id = await clock.touch(time.now())
     await settle()

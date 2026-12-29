@@ -35,7 +35,8 @@ class DataFolder:
             manifest = self._manifest()
             manifest.parent.mkdir(mode=0o700, exist_ok=True)
             manifest.write_text(
-                json.dumps({"name": OWNER_PLUGIN_NAME, "description": "The owner's skills"}) + "\n"
+                json.dumps({"name": OWNER_PLUGIN_NAME, "description": "The owner's skills"}) + "\n",
+                encoding="utf-8",
             )
             created.append(manifest)
         return created

@@ -946,9 +946,7 @@ async def test_the_spoken_record_enters_the_new_session_once_after_a_handover(
     responder, summarizer = rolling
     now = time.time()
     await memory.conversations.open("C-1", now - 600)
-    await memory.turns.append(
-        turn("T-prev", "C-1", now, "Fine.", speaker="assistant", bridge_text=None)
-    )
+    await memory.turns.append(turn("T-prev", "C-1", now, "Fine.", speaker="assistant"))
     gateway.script("responder", reply_at(150, "Fine."))
     gateway.script("responder", PRIMED, reply("Done."))
     await responder.start()

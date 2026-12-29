@@ -3,10 +3,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from jarvis.mac.calendar_info import CalendarInfo
-from jarvis.mac.place import Place
-from jarvis.mac.recurrence import Recurrence
-from jarvis.mac.reminder_item import ReminderItem
-from jarvis.mac.reminders_tools import RemindersTools
+from jarvis.mac.reminders.reminder_args import AddReminder, EditReminder
+from jarvis.mac.reminders.reminder_item import ReminderItem
+from jarvis.mac.reminders.reminders_tools import RemindersTools
 from tests.fakes.served import served
 
 ZONE = ZoneInfo("Europe/Berlin")
@@ -70,8 +69,8 @@ class FakeBook:
         self.item_error: Exception | None = None
         self.opened: list[tuple[float | None, str | None, str | None]] = []
         self.completed_calls: list[tuple[float, float, str | None, str | None]] = []
-        self.added: dict[str, Any] = {}
-        self.edits: list[tuple[str, dict[str, Any]]] = []
+        self.added: AddReminder | None = None
+        self.edits: list[EditReminder] = []
         self.completed_ids: list[str] = []
         self.deleted: list[str] = []
         self.added_lists: list[tuple[str, str | None]] = []
@@ -111,39 +110,14 @@ class FakeBook:
         self.completed_calls.append((start_ts, end_ts, list_name, account))
         return list(self.completed_items)
 
-    async def add(
-        self,
-        title: str,
-        due: str | None = None,
-        due_date: str | None = None,
-        remind_at: str | None = None,
-        list_name: str | None = None,
-        account: str | None = None,
-        notes: str = "",
-        priority: str = "none",
-        url: str = "",
-        recurrence: Recurrence | None = None,
-        **extra: Any,
-    ) -> ReminderItem:
-        """Records the arguments and returns the scripted reminder."""
-        self.extra = extra
-        self.added = {
-            "title": title,
-            "due": due,
-            "due_date": due_date,
-            "remind_at": remind_at,
-            "list_name": list_name,
-            "account": account,
-            "notes": notes,
-            "priority": priority,
-            "url": url,
-            "recurrence": recurrence,
-        }
+    async def add(self, new: AddReminder) -> ReminderItem:
+        """Records the reminder and returns the scripted one."""
+        self.added = new
         return self.one
 
-    async def edit(self, reminder_id: str, **changes: Any) -> ReminderItem:
-        """Records the changes and returns the scripted reminder."""
-        self.edits.append((reminder_id, changes))
+    async def edit(self, change: EditReminder) -> ReminderItem:
+        """Records the change and returns the scripted reminder."""
+        self.edits.append(change)
         return self.one
 
     async def complete(self, reminder_id: str) -> ReminderItem:
@@ -211,7 +185,6 @@ def hands(
     return RemindersTools(
         book or FakeBook(),
         flags or FakeFlags(),
-        "the owner",
         parse,
         local,
     )
@@ -262,16 +235,6 @@ async def test_details_add_the_dates_people_and_external_id():
     )
 
 
-async def test_completed_at_reaches_the_book():
-    book = FakeBook()
-    await answer(
-        hands(book).tools(),
-        "reminder_edit",
-        {"reminder_id": "r1", "completed_at": "2026-11-14T18:30"},
-    )
-    assert book.edits == [("r1", {"completed_at": "2026-11-14T18:30"})]
-
-
 async def test_open_reminders_convert_the_moment_and_cap_the_count():
     book = FakeBook()
     book.open_items = [
@@ -315,48 +278,12 @@ async def test_completed_reminders_pass_the_range_and_the_list():
     assert result == "id:r1 Call the garage, no due time, list Errands"
 
 
-async def test_adding_a_reminder_passes_every_argument():
-    book = FakeBook()
-    result = await answer(
-        hands(book).tools(),
-        "reminder_add",
-        {
-            "title": "Call the garage",
-            "due": "2026-11-15T17:00",
-            "list": "Errands",
-            "account": "iCloud",
-            "notes": "Ask for Anna",
-            "priority": "high",
-            "url": "https://example.com/garage",
-            "recurrence": {"frequency": "weekly", "weekdays": ["mon", "thu"]},
-        },
-    )
-    assert book.added == {
-        "title": "Call the garage",
-        "due": "2026-11-15T17:00",
-        "due_date": None,
-        "remind_at": None,
-        "list_name": "Errands",
-        "account": "iCloud",
-        "notes": "Ask for Anna",
-        "priority": "high",
-        "url": "https://example.com/garage",
-        "recurrence": Recurrence(frequency="weekly", weekdays=["mon", "thu"]),
-    }
+async def test_an_add_answers_with_the_reminder_as_stored():
+    result = await answer(hands().tools(), "reminder_add", {"title": "Call the garage"})
     assert result == (
         "Added: id:r1 Call the garage, due 2026-11-15T17:00, list Errands. "
         "You already said so; the reply ends here unless more was asked."
     )
-
-
-async def test_editing_a_reminder_passes_only_the_changes():
-    book = FakeBook()
-    await answer(
-        hands(book).tools(),
-        "reminder_edit",
-        {"reminder_id": "r1", "title": "Call the bank", "clear_due": True},
-    )
-    assert book.edits == [("r1", {"title": "Call the bank", "clear_due": True})]
 
 
 async def test_a_reminder_is_marked_done():
@@ -483,48 +410,3 @@ async def test_open_reads_flags_only_when_asked():
     flags.flagged = None
     result = await answer(hands(book, flags).tools(), "reminders_open", {})
     assert result == "id:r1 Call the garage, due 2026-11-15T17:00, list Errands"
-
-
-async def test_an_add_passes_the_new_fields_and_one_moment_as_a_list():
-    book = FakeBook()
-    place = {"title": "Garage", "lat": 48.1, "lon": 11.5, "radius_m": 200}
-    await answer(
-        hands(book).tools(),
-        "reminder_add",
-        {
-            "title": "Call the garage",
-            "due": "2026-11-15T17:00",
-            "remind_at": "2026-11-14T18:00",
-            "alarms_min": [30],
-            "alarm_place": place,
-            "alarm_on": "leave",
-            "start": "2026-11-13",
-            "location": "Garage",
-            "time_zone": "Europe/Berlin",
-        },
-    )
-    assert book.added["remind_at"] == ["2026-11-14T18:00"]
-    assert book.extra == {
-        "start": "2026-11-13",
-        "location": "Garage",
-        "time_zone": "Europe/Berlin",
-        "alarms_min": [30],
-        "alarm_place": Place(**place),
-        "alarm_on": "leave",
-    }
-
-
-async def test_an_edit_passes_the_alert_list_and_the_start():
-    book = FakeBook()
-    await answer(
-        hands(book).tools(),
-        "reminder_edit",
-        {
-            "reminder_id": "r1",
-            "remind_at": ["2026-11-14T18:00", "2026-11-15T08:00"],
-            "clear_start": True,
-        },
-    )
-    assert book.edits == [
-        ("r1", {"clear_start": True, "remind_at": ["2026-11-14T18:00", "2026-11-15T08:00"]})
-    ]

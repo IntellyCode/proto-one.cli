@@ -56,6 +56,14 @@ _ANSWER_SCHEMA = {
     "required": ["agent", "question_id", "answer"],
 }
 _AGENT_SCHEMA = {"type": "object", "properties": {"agent": _AGENT}, "required": ["agent"]}
+READ_COUNT = 5
+"""The entries `agent_read` shows by default."""
+
+READ_MAX = 30
+"""The most entries one `agent_read` call shows."""
+
+READ_CHARS = 2000
+"""The characters of one entry `agent_read` shows."""
 
 
 class AgentTools:
@@ -152,7 +160,7 @@ class AgentTools:
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
             agent_id = self._agents.resolve(args["agent"])
-            count = min(args.get("count") or self._config.read_count, self._config.read_max)
+            count = min(args.get("count") or READ_COUNT, READ_MAX)
             record = self._agents.record(agent_id)
             entries = (await self._agents.entries(agent_id))[-count:]
             lines = [_line(record, self._agents.now())]
@@ -164,7 +172,7 @@ class AgentTools:
                 for q in record.questions
                 if q.answer is None
             ]
-            lines += [_entry(entry, self._config.read_chars) for entry in entries]
+            lines += [_entry(entry, READ_CHARS) for entry in entries]
             return "\n".join(lines)
 
         return text(await run())

@@ -24,11 +24,11 @@ class FakePlayer:
             tuple[str, int | None, bool | None, str | None, float | None, bool | None]
         ] = []
 
-    async def now(self, app: str) -> NowPlaying:
+    async def now(self) -> NowPlaying:
         """Records the read and returns the scripted track."""
-        self.nows.append(app)
+        self.nows.append("music")
         return NowPlaying(
-            app=app,
+            app="music",
             state="playing",
             title="So What",
             artist="Miles Davis",
@@ -37,14 +37,13 @@ class FakePlayer:
             duration_s=545.0,
         )
 
-    async def act(self, app: str, action: str) -> NowPlaying:
+    async def act(self, action: str) -> NowPlaying:
         """Records the action and returns the scripted track."""
-        self.actions.append((app, action))
-        return await self.now(app)
+        self.actions.append(("music", action))
+        return await self.now()
 
     async def set(
         self,
-        app: str,
         volume: int | None = None,
         shuffle: bool | None = None,
         repeat: str | bool | None = None,
@@ -52,8 +51,8 @@ class FakePlayer:
         mute: bool | None = None,
     ) -> NowPlaying:
         """Records the settings and returns the scripted track."""
-        self.settings.append((app, volume, shuffle, repeat, position_s, mute))
-        return await self.now(app)
+        self.settings.append(("music", volume, shuffle, repeat, position_s, mute))
+        return await self.now()
 
 
 class FakeLibrary:

@@ -7,13 +7,11 @@ import pytest
 from jarvis.memory import database as database_module
 from jarvis.memory.database import _connect
 
-PRAGMAS = database_module.SCHEMA[: database_module.SCHEMA.index("CREATE")] + (
-    "PRAGMA synchronous = OFF;\nPRAGMA journal_mode = MEMORY;\n"
-)
+PRAGMAS = database_module.PRAGMAS + ("PRAGMA synchronous = OFF;\nPRAGMA journal_mode = MEMORY;\n")
 
 
 def build(path: Path) -> Path:
-    """Applies the schema to a fresh database at `path` and returns the path."""
+    """Creates a fresh database at `path` and returns the path."""
     path.parent.mkdir(parents=True, exist_ok=True)
     _connect(path, path.parent / "backups", None).close()
     return path
@@ -21,9 +19,9 @@ def build(path: Path) -> Path:
 
 @contextmanager
 def preopened(template: Path, path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Puts a copy of `template` at `path` and yields with the open applying only its pragmas."""
+    """Puts a copy of `template` at `path` and yields with the open skipping the disk syncs."""
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(template, path)
     with monkeypatch.context() as patch:
-        patch.setattr(database_module, "SCHEMA", PRAGMAS)
+        patch.setattr(database_module, "PRAGMAS", PRAGMAS)
         yield

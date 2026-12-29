@@ -11,7 +11,8 @@ from jarvis.mac.event_store import REMINDER, EventStore
 from jarvis.mac.eventkit_records import color_hex, due_components, epoch
 from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
-from jarvis.mac.reminder_book import ReminderBook
+from jarvis.mac.reminders.reminder_args import AddReminder, EditReminder
+from jarvis.mac.reminders.reminder_book import ReminderBook
 
 _UNITS = (
     Foundation.NSCalendarUnitYear
@@ -430,7 +431,7 @@ class FakeStore:
 @pytest.fixture
 def kit(monkeypatch):
     """Routes the book's object factories through the fakes."""
-    monkeypatch.setattr("jarvis.mac.reminder_book.EventKit", FakeEventKit)
+    monkeypatch.setattr("jarvis.mac.reminders.reminder_book.EventKit", FakeEventKit)
 
 
 def build(store: FakeStore, timeout_s: float = 1.0) -> ReminderBook:
@@ -455,7 +456,9 @@ async def test_lists_name_each_list_with_its_account_and_default(kit):
 async def test_completed_at_marks_the_reminder_done_at_that_moment(kit):
     reminder = FakeReminder("r-1", "Call the garage")
     store = FakeStore(Access(), reminders=(reminder,))
-    record = await build(store).edit("r-1", completed_at="2026-11-14T18:30")
+    record = await build(store).edit(
+        EditReminder(reminder_id="r-1", completed_at="2026-11-14T18:30")
+    )
     assert record.completed is True
     assert record.completed_ts == parse("2026-11-14T18:30")
 
@@ -485,7 +488,9 @@ async def test_completed_reads_the_reminders_of_its_range(kit):
 async def test_add_sets_the_due_alarm(kit):
     due = "2026-11-15T17:00"
     store = FakeStore(Access())
-    record = await build(store).add("Call the garage", due=due, notes="Before five")
+    record = await build(store).add(
+        AddReminder(title="Call the garage", due=due, notes="Before five")
+    )
     saved = store.saved_reminders[0]
     assert epoch(saved.alarms()[0].absoluteDate()) == parse(due)
     assert record.due_ts == parse(due)
@@ -495,7 +500,7 @@ async def test_add_sets_the_due_alarm(kit):
 
 async def test_add_with_a_due_date_sets_a_day_without_an_alarm(kit):
     store = FakeStore(Access())
-    record = await build(store).add("Call the garage", due_date="2026-11-15")
+    record = await build(store).add(AddReminder(title="Call the garage", due_date="2026-11-15"))
     saved = store.saved_reminders[0]
     assert saved.alarms() == []
     assert saved.dueDateComponents().hour() == Foundation.NSUndefinedDateComponent
@@ -506,7 +511,9 @@ async def test_add_with_a_due_date_sets_a_day_without_an_alarm(kit):
 async def test_add_with_remind_at_alerts_at_that_moment(kit):
     remind_at = "2026-11-14T20:00"
     store = FakeStore(Access())
-    record = await build(store).add("Call the garage", due_date="2026-11-15", remind_at=[remind_at])
+    record = await build(store).add(
+        AddReminder(title="Call the garage", due_date="2026-11-15", remind_at=[remind_at])
+    )
     saved = store.saved_reminders[0]
     assert [epoch(alarm.absoluteDate()) for alarm in saved.alarms()] == [parse(remind_at)]
     assert record.alarm_ts == [parse(remind_at)]
@@ -515,10 +522,12 @@ async def test_add_with_remind_at_alerts_at_that_moment(kit):
 async def test_add_sets_the_priority_the_url_and_the_rule(kit):
     store = FakeStore(Access())
     record = await build(store).add(
-        "Call the garage",
-        priority="high",
-        url="https://example.com/garage",
-        recurrence=Recurrence(frequency="daily", count=3),
+        AddReminder(
+            title="Call the garage",
+            priority="high",
+            url="https://example.com/garage",
+            recurrence=Recurrence(frequency="daily", count=3),
+        )
     )
     saved = store.saved_reminders[0]
     assert saved.priority() == 1
@@ -533,12 +542,14 @@ async def test_edit_changes_the_fields(kit):
     reminder = FakeReminder("r-1", "Call the garage")
     store = FakeStore(Access(), reminders=(reminder,))
     record = await build(store).edit(
-        "r-1",
-        title="Call the mechanic",
-        notes="Before five",
-        priority="low",
-        url="https://example.com/garage",
-        completed=True,
+        EditReminder(
+            reminder_id="r-1",
+            title="Call the mechanic",
+            notes="Before five",
+            priority="low",
+            url="https://example.com/garage",
+            completed=True,
+        )
     )
     assert reminder.title() == "Call the mechanic"
     assert reminder.notes() == "Before five"
@@ -552,7 +563,7 @@ async def test_edit_sets_a_due_with_its_alarm(kit):
     reminder = FakeReminder("r-1", "Call the garage")
     store = FakeStore(Access(), reminders=(reminder,))
     due = "2026-11-15T17:00"
-    record = await build(store).edit("r-1", due=due)
+    record = await build(store).edit(EditReminder(reminder_id="r-1", due=due))
     assert epoch(reminder.alarms()[0].absoluteDate()) == parse(due)
     assert record.due_ts == parse(due)
 
@@ -561,15 +572,17 @@ async def test_add_sets_the_start_place_zone_and_several_alerts(kit):
     store = FakeStore(Access())
     office = Place(title="Office", lat=48.1374, lon=11.5755)
     record = await build(store).add(
-        "Bring the forms",
-        due="2026-11-15T17:00",
-        start="2026-11-13",
-        location="Office",
-        time_zone="Europe/Berlin",
-        remind_at=["2026-11-14T18:00", "2026-11-15T08:00"],
-        alarms_min=[60],
-        alarm_place=office,
-        alarm_on="leave",
+        AddReminder(
+            title="Bring the forms",
+            due="2026-11-15T17:00",
+            start="2026-11-13",
+            location="Office",
+            time_zone="Europe/Berlin",
+            remind_at=["2026-11-14T18:00", "2026-11-15T08:00"],
+            alarms_min=[60],
+            alarm_place=office,
+            alarm_on="leave",
+        )
     )
     assert record.start_ts == parse("2026-11-13T00:00")
     assert record.location == "Office"
@@ -583,12 +596,14 @@ async def test_an_alert_in_an_edit_replaces_the_whole_set(kit):
     reminder = FakeReminder("r-1", "Call the garage", due=parse("2026-11-15T17:00"))
     store = FakeStore(Access(), reminders=(reminder,))
     book = build(store)
-    await book.edit("r-1", remind_at=["2026-11-14T18:00"])
-    record = await book.edit("r-1", alarms_min=[30], start="2026-11-14T09:00")
+    await book.edit(EditReminder(reminder_id="r-1", remind_at=["2026-11-14T18:00"]))
+    record = await book.edit(
+        EditReminder(reminder_id="r-1", alarms_min=[30], start="2026-11-14T09:00")
+    )
     assert record.alarm_ts == []
     assert record.alarms_min == [30]
     assert record.start_ts == parse("2026-11-14T09:00")
-    cleared = await book.edit("r-1", clear_start=True, clear_remind=True)
+    cleared = await book.edit(EditReminder(reminder_id="r-1", clear_start=True, clear_remind=True))
     assert cleared.start_ts is None
     assert cleared.alarms_min == []
 

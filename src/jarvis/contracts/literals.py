@@ -38,7 +38,6 @@ EndOfTurnMode = Literal[
     "barge_in",
     "repair",
 ]
-BridgeSource = Literal["clip_bank", "none"]
 ListenReason = Literal["idle", "said_for_else", "owner", "name", "transcribe", "resume"]
 TranscriptionSource = Literal["key", "unmute"]
 Effort = Literal["low", "medium", "high"]
@@ -50,19 +49,3 @@ AgentStatus = Literal["starting", "running", "idle", "stopped", "failed"]
 AgentSender = Literal["owner", "jarvis"]
 InjectionKind = Literal["intention", "status", "session", "agent"]
 IntentionStatus = Literal["open", "done", "dropped"]
-MemoryKind = Literal[
-    "episode",
-    "fact",
-    "preference",
-    "reflection",
-    "lesson",
-    "stance",
-    "procedure",
-    "anticipation",
-    "sleep_log",
-    "gist",
-    "note",
-]
-Visibility = Literal["private", "shared"]
-LexiconState = Literal["known", "active", "retired"]
-AliasState = Literal["candidate", "active", "blocked", "retired"]

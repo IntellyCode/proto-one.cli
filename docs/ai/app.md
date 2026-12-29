@@ -2,12 +2,12 @@
 
 **Owns.** `JarvisApp.run` builds one `AppParts` through four builders in order (`CoreBuilder`:
 bus, memory, owner name, time sense, prompts, startup and shutdown, gateway, lexicon;
-`ToolsBuilder`: send gate, Mac part over `parts.access`, skills; `MindBuilder`: intentions,
-reload and shutdown triggers, sessions, listening, notices, the brain with every System 1 tool;
+`ToolsBuilder`: send gate, Mac part over `parts.access`, skills; `MindBuilder`: the one `Notes`,
+intentions, reload and shutdown triggers, sessions, listening, notices, the brain with every System 1 tool;
 `VoiceBuilder`: speech in and out, UI, the turn controller) and `AppLifecycle` (start, wait, reload,
 close). `Startup` (load steps, readiness per system; input opens once mind and voice are ready),
 `Shutdown` (close steps in reverse), `Preflight` (startup guard, write list), `ModelFetcher` (pinned
-revisions, SHA-256), `Initializer` (`jarvis init`, safe to rerun), the Ctrl+R reload (`ReloadState` with `off_record`, which reopens the conversation's off-the-record span,
+revisions, SHA-256), `Initializer` (`jarvis init`, safe to rerun), the Ctrl+R reload (`ReloadState`,
 `ReloadPreflight` runs `uv sync` and an import check first), `LoopWatch`, `LogSetup` (`jarvis.log`
 INFO health, `debug.log` DEBUG record, rotation and retention), `HealthBeat`.
 
@@ -22,7 +22,7 @@ and `Preflight.warnings` lists settings Jarvis starts without.
 
 **Adding a component** touches each place once: the package and its tests, a contract in
 `contracts/`, a config section with defaults in `config/jarvis.yaml`, a `Role` for a Claude call,
-a store that reads back its writes, wiring in one builder with `Startup.register` and
+a store tested on what it reads back, wiring in one builder with `Startup.register` and
 `Shutdown.register`, UI through bus events only.
 
 **Decisions.** D-091 loop watch; D-104 pinned downloads; D-201 builders and lifecycle; D-520,

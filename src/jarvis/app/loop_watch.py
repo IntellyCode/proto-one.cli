@@ -9,6 +9,8 @@ from pathlib import Path
 from loguru import logger
 
 STALL_HEADER = "=== Event loop stalled at"
+STALL_S = 5.0
+"""The length of an event-loop stall that is written to `stalls.log`, in seconds."""
 
 
 class LoopWatch:
@@ -80,7 +82,7 @@ class LoopWatch:
     def _dump(self, stalled_s: float):
         self._dump_path.parent.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().isoformat(sep=" ", timespec="seconds")
-        with self._dump_path.open("a") as handle:
+        with self._dump_path.open("a", encoding="utf-8") as handle:
             handle.write(f"{STALL_HEADER} {stamp} for {stalled_s:.1f} s\n")
             faulthandler.dump_traceback(file=handle, all_threads=True)
         logger.error("Event loop stalled for {:.1f} s; stacks in {}", stalled_s, self._dump_path)

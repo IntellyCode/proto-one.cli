@@ -7,7 +7,6 @@ BASE = {
     "show_partials": False,
     "status_line": True,
     "mode": "plate",
-    "fps": 10,
     "color_system": "auto",
 }
 

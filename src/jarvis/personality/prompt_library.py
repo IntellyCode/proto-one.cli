@@ -28,7 +28,9 @@ class PromptLibrary:
         Every `{owner}` becomes the owner's label and every `{name}` the assistant's name, by
         plain string replacement.
         """
-        body = INCLUDE.sub(self._included, (self._prompts_dir / f"{name}.md").read_text())
+        body = INCLUDE.sub(
+            self._included, (self._prompts_dir / f"{name}.md").read_text(encoding="utf-8")
+        )
         return body.replace("{owner}", self._owner.label).replace("{name}", self._name)
 
     def file(self, name: str) -> Path:
@@ -39,8 +41,8 @@ class PromptLibrary:
         """
         self._rendered_dir.mkdir(parents=True, exist_ok=True)
         path = (self._rendered_dir / f"{name}.md").absolute()
-        path.write_text(self.text(name))
+        path.write_text(self.text(name), encoding="utf-8")
         return path
 
     def _included(self, line: re.Match[str]) -> str:
-        return (self._prompts_dir / f"{line[1]}.md").read_text().strip()
+        return (self._prompts_dir / f"{line[1]}.md").read_text(encoding="utf-8").strip()

@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from jarvis.mac.safari_page import CLICK, PRELUDE, SCROLL, SafariPage
+from jarvis.mac.safari.safari_page import CLICK, PRELUDE, SCROLL, SafariPage
 
 PAGE_STUB = """const log=[];globalThis.location={host:"www.linkedin.com"};
 function el(tag,attrs,editable){return {tagName:tag,isContentEditable:editable,value:"",
@@ -155,7 +155,7 @@ async def upload_in_node(tag: str, kind: str, data: bytes) -> dict:
 
 
 async def test_upload_sends_the_bytes_in_chunks_of_whole_triples(monkeypatch):
-    monkeypatch.setattr("jarvis.mac.safari_page.CHUNK_BYTES", 6)
+    monkeypatch.setattr("jarvis.mac.safari.safari_page.CHUNK_BYTES", 6)
     app = FakeApp("null")
     await SafariPage(app).upload("7:1", "input", "", 0, "a.bin", "x/y", bytes(range(14)))
     assert len(app.codes) == 1 + 3 + 1
@@ -164,7 +164,7 @@ async def test_upload_sends_the_bytes_in_chunks_of_whole_triples(monkeypatch):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="runs the upload scripts under node")
 async def test_upload_assigns_the_file_to_an_input_and_reads_it_back(monkeypatch):
-    monkeypatch.setattr("jarvis.mac.safari_page.CHUNK_BYTES", 6)
+    monkeypatch.setattr("jarvis.mac.safari.safari_page.CHUNK_BYTES", 6)
     seen = await upload_in_node("INPUT", "file", bytes(range(14)))
     assert seen["log"] == ["input", "change"]
     assert seen["answer"] == {"kind": "input", "files": [{"name": "a.bin", "size": 14}]}

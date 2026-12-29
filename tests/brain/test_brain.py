@@ -7,7 +7,6 @@ from jarvis.contracts import HandoverState
 from jarvis.memory import MemoryStore
 from jarvis.tools import Access, Act, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA, text
-from tests.brain.conftest import no_held
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.owner import owner
 
@@ -23,6 +22,7 @@ async def test_close_closes_the_responder_session(
     memory: MemoryStore,
     bus: EventBus,
     access: Access,
+    brain_parts: dict,
 ):
     gateway.script("responder")
     brain = Brain(
@@ -34,7 +34,7 @@ async def test_close_closes_the_responder_session(
         lambda: 0.0,
         access=access,
         tool_summary="",
-        held=no_held,
+        **brain_parts,
     )
     assert await brain.start() == "ready"
     await brain.close(False)
@@ -42,7 +42,7 @@ async def test_close_closes_the_responder_session(
     assert [options["role"] for options in gateway.opens] == ["responder"]
 
 
-async def test_the_brain_serves_its_extra_tools(config, gateway, memory, bus, access):
+async def test_the_brain_serves_its_extra_tools(config, gateway, memory, bus, access, brain_parts):
     async def reload(args):
         return text("Reloading.")
 
@@ -55,13 +55,15 @@ async def test_the_brain_serves_its_extra_tools(config, gateway, memory, bus, ac
         lambda: 0.0,
         access=access,
         tool_summary="",
-        held=no_held,
+        **brain_parts,
         extra=[Tool("reload", "Reloads.", EMPTY_SCHEMA, Act.LOOK, reload)],
     )
     assert brain.tools.names() == ["speak", "reload"]
 
 
-async def test_the_snapshot_is_the_responders_history(config, gateway, memory, bus, access):
+async def test_the_snapshot_is_the_responders_history(
+    config, gateway, memory, bus, access, brain_parts
+):
     brain = Brain(
         config,
         gateway,
@@ -71,7 +73,7 @@ async def test_the_snapshot_is_the_responders_history(config, gateway, memory, b
         lambda: 0.0,
         access=access,
         tool_summary="",
-        held=no_held,
+        **brain_parts,
     )
     state = HandoverState(summary="Earlier.", lines=["[Person: Alex]: Hi."], pending=[])
     brain.restore(state, "C-1")
@@ -93,7 +95,7 @@ class PassLog:
 
 
 async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_runs_the_pass(
-    config, gateway, memory, bus, access
+    config, gateway, memory, bus, access, brain_parts
 ):
     gateway.script("responder")
     brain = Brain(
@@ -105,7 +107,7 @@ async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_ru
         lambda: 0.0,
         access=access,
         tool_summary="",
-        held=no_held,
+        **brain_parts,
     )
     log = PassLog(brain)
     await brain.start()
@@ -114,7 +116,7 @@ async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_ru
 
 
 async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
-    config, gateway, memory, bus, access
+    config, gateway, memory, bus, access, brain_parts
 ):
     gateway.script("responder")
     brain = Brain(
@@ -126,7 +128,7 @@ async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
         lambda: 0.0,
         access=access,
         tool_summary="",
-        held=no_held,
+        **brain_parts,
     )
     log = PassLog(brain)
     brain.restore(HandoverState(summary=None, lines=[], pending=[]), "C-1")
@@ -137,7 +139,7 @@ async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
 
 @pytest.mark.parametrize("existing", [None, "", "- kept\n"])
 async def test_a_start_with_the_memory_file_on_creates_it_or_leaves_it_as_it_is(
-    config: JarvisConfig, gateway, memory, bus, access, existing
+    config: JarvisConfig, gateway, memory, bus, access, existing, brain_parts
 ):
     gateway.script("responder")
     memory_config = config.memory_file.model_copy(update={"enabled": True})
@@ -150,7 +152,7 @@ async def test_a_start_with_the_memory_file_on_creates_it_or_leaves_it_as_it_is(
         lambda: 0.0,
         access=access,
         tool_summary="",
-        held=no_held,
+        **brain_parts,
     )
     path = config.paths.data_dir / "memory" / "MEMORY.md"
     if existing is not None:

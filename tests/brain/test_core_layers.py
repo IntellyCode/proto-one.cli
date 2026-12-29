@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from jarvis.brain.core_layers import CoreLayers
-from jarvis.memory.memory_folder import MemoryFolder
+from jarvis.notes import Notes
 from jarvis.personality import Personality
 from jarvis.personality.standing_sections import MEMORY_OPENING, StandingSections
 from jarvis.skills.skills import Skills
@@ -10,8 +10,8 @@ from tests.memory.samples import memory_file
 
 
 def layers(config, memory, tmp_path: Path) -> CoreLayers:
-    folder = MemoryFolder(tmp_path / "memory", tmp_path / "skills", 400)
-    standing = StandingSections(folder, tmp_path / "preferences.md", owner())
+    notes = Notes(tmp_path / "memory", tmp_path / "skills", 400)
+    standing = StandingSections(notes, tmp_path / "preferences.md", owner())
     return CoreLayers(Personality(config, memory, owner()), standing, Skills(Path("/absent"), None))
 
 
@@ -34,8 +34,8 @@ async def test_the_standing_sections_hold_the_defaults_then_the_memory_file_whol
     config, memory, tmp_path
 ):
     (tmp_path / "preferences.md").write_text("- when muting: say nothing.\n")
-    folder = MemoryFolder(tmp_path / "memory", tmp_path / "skills", 400)
-    folder.write({"MEMORY.md": memory_file()}, set())
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "memory" / "MEMORY.md").write_text(memory_file())
     assert layers(config, memory, tmp_path).standing() == (
         "# How you speak and act by default\n\n- when muting: say nothing.\n\n"
         f"# What you remember about Alex\n\n{MEMORY_OPENING}\n\n{memory_file().strip()}"

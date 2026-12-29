@@ -13,10 +13,9 @@ from jarvis.brain.speech_ledger import SpeechLedger
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import HandoverState, ListeningPort, SystemPhase
-from jarvis.intentions.intention_store import IntentionStore
+from jarvis.intentions import Intentions
 from jarvis.memory import MemoryStore
-from jarvis.memory.memory_folder import MemoryFolder
-from jarvis.memory.thread_folder import ThreadFolder
+from jarvis.notes import Notes
 from jarvis.personality import Personality
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.preset import default_preferences_path
@@ -30,6 +29,35 @@ if TYPE_CHECKING:
     from jarvis.reflex import Reflex
     from jarvis.turns.notices import Notices
 
+ALWAYS_LOADED = frozenset(
+    {
+        "speak",
+        "mute",
+        "chime",
+        "reload",
+        "lexicon_correct",
+        "hold_intention",
+        "drop_intention",
+        "recall_thread",
+        "safari_tabs",
+        "safari_read",
+        "safari_find",
+        "safari_links",
+        "safari_bookmarks",
+        "safari_open",
+        "safari_navigate",
+        "safari_scroll",
+        "safari_click",
+        "safari_fill",
+        "safari_submit",
+        "safari_upload",
+        "safari_close_tab",
+        "safari_js",
+    }
+)
+"""The `jarvis` tools whose schemas load with every session, beside those `ToolSearch` loads; a
+name absent from the run is skipped."""
+
 
 class Brain:
     """System 1: personality, context, tools and responder, wired.
@@ -37,10 +65,10 @@ class Brain:
     `responder` implements `ResponderPort`. `owner` is loaded before the brain is built.
     `unplayed_s` reads the seconds of audio still to play, which pace the `speak` tool. `listening`
     is the app's one `Listening` gate in voice mode. `notices` holds the news the next query
-    carries. `access` gives the folders System 1 writes, `tool_summary` the app lines of its prompt,
-    `held` the clock intentions of its prompt. `extra` tools are served beside the responder's
-    own. `chrome` opens the Claude in Chrome integration, `plugins` are the skill plugin roots,
-    and `reflex` gives each draft its opener. `reflector` runs
+    carries. `access` gives the folders System 1 writes, `tool_summary` the app lines of its prompt.
+    `notes` are what Jarvis knows about the owner, and `intentions` what it holds for later. `extra`
+    tools are served beside the responder's own. `chrome` opens the Claude in Chrome integration,
+    `plugins` are the skill plugin roots, and `reflex` gives each draft its opener. `reflector` runs
     at `close`, at each handover and at `start`.
     """
 
@@ -55,7 +83,8 @@ class Brain:
         *,
         access: Access,
         tool_summary: str,
-        held: Callable[[], Awaitable[list[str]]],
+        notes: Notes,
+        intentions: Intentions,
         listening: ListeningPort | None = None,
         notices: "Notices | None" = None,
         extra: Sequence[Tool] = (),
@@ -68,7 +97,6 @@ class Brain:
             config.paths.config_dir / "prompts", run_dir, owner, config.listen.name
         )
         self.personality = Personality(config, memory, owner)
-        threads = ThreadFolder(config.paths.data_dir / "memory" / "threads")
         self.context = ContextAssembler(
             self.personality,
             memory.turns,
@@ -76,8 +104,8 @@ class Brain:
             owner,
             config,
             tool_summary,
-            threads,
-            held,
+            notes,
+            intentions.held,
             listening,
         )
         self.ledger = SpeechLedger()
@@ -87,7 +115,7 @@ class Brain:
             tool_timeout_s=config.claude.tool_timeout_s,
             listening=listening,
             extra=[*speak.tools, *extra],
-            always_loaded=frozenset(config.responder.always_loaded),
+            always_loaded=ALWAYS_LOADED,
         )
         self.exchanges = ExchangeSummarizer(
             bus,
@@ -97,21 +125,15 @@ class Brain:
             memory.turns,
             config.responder.exchange_budget_usd,
         )
-        folder = MemoryFolder(
-            config.paths.data_dir / "memory",
-            config.owner_skills_dir,
-            config.memory_file.max_chars,
-        )
-        self._folder = folder
+        self._notes = notes
         self.reflector = Reflector(
             gateway,
             prompts,
             memory.turns,
             memory.exchanges,
             memory.kv,
-            folder,
-            threads,
-            IntentionStore(memory.database),
+            notes,
+            intentions,
             config.memory_file,
             owner,
             config.listen.name,
@@ -154,7 +176,7 @@ class Brain:
         """
         self._summaries = asyncio.create_task(self.exchanges.run())
         if self._keeps_memory:
-            self._folder.create()
+            self._notes.create()
         if not self._restored:
             self.reflector.start()
         return await self.responder.start()

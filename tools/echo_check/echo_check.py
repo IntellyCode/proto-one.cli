@@ -1,4 +1,4 @@
-import sqlite3
+import shutil
 import threading
 from collections.abc import Callable
 from datetime import datetime
@@ -8,7 +8,9 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
+from jarvis.audio.foreground_gate import FLOOR_PERCENTILE
 from jarvis.config import JarvisConfig
+from jarvis.lexicon.lexicon import KNOWN_FILE, OWN_FILE
 from jarvis.speech.pocket_tts_engine import PocketTtsEngine
 from tools.echo_check.duplex_recorder import PLAY_RATE, DuplexRecorder
 from tools.echo_check.echo_analysis import EchoAnalysis
@@ -43,7 +45,7 @@ STEPS = (
 class EchoCheck:
     """The echo measurement: one recorded session of four runs and its offline analysis.
 
-    `record` writes into `out_dir` a copy of `data/jarvis.db` as `jarvis.db` and `session.json`
+    `record` writes into `out_dir` a copy of the owner's lexicon files and `session.json`
     (`EchoSession`, rewritten with the lag after run 3), then one 16 kHz WAV per signal (`WAVS`)
     the moment its run finishes, and runs `analyse` at the end. A run that captures no audio
     raises `EmptyRecordingError` naming the run; the earlier runs stay on disk. The four runs show
@@ -68,8 +70,10 @@ class EchoCheck:
         """Records a session into `out_dir`, analyses it and returns the report text."""
         config = self._config
         out_dir.mkdir(parents=True, exist_ok=True)
-        _copy_database(config.paths.data_dir / "jarvis.db", out_dir / "jarvis.db")
-        engine = PocketTtsEngine(config.tts.voice, config.tts.frames_after_eos)
+        for name in (OWN_FILE, KNOWN_FILE):
+            if (config.paths.data_dir / name).is_file():
+                shutil.copy(config.paths.data_dir / name, out_dir / name)
+        engine = PocketTtsEngine(config.tts.voice)
         engine.load()
         spoken = np.concatenate(list(engine.synthesize(SENTENCE, threading.Event())))
         gain = 10 ** (config.tts.pocket_volume_db / 20)
@@ -86,7 +90,7 @@ class EchoCheck:
             tail_s=TAIL_S,
             lag_s=0.0,
             speak_at={"2": SPEAK_AT_S, "4": overlap_at},
-            floor_percentile=audio.floor_percentile,
+            floor_percentile=FLOOR_PERCENTILE,
             foreground_margin_db=audio.foreground_margin_db,
             name=listen.name,
         )
@@ -135,16 +139,6 @@ class EchoCheck:
     def _next(self, index: int):
         self._prompt("Press Enter for the next step.")
         self._show(STEPS[index])
-
-
-def _copy_database(source: Path, target: Path):
-    reader = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
-    writer = sqlite3.connect(target)
-    try:
-        reader.backup(writer)
-    finally:
-        writer.close()
-        reader.close()
 
 
 def _common_rate() -> int:

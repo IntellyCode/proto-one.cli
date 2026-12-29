@@ -8,7 +8,7 @@ from jarvis.ui.brain_state import BrainState
 from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 
-CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
+CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", color_system="auto")
 REDUCER = BrainReducer()
 IDLE = TurnView(state="idle")
 

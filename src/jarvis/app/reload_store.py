@@ -19,7 +19,7 @@ class ReloadStore:
         self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary = self._path.with_suffix(".tmp")
         descriptor = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w") as file:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
             file.write(state.model_dump_json())
         os.replace(temporary, self._path)
 
@@ -33,7 +33,7 @@ class ReloadStore:
         if not self._path.exists():
             return None
         try:
-            state = ReloadState.model_validate_json(self._path.read_text())
+            state = ReloadState.model_validate_json(self._path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             logger.warning("Reload file {} is unreadable: {}", self._path, error)
             state = None

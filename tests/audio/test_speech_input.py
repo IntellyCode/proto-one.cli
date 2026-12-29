@@ -157,8 +157,6 @@ def _hello() -> Correction:
     return Correction(
         raw_span="hello",
         term="Hello",
-        term_id="L-1",
-        alias_id=None,
         method="fuzzy",
         cost=0.1,
         start_ts=100.0,
@@ -713,8 +711,6 @@ class PairLexicon:
                     Correction(
                         raw_span="new york",
                         term="NYC",
-                        term_id="L-1",
-                        alias_id=None,
                         method="fuzzy",
                         cost=0.1,
                         start_ts=pair[0].start_ts,
@@ -736,7 +732,7 @@ class PairLexicon:
 def tail_input(tail: int) -> SpeechInput:
     """Returns a `SpeechInput` holding only what `_correct_partial` reads."""
     speech = object.__new__(SpeechInput)
-    speech._config = SimpleNamespace(partial_tail_words=tail)
+    speech._tail_words = tail
     speech._lexicon = PairLexicon()
     speech._reset_partial_correction()
     return speech

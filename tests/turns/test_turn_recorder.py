@@ -28,7 +28,7 @@ from tests.turns.fakes import (
 DONE = ClauseState(1.0, True, True)
 PRINTER = TranscriptPrinter()
 TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").turns
-REPLY_FIELDS = {"source": "system1", "bridge_source": "none", "bridge_text": None, "task_id": None}
+REPLY_FIELDS = {"source": "system1"}
 
 
 def recorder(
@@ -69,8 +69,7 @@ async def test_voice_user_turn_carries_the_transcript():
     await turns.write(record)
     assert (record.turn_id, record.channel, record.text) == ("T-1", "voice", "hello there")
     assert (record.end_of_turn_mode, record.stt_mean_confidence) == ("confident", 0.9)
-    assert (record.user_valence, record.user_arousal) == (None, None)
-    assert (record.person_id, record.t_start, record.t_end) == ("owner", end - 1, end)
+    assert (record.t_start, record.t_end) == (end - 1, end)
     assert log.records == [record]
     assert [e.record for e in bus.of(TurnRecorded)] == [record]
 
@@ -78,7 +77,7 @@ async def test_voice_user_turn_carries_the_transcript():
 async def test_a_typed_turn_belongs_to_the_owner():
     turns, _, _, time = recorder("text")
     record = turns.user("C-1", "hello", time.now())
-    assert (record.person_id, record.source) == ("owner", "owner")
+    assert record.source == "owner"
 
 
 async def test_reply_writes_the_source_it_is_given():
@@ -101,8 +100,6 @@ async def test_a_voice_turn_keeps_the_raw_transcript_beside_the_corrected_text()
     correction = Correction(
         raw_span="night",
         term="Knightian",
-        term_id="L-1",
-        alias_id=None,
         method="fuzzy",
         cost=0.2,
         start_ts=end - 1,
@@ -204,7 +201,6 @@ async def test_an_own_cut_keeps_where_it_fell_and_reads_uninterrupted():
     await turns.reply([result], now, None, None, **REPLY_FIELDS)
     (record,) = log.records
     assert record.was_interrupted is False
-    assert record.interrupted_clause_text == "One two"
     assert record.end_of_turn_mode is None
     assert record.text == "One…"
 

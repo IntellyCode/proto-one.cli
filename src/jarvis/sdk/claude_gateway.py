@@ -34,6 +34,8 @@ PREAPPROVED = ("Read", "Glob", "Grep", "ToolSearch", "Skill")
 """The built-in tools an `auto` mode session runs without the permission classifier."""
 APPROVED_ACTS = {Act.LOOK, Act.CHANGE}
 COMMIT_WAIT_S = 600.0
+PROBE_TIMEOUT_S = 120.0
+"""The longest one usage probe runs, in seconds."""
 
 
 class ClaudeGateway:
@@ -337,7 +339,7 @@ class ClaudeGateway:
                 self._usage.probe_budget_usd,
                 "low",
                 "usage-probe",
-                timeout_s=self._usage.probe_timeout_s,
+                timeout_s=PROBE_TIMEOUT_S,
             )
         except UsagePausedError:
             logger.debug("Usage probe met the limit")

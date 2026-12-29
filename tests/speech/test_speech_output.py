@@ -19,6 +19,7 @@ from jarvis.contracts import (
 )
 from jarvis.speech import SpeechOutput, speech_output
 from jarvis.speech.audio_player import RAMP, SAMPLE_RATE, AudioPlayer
+from jarvis.speech.qwen_tts_engine import LEAD_MS
 from tests.speech.fakes import (
     CHUNK,
     SINE,
@@ -35,8 +36,6 @@ TTS = TtsConfig(
     engine="pocket",
     voice="alba",
     output_device=None,
-    blocksize=CHUNK,
-    frames_after_eos=2,
     pocket_volume_db=0.0,
     qwen_volume_db=0.0,
     qwen_size="small",
@@ -44,21 +43,17 @@ TTS = TtsConfig(
     qwen_large_model=Path("models/qwen-large"),
     voices_dir=Path("config/voices"),
     qwen_voice="jarvis",
-    qwen_streaming_interval_s=0.32,
 )
 
 SPEECH = SpeechConfig(
     paragraph_pause_s=1.2,
-    paragraph_pause_sd_s=0.15,
-    pocket_chars_per_s=15.5,
-    qwen_chars_per_s=14.0,
     speak_queue_s=30.0,
 )
 
 
 def fake_engine(config: TtsConfig) -> FakeEngine:
-    """Builds a `FakeEngine` from the voice and trailing frames of `config`."""
-    return FakeEngine(config.voice, config.frames_after_eos)
+    """Builds a `FakeEngine` with the voice of `config`."""
+    return FakeEngine(config.voice)
 
 
 Rig = tuple[SpeechOutput, FakeEngine, FakeStream]
@@ -98,7 +93,7 @@ async def speech(
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
 
     async def start(_: bool = False, config: TtsConfig = TTS) -> Rig:
-        output = SpeechOutput(config, SPEECH, RecordingBus())
+        output = SpeechOutput(config, SPEECH, RecordingBus(), blocksize=CHUNK)
         await output.start()
         outputs.append(output)
         return output, engines[-1], streams[-1]
@@ -248,9 +243,9 @@ async def test_each_clause_logs_its_synthesis_timing_without_its_text(speech):
     assert "The answer" not in synthesised[0]
 
 
-async def test_engine_receives_voice_and_frames_after_eos(speech):
+async def test_the_engine_receives_the_voice(speech):
     _, engine, _ = await speech(False)
-    assert (engine.voice, engine.frames_after_eos) == ("alba", 2)
+    assert engine.voice == "alba"
 
 
 async def test_the_qwen_engine_is_built_from_the_config(base_config, monkeypatch):
@@ -270,7 +265,7 @@ async def test_the_qwen_engine_is_built_from_the_config(base_config, monkeypatch
 async def test_a_qwen_player_buffers_the_configured_lead(speech):
     config = TTS.model_copy(update={"engine": "qwen"})
     output, _, _ = await speech(False, config)
-    assert output._player._lead == round(config.qwen_lead_ms * 24)
+    assert output._player._lead == round(LEAD_MS * 24)
 
 
 async def test_a_pocket_player_starts_on_its_first_samples(speech):
@@ -375,7 +370,7 @@ async def test_close_twice_ends_the_tts_thread_and_closes_the_stream(speech):
 
 async def test_close_before_start_finishes(monkeypatch):
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": fake_engine})
-    output = SpeechOutput(TTS, SPEECH, RecordingBus())
+    output = SpeechOutput(TTS, SPEECH, RecordingBus(), blocksize=CHUNK)
     await output.close()
     await output.close()
     assert tts_threads() == []
@@ -383,7 +378,7 @@ async def test_close_before_start_finishes(monkeypatch):
 
 async def test_stop_before_start_returns_none(monkeypatch):
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": fake_engine})
-    output = SpeechOutput(TTS, SPEECH, RecordingBus())
+    output = SpeechOutput(TTS, SPEECH, RecordingBus(), blocksize=CHUNK)
     assert output.stop() is None
     await output.close()
 
@@ -531,7 +526,7 @@ async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
 
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": lambda config: GatedEngine(gate)})
     monkeypatch.setattr(speech_output, "AudioPlayer", player)
-    output = SpeechOutput(TTS, SPEECH, RecordingBus())
+    output = SpeechOutput(TTS, SPEECH, RecordingBus(), blocksize=CHUNK)
     await output.start()
     try:
         say = asyncio.create_task(output.say(clauses(spoken("Hello there.")), "U-1"))

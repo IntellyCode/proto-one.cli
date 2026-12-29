@@ -9,77 +9,16 @@ def intention(intention_id: str, **fields) -> Intention:
     return INTENTION.model_copy(update={"intention_id": intention_id, **fields})
 
 
-async def test_due_returns_only_open_clock_intentions_past_their_time(database: Database):
+async def test_due_returns_only_open_intentions_past_their_time(database: Database):
     store = IntentionStore(database)
     due = intention("I-1", due_ts=1_000.0)
     later = intention("I-2", due_ts=2_000.0)
-    cue = intention("I-3", trigger="cue", due_ts=None, cue="the grant comes up")
-    both = intention("I-4", trigger="both", due_ts=900.0, cue="the grant comes up")
+    untimed = intention("I-3", due_ts=None)
+    earlier = intention("I-4", due_ts=900.0)
     done = intention("I-5", due_ts=900.0, status="done")
-    for record in (due, later, cue, both, done):
+    for record in (due, later, untimed, earlier, done):
         await store.add(record)
-    assert await store.due(1_500.0) == [both, due]
-
-
-async def test_night_returns_only_open_night_questions(database: Database):
-    store = IntentionStore(database)
-    first = intention(
-        "I-1", kind="night", trigger="night", due_ts=None, cue=None, created_ts=1_000.0
-    )
-    second = intention(
-        "I-2", kind="night", trigger="night", due_ts=None, cue=None, created_ts=1_001.0
-    )
-    closed = intention(
-        "I-3",
-        kind="night",
-        trigger="night",
-        due_ts=None,
-        cue=None,
-        status="done",
-        created_ts=1_002.0,
-    )
-    clock = intention("I-4", due_ts=1_003.0)
-    for record in (closed, second, clock, first):
-        await store.add(record)
-    assert await store.night() == [first, second]
-
-
-async def test_curiosity_lists_open_curiosity_intentions_newest_first(database: Database):
-    store = IntentionStore(database)
-    older = intention(
-        "I-1", kind="curiosity", trigger="curiosity", due_ts=None, cue=None, created_ts=1_000.0
-    )
-    newer = intention(
-        "I-2", kind="curiosity", trigger="curiosity", due_ts=None, cue=None, created_ts=1_001.0
-    )
-    say = intention("I-3", due_ts=1_002.0)
-    dropped = intention(
-        "I-4",
-        kind="curiosity",
-        trigger="curiosity",
-        due_ts=None,
-        cue=None,
-        status="dropped",
-        created_ts=1_003.0,
-    )
-    for record in (older, say, dropped, newer):
-        await store.add(record)
-    assert await store.curiosity() == [newer, older]
-
-
-async def test_attach_task_closes_the_question_with_its_task(database: Database):
-    store = IntentionStore(database)
-    question = intention(
-        "I-1", kind="night", trigger="night", due_ts=None, cue=None, created_ts=1_000.0
-    )
-    await store.add(question)
-    assert await store.attach_task("I-1", "K-1", 2_000.0)
-    assert not await store.attach_task("I-1", "K-2", 3_000.0)
-
-    def row(connection):
-        return connection.execute(
-            "SELECT status, task_id, done_ts FROM intentions WHERE intention_id = 'I-1'"
-        ).fetchone()
-
-    assert tuple(await database.run(row)) == ("done", "K-1", 2_000.0)
-    assert await store.night() == []
+    assert await store.due(1_500.0) == [earlier, due]
+    assert await store.close("I-1", "done", 1_600.0)
+    assert not await store.close("I-1", "dropped", 1_700.0)
+    assert {held.intention_id for held in await store.open()} == {"I-2", "I-3", "I-4"}

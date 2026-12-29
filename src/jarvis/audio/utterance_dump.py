@@ -12,6 +12,9 @@ from loguru import logger
 
 from jarvis.audio.mic_stream import SAMPLE_RATE
 
+KEEP = 500
+"""The utterance folders kept, for turn-taking measurements."""
+
 
 class UtteranceDump:
     """Writes each utterance's audio and metadata under `root`, one folder per utterance.
@@ -22,7 +25,7 @@ class UtteranceDump:
     `start_ts`, and keeps the newest `keep` folders of `root`.
     """
 
-    def __init__(self, root: Path, keep: int) -> None:
+    def __init__(self, root: Path, keep: int = KEEP) -> None:
         self._root = root
         self._keep = keep
         self._queue: queue.SimpleQueue[tuple[np.ndarray, dict[str, Any]]] = queue.SimpleQueue()
@@ -45,7 +48,7 @@ class UtteranceDump:
         folder = self._root / f"{stamp}-{meta['utterance_id']}"
         folder.mkdir(parents=True)
         soundfile.write(folder / "audio.wav", audio, SAMPLE_RATE, subtype="FLOAT")
-        (folder / "meta.json").write_text(json.dumps(meta, indent=2))
+        (folder / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         for old in sorted(path for path in self._root.iterdir() if path.is_dir())[: -self._keep]:
             shutil.rmtree(old)
         logger.debug("Utterance dump written to {}", folder)

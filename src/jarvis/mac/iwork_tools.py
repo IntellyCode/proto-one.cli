@@ -487,6 +487,9 @@ NUMBERS_EDIT = _edit(
     },
 )
 
+GUARD = 40000
+"""The most characters of a document one read returns."""
+
 
 class IWorkTools:
     """The Pages, Keynote and Numbers tools of System 1, each document named by its path.
@@ -520,7 +523,7 @@ class IWorkTools:
         owner_label: str,
         readable: Callable[[str], str | None],
         writable: Callable[[str], str | None],
-        guard: int,
+        guard: int = GUARD,
     ):
         self._documents = documents
         self._pages = pages

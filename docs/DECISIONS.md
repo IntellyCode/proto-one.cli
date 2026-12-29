@@ -2014,3 +2014,85 @@ counts as running from that moment, so a stop waits for its result (D-570).
 
 **Assumptions:** An agent ends its turn when the tool answer says so (unmeasured with a live
 model).
+
+## D-584 Settings are what one may want to set
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending.
+
+**Decision:** A number no user sets (matcher weights, guards, app timeouts, ticks, thresholds of a
+trained head) is a named constant beside its reader; a value the scenario rig changes and no user
+sets is replaced through `tests/rig/seams.py`. Every config model refuses an unknown key with one
+line naming key, file and nearest key. A removed key (`config/removed_keys.py`) is named once and
+ignored, so an older `local.yaml` still starts.
+
+**Why:** A misspelt or moved setting is named at the start, and the settings file shows what one may
+want to set.
+
+**Assumptions:** The settings kept in doubt (`turns.backchannel_ms`, `responder.context_window`,
+`audio.foreground_margin_db`, `audio.min_speech_dbfs`) are ones a user may tune.
+
+## D-585 The database holds what is read, and the owner's words are files
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-027, D-046 and D-162.
+
+**Decision:** Schema 20 holds conversations, turns, corrections, exchange summaries, intentions,
+notices, SDK runs and `kv` (the owner's name included). Source turns of forgotten memories are off
+the record, and an off-the-record span is a column of its conversation. The lexicon is
+`data/lexicon.yaml` and `data/lexicon_known.txt` over the shipped `config/lexicon.yaml`.
+`memory/migrations/` holds a runner and one frozen step per version; a snapshot taken before a step
+is kept. Writes are verified by the tests of their stores. `sqlite-vec` is a development
+dependency, for the tests that build old files.
+
+**Why:** Every table has a reader, the owner can read and edit what Jarvis takes his words to be,
+and a new version is one new file.
+
+**Assumptions:** The owner's file holds no bridge text on a turn with an opener, and every open
+intention has a clock trigger (unmeasured on his data).
+
+## D-586 A Mac tool states its arguments once, and a Mac app is one folder
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Covers Terminal, Spotify, Calendar
+and Reminders; the other apps follow.
+
+**Decision:** A tool's arguments are an `Args` class that holds each field's description, default
+and limits; the served schema comes from it, the handler receives the instance, and an edit
+changes the fields in `model_fields_set`. An app is a folder under `mac/` with its declaration
+(`App`): switch, summary lines, tools, permission name, windows. `ScriptedApp` is the one way a
+scripted app is started, refused and left behind the front. Under `claude.permissions: safe` the
+summary lines name what is served, and `safari_open` refuses its reading-list and mail targets.
+Terminal answers a missing Automation permission with the shared sentence, and a closed Terminal
+starts hidden before its script.
+
+**Why:** A new tool or app takes one file or one folder, and a default has one place to be wrong.
+
+## D-587 The notes have one owner
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending.
+
+**Decision:** `jarvis.notes.Notes` alone knows the paths, headings, reply grammar, checks, atomic
+writes and skills history of the memory folder; `app` builds it once. `Intentions.hold` stores a
+reminder for the tool and the reflector, and reads its time before closing the one a thread held.
+The reflector reads held reminders in the configured zone, the zone its own are read in.
+
+**Why:** A file's format changes in one place, and a reminder the reflector writes with a date that
+does not exist leaves the held one open.
+
+**Assumptions:** The files, their format and the reflector's prompt are unchanged, byte for byte
+(`tests/reflector/test_characterisation.py`).
+
+## D-588 Mail and Safari are declared apps
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Extends D-586.
+
+**Decision:** Mail is a folder `mac/mail/` divided by what is handled (messages, drafts,
+mailboxes, settings), Safari a folder `mac/safari/`. Every Mail script refuses with its sentence.
+`mail_read`, `mail_mark`, `mail_move` and `mail_copy` find a listed message by one rule: the named
+mailbox, else where the last listing saw it, else the unified inbox. `mail_mailboxes` describes the
+unread counts it prints. Under `claude.permissions: safe` the Mail and Safari summary lines name
+what is served.
+
+**Why:** A change to one Mail behaviour stays in one class, and a message listed once is found by
+every tool that reads or files it.
+
+**Assumptions:** Mail's script errors carry the thrown sentence whole through `osascript`,
+non-ASCII characters included (unmeasured: the tests run the script functions under node).

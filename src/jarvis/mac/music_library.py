@@ -115,6 +115,9 @@ const cur=app.currentEQPreset;return JSON.stringify(
 PRESET_NAMES = """function run(a){const app=Application("com.apple.Music");
 return JSON.stringify(app.eqPresets().map(function(p){return String(p.name())}))}"""
 
+TIMEOUT_S = 60.0
+"""The longest one Music library call takes, in seconds."""
+
 
 class MusicLibrary:
     """The Music library through JXA: search, playback, playlists, ratings, AirPlay and EQ.
@@ -171,7 +174,9 @@ class MusicLibrary:
             await self._call(PLAY_ALBUM, album, artist, self._queue_name, _flag(shuffle), known)
         )
         if reply["id"] != known:
-            self._queue_file.write_text(json.dumps({"persistent_id": reply["id"]}))
+            self._queue_file.write_text(
+                json.dumps({"persistent_id": reply["id"]}), encoding="utf-8"
+            )
         return int(reply["count"])
 
     async def playlists(self) -> list[dict]:
@@ -289,7 +294,7 @@ class MusicLibrary:
     def _queue_id(self) -> str:
         """Returns the queue playlist's persistent id; a missing or damaged file gives ""."""
         try:
-            stored = json.loads(self._queue_file.read_text())
+            stored = json.loads(self._queue_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return ""
         return str(stored.get("persistent_id", "")) if isinstance(stored, dict) else ""
