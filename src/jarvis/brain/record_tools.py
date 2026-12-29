@@ -1,11 +1,11 @@
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.memory.turn_log import TurnLog
-from jarvis.sdk.tool_reply import text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 OFF_RECORD_SCHEMA = {
     "type": "object",
@@ -42,16 +42,18 @@ class RecordTools:
         self._origin = origin
 
     @property
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding `off_record`."""
         return [
-            tool(
+            Tool(
                 "off_record",
                 "Takes this conversation off the record, or back on it. Off the record, what is "
                 "said stays in this conversation and out of your memory, until the owner asks to "
                 "go back on or the conversation ends.",
                 OFF_RECORD_SCHEMA,
-            )(self._off_record)
+                Act.LOOK,
+                self._off_record,
+            )
         ]
 
     async def _off_record(self, args: dict[str, Any]) -> dict[str, Any]:

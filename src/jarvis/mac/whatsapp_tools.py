@@ -2,16 +2,14 @@
 
 import asyncio
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any, TypeVar
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.send_approval import CONFIRM, MARK, SendApproval
-from jarvis.mac.tool_reply import guarded
 from jarvis.mac.whatsapp_app import BUNDLE, WhatsAppApp
-from jarvis.sdk.tool_reply import READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
+from jarvis.tools.send_approval import CONFIRM, SendApproval
 
 T = TypeVar("T")
 RECENT = 5
@@ -30,7 +28,6 @@ CHATS = (
             }
         },
     },
-    READ_ONLY,
 )
 
 OPEN = (
@@ -135,20 +132,18 @@ class WhatsAppTools:
     opened and scrolled and calls start at once; `whatsapp_send` and `whatsapp_send_file` stage
     their send through `approval`: a call without `confirm` answers the preview and a code, a
     call with the code sends. `whatsapp_send_file` reads the file's real path through `readable`.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "WhatsApp: find and open chats, read and scroll them, send messages and files, start calls."
     )
-    JUDGED: frozenset[str] = frozenset({"whatsapp_send", "whatsapp_send_file", "whatsapp_call"})
 
     def __init__(
         self,
         app: WhatsAppApp,
         keeper: FocusKeeper,
         approval: SendApproval,
-        readable: Callable[[str], Awaitable[str | None]],
+        readable: Callable[[str], str | None],
     ):
         self._app = app
         self._keeper = keeper
@@ -156,15 +151,15 @@ class WhatsAppTools:
         self._readable = readable
         self._gate = asyncio.Lock()
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the WhatsApp tools."""
         return [
-            tool(*CHATS)(guarded(self._chats)),
-            tool(*OPEN)(guarded(self._open)),
-            tool(*SCROLL)(guarded(self._scroll)),
-            tool(*SEND, annotations=MARK)(guarded(self._send)),
-            tool(*SEND_FILE, annotations=MARK)(guarded(self._send_file)),
-            tool(*CALL)(guarded(self._call)),
+            Tool(*CHATS, Act.LOOK, self._chats, agents=True, reads=True),
+            Tool(*OPEN, Act.LOOK, self._open),
+            Tool(*SCROLL, Act.LOOK, self._scroll),
+            Tool(*SEND, Act.SEND, self._send),
+            Tool(*SEND_FILE, Act.SEND, self._send_file),
+            Tool(*CALL, Act.JUDGED, self._call),
         ]
 
     async def _run(self, work: Callable[..., T], *args: Any) -> T:
@@ -244,7 +239,7 @@ class WhatsAppTools:
         if not path.startswith("/"):
             raise ValueError(f"Give {path} as an absolute path starting with /.")
         real = os.path.realpath(path)
-        reason = await self._readable(real)
+        reason = self._readable(real)
         if reason is not None:
             raise ValueError(f"WhatsApp sends files from the readable folders: {reason}.")
         if not os.path.isfile(real):

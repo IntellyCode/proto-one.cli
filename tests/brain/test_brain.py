@@ -1,25 +1,20 @@
 import pytest
-from claude_agent_sdk import tool
 
 from jarvis.brain import Brain
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import HandoverState
 from jarvis.memory import MemoryStore
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
-from jarvis.sdk.worker_policy import WorkerPolicy
+from jarvis.tools import Access, Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 from tests.brain.conftest import no_held
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.owner import owner
 
 
 @pytest.fixture
-def policy(config: JarvisConfig, tmp_path) -> WorkerPolicy:
-    paths = config.paths.model_copy(
-        update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
-    )
-    return WorkerPolicy(AccessConfig(deny_read=[]), paths, tmp_path)
+def access() -> Access:
+    return Access([], [], [])
 
 
 async def test_close_closes_the_responder_session(
@@ -27,7 +22,7 @@ async def test_close_closes_the_responder_session(
     gateway: FakeClaudeGateway,
     memory: MemoryStore,
     bus: EventBus,
-    policy: WorkerPolicy,
+    access: Access,
 ):
     gateway.script("responder")
     brain = Brain(
@@ -37,7 +32,7 @@ async def test_close_closes_the_responder_session(
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=access,
         tool_summary="",
         held=no_held,
     )
@@ -47,8 +42,7 @@ async def test_close_closes_the_responder_session(
     assert [options["role"] for options in gateway.opens] == ["responder"]
 
 
-async def test_the_brain_serves_its_extra_tools(config, gateway, memory, bus, policy):
-    @tool("reload", "Reloads.", EMPTY_SCHEMA)
+async def test_the_brain_serves_its_extra_tools(config, gateway, memory, bus, access):
     async def reload(args):
         return text("Reloading.")
 
@@ -59,15 +53,15 @@ async def test_the_brain_serves_its_extra_tools(config, gateway, memory, bus, po
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=access,
         tool_summary="",
         held=no_held,
-        extra=[reload],
+        extra=[Tool("reload", "Reloads.", EMPTY_SCHEMA, Act.LOOK, reload)],
     )
-    assert brain.tools.names == ["speak", "reload"]
+    assert brain.tools.names() == ["speak", "reload"]
 
 
-async def test_the_snapshot_is_the_responders_history(config, gateway, memory, bus, policy):
+async def test_the_snapshot_is_the_responders_history(config, gateway, memory, bus, access):
     brain = Brain(
         config,
         gateway,
@@ -75,7 +69,7 @@ async def test_the_snapshot_is_the_responders_history(config, gateway, memory, b
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=access,
         tool_summary="",
         held=no_held,
     )
@@ -99,7 +93,7 @@ class PassLog:
 
 
 async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_runs_the_pass(
-    config, gateway, memory, bus, policy
+    config, gateway, memory, bus, access
 ):
     gateway.script("responder")
     brain = Brain(
@@ -109,7 +103,7 @@ async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_ru
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=access,
         tool_summary="",
         held=no_held,
     )
@@ -120,7 +114,7 @@ async def test_a_normal_start_runs_the_catch_up_in_the_background_and_a_close_ru
 
 
 async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
-    config, gateway, memory, bus, policy
+    config, gateway, memory, bus, access
 ):
     gateway.script("responder")
     brain = Brain(
@@ -130,7 +124,7 @@ async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=access,
         tool_summary="",
         held=no_held,
     )
@@ -143,7 +137,7 @@ async def test_a_reload_runs_no_catch_up_and_no_pass_and_keeps_the_transcript(
 
 @pytest.mark.parametrize("existing", [None, "", "- kept\n"])
 async def test_a_start_with_the_memory_file_on_creates_it_or_leaves_it_as_it_is(
-    config: JarvisConfig, gateway, memory, bus, policy, existing
+    config: JarvisConfig, gateway, memory, bus, access, existing
 ):
     gateway.script("responder")
     memory_config = config.memory_file.model_copy(update={"enabled": True})
@@ -154,7 +148,7 @@ async def test_a_start_with_the_memory_file_on_creates_it_or_leaves_it_as_it_is(
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=access,
         tool_summary="",
         held=no_held,
     )

@@ -43,7 +43,7 @@ from jarvis.turns.notices import Notices
 class MindBuilder:
     """Builds the mind of a run: the brain with every tool System 1 holds.
 
-    It sets `Agents` over the brain's write roots, the intentions, the reload trigger, the
+    It sets `Agents` over the run's `Access`, the intentions, the reload trigger, the
     shutdown trigger, the `Reflex` when `reflex.enabled` (the head over the shipped weights and
     the preset's phrases), the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
     gate (or the `TextListening` port under `ui.typed_as_spoken`) and, when `ui.global_keys`
@@ -52,8 +52,7 @@ class MindBuilder:
     the send gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`,
     `lexicon_correct`, the intention tools, `recall_thread`, the agent tools of `Agents` and the
     Claude Code session tools, and whose plugins are the owner's skills root
-    `owner_plugin_dir`, and whose `judged` set is `MacTools.judged()` with `SessionTools.JUDGED`
-    when the `Sessions` bridge is on; then it restores the brain from the saved state. It reads the
+    `owner_plugin_dir`; then it restores the brain from the saved state. It reads the
     parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn
     controller and the speech parts at call time.
     """
@@ -125,11 +124,6 @@ class MindBuilder:
         elif config.ui.typed_as_spoken:
             parts.listening = TextListening()
         parts.notices = Notices(memory.notices, parts.bus)
-        writes = (
-            [config.paths.wiki_dir, config.paths.workspace_dir]
-            if config.claude.permissions == "auto"
-            else []
-        )
         parts.agents = Agents(
             config.agents,
             config.paths,
@@ -147,11 +141,10 @@ class MindBuilder:
                 default_preferences_path(config.paths.config_dir, config.personality.preset),
                 parts.owner,
             ),
-            parts.policy,
+            parts.access,
             parts.mac.tools.tools,
             lambda: parts.brain.responder.origin[0],
             config.listen.name,
-            list(writes),
             config.claude.tool_timeout_s,
         )
         parts.agents.load()
@@ -184,7 +177,7 @@ class MindBuilder:
             parts.bus,
             parts.owner,
             lambda: parts.speech_out.unplayed_s(),
-            policy=parts.policy,
+            access=parts.access,
             tool_summary="\n".join(
                 [
                     *parts.mac.summary(),
@@ -193,6 +186,7 @@ class MindBuilder:
                     *(
                         f"- {name}: the tools of the {name} server."
                         for name in config.responder.mcp_servers
+                        if config.claude.permissions == "auto"
                     ),
                 ]
             ),
@@ -211,10 +205,7 @@ class MindBuilder:
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],
             chrome=None if parts.mac.chrome is None else parts.mac.chrome.ready,
-            write_roots=list(writes),
             plugins=parts.skills.plugins(),
-            judged=parts.mac.tools.judged()
-            | (frozenset() if parts.sessions is None else SessionTools.JUDGED),
             reflex=parts.reflex,
         )
         parts.skills.log_loaded()

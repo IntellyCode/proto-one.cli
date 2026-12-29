@@ -1,14 +1,11 @@
 from datetime import datetime
-from pathlib import Path
-from typing import Any
 from zoneinfo import ZoneInfo
 
-from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server
 from mcp.server.stdio import stdio_server
 
 from jarvis.mac import Mac
 from jarvis.mac_mcp.mac_mcp_config import MacMcpConfig
-from jarvis.sdk.read_check import ReadCheck
+from jarvis.tools import Access, Toolset
 
 NAME = "jarvis-mac"
 
@@ -17,7 +14,7 @@ class MacMcpServer:
     """The Mac tools of Jarvis as a stdio MCP server for any MCP client.
 
     `tools()` returns the tools of every app `config.automation` switches on, built by `Mac`
-    with reads and writes under one `ReadCheck` on the config's folders; the send tools take
+    with reads and writes under one `Access` on the config's folders; the send tools take
     the `confirm` code of `SendApproval` and carry `destructiveHint` and `openWorldHint`.
     `serve()` answers the MCP protocol on the process's stdin and stdout until the client
     closes the connection.
@@ -26,12 +23,7 @@ class MacMcpServer:
     def __init__(self, config: MacMcpConfig):
         zone = None if config.timezone is None else ZoneInfo(config.timezone)
         config.data_dir.mkdir(parents=True, exist_ok=True)
-        check = ReadCheck(
-            config.read_folders,
-            [str(Path(pattern).expanduser()) for pattern in config.deny],
-            Path.home(),
-            config.write_folders,
-        )
+        access = Access(config.read_folders, config.write_folders, config.deny)
 
         def parse(value: str) -> float:
             moment = datetime.fromisoformat(value)
@@ -44,18 +36,18 @@ class MacMcpServer:
             lambda ts: datetime.fromtimestamp(ts, zone),
             queue_name="Jarvis queue",
             queue_file=config.data_dir / "music_queue.json",
-            readable=check.reason,
-            writable=check.write_reason,
+            readable=access.read_reason,
+            writable=access.write_reason,
             chrome_env={},
         )
-        self._tools = mac.tools.tools()
+        self._tools = Toolset(mac.tools.tools(), None)
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> Toolset:
         """Returns the tools the server lists."""
-        return list(self._tools)
+        return self._tools
 
     async def serve(self):
         """Serves the tools over stdio until the client disconnects."""
-        server = create_sdk_mcp_server(NAME, tools=self._tools)["instance"]
+        server = self._tools.server(NAME)["instance"]
         async with stdio_server() as (read, write):
             await server.run(read, write, server.create_initialization_options())

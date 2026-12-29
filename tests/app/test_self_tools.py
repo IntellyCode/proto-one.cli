@@ -4,6 +4,7 @@ from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.app.self_tools import SelfTools
 from jarvis.app.shutdown_trigger import ShutdownTrigger
+from tests.fakes.served import served
 
 
 async def test_the_reload_tool_ends_the_reload_watch():
@@ -21,7 +22,9 @@ async def test_the_reload_tool_ends_the_reload_watch():
     )
     definition = next(
         definition
-        for definition in SelfTools(trigger, ShutdownTrigger(), lambda: "T-9", lambda: None).tools
+        for definition in served(
+            SelfTools(trigger, ShutdownTrigger(), lambda: "T-9", lambda: None).tools
+        )
         if definition.name == "reload"
     )
     await definition.handler({})
@@ -36,7 +39,7 @@ async def test_shut_down_requests_a_shutdown():
     shutdown = ShutdownTrigger(poll_s=0)
     definition = next(
         definition
-        for definition in SelfTools(trigger, shutdown, lambda: None, lambda: None).tools
+        for definition in served(SelfTools(trigger, shutdown, lambda: None, lambda: None).tools)
         if definition.name == "shut_down"
     )
     assert definition.input_schema == {"type": "object", "properties": {}}
@@ -51,7 +54,9 @@ async def test_the_chime_tool_rings_the_chime():
     tools = SelfTools(
         ReloadTrigger(ui.wait, ui.clear), ShutdownTrigger(), lambda: None, lambda: rung.append(1)
     )
-    definition = next(definition for definition in tools.tools if definition.name == "chime")
+    definition = next(
+        definition for definition in served(tools.tools) if definition.name == "chime"
+    )
     result = await definition.handler({})
     assert result["content"][0]["text"] == "The chime plays."
     assert rung == [1]

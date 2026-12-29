@@ -52,7 +52,7 @@ INFO_CALLS = {
     ("jarvis.mac.mail_log", "Mail {} submitted{}"),
     ("jarvis.mac.reminders_tools", "Reminder delete: id={}"),
     ("jarvis.mac.reminders_tools", "Reminder list delete"),
-    ("jarvis.mac.send_approval", "Send {} released by its code"),
+    ("jarvis.tools.send_approval", "Send {} released by its code"),
     ("jarvis.mac.whatsapp_app", "WhatsApp {} call started"),
     ("jarvis.memory.database", "Opened database {}"),
     ("jarvis.memory.embedder", "Embedding model loads from the hub's current revision"),

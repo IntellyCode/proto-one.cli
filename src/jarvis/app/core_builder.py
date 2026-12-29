@@ -17,15 +17,28 @@ from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.speech.speech_output import SYSTEMS
+from jarvis.tools import Access
+
+DATA_FOLDERS = (
+    "agents",
+    "backups",
+    "echo_dumps",
+    "logs",
+    "memory",
+    "run",
+    "utterance_dumps",
+    "workspace",
+)
+"""The folders Jarvis keeps in its data folder, made before the first session opens."""
 
 
 class CoreBuilder:
     """Builds the core of a run: the bus, memory, the startup and shutdown, and the gateway.
 
     `build` sets the parts that need no database; `open` opens the database and sets the parts
-    built on memory.
+    built on memory. `build` sets the run's `Access`: Jarvis's root and workspace are read,
+    and written too under `claude.permissions: auto`.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool):
@@ -43,6 +56,15 @@ class CoreBuilder:
         run_dir = paths.data_dir / "run"
         parts.loop_watch = LoopWatch(
             config.turns.loop_stall_s, paths.data_dir / "logs" / "stalls.log"
+        )
+        roots = [paths.wiki_dir, paths.workspace_dir]
+        parts.access = Access(
+            roots,
+            roots if config.claude.permissions == "auto" else [],
+            config.access.deny_read,
+            paths.data_dir,
+            paths.workspace_dir,
+            cwd=run_dir / "responder",
         )
         parts.bus = EventBus(asyncio.get_running_loop())
         parts.embedder = Embedder(config.memory.embed_model, paths.models_dir)
@@ -102,10 +124,11 @@ class CoreBuilder:
             parts.owner,
             parts.prompts.file("usage_probe"),
             run_dir / "probe",
+            access=parts.access,
         )
         if parts.gateway.usage is not None:
             await parts.gateway.usage.load()
-        paths.workspace_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        parts.policy = WorkerPolicy(config.access, paths, run_dir)
+        for name in DATA_FOLDERS:
+            (paths.data_dir / name).mkdir(mode=0o700, parents=True, exist_ok=True)
         parts.lexicon = Lexicon(memory, parts.owner, config)
         parts.startup.register("lexicon", parts.lexicon.start)

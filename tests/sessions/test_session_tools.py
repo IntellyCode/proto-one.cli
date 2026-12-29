@@ -6,6 +6,7 @@ from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_index import SessionIndex
 from jarvis.sessions.session_tools import SessionTools
 from jarvis.sessions.session_transcript import SessionTranscript
+from tests.fakes.served import served
 
 
 class FakeRegistry:
@@ -75,7 +76,7 @@ def _make(registry, messenger, transcript=_TRANSCRIPT, watcher=None):
 
 
 def _tool(tools, name):
-    return next(t for t in tools.tools if t.name == name)
+    return next(t for t in served(tools.tools) if t.name == name)
 
 
 async def _call(tools, name, args=None):

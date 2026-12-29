@@ -3,15 +3,14 @@
 import time
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.mac.screen_shot import ScreenShot
 from jarvis.mac.text_typer import TextTyper
-from jarvis.mac.tool_reply import guarded
 from jarvis.mac.window_finder import WindowFinder
 from jarvis.mac.window_info import WindowInfo
-from jarvis.sdk.tool_reply import READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 AUTOMATION = (
     "System Events names the front app once the owner allows it for the terminal app that runs "
@@ -40,7 +39,6 @@ LOOK_AT_SCREEN = (
         },
         "required": ["reason"],
     },
-    READ_ONLY,
 )
 
 PASTE_HERE = (
@@ -88,14 +86,12 @@ class ScreenTools:
     title. `type_text` pastes at his caret through `TextTyper.put_front` into the app in front,
     and `copy_text` fills his clipboard through `TextTyper.copy`. `tools()` builds fresh tool
     objects on each call.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "The screen: look at a window or the whole screen, type into the field in front, "
         "fill the clipboard."
     )
-    JUDGED: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -109,20 +105,27 @@ class ScreenTools:
         self._typer = typer
         self._owner_label = owner_label
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the screen tools."""
         owner = self._owner_label
         return [
-            tool(
+            Tool(
                 LOOK_AT_SCREEN[0],
                 LOOK_AT_SCREEN[1].format(owner=owner),
-                *LOOK_AT_SCREEN[2:],
-            )(guarded(self._look)),
-            tool(PASTE_HERE[0], PASTE_HERE[1].format(owner=owner), *PASTE_HERE[2:])(
-                guarded(self._paste_here)
+                LOOK_AT_SCREEN[2],
+                Act.LOOK,
+                self._look,
+                reads=True,
             ),
-            tool(COPY_TEXT[0], COPY_TEXT[1].format(owner=owner), *COPY_TEXT[2:])(
-                guarded(self._put)
+            Tool(
+                PASTE_HERE[0],
+                PASTE_HERE[1].format(owner=owner),
+                PASTE_HERE[2],
+                Act.CHANGE,
+                self._paste_here,
+            ),
+            Tool(
+                COPY_TEXT[0], COPY_TEXT[1].format(owner=owner), COPY_TEXT[2], Act.CHANGE, self._put
             ),
         ]
 

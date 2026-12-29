@@ -1,9 +1,8 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
-from jarvis.sdk.tool_reply import text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 DESCRIPTION = (
     "Puts a question to the session that gave you the work, which holds the conversation, the "
@@ -37,7 +36,9 @@ class EscalateTool:
     def __init__(self, agent_id: str, ask: Callable[[str, str, bool, str], Awaitable[str]]):
         self._agent_id = agent_id
         self._ask = ask
-        self.definition: SdkMcpTool[Any] = tool("escalate", DESCRIPTION, SCHEMA)(self._escalate)
+        self.definition = Tool(
+            "escalate", DESCRIPTION, SCHEMA, Act.LOOK, self._escalate, agents=True
+        )
 
     async def _escalate(self, args: dict[str, Any]) -> dict[str, Any]:
         reply = await self._ask(

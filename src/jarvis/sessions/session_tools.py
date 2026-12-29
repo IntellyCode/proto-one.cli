@@ -1,8 +1,5 @@
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
 from jarvis.sessions.recent_session import RecentSession
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_index import SessionIndex
@@ -10,6 +7,8 @@ from jarvis.sessions.session_messenger import SessionMessenger
 from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_transcript import SessionTranscript
 from jarvis.sessions.session_watcher import SessionWatcher
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 _SEND_SCHEMA = {
     "type": "object",
@@ -70,14 +69,12 @@ class SessionTools:
     `read_tools` list, read and watch sessions and list the recent stored ones; `send_tools`
     message and interrupt them, and `tools` holds both. A message or interrupt goes out when
     called; `watch_session` starts the session's one watch in the watcher.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "- Claude Code sessions: his open sessions: list, read, watch, message, "
         "interrupt; his stored sessions: recent."
     )
-    JUDGED: frozenset[str] = frozenset({"message_session", "interrupt_session"})
 
     def __init__(
         self,
@@ -94,14 +91,16 @@ class SessionTools:
         self._read_max = read_max
         self._messenger = messenger
         self._watcher = watcher
-        self.read_tools: list[SdkMcpTool[Any]] = [
-            tool(
+        self.read_tools: list[Tool] = [
+            Tool(
                 "list_sessions",
                 "Lists the owner's open Claude Code sessions with id, name, folder and status.",
                 EMPTY_SCHEMA,
-                READ_ONLY,
-            )(self._list),
-            tool(
+                Act.LOOK,
+                self._list,
+                reads=True,
+            ),
+            Tool(
                 "sessions_recent",
                 "Lists the owner's interactive Claude Code sessions, open or closed, newest "
                 "first.\n"
@@ -112,16 +111,20 @@ class SessionTools:
                 "- `claude --resume <id>` finds a session from the session's own folder: open "
                 "the Terminal in that folder (`terminal_run`) and run it there.",
                 _RECENT_SCHEMA,
-                READ_ONLY,
-            )(self._recent),
-            tool(
+                Act.LOOK,
+                self._recent,
+                reads=True,
+            ),
+            Tool(
                 "read_session",
                 "Reads one of the owner's Claude Code sessions: the latest assistant message, or "
                 "the last few messages with the writer of each.",
                 _READ_SCHEMA,
-                READ_ONLY,
-            )(self._read),
-            tool(
+                Act.LOOK,
+                self._read,
+                reads=True,
+            ),
+            Tool(
                 "watch_session",
                 "Tells you when one of the owner's Claude Code sessions reports, once; a new "
                 "watch on a session replaces its earlier one.\n"
@@ -142,30 +145,36 @@ class SessionTools:
                     },
                     "required": ["session_id", "until"],
                 },
-                READ_ONLY,
-            )(self._watch),
+                Act.LOOK,
+                self._watch,
+                reads=True,
+            ),
         ]
-        self.send_tools: list[SdkMcpTool[Any]] = [
-            tool(
+        self.send_tools: list[Tool] = [
+            Tool(
                 "message_session",
                 "Sends a message to one of the owner's Claude Code sessions; it runs after the "
                 "session's current turn.",
                 _SEND_SCHEMA,
-            )(self._message),
-            tool(
+                Act.JUDGED,
+                self._message,
+            ),
+            Tool(
                 "interrupt_session",
                 "Cancels the running turn of one of the owner's Claude Code sessions and sends it "
                 "a message that runs at once.",
                 _SEND_SCHEMA,
-            )(self._interrupt),
+                Act.JUDGED,
+                self._interrupt,
+            ),
         ]
-        self.tools: list[SdkMcpTool[Any]] = [*self.read_tools, *self.send_tools]
+        self.tools: list[Tool] = [*self.read_tools, *self.send_tools]
 
     async def _list(self, args: dict[str, Any]) -> dict[str, Any]:
         try:
             sessions = await self._registry.list()
         except SessionFormatError as exc:
-            return text(f"The session bridge needs an update: {exc}")
+            raise ValueError(f"The session bridge needs an update: {exc}") from exc
         return text(
             "\n".join(f"{s.session_id} {s.line()}" for s in sessions) or "No open sessions."
         )
@@ -190,9 +199,9 @@ class SessionTools:
                     session, count, offset, assistant_only=count == 1 and offset == 0
                 )
         except SessionFormatError as exc:
-            return text(f"The session bridge needs an update: {exc}")
+            raise ValueError(f"The session bridge needs an update: {exc}") from exc
         except LookupError as exc:
-            return text(str(exc))
+            raise ValueError(str(exc)) from exc
         if not messages:
             return text("The session holds no messages in that range.")
         if count == 1 and offset == 0 and not from_start:
@@ -213,9 +222,9 @@ class SessionTools:
                     f"{session.name} is idle now; its latest reply reaches you as a session notice."
                 )
         except SessionFormatError as exc:
-            return text(f"The session bridge needs an update: {exc}")
+            raise ValueError(f"The session bridge needs an update: {exc}") from exc
         except LookupError as exc:
-            return text(str(exc))
+            raise ValueError(str(exc)) from exc
         return text(
             f"Watching {session.name}; its {args['until']} reaches you as a session notice."
         )
@@ -231,11 +240,11 @@ class SessionTools:
             session = await self._registry.find(args["session_id"])
             return await self._messenger.send(session, args["text"], interrupt)
         except SessionFormatError as exc:
-            return f"The session bridge needs an update: {exc}"
+            raise ValueError(f"The session bridge needs an update: {exc}") from exc
         except LookupError as exc:
-            return str(exc)
+            raise ValueError(str(exc)) from exc
         except OSError as exc:
-            return f"The session is unreachable, it has probably ended ({exc})."
+            raise ValueError(f"The session is unreachable, it has probably ended ({exc}).") from exc
 
 
 def _recent_entry(session: RecentSession) -> str:

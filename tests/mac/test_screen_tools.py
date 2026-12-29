@@ -1,5 +1,6 @@
 from jarvis.mac.screen_tools import ScreenTools
 from jarvis.mac.window_info import WindowInfo
+from tests.fakes.served import served
 
 MAIL = WindowInfo(
     app="Mail",
@@ -74,7 +75,7 @@ def screen_tools(
 
 
 def find(screen: ScreenTools, name: str):
-    return next(definition for definition in screen.tools() if definition.name == name)
+    return next(definition for definition in served(screen.tools()) if definition.name == name)
 
 
 async def test_look_at_screen_shows_the_caption_and_the_capture():

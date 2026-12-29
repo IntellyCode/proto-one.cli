@@ -4,19 +4,18 @@ import asyncio
 import mimetypes
 import os
 import unicodedata
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.mac.safari_app import SafariApp
 from jarvis.mac.safari_bookmarks import SafariBookmarks
 from jarvis.mac.safari_page import SafariPage
-from jarvis.mac.send_approval import CONFIRM, MARK, SendApproval
-from jarvis.mac.tool_reply import LIMIT, guarded
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.mac.tool_reply import LIMIT
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
+from jarvis.tools.send_approval import CONFIRM, SendApproval
 
 TAB_CAP = 200
 RESULT_CAP = 20000
@@ -67,7 +66,6 @@ TABS = (
     "- Each line holds the window:tab name, the title and the URL.\n"
     "- The tab each window shows is marked.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 READ = (
@@ -109,14 +107,12 @@ FIND = (
         "type": "object",
         "properties": {"tab": TAB, "selector": SELECTOR, "text": TEXT, "limit": LIMIT},
     },
-    READ_ONLY,
 )
 
 LINKS = (
     "safari_links",
     "Lists the links of a Safari page with their text and address.",
     {"type": "object", "properties": {"tab": TAB, "limit": LIMIT}},
-    READ_ONLY,
 )
 
 BOOKMARKS = (
@@ -135,7 +131,6 @@ BOOKMARKS = (
             "limit": LIMIT,
         },
     },
-    READ_ONLY,
 )
 
 OPEN = (
@@ -344,14 +339,12 @@ class SafariTools:
     `safari_upload` reads a file once `readable` returns None for its path.
     Page text, page source and JavaScript answers end at their character caps, the tab list at
     `TAB_CAP` tabs.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Safari: your own window with tabs, page text, links, find, bookmarks, clicks, "
         "forms, uploads and scripts."
     )
-    JUDGED: frozenset[str] = frozenset({"safari_js", "safari_click", "safari_submit"})
 
     def __init__(
         self,
@@ -359,8 +352,8 @@ class SafariTools:
         page: SafariPage,
         bookmarks: SafariBookmarks,
         approval: SendApproval,
-        readable: Callable[[str], Awaitable[str | None]],
-        writable: Callable[[str], Awaitable[str | None]],
+        readable: Callable[[str], str | None],
+        writable: Callable[[str], str | None],
     ):
         self._app = app
         self._page = page
@@ -369,23 +362,23 @@ class SafariTools:
         self._readable = readable
         self._writable = writable
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the Safari tools."""
         return [
-            tool(*TABS)(guarded(self._tabs)),
-            tool(*READ)(guarded(self._read)),
-            tool(*FIND)(guarded(self._find)),
-            tool(*LINKS)(guarded(self._links)),
-            tool(*BOOKMARKS)(guarded(self._bookmarks_search)),
-            tool(*OPEN)(guarded(self._open)),
-            tool(*NAVIGATE)(guarded(self._navigate)),
-            tool(*SCROLL)(guarded(self._scroll)),
-            tool(*CLICK, annotations=MARK)(guarded(self._click)),
-            tool(*FILL)(guarded(self._fill)),
-            tool(*SUBMIT, annotations=MARK)(guarded(self._submit)),
-            tool(*UPLOAD)(guarded(self._upload)),
-            tool(*CLOSE)(guarded(self._close)),
-            tool(*SCRIPT)(guarded(self._script)),
+            Tool(*TABS, Act.LOOK, self._tabs, agents=True, reads=True),
+            Tool(*READ, Act.LOOK, self._read, agents=True),
+            Tool(*FIND, Act.LOOK, self._find, agents=True, reads=True),
+            Tool(*LINKS, Act.LOOK, self._links, agents=True, reads=True),
+            Tool(*BOOKMARKS, Act.LOOK, self._bookmarks_search, agents=True, reads=True),
+            Tool(*OPEN, Act.LOOK, self._open, agents=True),
+            Tool(*NAVIGATE, Act.LOOK, self._navigate, agents=True),
+            Tool(*SCROLL, Act.LOOK, self._scroll, agents=True),
+            Tool(*CLICK, Act.SEND, self._click),
+            Tool(*FILL, Act.CHANGE, self._fill),
+            Tool(*SUBMIT, Act.SEND, self._submit),
+            Tool(*UPLOAD, Act.CHANGE, self._upload),
+            Tool(*CLOSE, Act.LOOK, self._close, agents=True),
+            Tool(*SCRIPT, Act.JUDGED, self._script),
         ]
 
     async def _tabs(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -436,11 +429,11 @@ class SafariTools:
         path = _absolute(save_to)
         if Path(path).suffix.lower() != ".html":
             return text(f"{path} takes the ending .html.")
-        reason = await self._writable(path)
+        reason = self._writable(path)
         if reason is None and os.path.exists(path):
             reason = f"{path} already exists; pick a free name."
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         tab, page = await self._app.source(ref)
         Path(path).write_text(page, encoding="utf-8")
         return text(f"Saved the source of tab {tab.ref} ({len(page)} characters) to {path}.")
@@ -473,9 +466,9 @@ class SafariTools:
         path = _absolute(args["path"])
         if Path(path).suffix.lower() not in FILES:
             return text(f"Safari opens local files that end in {', '.join(FILES)}.")
-        reason = await self._readable(path)
+        reason = self._readable(path)
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         tab = await self._app.open(Path(path).as_uri())
         return text(
             f"Opened {path} as tab {tab.ref} of Jarvis's own Safari window."
@@ -592,9 +585,9 @@ class SafariTools:
 
     async def _upload(self, args: dict[str, Any]) -> dict[str, Any]:
         path = _absolute(args["path"])
-        reason = await self._readable(path)
+        reason = self._readable(path)
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         if not os.path.isfile(path):
             return text(f"{path} is no file.")
         if os.path.getsize(path) > UPLOAD_CAP:

@@ -1,7 +1,4 @@
 from pathlib import Path
-from typing import Any
-
-from claude_agent_sdk import SdkMcpTool
 
 from jarvis.bus.event_bus import EventBus
 from jarvis.config.sessions_config import SessionsConfig
@@ -12,6 +9,7 @@ from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_tools import SessionTools
 from jarvis.sessions.session_transcript import SessionTranscript
 from jarvis.sessions.session_watcher import SessionWatcher
+from jarvis.tools import Tool
 from jarvis.watch import DirectoryWatch
 
 
@@ -49,8 +47,8 @@ class Sessions:
             SessionIndex(projects_dir),
             config.read_max,
         )
-        self.read_tools: list[SdkMcpTool[Any]] = tools.read_tools
-        self.tools: list[SdkMcpTool[Any]] = tools.tools
+        self.read_tools: list[Tool] = tools.read_tools
+        self.tools: list[Tool] = tools.tools
 
     async def run(self) -> None:
         """Watches the sessions until cancelled."""

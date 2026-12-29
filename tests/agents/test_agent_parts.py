@@ -15,6 +15,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.skills.skills import Skills
 from tests.agents.conftest import PROMPTS, standing
 from tests.fakes.owner import owner
+from tests.fakes.served import served
 
 
 def record(**fields) -> AgentRecord:
@@ -49,7 +50,7 @@ async def test_the_escalate_tool_calls_ask_and_replies_with_its_text():
         calls.append((agent_id, question, blocking, default))
         return "Noted"
 
-    definition = EscalateTool("a1", ask).definition
+    [definition] = served([EscalateTool("a1", ask).definition])
     assert definition.name == "escalate"
     reply = await definition.handler({"question": "Q?", "blocking": False, "default": "d"})
     assert reply["content"][0]["text"] == "Noted"

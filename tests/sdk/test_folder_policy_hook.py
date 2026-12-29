@@ -3,7 +3,9 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
-from jarvis.sdk.folder_policy_hook import FolderPolicyHook, _matches
+from jarvis.sdk.folder_policy_hook import FolderPolicyHook
+from jarvis.tools import Access
+from jarvis.tools.access import _matches
 
 
 @pytest.fixture
@@ -17,7 +19,7 @@ def wiki(tmp_path):
 
 
 def hook_for(root, deny=()):
-    return FolderPolicyHook([root], [], list(deny))
+    return FolderPolicyHook(Access([root], [], list(deny)))
 
 
 async def call(hook: FolderPolicyHook, tool_name: str, cwd, **tool_input) -> dict:
@@ -59,7 +61,7 @@ async def test_allows_path_less_calls_in_the_cwd(wiki):
 async def test_allows_every_root(wiki, tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
-    hook = FolderPolicyHook([repo, wiki], [], [])
+    hook = FolderPolicyHook(Access([repo, wiki], [], []))
     assert await decide(hook, "Read", wiki, file_path=str(repo / "README.md")) is None
     assert await decide(hook, "Read", repo, file_path=str(wiki / "x.md")) is None
 
@@ -217,7 +219,7 @@ async def test_a_read_in_the_data_folder_is_denied_and_one_in_the_repository_pas
     data.mkdir()
     target = data / "jarvis.db"
     target.write_text("")
-    hook = FolderPolicyHook([tmp_path], [], [str(data), f"{data}/**"])
+    hook = FolderPolicyHook(Access([tmp_path], [], [str(data), f"{data}/**"]))
     assert await decide(hook, "Read", tmp_path, file_path=str(target)) == "deny"
     assert await reason(hook, "Read", tmp_path, file_path=str(target)) == (
         f"{target} lies in a folder or file closed to every session"
@@ -238,14 +240,14 @@ async def test_a_tilde_pattern_matches_the_home_directory(monkeypatch, tmp_path)
     (home / ".ssh").mkdir(parents=True)
     (home / ".ssh" / "id_rsa").write_text("key")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], ["~/.ssh/**"])
+    hook = FolderPolicyHook(Access([home], [], ["~/.ssh/**"]))
     assert await decide(hook, "Read", home, file_path=str(home / ".ssh" / "id_rsa")) == "deny"
 
 
 async def test_a_write_inside_a_write_root_passes(tmp_path):
     root = tmp_path / "root"
     (root / "out").mkdir(parents=True)
-    hook = FolderPolicyHook([root], [root / "out"], [])
+    hook = FolderPolicyHook(Access([root], [root / "out"], []))
     assert await decide(hook, "Write", root, file_path=str(root / "out" / "a.md")) is None
     assert await decide(hook, "Edit", root, file_path=str(root / "out" / "a.md")) is None
     notebook = root / "out" / "a.ipynb"
@@ -255,7 +257,7 @@ async def test_a_write_inside_a_write_root_passes(tmp_path):
 async def test_a_write_outside_the_write_roots_is_denied(tmp_path):
     root = tmp_path / "root"
     (root / "out").mkdir(parents=True)
-    hook = FolderPolicyHook([root], [root / "out"], [])
+    hook = FolderPolicyHook(Access([root], [root / "out"], []))
     target = root / "a.md"
     assert await decide(hook, "Edit", root, file_path=str(target)) == "deny"
     assert await reason(hook, "Edit", root, file_path=str(target)) == (
@@ -264,7 +266,7 @@ async def test_a_write_outside_the_write_roots_is_denied(tmp_path):
 
 
 async def test_a_write_to_a_credential_is_denied_even_in_a_write_root(tmp_path):
-    hook = FolderPolicyHook([tmp_path], [tmp_path], ["**/.env"])
+    hook = FolderPolicyHook(Access([tmp_path], [tmp_path], ["**/.env"]))
     assert await decide(hook, "Write", tmp_path, file_path=str(tmp_path / ".env")) == "deny"
 
 
@@ -281,7 +283,7 @@ async def test_a_pathless_glob_at_the_home_folder_passes(monkeypatch, tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook([home], [], ["~/.ssh/**"])
+    hook = FolderPolicyHook(Access([home], [], ["~/.ssh/**"]))
     assert await call(hook, "Glob", home, pattern="**/*.pdf") == {}
 
 
@@ -291,7 +293,7 @@ async def test_a_grep_aimed_at_a_credential_file_is_denied(monkeypatch, tmp_path
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     (home / "p").mkdir()
     (home / "p" / ".env").write_text("TOKEN=OSPREY")
-    hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
+    hook = FolderPolicyHook(Access([home], [], ["**/.env", "~/.ssh/**"]))
     assert await decide(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == "deny"
     assert await reason(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == (
         f"{home / 'p' / '.env'} lies in a folder or file closed to every session"
@@ -303,7 +305,7 @@ async def test_a_grep_inside_a_credential_folder_passes_the_hook(monkeypatch, tm
     home.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     (home / ".ssh").mkdir()
-    hook = FolderPolicyHook([home], [], ["**/.env", "~/.ssh/**"])
+    hook = FolderPolicyHook(Access([home], [], ["**/.env", "~/.ssh/**"]))
     assert await call(hook, "Grep", home, pattern="x", path=str(home / ".ssh")) == {}
 
 

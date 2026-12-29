@@ -1937,3 +1937,26 @@ cough, after words for someone else or during a thinking draft waited up to `sil
 
 **Assumptions:** The first partial of a sentence arrives within `audio.stt_chunk_s` of its onset. A
 tool of the reply may start between the first sound and the first word.
+
+## D-580 A tool states what it does, one object answers for paths, and `safe` changes nothing
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-526 and D-506.
+
+**Decision:** Each tool carries its act beside its definition: `LOOK`, `CHANGE`, `JUDGED` or
+`SEND` (`jarvis.tools`). `Toolset` serves every tool with one time limit, error sentence
+(`is_error`) and log line. `Access` alone answers which paths are read and written; the data folder
+outside `data/workspace` is closed by a rule judged at each call. `ClientFactory` decides the mode:
+under `safe` no session holds a shell, a file write or a tool above `LOOK`, and Chrome and external
+MCP servers stay closed; under `auto` every tool is served, `CHANGE` approved, `JUDGED` and `SEND`
+judged by the classifier. Moving a view (opening a page, a chat, an app) is `LOOK`. `agents=True`
+hands a `LOOK` or `CHANGE` tool to the agents.
+
+**Replaces:** in D-526, every Jarvis tool allowed under `safe` and the per-set `JUDGED` name lists;
+in D-506, the agents' list of tool names.
+
+**Why:** A tool added to a set was let through by omission from a list kept elsewhere, and `safe`
+served tools that change and send.
+
+**Assumptions:** The classifier judges the same names as the `JUDGED` lists did (measured: 24 names
+under `auto`, equal before and after). The CLI excludes `Read`-denied files from `Grep` and `Glob`
+walks (read from the 2.1.319 binary, unmeasured live).

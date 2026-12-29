@@ -1,9 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-from claude_agent_sdk import SdkMcpTool
+from typing import TYPE_CHECKING
 
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation_summarizer import ConversationSummarizer
@@ -25,8 +23,8 @@ from jarvis.personality.preset import default_preferences_path
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.reflector import Reflector
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.skills.skills import BUNDLED_PLUGIN
+from jarvis.tools import Access, Tool
 
 if TYPE_CHECKING:
     from jarvis.reflex import Reflex
@@ -39,12 +37,10 @@ class Brain:
     `responder` implements `ResponderPort`. `owner` is loaded before the brain is built.
     `unplayed_s` reads the seconds of audio still to play, which pace the `speak` tool. `listening`
     is the app's one `Listening` gate in voice mode. `notices` holds the news the next query
-    carries. `policy` gives System 1's session its deny patterns and settings file, `tool_summary`
-    the app lines of its prompt, `held` the
-    clock intentions of its prompt. `extra` tools are served beside the responder's own; `judged`
-    names those the permission classifier judges under `claude.permissions: auto`. `chrome` opens
-    the Claude in Chrome integration, `write_roots` are the folders written under `auto`,
-    `plugins` the skill plugin roots, and `reflex` gives each draft its opener. `reflector` runs
+    carries. `access` gives the folders System 1 writes, `tool_summary` the app lines of its prompt,
+    `held` the clock intentions of its prompt. `extra` tools are served beside the responder's
+    own. `chrome` opens the Claude in Chrome integration, `plugins` are the skill plugin roots,
+    and `reflex` gives each draft its opener. `reflector` runs
     at `close`, at each handover and at `start`.
     """
 
@@ -57,16 +53,14 @@ class Brain:
         owner: OwnerName,
         unplayed_s: Callable[[], float],
         *,
-        policy: WorkerPolicy,
+        access: Access,
         tool_summary: str,
         held: Callable[[], Awaitable[list[str]]],
         listening: ListeningPort | None = None,
         notices: "Notices | None" = None,
-        extra: Sequence[SdkMcpTool[Any]] = (),
+        extra: Sequence[Tool] = (),
         chrome: Callable[[], Awaitable[bool]] | None = None,
-        write_roots: list[Path] | None = None,
         plugins: list[Path] | None = None,
-        judged: frozenset[str] = frozenset(),
         reflex: "Reflex | None" = None,
     ):
         run_dir = config.paths.data_dir / "run"
@@ -93,7 +87,6 @@ class Brain:
             tool_timeout_s=config.claude.tool_timeout_s,
             listening=listening,
             extra=[*speak.tools, *extra],
-            judged=judged,
             always_loaded=frozenset(config.responder.always_loaded),
         )
         self.exchanges = ExchangeSummarizer(
@@ -133,9 +126,7 @@ class Brain:
             self.tools,
             ConversationSummarizer(gateway, prompts, config.responder.summary_budget_usd),
             config.responder,
-            [config.paths.wiki_dir, config.paths.workspace_dir],
-            policy.deny(),
-            policy.write("read"),
+            run_dir / "policy" / "read.settings.json",
             bus,
             run_dir / "responder",
             owner,
@@ -144,7 +135,7 @@ class Brain:
             plugins=plugins or [],
             notices=notices,
             chrome=chrome,
-            write_roots=write_roots,
+            write_roots=access.write,
             learn=self.reflector.start,
             reflex=reflex,
         )

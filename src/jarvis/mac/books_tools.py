@@ -1,19 +1,18 @@
 """The Apple Books tools of a worker: the library, a book's contents and text, its highlights."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
-
-from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.book_access import BookAccess
 from jarvis.mac.book_file import BookFile
 from jarvis.mac.book_notes import BookNotes
 from jarvis.mac.books_library import BooksLibrary
 from jarvis.mac.epub_book import EpubBook
-from jarvis.mac.tool_reply import LIMIT, guarded
-from jarvis.sdk.tool_reply import READ_ONLY, text
+from jarvis.mac.tool_reply import LIMIT
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 ASSET = {"type": "string", "description": "The book's id, as books_search lists it."}
 
@@ -36,7 +35,6 @@ SEARCH = (
             "limit": LIMIT,
         },
     },
-    READ_ONLY,
 )
 
 CONTENTS = (
@@ -46,7 +44,6 @@ CONTENTS = (
     "- An EPUB lists each chapter with the number `books_read` takes.\n"
     "- A PDF lists its page count and its outline with page numbers.",
     {"type": "object", "properties": {"asset_id": ASSET}, "required": ["asset_id"]},
-    READ_ONLY,
 )
 
 READ = (
@@ -89,7 +86,6 @@ READ = (
         },
         "required": ["asset_id"],
     },
-    READ_ONLY,
 )
 
 HIGHLIGHTS = (
@@ -109,7 +105,6 @@ HIGHLIGHTS = (
             "limit": {**LIMIT, "maximum": 500, "description": "How many to list, at most 500."},
         },
     },
-    READ_ONLY,
 )
 
 
@@ -121,14 +116,12 @@ class BooksTools:
     `file` before it is read. Every database and book file opens once `readable` returns None for
     its path, the read rules every file tool follows; any other answer is the tool's reply. Book
     text ends at `guard` characters, `quartz` reads PDFs.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Apple Books: search the library, read the contents, the text and the highlights "
         "and notes of a book."
     )
-    JUDGED: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -136,7 +129,7 @@ class BooksTools:
         notes: BookNotes,
         file: BookFile,
         quartz: Any,
-        readable: Callable[[str], Awaitable[str | None]],
+        readable: Callable[[str], str | None],
         guard: int,
     ):
         self._library = library
@@ -144,13 +137,13 @@ class BooksTools:
         self._access = BookAccess(library, notes, file, quartz, readable)
         self._guard = guard
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the Books tools."""
         return [
-            tool(*SEARCH)(guarded(self._search)),
-            tool(*CONTENTS)(guarded(self._contents)),
-            tool(*READ)(guarded(self._read)),
-            tool(*HIGHLIGHTS)(guarded(self._highlights)),
+            Tool(*SEARCH, Act.LOOK, self._search, agents=True, reads=True),
+            Tool(*CONTENTS, Act.LOOK, self._contents, agents=True, reads=True),
+            Tool(*READ, Act.LOOK, self._read, agents=True, reads=True),
+            Tool(*HIGHLIGHTS, Act.LOOK, self._highlights, agents=True, reads=True),
         ]
 
     async def _search(self, args: dict[str, Any]) -> dict[str, Any]:

@@ -1,16 +1,14 @@
 from jarvis.app.app_parts import AppParts
 from jarvis.config import JarvisConfig
 from jarvis.mac import Mac
-from jarvis.sdk.read_check import ReadCheck
 from jarvis.skills.skills import BUNDLED_PLUGIN, Skills
 
 
 class ToolsBuilder:
     """Builds the hands of a run: the Mac part and the owner's skills.
 
-    The Mac part's sends take a `confirm` code; it reads and writes by one `ReadCheck`
-    on Jarvis's root, its workspace and the deny list, with both as its write folders under
-    `claude.permissions: auto` and none under `safe`. `Skills` holds the bundled plugin and the
+    The Mac part's sends take a `confirm` code; it reads and writes by the run's `Access`. Chrome
+    opens only under `claude.permissions: auto`. `Skills` holds the bundled plugin and the
     owner's plugin root (`owner_plugin_dir`).
     """
 
@@ -26,27 +24,20 @@ class ToolsBuilder:
         config = self._config
         paths = config.paths
 
-        writes = (
-            [paths.wiki_dir, paths.workspace_dir] if config.claude.permissions == "auto" else []
-        )
-        check = ReadCheck(
-            [paths.wiki_dir, paths.workspace_dir],
-            parts.policy.deny(),
-            paths.data_dir / "run" / "responder",
-            writes,
-        )
-
         config_dir = config.claude.config_dir
         chrome_env = {"CLAUDE_CONFIG_DIR": str(config_dir)} if config_dir else {}
+        automation = config.automation
+        if config.claude.permissions == "safe":
+            automation = automation.model_copy(update={"chrome": False})
         parts.mac = Mac(
-            config.automation,
+            automation,
             parts.owner.label,
             parts.time_sense.parse,
             parts.time_sense.local,
             queue_name=f"{config.listen.name} queue",
             queue_file=paths.data_dir / "music_queue.json",
-            readable=check.reason,
-            writable=check.write_reason,
+            readable=parts.access.read_reason,
+            writable=parts.access.write_reason,
             chrome_env=chrome_env,
         )
         parts.skills = Skills(BUNDLED_PLUGIN, config.owner_plugin_dir)

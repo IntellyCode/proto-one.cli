@@ -3,10 +3,11 @@ import asyncio
 from tests.agents.conftest import Rig
 from tests.agents.fakes import HOLD, query
 from tests.agents.test_agents import until
+from tests.fakes.served import served
 
 
 def tools(rig: Rig) -> dict:
-    return {definition.name: definition for definition in rig.agents.tools}
+    return {definition.name: definition for definition in served(rig.agents.tools)}
 
 
 async def call(rig: Rig, tool: str, **args) -> str:

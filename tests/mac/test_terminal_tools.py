@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from jarvis.mac.terminal_tools import TerminalTools
+from tests.fakes.served import served
 
 
 class FakeApp:
@@ -32,7 +33,9 @@ class FakeApp:
 
 async def call(app: FakeApp, name: str, args: dict, read_chars: int = 100) -> str:
     """Runs the tool named `name` and returns its text."""
-    definition = next(item for item in TerminalTools(app, read_chars).tools() if item.name == name)
+    definition = next(
+        item for item in served(TerminalTools(app, read_chars).tools()) if item.name == name
+    )
     return (await definition.handler(args))["content"][0]["text"]
 
 

@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,7 @@ class BookAccess:
         notes: BookNotes,
         file: BookFile,
         quartz: Any,
-        readable: Callable[[str], Awaitable[str | None]],
+        readable: Callable[[str], str | None],
     ):
         self._library = library
         self._notes = notes
@@ -47,7 +47,7 @@ class BookAccess:
 
     async def allow(self, path: Callable[[], Path]):
         """Raises `ValueError` with the read rules' reason when the path `path()` is closed."""
-        reason = await self._readable(str(await asyncio.to_thread(path)))
+        reason = self._readable(str(await asyncio.to_thread(path)))
         if reason is not None:
             raise ValueError(reason)
 
@@ -95,7 +95,7 @@ class BookAccess:
         if await asyncio.to_thread(self.closed, record):
             return {}
         path = Path(record.path)
-        if await self._readable(record.path) is not None:
+        if self._readable(record.path) is not None:
             return {}
         if await asyncio.to_thread(self._file.online_only, path):
             return {}

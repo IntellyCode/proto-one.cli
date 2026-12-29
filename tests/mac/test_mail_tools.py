@@ -10,8 +10,9 @@ from loguru import logger
 from jarvis.mac.mail_header import MailHeader
 from jarvis.mac.mail_search_result import MailSearchResult
 from jarvis.mac.mail_tools import MailTools
-from jarvis.mac.send_approval import SendApproval
-from jarvis.sdk.tool_reply import text
+from jarvis.tools import SendApproval
+from jarvis.tools.reply import text
+from tests.fakes.served import served
 
 A_MOMENT = datetime.datetime(2026, 11, 14, 9, 30).timestamp()
 
@@ -387,7 +388,7 @@ class FakeReadable:
         self.reasons = reasons or {}
         self.asked: list[str] = []
 
-    async def __call__(self, path: str) -> str | None:
+    def __call__(self, path: str) -> str | None:
         """Records the path and returns the reason it holds for it."""
         self.asked.append(path)
         return self.reasons.get(path)
@@ -408,8 +409,8 @@ def mail_tools(
     editor: FakeEditor | None = None,
     sender: FakeSender | None = None,
     stage: FakeStage | None = None,
-    readable: Callable[[str], Awaitable[str | None]] | None = None,
-    writable: Callable[[str], Awaitable[str | None]] | None = None,
+    readable: Callable[[str], str | None] | None = None,
+    writable: Callable[[str], str | None] | None = None,
     typer: FakeTyper | None = None,
 ) -> MailTools:
     return MailTools(
@@ -426,7 +427,7 @@ def mail_tools(
 
 
 def find(tools: MailTools, name: str):
-    return next(definition for definition in tools.tools() if definition.name == name)
+    return next(definition for definition in served(tools.tools()) if definition.name == name)
 
 
 def staged_line(readback: str) -> str:

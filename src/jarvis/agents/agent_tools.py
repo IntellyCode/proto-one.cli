@@ -1,11 +1,10 @@
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.config.agents_config import AgentsConfig
 from jarvis.contracts import AgentEntry, AgentRecord
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 if TYPE_CHECKING:
     from jarvis.agents.agents import Agents
@@ -66,7 +65,7 @@ class AgentTools:
     agent's status, report, open questions and latest entries, `agent_message` sends a
     message and wakes an agent that is not live, `agent_answer` answers a question of an agent,
     `agent_interrupt` cuts the running query, `agent_stop` closes the process and
-    `agent_delete` drops an agent. A refusal of `Agents` answers as the tool's reply.
+    `agent_delete` drops an agent. A refusal of `Agents` raises and answers as an error.
     """
 
     SUMMARY = (
@@ -76,45 +75,63 @@ class AgentTools:
     def __init__(self, agents: "Agents", config: AgentsConfig):
         self._agents = agents
         self._config = config
-        self.tools: list[SdkMcpTool[Any]] = [
-            tool(
+        self.tools: list[Tool] = [
+            Tool(
                 "agent_start",
                 "Starts an agent: a research helper, a Claude Code session that finds, reads, "
                 "runs and reports on one task while the conversation goes on. Returns the "
                 "agent's core, id and name.",
                 _START_SCHEMA,
-            )(self._start),
-            tool(
+                Act.LOOK,
+                self._start,
+            ),
+            Tool(
                 "agent_list",
                 "Lists the agents with a core as `Core N · heading · status · task` and the recent "
                 "ones as `recent · heading · finished <time> ago`.",
                 EMPTY_SCHEMA,
-                READ_ONLY,
-            )(self._list),
-            tool(
+                Act.LOOK,
+                self._list,
+                reads=True,
+            ),
+            Tool(
                 "agent_read",
                 "Reads one agent: status, report, open questions and its latest entries.",
                 _READ_SCHEMA,
-                READ_ONLY,
-            )(self._read),
-            tool(
+                Act.LOOK,
+                self._read,
+                reads=True,
+            ),
+            Tool(
                 "agent_message",
                 "Sends a message to an agent. An idle, finished, stopped, failed or recent agent "
                 "wakes with it on a free core, or waits for one while every core runs.",
                 _MESSAGE_SCHEMA,
-            )(self._message),
-            tool(
+                Act.LOOK,
+                self._message,
+            ),
+            Tool(
                 "agent_answer",
                 "Answers a question an agent put through escalate.",
                 _ANSWER_SCHEMA,
-            )(self._answer),
-            tool(
+                Act.LOOK,
+                self._answer,
+            ),
+            Tool(
                 "agent_interrupt",
                 "Cuts the query an agent runs; the agent turns idle and wakes on a message.",
                 _AGENT_SCHEMA,
-            )(self._interrupt),
-            tool("agent_stop", "Closes an agent's process.", _AGENT_SCHEMA)(self._stop),
-            tool("agent_delete", "Stops an agent and drops it.", _AGENT_SCHEMA)(self._delete),
+                Act.LOOK,
+                self._interrupt,
+            ),
+            Tool("agent_stop", "Closes an agent's process.", _AGENT_SCHEMA, Act.LOOK, self._stop),
+            Tool(
+                "agent_delete",
+                "Stops an agent and drops it.",
+                _AGENT_SCHEMA,
+                Act.LOOK,
+                self._delete,
+            ),
         ]
 
     async def _start(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -124,7 +141,7 @@ class AgentTools:
                 return f"{record.label} failed to start: {record.error}"
             return f"{record.label} (id {record.agent_id}) runs: {record.heading}"
 
-        return await _answer(run)
+        return text(await run())
 
     async def _list(self, args: dict[str, Any]) -> dict[str, Any]:
         records = self._agents.snapshot()
@@ -150,7 +167,7 @@ class AgentTools:
             lines += [_entry(entry, self._config.read_chars) for entry in entries]
             return "\n".join(lines)
 
-        return await _answer(run)
+        return text(await run())
 
     async def _message(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
@@ -160,7 +177,7 @@ class AgentTools:
                 return "Sent; the agent waits for a free core."
             return "Sent."
 
-        return await _answer(run)
+        return text(await run())
 
     async def _answer(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
@@ -169,7 +186,7 @@ class AgentTools:
             )
             return "Answered."
 
-        return await _answer(run)
+        return text(await run())
 
     async def _interrupt(self, args: dict[str, Any]) -> dict[str, Any]:
         return await self._act(args, self._agents.interrupt, "Interrupted.")
@@ -187,14 +204,7 @@ class AgentTools:
             await act(self._agents.resolve(args["agent"]))
             return reply
 
-        return await _answer(run)
-
-
-async def _answer(run: Callable[[], Awaitable[str]]) -> dict[str, Any]:
-    try:
         return text(await run())
-    except ValueError as error:
-        return text(str(error))
 
 
 def _line(record: AgentRecord, now: float) -> str:

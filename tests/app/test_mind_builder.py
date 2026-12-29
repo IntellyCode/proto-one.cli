@@ -13,7 +13,7 @@ async def mind_tools(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch) -> s
         ToolsBuilder(config).build(parts)
         MindBuilder(config, False).build(parts)
         assert (parts.listening, parts.transcription) == (None, None)
-        return set(parts.brain.tools.names)
+        return set(parts.brain.tools.names())
     finally:
         await parts.memory.close()
 
@@ -50,7 +50,7 @@ async def test_typed_lines_as_spoken_give_the_text_mind_the_mute_tool_and_a_text
         MindBuilder(switched, False).build(parts)
         assert isinstance(parts.listening, TextListening)
         assert parts.transcription is None
-        assert "mute" in parts.brain.tools.names
+        assert "mute" in parts.brain.tools.names()
     finally:
         await parts.memory.close()
 

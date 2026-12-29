@@ -1,4 +1,5 @@
 from jarvis.brain.owner_tools import OwnerTools
+from tests.fakes.served import served
 
 
 class FakeOwner:
@@ -14,7 +15,7 @@ class FakeOwner:
 
 async def test_owner_name_writes_the_name_through_the_owner_and_says_when_it_holds():
     owner = FakeOwner()
-    [definition] = OwnerTools(owner).tools
+    [definition] = served(OwnerTools(owner).tools)
     result = await definition.handler({"name": " Tavros "})
     assert definition.name == "owner_name"
     assert owner.learned == ["Tavros"]

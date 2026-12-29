@@ -1,11 +1,10 @@
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.app.reload_trigger import ReloadTrigger
 from jarvis.app.shutdown_trigger import ShutdownTrigger
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 
 class SelfTools:
@@ -31,25 +30,31 @@ class SelfTools:
         self._turn = turn
 
     @property
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding `reload`, `shut_down` and `chime`."""
         return [
-            tool(
+            Tool(
                 "reload",
                 "Restarts you with your newest code once the room is quiet, and you carry on "
                 "with the conversation.",
                 EMPTY_SCHEMA,
-            )(self._reload),
-            tool(
+                Act.LOOK,
+                self._reload,
+            ),
+            Tool(
                 "shut_down",
                 "Closes you the way Ctrl+D does, once your current reply has been spoken.",
                 EMPTY_SCHEMA,
-            )(self._shut_down),
-            tool(
+                Act.LOOK,
+                self._shut_down,
+            ),
+            Tool(
                 "chime",
                 "Plays the short on sound.",
                 EMPTY_SCHEMA,
-            )(self._ring),
+                Act.LOOK,
+                self._ring,
+            ),
         ]
 
     async def _reload(self, args: dict[str, Any]) -> dict[str, Any]:

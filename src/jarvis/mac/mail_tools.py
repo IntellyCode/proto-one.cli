@@ -1,11 +1,9 @@
 """The Mail tools of the workers."""
 
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
-
-from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.mac.mail_app import BUNDLE as MAIL_BUNDLE
 from jarvis.mac.mail_editor import BACKGROUND_COLORS, MailEditor, opened_line
@@ -14,10 +12,11 @@ from jarvis.mac.mail_lister import MailLister
 from jarvis.mac.mail_log import logged
 from jarvis.mac.mail_reader import MailReader
 from jarvis.mac.mail_sender import MailSender
-from jarvis.mac.send_approval import CONFIRM, MARK, SendApproval
 from jarvis.mac.text_typer import TextTyper
-from jarvis.mac.tool_reply import N, guarded
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.mac.tool_reply import N
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
+from jarvis.tools.send_approval import CONFIRM, SendApproval
 
 SEARCH_N = {
     "type": "integer",
@@ -80,7 +79,6 @@ MAIL_ACCOUNTS = (
     "\n"
     "- One account per line; a last line holds the signature names.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 MAIL_MAILBOXES = (
@@ -93,7 +91,6 @@ MAIL_MAILBOXES = (
     "- `mail_list` reads a mailbox: All Inboxes, All Sent, All Junk, All Bins and All Drafts are "
     "`inbox`, `sent`, `junk`, `trash` and `drafts` with no account.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 MAIL_LIST = (
@@ -126,7 +123,6 @@ MAIL_LIST = (
             "flagged_only": {"type": "boolean", "description": "True lists flagged messages only."},
         },
     },
-    READ_ONLY,
 )
 
 MAIL_THREAD = (
@@ -147,7 +143,6 @@ MAIL_THREAD = (
         "properties": {"message_id": MESSAGE_ID, "account": ACCOUNT, "mailbox": MAILBOX},
         "required": ["message_id"],
     },
-    READ_ONLY,
 )
 
 MAIL_UNREAD = (
@@ -159,7 +154,6 @@ MAIL_UNREAD = (
     "- `account` and `mailbox` read another mailbox.\n"
     "- `n` caps the result: 20 by default, at most 200.",
     {"type": "object", "properties": {"n": N, "account": ACCOUNT, "mailbox": MAILBOX}},
-    READ_ONLY,
 )
 
 
@@ -201,7 +195,6 @@ def mail_search(window_days: int) -> tuple:
             },
             "required": ["query"],
         },
-        READ_ONLY,
     )
 
 
@@ -543,7 +536,6 @@ MAIL_DRAFTS = (
     "- A saved draft reads `id:<message id>`, its account, its date, its subject and its "
     "recipients.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 MAIL_DRAFT_DELETE = (
@@ -606,7 +598,6 @@ class MailTools:
     `mail_draft_open` attaches each file at its real path once `readable` accepts it, and
     `mail_mailbox_add` imports a mailbox the same way. `mail_read` saves attachments into a folder
     once `writable` accepts the folder's real path, the write rules of the file tools.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
@@ -614,16 +605,6 @@ class MailTools:
         "moving, copying and deleting messages, mailboxes, drafts, send, redirect, and its "
         "settings: rules, "
         "signatures, accounts, LDAP servers and preferences."
-    )
-    JUDGED: frozenset[str] = frozenset(
-        {
-            "mail_send",
-            "mail_redirect",
-            "mail_delete",
-            "mail_mailbox_delete",
-            "mail_draft_discard",
-            "mail_draft_delete",
-        }
     )
 
     def __init__(
@@ -635,8 +616,8 @@ class MailTools:
         typer: TextTyper,
         approval: SendApproval,
         local: Callable[[float], datetime],
-        readable: Callable[[str], Awaitable[str | None]],
-        writable: Callable[[str], Awaitable[str | None]],
+        readable: Callable[[str], str | None],
+        writable: Callable[[str], str | None],
     ):
         self._reader = reader
         self._lister = lister
@@ -649,31 +630,37 @@ class MailTools:
         self._writable = writable
         self._senders: dict[int, str] = {}
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the Mail tools."""
         return [
-            tool(*MAIL_ACCOUNTS)(guarded(self._accounts)),
-            tool(*MAIL_MAILBOXES)(guarded(self._mailboxes)),
-            tool(*MAIL_LIST)(guarded(self._list)),
-            tool(*MAIL_UNREAD)(guarded(self._unread)),
-            tool(*mail_search(self._reader.search_days))(guarded(self._search)),
-            tool(*MAIL_THREAD)(guarded(self._thread)),
-            tool(*MAIL_READ)(guarded(self._read)),
-            tool(*MAIL_MARK)(guarded(self._mark)),
-            tool(*MAIL_MOVE)(guarded(self._move)),
-            tool(*MAIL_COPY)(guarded(self._copy)),
-            tool(*MAIL_CHECK)(guarded(self._check)),
-            tool(*MAIL_MAILBOX_ADD)(guarded(self._mailbox_add)),
-            tool(*MAIL_DELETE)(guarded(self._delete)),
-            tool(*MAIL_MAILBOX_DELETE)(guarded(self._mailbox_delete)),
-            tool(*MAIL_SEND, annotations=MARK)(guarded(self._send)),
-            tool(*MAIL_DRAFT_OPEN)(guarded(self._draft_open)),
-            tool(*MAIL_DRAFT_TEXT)(guarded(self._draft_text)),
-            tool(*MAIL_DRAFT_SAVE)(guarded(self._draft_save)),
-            tool(*MAIL_DRAFT_DISCARD)(guarded(self._draft_discard)),
-            tool(*MAIL_DRAFTS)(guarded(self._drafts)),
-            tool(*MAIL_DRAFT_DELETE)(guarded(self._draft_delete)),
-            tool(*MAIL_REDIRECT, annotations=MARK)(guarded(self._redirect)),
+            Tool(*MAIL_ACCOUNTS, Act.LOOK, self._accounts, agents=True, reads=True),
+            Tool(*MAIL_MAILBOXES, Act.LOOK, self._mailboxes, agents=True, reads=True),
+            Tool(*MAIL_LIST, Act.LOOK, self._list, agents=True, reads=True),
+            Tool(*MAIL_UNREAD, Act.LOOK, self._unread, agents=True, reads=True),
+            Tool(
+                *mail_search(self._reader.search_days),
+                Act.LOOK,
+                self._search,
+                agents=True,
+                reads=True,
+            ),
+            Tool(*MAIL_THREAD, Act.LOOK, self._thread, agents=True, reads=True),
+            Tool(*MAIL_READ, Act.LOOK, self._read, agents=True),
+            Tool(*MAIL_MARK, Act.CHANGE, self._mark),
+            Tool(*MAIL_MOVE, Act.CHANGE, self._move),
+            Tool(*MAIL_COPY, Act.CHANGE, self._copy),
+            Tool(*MAIL_CHECK, Act.LOOK, self._check, agents=True),
+            Tool(*MAIL_MAILBOX_ADD, Act.CHANGE, self._mailbox_add),
+            Tool(*MAIL_DELETE, Act.JUDGED, self._delete),
+            Tool(*MAIL_MAILBOX_DELETE, Act.JUDGED, self._mailbox_delete),
+            Tool(*MAIL_SEND, Act.SEND, self._send),
+            Tool(*MAIL_DRAFT_OPEN, Act.CHANGE, self._draft_open),
+            Tool(*MAIL_DRAFT_TEXT, Act.CHANGE, self._draft_text),
+            Tool(*MAIL_DRAFT_SAVE, Act.CHANGE, self._draft_save),
+            Tool(*MAIL_DRAFT_DISCARD, Act.JUDGED, self._draft_discard),
+            Tool(*MAIL_DRAFTS, Act.LOOK, self._drafts, reads=True),
+            Tool(*MAIL_DRAFT_DELETE, Act.JUDGED, self._draft_delete),
+            Tool(*MAIL_REDIRECT, Act.SEND, self._redirect),
         ]
 
     async def _accounts(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1047,11 +1034,11 @@ class MailTools:
         return self._line(header) + marks
 
 
-async def _real(path: str, check: Callable[[str], Awaitable[str | None]], rule: str) -> str:
+async def _real(path: str, check: Callable[[str], str | None], rule: str) -> str:
     if not path.startswith("/"):
         raise ValueError(f"Give {path} as an absolute path starting with /.")
     real = os.path.realpath(path)
-    reason = await check(real)
+    reason = check(real)
     if reason is not None:
         raise ValueError(f"{rule}: {reason}.")
     return real

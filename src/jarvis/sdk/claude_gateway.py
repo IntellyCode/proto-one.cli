@@ -21,12 +21,15 @@ from jarvis.sdk.run_sink import RunSink
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.tools import Access
 
 PROBE_PROMPT = "Reply with the single word: ready."
 
 
 class ClaudeGateway:
     """The single entry point to Claude: opens metered sessions and answers budget checks.
+
+    `access` holds the path rules of the sessions with file tools.
 
     The gateway composes its `UsageGate` from the usage settings and a store. `open()` raises
     `UsagePausedError` with the gate's refusal line while usage is spent, and a session opened with
@@ -50,8 +53,9 @@ class ClaudeGateway:
         probe_cwd: Path | None = None,
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        access: Access | None = None,
     ):
-        self._factory = ClientFactory(claude)
+        self._factory = ClientFactory(claude, access)
         self._ledger = BudgetLedger(sink, budget)
         self._sink = sink
         self._bus = bus

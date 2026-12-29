@@ -456,8 +456,10 @@ root and deny list.
 **Writing.** Jarvis changes files anywhere in his root outside the deny list, under the
 permission mode `auto`:
 
-- `claude.permissions: safe`, the default, makes every part of Jarvis read-only.
-- `claude.permissions: auto` lets Jarvis write wherever he reads.
+- `claude.permissions: safe`, the default, makes every part of Jarvis read-only: he reads, opens
+  and scrolls, and keeps his own memory and reminders to you. Changing and sending tools are
+  absent, as are Chrome and external MCP servers.
+- `claude.permissions: auto` gives him every tool and lets him write wherever he reads.
 
 **His workspace.** Jarvis keeps what he makes in `data/workspace/`, readable always and writable
 under `auto`. The rest of `data/` stays closed to him.

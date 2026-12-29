@@ -1,5 +1,6 @@
 from jarvis.mac.music_tools import MusicTools
 from jarvis.mac.now_playing import NowPlaying
+from tests.fakes.served import served
 
 LINE = "So What by Miles Davis, from Kind of Blue: playing, 1:05 of 9:05."
 TRACK = {
@@ -154,7 +155,7 @@ def music(
 
 def handler(hands: MusicTools, name: str):
     """Returns the handler of the tool named `name`."""
-    return next(item for item in hands.tools() if item.name == name).handler
+    return next(item for item in served(hands.tools()) if item.name == name).handler
 
 
 def text_of(result: dict) -> str:

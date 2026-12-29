@@ -1,5 +1,6 @@
 from jarvis.mac.now_playing import NowPlaying
 from jarvis.mac.spotify_tools import SpotifyTools
+from tests.fakes.served import served
 
 LINE = "So What by Miles Davis, from Kind of Blue: playing, 1:05 of 9:05."
 
@@ -64,7 +65,7 @@ def spotify(player: FakePlayer | None = None, remote: FakeRemote | None = None) 
 
 def handler(hands: SpotifyTools, name: str):
     """Returns the handler of the tool named `name`."""
-    return next(item for item in hands.tools() if item.name == name).handler
+    return next(item for item in served(hands.tools()) if item.name == name).handler
 
 
 def text_of(result: dict) -> str:

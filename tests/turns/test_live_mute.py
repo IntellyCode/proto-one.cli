@@ -14,7 +14,7 @@ from jarvis.contracts import FinalTranscript, Line, Word
 from jarvis.memory import MemoryStore
 from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.worker_policy import WorkerPolicy
+from jarvis.tools import Access
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.turn_recorder import TurnRecorder
 from tests.brain.conftest import no_held
@@ -111,7 +111,6 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
     await owner.learn("Alex")
     listening = FakeListening(scenario.woken_by_name)
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
-    policy = WorkerPolicy(config.access, config.paths, config.paths.data_dir / "run")
     brain = Brain(
         config,
         gateway,
@@ -119,7 +118,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
         bus,
         owner,
         lambda: 0.0,
-        policy=policy,
+        access=Access([], [], config.access.deny_read),
         tool_summary="",
         held=no_held,
         listening=listening,

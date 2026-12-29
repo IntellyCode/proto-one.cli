@@ -1,8 +1,10 @@
+import json
+import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, McpSdkServerConfig
+from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
 from claude_agent_sdk.types import ToolsPreset
 from loguru import logger
 
@@ -12,6 +14,7 @@ from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.commit_gate_hook import CommitGateHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.tool_fence import ToolFence
+from jarvis.tools import Access, Act, Toolset
 
 DISALLOWED_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
 DEFAULT_TOOLS: ToolsPreset = {"type": "preset", "preset": "claude_code"}
@@ -40,12 +43,12 @@ LONG_WORK_TOOLS = [
     "DesignSync",
 ]
 MAX_BUFFER_SIZE = 16 * 1024 * 1024
+APPROVED_ACTS = (Act.LOOK, Act.CHANGE)
 MIND_ROLE: Role = "responder"
 LIVE_ROLES: tuple[Role, ...] = (MIND_ROLE,)
 AGENT_ROLE: Role = "agent"
 PERSISTENT_ROLES: tuple[Role, ...] = (MIND_ROLE, AGENT_ROLE)
 WORKING_ROLES: tuple[Role, ...] = (MIND_ROLE, AGENT_ROLE)
-CHROME_TOOLS = "mcp__claude-in-chrome"
 ENTRYPOINT = "sdk-py-jarvis"
 COMMIT_WAIT_S = 600.0
 
@@ -63,29 +66,30 @@ class ClientFactory:
     session, resumed up to one message of it; `resume` reopens a persisted session under its own
     id.
 
-    The `agent` role always opens at `permission_mode="auto"` with `tools` as its built-ins; its
-    `disallowed_tools` hold `Write`, `Edit` and `NotebookEdit` unless `writes` is set, which
-    makes them part of its tools; `Bash` stays available to it.
+    `claude.permissions` decides what a session holds, here and nowhere else. Under `auto` the
+    sessions of the working roles hold the mutating built-ins, and every tool of their `toolset`
+    is served: `LOOK` and `CHANGE` tools are allowed, `JUDGED` and `SEND` tools reach the
+    permission classifier. Under `safe` no session holds a shell, a file write or a tool above
+    `LOOK`: the mutating built-ins are disallowed, the toolset serves its `LOOK` tools alone, and
+    the Chrome integration and the external MCP servers, whose tools state no act, stay closed.
+
+    The `agent` role always opens at `permission_mode="auto"` with `tools` as its built-ins. The
+    `responder` role opens at `permission_mode="auto"` under `permissions: auto`, with the Claude
+    Code default tool preset (`DEFAULT_TOOLS`) as its built-ins; in auto mode `allowed_tools`
+    holds the `Read`, `Glob`, `Grep`, `ToolSearch` and `Skill` entries of `tools` beside the
+    allowed tools of the toolset, so every other call reaches the permission classifier. Every
+    other session opens at `permission_mode="dontAsk"` with `tools` as its built-ins, all allowed.
 
     The `responder` and `agent` roles (`WORKING_ROLES`) disallow `LONG_WORK_TOOLS` in every
     permission mode: the CLI's tools for long work apart from the owner (sub-agents, artifacts,
     workflows, scheduling, monitors, notifications, worktrees, cross-session messaging).
 
-    With `ClaudeConfig.permissions == "auto"`, the `responder` role opens at
-    `permission_mode="auto"` with the Claude Code default tool preset (`DEFAULT_TOOLS`) as its
-    built-in tools. A read-only auto session (`writes=False`) disallows the four mutating
-    built-ins. In auto mode `allowed_tools` holds the `Read`, `Glob`, `Grep`, `ToolSearch` and
-    `Skill` entries of `tools` plus the MCP names outside `judged_tools`, so every other call and
-    each judged tool's call reaches the permission classifier. Every other session opens at
-    `permission_mode="dontAsk"` with `tools` as its built-ins, allows all of `tools` and the MCP
-    names, and lists the four mutating built-ins in `disallowed_tools`.
-
     `fenced_tools` names tools the session may never call; a `PreToolUse` hook (`ToolFence`)
     denies them under every MCP server.
 
-    Every session opened with `read_roots` carries the folder-policy hook, which bounds reads,
-    writes and credential paths for the file tools. `settings` names the settings file that holds
-    the session's deny rules; `add_dirs` carries `write_roots` to the CLI.
+    A session opened with a `settings` path holds file tools: the factory writes the deny rules of
+    `access` to that path (mode 0o600) at each open and adds the folder-policy hook, which asks
+    `access` about each target of the file tools.
 
     The `env` of the live role (`LIVE_ROLES`: the mind, the speaking path) carries
     `API_TIMEOUT_MS` and `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to
@@ -99,22 +103,21 @@ class ClientFactory:
     scheduled wakeup or cron job; a sub-agent launched through the `Agent` tool runs to its report
     inside the launching call.
 
-    `mcp_servers` are served beside `jarvis` under their own names,
-    and in `safe` mode each server rule `mcp__<name>` is allowed.
+    `mcp_servers` are served beside `jarvis` under their own names.
 
     Thinking, when on, leaves `display` unset for every role.
 
-    `chrome` starts the session with the Claude in Chrome integration (`extra_args["chrome"]`)
-    and, in `safe` mode, allows the server rule `mcp__claude-in-chrome`; in `auto` mode the
-    permission classifier judges each browser call and the rule stays out of `allowed_tools`.
-    Chrome opens through `ChromeHook` on the first browser call.
+    `chrome` starts the session with the Claude in Chrome integration (`extra_args["chrome"]`);
+    the permission classifier judges each browser call, and Chrome opens through `ChromeHook` on
+    the first one.
 
     `gate` adds the `CommitGateHook`: every tool call of the session other than `speak` and
     `ToolSearch` waits for `gate()`, up to `COMMIT_WAIT_S` seconds, and a False answer denies it.
     """
 
-    def __init__(self, config: ClaudeConfig):
+    def __init__(self, config: ClaudeConfig, access: Access | None = None):
         self._config = config
+        self._access = access
 
     def options(
         self,
@@ -125,16 +128,10 @@ class ClientFactory:
         system_prompt: Path,
         cwd: Path,
         tools: Sequence[str] = (),
-        mcp: McpSdkServerConfig | None = None,
-        mcp_tools: Sequence[str] = (),
-        judged_tools: Sequence[str] = (),
+        toolset: Toolset | None = None,
         prompt_context: Callable[[], Awaitable[str]] | None = None,
-        read_roots: list[Path] | None = None,
-        write_roots: Sequence[Path] = (),
         add_dirs: Sequence[Path] = (),
-        deny: Sequence[str] = (),
         settings: Path | None = None,
-        writes: bool = False,
         chrome: Callable[[], Awaitable[bool]] | None = None,
         gate: Callable[[], Awaitable[bool]] | None = None,
         replay: bool = False,
@@ -160,18 +157,10 @@ class ClientFactory:
             system_prompt: The absolute path of the file holding the system prompt.
             cwd: The absolute working directory of the CLI process.
             tools: The built-in tools allowed; outside auto mode also the session's built-ins.
-            mcp: The in-process MCP server registered as `jarvis`.
-            mcp_tools: The tool names of `mcp`, allowed as `mcp__jarvis__<name>`.
-            judged_tools: The names in `mcp_tools` the permission classifier judges; under `auto`
-                they stay out of `allowed_tools`, and under `safe` they are allowed.
+            toolset: The tools of the `jarvis` server.
             prompt_context: Returns the `additionalContext` of each `UserPromptSubmit`.
-            read_roots: The roots the file tools read from; `None` opens the session without the
-                folder-policy hook.
-            write_roots: The folders the file tools write to, passed to `add_dirs`.
             add_dirs: Further folders the CLI process reads beside `cwd`.
-            deny: The credential patterns the folder-policy hook denies.
-            settings: The settings file that holds the session's deny rules.
-            writes: Whether the auto session holds the mutating built-ins.
+            settings: The file that receives the deny rules of a session with file tools.
             chrome: The readiness check that opens Chrome on the first browser call; None opens
                 the session without the browser.
             replay: Whether the CLI echoes each query when it takes it up.
@@ -203,7 +192,8 @@ class ClientFactory:
         for name, path in (("system_prompt", system_prompt), ("cwd", cwd)):
             if not path.is_absolute():
                 raise ValueError(f"{name} {path} is a relative path")
-        auto = role == AGENT_ROLE or (self._config.permissions == "auto" and role == MIND_ROLE)
+        acting = self._config.permissions == "auto"
+        auto = role == AGENT_ROLE or (acting and role == MIND_ROLE)
         session_model = model or self._config.roles[role]
         env = {
             "CLAUDE_CODE_ENTRYPOINT": ENTRYPOINT,
@@ -232,40 +222,35 @@ class ClientFactory:
             tools = [*tools, "ToolSearch"]
         if plugins:
             tools = [*tools, "Skill"]
-        writing = auto and writes
-        closed = [name for name in DISALLOWED_TOOLS if role != AGENT_ROLE or name != "Bash"]
-        session_tools = [
-            *tools,
-            *(name for name in DISALLOWED_TOOLS if writing and name not in tools),
-        ]
-        mcp_names = [
-            f"mcp__jarvis__{name}" for name in mcp_tools if not auto or name not in judged_tools
-        ]
+        writing = acting and role in WORKING_ROLES
+        session_tools = [name for name in tools if writing or name not in DISALLOWED_TOOLS]
+        if writing:
+            session_tools += [name for name in DISALLOWED_TOOLS if name not in tools]
+        acts = tuple(Act) if acting else (Act.LOOK,)
+        mcp_names = (
+            []
+            if toolset is None
+            else [f"mcp__jarvis__{n}" for n in toolset.names(*set(acts) & set(APPROVED_ACTS))]
+        )
+        external = dict(mcp_servers or {}) if acting else {}
+        chrome = chrome if acting else None
         allowed_tools = (
-            [
-                name
-                for name in session_tools
-                if name in ("Read", "Glob", "Grep", "ToolSearch", "Skill")
-            ]
+            [n for n in session_tools if n in ("Read", "Glob", "Grep", "ToolSearch", "Skill")]
             + mcp_names
             if auto
             else [*session_tools, *mcp_names]
         )
-        if chrome is not None and not auto:
-            allowed_tools.append(CHROME_TOOLS)
-        external = dict(mcp_servers or {})
-        if not auto:
-            allowed_tools += [f"mcp__{name}" for name in external]
         disallowed_tools = [
-            *([] if writing else closed),
+            *([] if writing else DISALLOWED_TOOLS),
             *(LONG_WORK_TOOLS if role in WORKING_ROLES else []),
         ]
         hooks: dict[Any, list[HookMatcher]] = {}
-        if read_roots is not None:
+        if settings is not None:
+            self._write_settings(settings)
             hooks.setdefault("PreToolUse", []).append(
                 HookMatcher(
                     matcher="Read|Glob|Grep|Write|Edit|NotebookEdit",
-                    hooks=[FolderPolicyHook(read_roots, list(write_roots), list(deny))],
+                    hooks=[FolderPolicyHook(self._access)],
                     on_failure="block",
                 )
             )
@@ -322,13 +307,16 @@ class ClientFactory:
             tools=DEFAULT_TOOLS if auto and role != AGENT_ROLE else session_tools,
             allowed_tools=allowed_tools,
             disallowed_tools=disallowed_tools,
-            mcp_servers={**({"jarvis": mcp} if mcp is not None else {}), **external},
+            mcp_servers={
+                **({} if toolset is None else {"jarvis": toolset.server("jarvis", *acts)}),
+                **external,
+            },
             strict_mcp_config=True,
             permission_mode="auto" if auto else "dontAsk",
             setting_sources=[],
             env=env,
             settings=str(settings) if settings else None,
-            add_dirs=[*write_roots, *add_dirs],
+            add_dirs=list(add_dirs),
             extra_args=extra_args,
             hooks=hooks or None,
             max_budget_usd=max_budget_usd,
@@ -342,12 +330,20 @@ class ClientFactory:
             fork_session=rewind is not None,
         )
         logger.debug(
-            "Client options: role={} model={} effort={} permission_mode={} cwd={!r} tools={!r}",
+            "Client options: role={} model={} effort={} permission_mode={} cwd={!r} tools={!r} "
+            "judged={!r}",
             role,
             options.model,
             effort,
             options.permission_mode,
             str(cwd),
             options.tools,
+            [] if toolset is None or not acting else toolset.names(Act.JUDGED, Act.SEND),
         )
         return options
+
+    def _write_settings(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rules = {"permissions": {"deny": self._access.cli_rules()}}
+        path.write_text(json.dumps(rules, indent=2) + "\n")
+        os.chmod(path, 0o600)

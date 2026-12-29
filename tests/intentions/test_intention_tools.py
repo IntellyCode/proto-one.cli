@@ -4,6 +4,7 @@ from jarvis.contracts import Intention
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.intentions.intention_tools import IntentionTools
 from jarvis.memory.database import Database
+from tests.fakes.served import served
 
 DUE = 1_763_146_200.0
 
@@ -25,7 +26,7 @@ def make_tools(store: IntentionStore) -> IntentionTools:
 
 
 def by_name(tools: IntentionTools, name: str):
-    return next(definition for definition in tools.tools if definition.name == name)
+    return next(definition for definition in served(tools.tools) if definition.name == name)
 
 
 def text_of(result: dict[str, Any]) -> str:

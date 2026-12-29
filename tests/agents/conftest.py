@@ -2,19 +2,17 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import SdkMcpTool, tool
 
 from jarvis.agents import Agents
 from jarvis.bus import EventBus
-from jarvis.config.access_config import AccessConfig
 from jarvis.config.agents_config import AgentsConfig
 from jarvis.config.paths_config import PathsConfig
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.standing_sections import StandingSections
-from jarvis.sdk.tool_reply import text
-from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.skills.skills import Skills
+from jarvis.tools import Access, Act, Tool
+from jarvis.tools.reply import text
 from tests.agents.fakes import FakeAgentGateway
 from tests.fakes.owner import owner
 
@@ -41,10 +39,21 @@ async def noop(args: dict) -> dict:
     return text("ok")
 
 
-def mac_tools() -> list[SdkMcpTool]:
+def mac_tools() -> list[Tool]:
     schema = {"type": "object", "properties": {}}
-    names = ("calendar_events", "mail_send", "safari_click", "type_text", "mail_read")
-    return [tool(name, name, schema)(noop) for name in names]
+    sends = {"type": "object", "properties": {"confirm": {"type": "string"}}}
+    return [
+        Tool("calendar_events", "Events.", schema, Act.LOOK, noop, agents=True),
+        Tool("mail_send", "Sends.", sends, Act.SEND, noop),
+        Tool("safari_click", "Clicks.", sends, Act.SEND, noop),
+        Tool("type_text", "Types.", schema, Act.CHANGE, noop),
+        Tool("mail_read", "Reads.", schema, Act.LOOK, noop, agents=True),
+    ]
+
+
+def access(paths: PathsConfig) -> Access:
+    roots = [paths.wiki_dir, paths.workspace_dir]
+    return Access(roots, [], ["~/.ssh/**"], paths.data_dir, paths.workspace_dir)
 
 
 class Rig:
@@ -79,11 +88,10 @@ class Rig:
             PromptLibrary(PROMPTS, run, owner(), "Jarvis"),
             self.skills,
             standing(self.paths.data_dir.parent / "standing"),
-            WorkerPolicy(AccessConfig(deny_read=["~/.ssh/**"]), self.paths, run),
+            access(self.paths),
             mac_tools,
             lambda: self.conversation,
             "Jarvis",
-            [],
             self.tool_timeout_s,
         )
         self.agents.load()

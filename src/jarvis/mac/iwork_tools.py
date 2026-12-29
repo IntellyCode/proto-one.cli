@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.mac.iwork_content import IWorkContent
@@ -14,8 +13,8 @@ from jarvis.mac.iwork_documents import IWorkDocuments
 from jarvis.mac.keynote_document import KeynoteDocument
 from jarvis.mac.numbers_document import NumbersDocument
 from jarvis.mac.pages_document import PagesDocument
-from jarvis.mac.tool_reply import guarded
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 FORMATS = {
     "Pages": ["PDF", "Microsoft Word", "EPUB", "unformatted text", "formatted text", "Pages 09"],
@@ -42,7 +41,6 @@ DOCUMENTS = (
     "- Each line holds the app, name, path and whether the document holds unsaved changes.\n"
     "- Apps that are closed stay closed.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 READ = (
@@ -92,7 +90,6 @@ READ = (
         },
         "required": ["path"],
     },
-    READ_ONLY,
 )
 
 CREATE = (
@@ -507,13 +504,11 @@ class IWorkTools:
     the one show this set holds: `play start` records its deck, the other play actions and
     `play stop` act on that deck alone, and closing the deck stops the show. Reads end at `guard`
     characters.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Pages, Keynote and Numbers: list, read, create, save, export, close and delete documents."
     )
-    JUDGED: frozenset[str] = frozenset({"iwork_delete"})
 
     def __init__(
         self,
@@ -523,8 +518,8 @@ class IWorkTools:
         numbers: NumbersDocument,
         content: IWorkContent,
         owner_label: str,
-        readable: Callable[[str], Awaitable[str | None]],
-        writable: Callable[[str], Awaitable[str | None]],
+        readable: Callable[[str], str | None],
+        writable: Callable[[str], str | None],
         guard: int,
     ):
         self._documents = documents
@@ -538,25 +533,25 @@ class IWorkTools:
         self._guard = guard
         self._show = ""
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the iWork tools."""
         return [
-            tool(*DOCUMENTS)(guarded(self._list)),
-            tool(*READ)(guarded(self._read)),
-            tool(*CREATE)(guarded(self._create)),
-            tool(*SAVE)(guarded(self._save)),
-            tool(*EXPORT)(guarded(self._export)),
-            tool(*CLOSE)(guarded(self._close)),
-            tool(*DELETE)(guarded(self._delete)),
-            tool(*PAGES_EDIT)(guarded(self._editor("Pages", self._pages))),
-            tool(*KEYNOTE_EDIT)(guarded(self._editor("Keynote", self._keynote))),
-            tool(*NUMBERS_EDIT)(guarded(self._editor("Numbers", self._numbers))),
+            Tool(*DOCUMENTS, Act.LOOK, self._list, reads=True),
+            Tool(*READ, Act.LOOK, self._read, reads=True),
+            Tool(*CREATE, Act.CHANGE, self._create),
+            Tool(*SAVE, Act.CHANGE, self._save),
+            Tool(*EXPORT, Act.CHANGE, self._export),
+            Tool(*CLOSE, Act.CHANGE, self._close),
+            Tool(*DELETE, Act.JUDGED, self._delete),
+            Tool(*PAGES_EDIT, Act.CHANGE, self._editor("Pages", self._pages)),
+            Tool(*KEYNOTE_EDIT, Act.CHANGE, self._editor("Keynote", self._keynote)),
+            Tool(*NUMBERS_EDIT, Act.CHANGE, self._editor("Numbers", self._numbers)),
         ]
 
     async def _list(self, args: dict[str, Any]) -> dict[str, Any]:
         lines = []
         for item in await self._documents.documents():
-            if not item["path"] or await self._readable(item["path"]) is not None:
+            if not item["path"] or self._readable(item["path"]) is not None:
                 continue
             changed = ", unsaved changes" if item["modified"] else ""
             lines.append(f"{item['app']}: {item['name']} at {item['path']}{changed}")
@@ -565,9 +560,9 @@ class IWorkTools:
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         path = _path(args["path"])
         app = self._documents.app(path)
-        reason = await self._readable(path)
+        reason = self._readable(path)
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         held = self._documents.opened(path)
         await self._documents.open(path)
         try:
@@ -598,16 +593,16 @@ class IWorkTools:
         self._documents.app(path)
         reason = await self._new(path)
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         name = await self._documents.create(path, args.get("template", ""))
         return text(f"Created {name} at {path} and saved it; it stays open for edits.")
 
     async def _save(self, args: dict[str, Any]) -> dict[str, Any]:
         path = _path(args["path"])
         self._documents.app(path)
-        reason = await self._writable(path)
+        reason = self._writable(path)
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         if args.get("remove_password", False) and "password" not in args:
             return text("remove_password takes password.")
         if "password" in args:
@@ -618,7 +613,7 @@ class IWorkTools:
                 return text(f"{save_as} takes the ending {Path(path).suffix} of the document.")
             reason = await self._new(save_as)
             if reason is not None:
-                return text(reason)
+                raise ValueError(reason)
         await self._documents.open(path)
         await self._documents.save(path, save_as)
         return text(f"Saved {path} as {save_as}." if save_as else f"Saved {path}.")
@@ -630,9 +625,9 @@ class IWorkTools:
         formats = FORMATS[app.name]
         if args["format"] not in formats:
             return text(f"{app.name} exports as {', '.join(formats)}.")
-        reason = await self._readable(path) or await self._new(to)
+        reason = self._readable(path) or await self._new(to)
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         options = args.get("options", {})
         if "password" not in options:
             await self._documents.open(path)
@@ -653,7 +648,7 @@ class IWorkTools:
             self._show = ""
         if args.get("discard", False):
             saving = "no"
-        elif await self._writable(path) is None:
+        elif self._writable(path) is None:
             saving = "yes"
         else:
             saving = "unmodified"
@@ -663,9 +658,9 @@ class IWorkTools:
     async def _delete(self, args: dict[str, Any]) -> dict[str, Any]:
         path = _path(args["path"])
         app = self._documents.app(path)
-        reason = await self._writable(path)
+        reason = self._writable(path)
         if reason is not None:
-            return text(reason)
+            raise ValueError(reason)
         if not os.path.exists(path):
             return text(f"{path} names a file that exists nowhere.")
         logger.info("iWork move to the Trash: {} document {}", app.name, path)
@@ -682,12 +677,12 @@ class IWorkTools:
             missing = [key for key in REQUIRED[op] if key not in args]
             if missing:
                 return text(f"{op} takes {', '.join(missing)}.")
-            reason = await self._writable(path)
+            reason = self._writable(path)
             for media in [args.get("file", ""), *args.get("files", [])]:
                 if reason is None and media:
-                    reason = await self._readable(_path(media))
+                    reason = self._readable(_path(media))
             if reason is not None:
-                return text(reason)
+                raise ValueError(reason)
             await self._documents.open(path)
             fields = {key: value for key, value in args.items() if key not in ("path", "op")}
             for key in ("file",):
@@ -729,7 +724,7 @@ class IWorkTools:
         return ""
 
     async def _new(self, path: str) -> str | None:
-        reason = await self._writable(path)
+        reason = self._writable(path)
         if reason is None and os.path.exists(path):
             return f"{path} already exists; pick a free name."
         return reason

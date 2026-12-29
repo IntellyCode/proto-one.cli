@@ -1,9 +1,8 @@
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.lexicon import Lexicon
-from jarvis.sdk.tool_reply import text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 LEXICON_CORRECT_SCHEMA = {
     "type": "object",
@@ -33,15 +32,17 @@ class LexiconTools:
         self._lexicon = lexicon
 
     @property
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding `lexicon_correct`."""
         return [
-            tool(
+            Tool(
                 "lexicon_correct",
                 "Records the name or term the owner meant where you heard other words, so you "
                 "hear it right from now on.",
                 LEXICON_CORRECT_SCHEMA,
-            )(self._correct)
+                Act.LOOK,
+                self._correct,
+            )
         ]
 
     async def _correct(self, args: dict[str, Any]) -> dict[str, Any]:

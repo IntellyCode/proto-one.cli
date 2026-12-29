@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -8,7 +8,7 @@ from jarvis.mac.app_launcher import AppLauncher
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mac_tools import MacTools
 from jarvis.mac.osa_runner import OsaRunner
-from jarvis.mac.send_approval import SendApproval
+from jarvis.tools import SendApproval
 
 
 class Mac:
@@ -42,8 +42,8 @@ class Mac:
         local: Callable[[float], datetime],
         queue_name: str,
         queue_file: Path,
-        readable: Callable[[str], Awaitable[str | None]],
-        writable: Callable[[str], Awaitable[str | None]],
+        readable: Callable[[str], str | None],
+        writable: Callable[[str], str | None],
         chrome_env: Mapping[str, str],
     ):
         approval = SendApproval()

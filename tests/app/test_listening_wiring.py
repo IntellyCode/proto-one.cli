@@ -160,10 +160,10 @@ async def test_voice_mode_builds_the_gate_and_the_mute_tool(
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "voice").run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
-        await until(lambda: "mute" in rig.brains[0].tools.names, app=run)
+        await until(lambda: "mute" in rig.brains[0].tools.names(), app=run)
         tools = rig.brains[0].tools
-        assert "mute" in tools.names
-        mute = next(definition for definition in tools.tools if definition.name == "mute")
+        assert "mute" in tools.names()
+        mute = next(definition for definition in tools.wrapped if definition.name == "mute")
         result = await mute.handler({})
         assert result["content"][0]["text"] == (
             "Listening stops when this reply ends; the reply ends here."
@@ -189,6 +189,6 @@ async def test_text_mode_builds_no_gate_and_no_mute_tool(
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         run = asyncio.create_task(JarvisApp(config, "text").run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
-        assert "mute" not in rig.brains[0].tools.names
+        assert "mute" not in rig.brains[0].tools.names()
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0

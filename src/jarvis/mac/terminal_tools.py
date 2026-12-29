@@ -3,11 +3,9 @@
 import os
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.mac.terminal_app import TerminalApp
-from jarvis.mac.tool_reply import guarded
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 RUN = (
     "terminal_run",
@@ -58,7 +56,6 @@ READ = (
         "properties": {"window": {"type": "integer", "description": "The window's id."}},
         "required": ["window"],
     },
-    READ_ONLY,
 )
 
 WINDOWS = (
@@ -67,7 +64,6 @@ WINDOWS = (
     "\n"
     "- Each line holds the id, the title and whether the tab is busy running a command.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 
@@ -77,23 +73,21 @@ class TerminalTools:
     `tools()` returns a fresh list of the Terminal tools. Every tool runs at once and runs any
     command its caller gives it, in any folder that exists. `terminal_read` returns at most
     `read_chars` characters, the end of the window's scrollback.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = "Terminal: run a command, type into a window, read a window, list the windows."
-    JUDGED: frozenset[str] = frozenset({"terminal_run", "terminal_type"})
 
     def __init__(self, app: TerminalApp, read_chars: int):
         self._app = app
         self._read_chars = read_chars
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the Terminal tools."""
         return [
-            tool(*RUN)(guarded(self._run)),
-            tool(*TYPE)(guarded(self._type)),
-            tool(*READ)(guarded(self._read)),
-            tool(*WINDOWS)(guarded(self._windows)),
+            Tool(*RUN, Act.JUDGED, self._run),
+            Tool(*TYPE, Act.JUDGED, self._type),
+            Tool(*READ, Act.LOOK, self._read, reads=True),
+            Tool(*WINDOWS, Act.LOOK, self._windows, reads=True),
         ]
 
     async def _run(self, args: dict[str, Any]) -> dict[str, Any]:

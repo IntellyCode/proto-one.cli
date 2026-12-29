@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import CLIConnectionError, ProcessError, tool
+from claude_agent_sdk import CLIConnectionError, ProcessError
 from loguru import logger
 
 from jarvis.brain.context_assembler import ContextAssembler
@@ -38,9 +38,10 @@ from jarvis.sdk.thinking_delta import ThinkingDelta
 from jarvis.sdk.thinking_started import ThinkingStarted
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_outcome import ToolOutcome
-from jarvis.sdk.tool_reply import text
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, RunTool, SlowTool
 from tests.fakes.owner import owner as named_owner
@@ -165,9 +166,8 @@ class Notebook:
 
     def __init__(self):
         self.notes: list[str] = []
-        self.tool = tool(
-            "note", "Takes a note.", {"type": "object", "properties": {"text": {"type": "string"}}}
-        )(self._note)
+        schema = {"type": "object", "properties": {"text": {"type": "string"}}}
+        self.tool = Tool("note", "Takes a note.", schema, Act.LOOK, self._note)
 
     async def _note(self, args: dict) -> dict:
         self.notes.append(args["text"])
@@ -203,8 +203,6 @@ def make_responder(
             tools,
             summarizer,
             settings,
-            [config.paths.wiki_dir],
-            [],
             config.paths.data_dir / "run" / "policy" / "read.settings.json",
             bus,
             cwd,
@@ -526,7 +524,8 @@ async def test_inject_tells_alex_through_the_same_session(responder, gateway, no
 async def test_a_reply_publishes_its_exchange_with_the_actions_and_the_said_text(
     responder, gateway, bus, notebook
 ):
-    start = RunTool("note", notebook.tool.handler, {"text": "ambiguity aversion"})
+    note = next(tool for tool in responder._tools.wrapped if tool.name == "note")
+    start = RunTool("note", note.handler, {"text": "ambiguity aversion"})
     gateway.script(
         "responder",
         [
@@ -928,7 +927,7 @@ async def test_a_remark_for_someone_else_runs_the_mind_and_calls_mute(
 ):
     listening = FakeListening()
     responder = make_responder(gateway, context, config, bus, listening=listening)
-    mute = next(tool for tool in responder._tools.tools if tool.name == "mute")
+    mute = next(tool for tool in responder._tools.wrapped if tool.name == "mute")
     gateway.script(
         "responder",
         [RunTool("mcp__jarvis__mute", mute.handler), RESULT],

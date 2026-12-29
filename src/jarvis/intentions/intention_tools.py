@@ -2,12 +2,11 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.contracts import Intention
 from jarvis.ids import new_id
 from jarvis.intentions.intention_store import IntentionStore
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 HOLD_INTENTION_SCHEMA = {
     "type": "object",
@@ -54,24 +53,30 @@ class IntentionTools:
         self._parse = parse
         self._time_text = time_text
         self._clock = clock
-        self.tools: list[SdkMcpTool[Any]] = [
-            tool(
+        self.tools: list[Tool] = [
+            Tool(
                 "hold_intention",
                 "Holds something you will do or say yourself later, while you run, at a clock "
                 "time; at that time you say it aloud.",
                 HOLD_INTENTION_SCHEMA,
-            )(self._hold),
-            tool(
+                Act.LOOK,
+                self._hold,
+            ),
+            Tool(
                 "list_intentions",
                 "Lists what you hold to do later.",
                 EMPTY_SCHEMA,
-                READ_ONLY,
-            )(self._list),
-            tool(
+                Act.LOOK,
+                self._list,
+                reads=True,
+            ),
+            Tool(
                 "drop_intention",
                 "Drops something you held to do later, when it is done or called off.",
                 DROP_INTENTION_SCHEMA,
-            )(self._drop),
+                Act.LOOK,
+                self._drop,
+            ),
         ]
 
     async def _hold(self, args: dict[str, Any]) -> dict[str, Any]:

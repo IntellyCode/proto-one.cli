@@ -1,7 +1,7 @@
 # ruff: noqa: N802
 import sqlite3
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,8 @@ from jarvis.config.automation_config import AutomationConfig
 from jarvis.mac import books_library
 from jarvis.mac.chrome_opener import ChromeOpener
 from jarvis.mac.mac import Mac
-from jarvis.sdk.read_check import ReadCheck
+from jarvis.tools import Access
+from tests.fakes.served import served
 from tests.mac.test_books_tools import write_epub
 
 QUEUE_FILE = Path("music_queue.json")
@@ -59,7 +60,7 @@ def local(ts: float) -> datetime:
     return datetime.fromtimestamp(ts)
 
 
-async def readable(path: str) -> str | None:
+def readable(path: str) -> str | None:
     """Returns None for a readable path."""
     return None
 
@@ -73,7 +74,7 @@ class FakeStore:
 
 def make_mac(
     config: AutomationConfig,
-    readable: Callable[[str], Awaitable[str | None]] = readable,
+    readable: Callable[[str], str | None] = readable,
 ) -> Mac:
     """Builds `Mac` over `config` with the album queue's name and file."""
     return Mac(
@@ -187,9 +188,9 @@ async def test_a_worker_reads_a_book_within_its_read_rules_and_meets_their_refus
     monkeypatch.setattr(books_library, "LIBRARY_DIR", tmp_path / "db")
     reply = {}
     for name, root in (("open", tmp_path), ("closed", tmp_path / "work")):
-        rules = ReadCheck([root], [], tmp_path)
-        mac = make_mac(automation(books=True), readable=rules.reason)
-        tools = {item.name: item.handler for item in mac.tools.tools()}
+        rules = Access([root], [], [])
+        mac = make_mac(automation(books=True), readable=rules.read_reason)
+        tools = {item.name: item.handler for item in served(mac.tools.tools())}
         result = await tools["books_read"]({"asset_id": "IN", "chapter": 0})
         reply[name] = result["content"][0]["text"]
     assert reply["open"].startswith("«Inside», chapter 0:\n\nx")

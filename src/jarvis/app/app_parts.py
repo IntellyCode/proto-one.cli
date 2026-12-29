@@ -25,13 +25,13 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
 from jarvis.reflex import Reflex
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.sessions import Sessions
 from jarvis.skills.skills import Skills
 from jarvis.speech import SpeechOutput
 from jarvis.speech.cues import Cues
 from jarvis.speech.speech_router import SpeechRouter
 from jarvis.speech.text_speech_output import TextSpeechOutput
+from jarvis.tools import Access
 from jarvis.turns import TurnController
 from jarvis.turns.conversation_clock import ConversationClock
 from jarvis.turns.notices import Notices
@@ -59,7 +59,7 @@ class AppParts:
     tasks: list[asyncio.Task[Any]]
     dropping: set[asyncio.Task[Any]]
     gateway: ClaudeGateway
-    policy: WorkerPolicy
+    access: Access
     lexicon: Lexicon
     notices: Notices
     mac: Mac

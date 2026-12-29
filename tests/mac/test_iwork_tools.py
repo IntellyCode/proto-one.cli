@@ -12,7 +12,8 @@ from jarvis.mac.keynote_document import EDIT as KEYNOTE_EDIT
 from jarvis.mac.keynote_document import KeynoteDocument
 from jarvis.mac.numbers_document import NumbersDocument
 from jarvis.mac.pages_document import READ, PagesDocument
-from jarvis.sdk.read_check import ReadCheck
+from jarvis.tools import Access
+from tests.fakes.served import served
 from tests.mac.iwork_fakes import FakeApp, FakeFoundation, FakeKeeper
 
 
@@ -30,7 +31,7 @@ class Harness:
         self.numbers = FakeApp("Numbers", replies={OPEN: "opened"})
         self.keynote = FakeApp("Keynote", replies={OPEN: "opened", KEYNOTE_EDIT: "1\t2\ttrue"})
         self.foundation = FakeFoundation()
-        check = ReadCheck([home], [], home, [self.work])
+        check = Access([home], [self.work], [])
         documents = IWorkDocuments(
             {
                 ".pages": self.pages,
@@ -49,11 +50,11 @@ class Harness:
             NumbersDocument(self.numbers),
             IWorkContent(),
             "Alex",
-            check.reason,
+            check.read_reason,
             check.write_reason,
             guard,
         )
-        self.tools = {definition.name: definition.handler for definition in tools.tools()}
+        self.tools = {definition.name: definition.handler for definition in served(tools.tools())}
 
     async def call(self, name: str, **args: Any) -> str:
         """Runs one tool and returns its reply text."""

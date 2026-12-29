@@ -1,15 +1,7 @@
-"""The replies and parameter schemas the Mac tool sets share.
+"""The reply and parameter schemas the Mac tool sets share.
 
-`guarded` answers their errors as text, and `N` and `LIMIT` are the count parameters of their
-listing tools.
+`N` and `LIMIT` are the count parameters of their listing tools.
 """
-
-from collections.abc import Awaitable, Callable
-from typing import Any
-
-from jarvis.mac.access_error import AccessError
-from jarvis.mac.osa_error import OsaError
-from jarvis.sdk.tool_reply import text
 
 ALREADY = "You already said so; the reply ends here unless more was asked."
 N = {
@@ -26,17 +18,3 @@ LIMIT = {
     "default": 50,
     "description": "How many to list, at most 200; 50 by default.",
 }
-
-
-def guarded(
-    handler: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
-) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
-    """Returns `handler` with access, parsing, process and save errors answered as its text."""
-
-    async def run(args: dict[str, Any]) -> dict[str, Any]:
-        try:
-            return await handler(args)
-        except (AccessError, ValueError, OsaError, TimeoutError, RuntimeError) as error:
-            return text(str(error))
-
-    return run

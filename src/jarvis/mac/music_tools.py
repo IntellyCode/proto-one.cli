@@ -2,13 +2,11 @@
 
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.mac.music_library import MusicLibrary
 from jarvis.mac.now_playing import clock, playing_line
 from jarvis.mac.player_remote import PlayerRemote
-from jarvis.mac.tool_reply import guarded
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 NOW_PLAYING = (
     "music_now_playing",
@@ -17,7 +15,6 @@ NOW_PLAYING = (
     "- The answer holds the track, its artist and album, the position and the length.\n"
     "- It answers 'Nothing plays in Music.' while Music is stopped.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 CONTROL = (
@@ -107,7 +104,6 @@ SEARCH = (
         },
         "required": ["query"],
     },
-    READ_ONLY,
 )
 
 PLAY = (
@@ -147,7 +143,6 @@ PLAYLISTS = (
     "music_playlists",
     "Lists the Music playlists with their names and the number of songs each holds.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 PLAYLIST_TRACKS = (
@@ -169,7 +164,6 @@ PLAYLIST_TRACKS = (
         },
         "required": ["playlist"],
     },
-    READ_ONLY,
 )
 
 PLAYLIST_CREATE = (
@@ -306,14 +300,12 @@ class MusicTools:
     `tools()` returns a fresh list of every Music tool. Every tool runs at once;
     `music_playlist_remove` and `music_playlist_delete` resolve the item and answer with a line
     naming what left.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Apple Music: now playing, playback control, search, playlists and their tracks, "
         "ratings, AirPlay and the equaliser."
     )
-    JUDGED: frozenset[str] = frozenset({"music_playlist_delete", "music_playlist_remove"})
 
     def __init__(
         self,
@@ -323,24 +315,24 @@ class MusicTools:
         self._player = player
         self._library = library
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the Music tools."""
         return [
-            tool(*NOW_PLAYING)(guarded(self._now_playing)),
-            tool(*CONTROL)(guarded(self._control)),
-            tool(*SET)(guarded(self._set)),
-            tool(*SEARCH)(guarded(self._search)),
-            tool(*PLAY)(guarded(self._play)),
-            tool(*PLAYLISTS)(guarded(self._playlists)),
-            tool(*PLAYLIST_TRACKS)(guarded(self._playlist_tracks)),
-            tool(*PLAYLIST_CREATE)(guarded(self._playlist_create)),
-            tool(*PLAYLIST_RENAME)(guarded(self._playlist_rename)),
-            tool(*PLAYLIST_ADD)(guarded(self._playlist_add)),
-            tool(*PLAYLIST_REMOVE)(guarded(self._playlist_remove)),
-            tool(*PLAYLIST_DELETE)(guarded(self._playlist_delete)),
-            tool(*RATE)(guarded(self._rate)),
-            tool(*AIRPLAY)(guarded(self._airplay)),
-            tool(*EQ)(guarded(self._eq)),
+            Tool(*NOW_PLAYING, Act.LOOK, self._now_playing, reads=True),
+            Tool(*CONTROL, Act.CHANGE, self._control),
+            Tool(*SET, Act.CHANGE, self._set),
+            Tool(*SEARCH, Act.LOOK, self._search, reads=True),
+            Tool(*PLAY, Act.CHANGE, self._play),
+            Tool(*PLAYLISTS, Act.LOOK, self._playlists, reads=True),
+            Tool(*PLAYLIST_TRACKS, Act.LOOK, self._playlist_tracks, reads=True),
+            Tool(*PLAYLIST_CREATE, Act.CHANGE, self._playlist_create),
+            Tool(*PLAYLIST_RENAME, Act.CHANGE, self._playlist_rename),
+            Tool(*PLAYLIST_ADD, Act.CHANGE, self._playlist_add),
+            Tool(*PLAYLIST_REMOVE, Act.JUDGED, self._playlist_remove),
+            Tool(*PLAYLIST_DELETE, Act.JUDGED, self._playlist_delete),
+            Tool(*RATE, Act.CHANGE, self._rate),
+            Tool(*AIRPLAY, Act.CHANGE, self._airplay),
+            Tool(*EQ, Act.CHANGE, self._eq),
         ]
 
     async def _now_playing(self, args: dict[str, Any]) -> dict[str, Any]:

@@ -3,10 +3,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
-from pathlib import Path
-from typing import Any
 
-from claude_agent_sdk import SdkMcpTool
 from loguru import logger
 
 from jarvis.agents.agent import Agent
@@ -34,8 +31,8 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.standing_sections import StandingSections
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.session_files import SessionFiles
-from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.skills.skills import Skills
+from jarvis.tools import Access, Tool
 
 STOPPED = "The task was stopped"
 
@@ -82,11 +79,10 @@ class Agents:
         prompts: PromptLibrary,
         skills: Skills,
         standing: StandingSections,
-        policy: WorkerPolicy,
-        mac_tools: Callable[[], list[SdkMcpTool[Any]]],
+        access: Access,
+        mac_tools: Callable[[], list[Tool]],
         conversation: Callable[[], str | None],
         assistant: str,
-        write_roots: list[Path],
         tool_timeout_s: float,
         clock: Callable[[], float] = time.time,
     ):
@@ -101,14 +97,14 @@ class Agents:
         self._opener = AgentOpener(
             config,
             gateway,
-            AgentPrompt(prompts, skills, standing, run_dir, write_roots),
+            AgentPrompt(prompts, skills, standing, run_dir, access.write),
             skills,
-            policy,
+            access,
             mac_tools,
             self.ask,
             self._folders,
-            [paths.wiki_dir, paths.workspace_dir],
-            write_roots,
+            paths.data_dir / "run" / "policy",
+            tool_timeout_s,
         )
         self._history = AgentHistory(owner, assistant, self._folders)
         self._agents: dict[str, Agent] = {}

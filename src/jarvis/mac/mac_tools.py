@@ -1,56 +1,21 @@
-import time
-from dataclasses import replace
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool
-from loguru import logger
+from jarvis.tools import Tool
 
 
 class MacTools:
-    """System 1's Mac tools, composed from the app tool sets.
+    """The Mac tools, composed from the app tool sets.
 
-    `tools()` returns a fresh list of every tool of every set switched on, in set order. Each
-    call builds new tool objects. `judged()` returns the names the permission classifier judges,
-    the union of the `JUDGED` of the sets.
+    `tools()` returns a fresh list of every tool of every set switched on, in set order.
     """
 
     def __init__(self, sets: list[Any]):
         self._sets = sets
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of every tool of every app switched on."""
-        return [_timed(definition) for tools_set in self._sets for definition in tools_set.tools()]
-
-    def judged(self) -> frozenset[str]:
-        """Returns the union of the `JUDGED` names of every set."""
-        return frozenset().union(*(tools_set.JUDGED for tools_set in self._sets))
+        return [tool for tools_set in self._sets for tool in tools_set.tools()]
 
     def summary(self) -> list[str]:
         """Returns the summary line of each set, in set order, as a `- ` bullet."""
         return [f"- {tools_set.SUMMARY}" for tools_set in self._sets if tools_set.SUMMARY]
-
-
-def _timed(definition: SdkMcpTool[Any]) -> SdkMcpTool[Any]:
-    """Returns `definition` with a handler that logs its name, outcome and duration at DEBUG."""
-    handler = definition.handler
-
-    async def run(args: dict[str, Any]) -> dict[str, Any]:
-        started = time.monotonic()
-        try:
-            result = await handler(args)
-        except Exception as error:
-            logger.debug(
-                "Tool call: name={} outcome=raised error={} took_s={:.2f}",
-                definition.name,
-                type(error).__name__,
-                time.monotonic() - started,
-            )
-            raise
-        logger.debug(
-            "Tool call: name={} outcome=returned took_s={:.2f}",
-            definition.name,
-            time.monotonic() - started,
-        )
-        return result
-
-    return replace(definition, handler=run)

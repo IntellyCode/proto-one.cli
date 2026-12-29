@@ -1,4 +1,4 @@
-from jarvis.mac.send_approval import CODE_TTL_S, SendApproval
+from jarvis.tools.send_approval import CODE_TTL_S, SendApproval
 
 
 class Clock:

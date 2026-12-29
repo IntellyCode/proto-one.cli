@@ -133,14 +133,13 @@ class Preflight:
         """Returns every location Jarvis writes or runs a Claude session in, keyed by name.
 
         The locations are the data directory with the database file and its WAL journal, the
-        backups, personality, show, artifacts and agents directories, the traits file, the agents
-        file, the log directory with the log, debug and native log files, the `run`
+        backups, memory, audio dump, personality, show, artifacts and agents directories, the traits
+        file, the agents file, the log directory with the log, debug and native log files, the `run`
         directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
-        caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login
-        directory and the Claude settings file. The login directory is
-        `claude.config_dir`,
-        else `CLAUDE_CONFIG_DIR` from the environment, and the settings file is `.claude.json`
-        inside it; with neither set they are `~/.claude` and `~/.claude.json`.
+        caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login directory
+        and the Claude settings file. The login directory is `claude.config_dir`, else
+        `CLAUDE_CONFIG_DIR` from the environment, and the settings file is `.claude.json` inside it;
+        with neither set they are `~/.claude` and `~/.claude.json`.
         """
         data_dir = config.paths.data_dir
         login = config.claude.config_dir or os.environ.get("CLAUDE_CONFIG_DIR")
@@ -150,6 +149,9 @@ class Preflight:
             "database WAL file": data_dir / "jarvis.db-wal",
             "database shared-memory file": data_dir / "jarvis.db-shm",
             "backups directory": data_dir / "backups",
+            "memory directory": data_dir / "memory",
+            "echo dumps directory": data_dir / "echo_dumps",
+            "utterance dumps directory": data_dir / "utterance_dumps",
             "workspace directory": config.paths.workspace_dir,
             "personality directory": data_dir / "personality",
             "traits file": data_dir / "personality" / "traits.md",

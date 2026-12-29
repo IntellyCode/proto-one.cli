@@ -2,11 +2,9 @@
 
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.mac.app_front import AppFront
-from jarvis.mac.tool_reply import guarded
-from jarvis.sdk.tool_reply import READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 
 class AppFrontTools:
@@ -14,20 +12,18 @@ class AppFrontTools:
 
     `tools()` returns a fresh list holding it. The tool brings forward the window Jarvis worked
     in for one app it drives, so the owner sees it; the app's content stays as it is.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = "Any app: bring its window to the front."
-    JUDGED: frozenset[str] = frozenset()
 
     def __init__(self, front: AppFront):
         self._front = front
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding the `show_app` tool."""
         names = self._front.names()
         return [
-            tool(
+            Tool(
                 "show_app",
                 "Brings forward the window Jarvis worked in for an app.\n"
                 "\n"
@@ -42,8 +38,10 @@ class AppFrontTools:
                     "properties": {"app": {"type": "string", "enum": names}},
                     "required": ["app"],
                 },
-                READ_ONLY,
-            )(guarded(self._show))
+                Act.LOOK,
+                self._show,
+                reads=True,
+            )
         ]
 
     async def _show(self, args: dict[str, Any]) -> dict[str, Any]:

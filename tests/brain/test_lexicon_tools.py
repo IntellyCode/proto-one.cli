@@ -1,4 +1,5 @@
 from jarvis.brain.lexicon_tools import LexiconTools
+from tests.fakes.served import served
 
 
 class FakeLexicon:
@@ -15,7 +16,7 @@ class FakeLexicon:
 
 async def test_lexicon_correct_records_the_correction_and_returns_the_line():
     lexicon = FakeLexicon()
-    [definition] = LexiconTools(lexicon).tools
+    [definition] = served(LexiconTools(lexicon).tools)
     result = await definition.handler({"heard": "nation", "meant": "Knightian"})
     assert definition.name == "lexicon_correct"
     assert result["content"][0]["text"] == "Saved: nation now reads as Knightian."

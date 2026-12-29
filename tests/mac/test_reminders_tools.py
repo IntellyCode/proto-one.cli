@@ -7,6 +7,7 @@ from jarvis.mac.place import Place
 from jarvis.mac.recurrence import Recurrence
 from jarvis.mac.reminder_item import ReminderItem
 from jarvis.mac.reminders_tools import RemindersTools
+from tests.fakes.served import served
 
 ZONE = ZoneInfo("Europe/Berlin")
 
@@ -223,7 +224,7 @@ def named(tools, name: str):
 
 async def answer(tools, name: str, args: dict[str, Any]) -> str:
     """Calls the tool called `name` and returns its text."""
-    result = await named(tools, name).handler(args)
+    result = await named(served(tools), name).handler(args)
     return result["content"][0]["text"]
 
 

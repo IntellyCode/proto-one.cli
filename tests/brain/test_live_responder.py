@@ -5,12 +5,10 @@ import time
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import tool
 
 from jarvis.brain import Brain
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
-from jarvis.config.access_config import AccessConfig
 from jarvis.contracts import (
     AnswerUnit,
     ExchangeRecorded,
@@ -21,7 +19,7 @@ from jarvis.contracts import (
 )
 from jarvis.memory import MemoryStore
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.worker_policy import WorkerPolicy
+from jarvis.tools import Access, Act, Tool
 from tests.brain.conftest import no_held
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
@@ -45,13 +43,6 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     memory = MemoryStore(config)
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
-    policy = WorkerPolicy(
-        AccessConfig(deny_read=[]),
-        config.paths.model_copy(
-            update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
-        ),
-        tmp_path,
-    )
     brain = Brain(
         config,
         gateway,
@@ -59,7 +50,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=Access([], [], []),
         tool_summary="",
         held=no_held,
     )
@@ -97,12 +88,20 @@ LOOKUPS: list[float] = []
 ORDER: list[str] = []
 
 
-@tool("slow_lookup", "Looks up a key and returns its value. It takes a few seconds.", {"key": str})
-async def slow_lookup(args: dict) -> dict:
+async def look_up_slowly(args: dict) -> dict:
     LOOKUPS.append(time.monotonic())
     await asyncio.sleep(SLOW_SECONDS)
     ORDER.append("lookup returned")
     return {"content": [{"type": "text", "text": "The value of the key is 42 lighthouses."}]}
+
+
+slow_lookup = Tool(
+    "slow_lookup",
+    "Looks up a key and returns its value. It takes a few seconds.",
+    {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]},
+    Act.LOOK,
+    look_up_slowly,
+)
 
 
 async def live_brain(tmp_path: Path, model: str, extra=()):
@@ -122,13 +121,6 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
     memory = MemoryStore(config)
     await memory.open()
     gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
-    policy = WorkerPolicy(
-        AccessConfig(deny_read=[]),
-        config.paths.model_copy(
-            update={"data_dir": tmp_path / "data", "config_dir": tmp_path / "config"}
-        ),
-        tmp_path,
-    )
     brain = Brain(
         config,
         gateway,
@@ -136,7 +128,7 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
         bus,
         owner(),
         lambda: 0.0,
-        policy=policy,
+        access=Access([], [], []),
         tool_summary="",
         held=no_held,
         extra=extra,

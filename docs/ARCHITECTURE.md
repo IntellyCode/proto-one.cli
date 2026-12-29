@@ -46,7 +46,7 @@ speech-to-text output and the wake word.
 
 State lives in one SQLite file under `data/`; `TurnLog` keeps every turn. The folder at
 `paths.wiki_dir` is the root Jarvis reads anywhere in: Claude reaches it through `Read`, `Glob` and
-`Grep`, bounded by `FolderPolicyHook`, and the Mac tools ask one `ReadCheck` on the same root and
+`Grep`, bounded by `FolderPolicyHook`, and the Mac tools ask the same `Access` on that root and
 deny list. Under `claude.permissions: auto` System 1 writes in the same root outside
 the deny list (D-479).
 
@@ -268,14 +268,16 @@ no marker; a typed reply reads as the same words System 1 would speak.
 
 ### 2.7 Permission mode
 
-Each Jarvis instance has one root folder and one `claude.permissions` value. `safe`, the shipped
-default, opens every session read-only: `setting_sources=[]`, `permission_mode="dontAsk"`, the four
-mutating built-ins disallowed. `auto`, set in a local config, opens System 1's session at
-`permission_mode="auto"`; it writes in the root outside the deny list. The summary pass stays `safe`. In both modes
-`strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for
-every role but System 1's (whose transcript persists, D-492) and `FolderPolicyHook` on every file
-tool hold. The Mac tools ask one `ReadCheck` (`sdk/read_check.py`)
-on the same root and deny list, so a tool's answer is the file tools' answer.
+Each Jarvis instance has one root folder and one `claude.permissions` value, decided in
+`ClientFactory` from the act of each tool (D-580). `safe`, the shipped default, gives no session a
+shell, a file write or a tool above `Act.LOOK`; Chrome and external MCP servers stay closed, and
+Jarvis's memory, intentions and agents work. `auto`, set in a local config, serves every tool,
+opens System 1 at `permission_mode="auto"` with the write tools over the root outside the deny
+list, approves `LOOK` and `CHANGE` tools and leaves `JUDGED` and `SEND` tools to the permission
+classifier. In both modes `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`,
+`--no-session-persistence` for every role but System 1's and the agents' (D-492, D-505) and
+`FolderPolicyHook` on every file tool hold. One `Access` (`tools/access.py`) answers for every
+path, so a Mac tool's answer is the file tools' answer.
 
 ---
 
@@ -957,7 +959,7 @@ class TaskAdmission:                   # task_admission.py; the folder and write
     def __init__(self, root: Path, trusted: list[Path], auto: bool): ...
     def admit(self, cwd: str | None, writes: list[str], owner: bool) -> tuple[str | None, list[str], str | None]: ...
 
-class SendApproval:                    # mac/send_approval.py; the two-step check of the send tools
+class SendApproval:                    # tools/send_approval.py; the two-step check of the send tools
     def __init__(self, ttl_s: float = CODE_TTL_S, clock: Callable[[], float] = time.monotonic): ...
     async def send(self, tool: str, args: dict[str, Any], preview: str,
                    run: Callable[[], Awaitable[str]]) -> dict[str, Any]: ...
@@ -998,25 +1000,33 @@ class TaskTools:                       # task_tools.py; the task tools both selv
     # for quick; a request with `writes`, a relaunch that widens `writes`, and a message or
     # relaunch to a task that writes, need the owner's turn (D-173, D-243)
 
-class JarvisTools:                     # jarvis_tools.py; create_sdk_mcp_server("jarvis", ...)
-    def __init__(self, tasks: TaskPort, context: ContextAssembler,
-                 conversation: Callable[[], tuple[str | None, str | None]],
-                 frames: Callable[[int], list[tuple[float, np.ndarray]]] | None,
-                 memories: MemoryRepository, turns: TurnLog, embedder: Embedder,
-                 lexicon: Lexicon | None, job_id: Callable[[], str],
-                 on_action: Callable[[str, dict, str], None],
-                 listening: ListeningPort | None = None,
-                 people: PeoplePort | None = None, *,
-                 task_tools: TaskTools, extra: Sequence[SdkMcpTool[Any]] = ()): ...
-    def server(self) -> McpSdkServerConfig: ...
-    @property
-    def names(self) -> list[str]: ...
-    # tools: task_tools.tools(), task_status(),
-    #        recall_deep(query, since, until), remember(about, hint), mute() with a listening port,
-    #        lexicon_correct(heard, meant) with a lexicon, introduce(name, label?),
-    #        correct_speaker(said_by, turn, count?, heard_as?) and forget_person(name) with people,
-    #        look(n) when frames exist, and the extra tools
-    # `on_action` records each tool call and its result in the running exchange
+class Tool:                            # tools/tool.py; frozen
+    name: str; description: str; schema: dict[str, Any]; act: Act
+    run: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+    agents: bool = False; reads: bool = False
+
+class Toolset:                         # tools/toolset.py; time limit, errors and log per call
+    def __init__(self, tools: Sequence[Tool], timeout_s: float | None,
+                 heard: Callable[[str, dict, str], None] | None = None,
+                 always_loaded: frozenset[str] = frozenset()): ...
+    def names(self, *acts: Act) -> list[str]: ...
+    def for_agents(self) -> "Toolset": ...
+    def server(self, name: str, *acts: Act) -> McpSdkServerConfig: ...
+
+class Access:                          # tools/access.py; the path rules of a run
+    def __init__(self, read: Sequence[Path], write: Sequence[Path], closed: Sequence[str],
+                 data_dir: Path | None = None, workspace: Path | None = None,
+                 cwd: Path | None = None): ...
+    def read_reason(self, path: str, cwd: str | None = None) -> str | None: ...
+    def write_reason(self, path: str, cwd: str | None = None) -> str | None: ...
+    def glob_reason(self, pattern: str, folder: str, cwd: str) -> str | None: ...
+    def cli_rules(self) -> list[str]: ...
+
+class JarvisTools(Toolset):            # brain/jarvis_tools.py; the `jarvis` server
+    def __init__(self, on_action: Callable[[str, dict, str], None], tool_timeout_s: float,
+                 listening: ListeningPort | None = None, extra: Sequence[Tool] = (),
+                 always_loaded: frozenset[str] = frozenset()): ...
+    # mute() with a listening port, and the extra tools
 
 class Sentences:                       # sentences.py; cuts the text deltas into complete sentences
     def feed(self, text: str) -> list[str]: ...
@@ -1109,7 +1119,7 @@ with `earlier` it marks the person's turn before that one and Jarvis's reply to 
 the held tasks and the gists read since; `ContextAssembler.for_turn` adds them once per
 conversation and adds `FindingShelf.lines`'s `[Background thought]` lines to every turn.
 
-The send approval. `SendApproval` (`mac/send_approval.py`) is the two-step check of the send tools
+The send approval. `SendApproval` (`tools/send_approval.py`) is the two-step check of the send tools
 (`mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`, `safari_submit` and a
 `safari_click` that submits a form), shared by Jarvis and the stdio server. A call without
 `confirm` answers the full preview (recipient, account, subject, text, attachments) and a one-time
@@ -1431,16 +1441,6 @@ class ChromeHook:                      # chrome_hook.py; PreToolUse on the Claud
     async def __call__(self, input_data: dict, tool_use_id: str | None, context: Any) -> dict: ...
     # awaits ready(); passes the call on True and denies it on False with the still-opening reason
 
-class WorkerPolicy:                    # worker_policy.py; the session's settings file
-    def __init__(self, access: AccessConfig, workers: WorkersConfig, paths: PathsConfig,
-                 run_dir: Path): ...
-    def deny(self, jarvis: bool = False) -> list[str]: ...
-    def trusted(self) -> list[Path]: ...                    # the Jarvis repository, then the trusted folders
-    def jarvis_roots(self) -> list[Path]: ...
-    def write(self, name: str, writes: bool, jarvis: bool = False) -> Path: ...
-    # permissions.deny from access.deny_read with every data entry but workspace, the Bash denies, and the
-    # sandbox key when WORKER_SANDBOX is on (D-275)
-
 class RunSink(Protocol):               # run_sink.py; implemented by memory.SdkRunLog
     async def record(self, run: SdkRunRecord) -> None: ...
     async def spent_today(self, role: Role) -> float: ...
@@ -1450,22 +1450,21 @@ class BudgetLedger:                    # budget_ledger.py
     async def spent_today(self) -> float: ...           # the day's total across every role
 
 class ClientFactory:                   # client_factory.py
+    def __init__(self, config: ClaudeConfig, access: Access | None = None): ...
     def options(self, role: Role, effort: Effort, *, model: str | None = None,
-                system_prompt: Path, cwd: Path,
-                tools: Sequence[str] = (), mcp: McpSdkServerConfig | None = None,
-                mcp_tools: Sequence[str] = (), prompt_context: Callable[[], Awaitable[str]] | None = None,
-                read_roots: list[Path] | None = None, write_roots: Sequence[Path] = (),
-                deny: Sequence[str] = (), settings: Path | None = None,
-                writes: bool = False, trusted: bool = False,
-                session_id: str | None = None, resume: str | None = None,
-                persist: bool = False, replay: bool = False,
-                worker_mcp: McpSdkServerConfig | None = None,
-                loop_guard: bool = False, max_budget_usd: float | None = None,
-                max_turns: int | None = None,
-                partial: bool = False,
+                system_prompt: Path, cwd: Path, tools: Sequence[str] = (),
+                toolset: Toolset | None = None,
+                prompt_context: Callable[[], Awaitable[str]] | None = None,
+                add_dirs: Sequence[Path] = (), settings: Path | None = None,
                 chrome: Callable[[], Awaitable[bool]] | None = None,
-                thinking: Literal["adaptive", "disabled"] | None = None,
-                auto_compact: bool = True) -> ClaudeAgentOptions: ...
+                gate: Callable[[], Awaitable[bool]] | None = None, replay: bool = False,
+                max_budget_usd: float | None = None, partial: bool = False,
+                thinking: Thinking | None = None, auto_compact: bool = True,
+                tool_search: bool = False, plugins: Sequence[Path] = (),
+                mcp_servers: Mapping[str, dict[str, Any]] | None = None,
+                rewind: tuple[str, str] | None = None, resume: str | None = None,
+                session_id: str | None = None,
+                fenced_tools: Sequence[str] = ()) -> ClaudeAgentOptions: ...
     # raises ValueError for a relative system_prompt or cwd
 
 class ClaudeGateway:                   # claude_gateway.py
@@ -1483,31 +1482,18 @@ class OneShot:                         # one_shot.py; one question in a fresh se
     async def text(self, prompt: str, job_id: str) -> tuple[str, RunResult]: ...
 ```
 
-With `claude.permissions` `safe` (the default) every option set includes `setting_sources=[]`, `permission_mode="dontAsk"`,
-`disallowed_tools=["Write", "Edit", "Bash", "NotebookEdit"]`, `allowed_tools` equal to the built-in
-tools listed plus `mcp__jarvis__<name>` for each MCP tool, `strict_mcp_config=True`,
-`extra_args={"no-session-persistence": None}` for every role but `responder`, `max_buffer_size` of 16 MiB (the largest JSON message the
-SDK reads from the CLI's stdout), and `env` with `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`,
-`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` (every role but
-`responder`) and `ENABLE_CLAUDEAI_MCP_SERVERS=false`; `rewind=(session_id, uuid)` opens a fork
-of that session resumed up to that message (D-492); `ClaudeConfig.config_dir` adds `CLAUDE_CONFIG_DIR`. A session
-opened with `persist=True` carries its `session_id` and the CLI keeps its conversation on disk under
-that id; `resume=<session_id>` reopens it; `replay=True` adds `replay-user-messages`, so the CLI
-echoes each query when it takes it up (D-170). An option set with `read_roots` carries
-`FolderPolicyHook` on `Read|Glob|Grep|Write|Edit|NotebookEdit`, `settings` names the session's
-deny-rule file and `add_dirs` carries `write_roots`; `loop_guard=True` adds `RepeatBreakerHook`.
-With `claude.permissions` `auto`, the `responder` role opens with `permission_mode="auto"` and an
-`allowed_tools` of the read built-ins plus `mcp__jarvis__<name>` for each MCP tool outside
-`judged_tools`; the judged names (`MacTools.judged()` with `SessionTools.JUDGED`, listed by
-`JarvisTools.judged`) stay out of it, so the permission classifier judges each call of them. The
-`worker` role opens with `permission_mode="auto"`, an empty
-`disallowed_tools` for a writing task, the four mutating built-ins in `disallowed_tools` for a
-read-only task, the web tools in `tools` so each call reaches the classifier, and
-`setting_sources=["project"]` with an `env` that leaves `CLAUDE_CODE_DISABLE_CLAUDE_MDS` unset in a
-trusted folder, so the project's CLAUDE.md files load there; every other role keeps the `safe`
-options, and `strict_mcp_config`, `ENABLE_CLAUDEAI_MCP_SERVERS=false` and `FolderPolicyHook` hold in
-both modes (2.7, D-111). `strict_mcp_config` and `ENABLE_CLAUDEAI_MCP_SERVERS` restrict a session's
-MCP servers to the in-process `jarvis` server.
+Every option set includes `setting_sources=[]`, `strict_mcp_config=True`, `max_buffer_size` of
+16 MiB (the largest JSON message the SDK reads from the CLI's stdout), and `env` with
+`CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and
+`ENABLE_CLAUDEAI_MCP_SERVERS=false`; every role but `responder` and `agent` adds
+`no-session-persistence` and `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`. `rewind=(session_id, uuid)` opens
+a fork of that session resumed up to that message (D-492), `resume=<session_id>` reopens a session,
+`replay=True` adds `replay-user-messages` (D-170), and `ClaudeConfig.config_dir` adds
+`CLAUDE_CONFIG_DIR`. A session opened with a `settings` path gets `Access.cli_rules()` written
+there and `FolderPolicyHook` on `Read|Glob|Grep|Write|Edit|NotebookEdit`. The mode and the act of
+each tool in `toolset` decide what it holds (2.7). The `agent` role opens at
+`permission_mode="auto"`; `responder` does under `permissions: auto`; every other session is
+`dontAsk`.
 `auto_compact=False` adds `DISABLE_AUTO_COMPACT=1` (System 1's session and System 2's).
 `max_turns` caps the turns of each query and reaches `ClaudeAgentOptions.max_turns`; the
 heartbeat's read session passes `heartbeat.max_turns` and every other session keeps the CLI
@@ -1531,9 +1517,8 @@ object. A site with a fixed role, prompt and folder builds one `OneShot` in its 
 role without a key is allowed. `BudgetLedger.spent_today()` totals every role's spend over `SdkRunLog`'s day, the calendar day in
 `time.timezone`; the budget ledger guards the caps and the UI shows no spend.
 
-Chrome. `ClientFactory.options(..., chrome=...)` adds `extra_args["chrome"]`, appends
-`mcp__claude-in-chrome` to `allowed_tools` in `safe` mode (in `auto` mode the classifier judges each
-browser call), and attaches `ChromeHook` on `mcp__claude-in-chrome__.*` through a `PreToolUse`
+Chrome. `ClientFactory.options(..., chrome=...)` under `auto` adds `extra_args["chrome"]`, leaves
+each browser call to the classifier, and attaches `ChromeHook` on `mcp__claude-in-chrome__.*` through a `PreToolUse`
 `HookMatcher` with `on_failure="block"`. The hook awaits the readiness callable before every
 browser call: True passes the call, and False denies it with "Chrome is still opening; try the
 browser again in a moment." and logs at WARNING. `ChromeOpener.ready()` opens a closed Chrome in
@@ -2406,7 +2391,7 @@ components and `MacTools` composes the tool sets.
 | `access_error.py` | `AccessError` | the grant the app needs, named with its System Settings path |
 | `app_launcher.py` | `AppLauncher` | starts a closed app hidden and waits for it |
 | `focus_keeper.py` | `FocusKeeper` | reads the frontmost process and gives the front back |
-| `tool_reply.py` | functions `text`, `guarded` | the MCP text reply and the error-to-text wrapper |
+| `tool_reply.py` | `ALREADY`, `N`, `LIMIT` | schema pieces and sentences the tool sets share |
 | `event_store.py` | `EventStore` | the EventKit store, access per kind, and calls on a thread under a timeout |
 | `eventkit_records.py` | pure functions | NSDate and record conversions for EventKit |
 | `recurrence.py` | `Recurrence` | a repeat rule as the tools take it |
@@ -2447,8 +2432,8 @@ property of a reminder goes through the Reminders scripting dictionary in `Remin
 `OsaRunner`); `LOCATE` resolves a mailbox and a message and throws `NO_MAILBOX`, `NO_ACCOUNT` or
 `NO_MESSAGE`, `ask` maps a marker to a `ValueError` naming what exists, and `ask_loaded` repeats a
 read while Mail answers `-1719` or `-1728`. `mail_draft_open` resolves each attachment
-to its real path, take single files, pass the resolved path to the task's `readable`, which answers
-with the task's `ReadCheck`, and attach the file at that path; the send's read-back gives the
+to its real path, take single files, pass the resolved path to `readable`
+(`Access.read_reason`), and attach the file at that path; the send's read-back gives the
 attachment count. Apple Music keeps the branch's AppleScript
 templates for play, pause, next, previous and the state read, and serves its library through JXA in
 `MusicLibrary`; Spotify plays, pauses, skips and sets its state through its small dictionary, and a
@@ -2464,7 +2449,7 @@ returns System 1's quick set: `calendar_events`, `calendar_add`, `reminders_open
 `reminder_done`, `music_control`, `music_now_playing`, `spotify_control`, `spotify_now_playing`,
 plus the mail pair `mail_unread` and `mail_read`. Each acting or private quick tool
 runs on the owner's own turn; the two `*_now_playing` tools serve every voice. Every tool answers
-its error as text through `tool_reply.guarded`, and a lookup that finds its name absent raises a
+its error as its sentence through `Toolset`, and a lookup that finds its name absent raises a
 `ValueError` listing the names that exist.
 
 The send approval's flow. A send tool passes its preview and its send to `SendApproval.send`; the
@@ -2897,10 +2882,9 @@ are bounded in four layers:
    empty decision when every target clears the deny patterns and lies inside a root both as
    normalised and after `os.path.realpath`; every other call is denied. Each root counts under its
    normalised spelling and its real path. The hook matcher uses `on_failure="block"`.
-2. `WorkerPolicy` writes one settings file per session with `permissions.deny`, holding a `Read(...)`
-   and an `Edit(...)` rule per deny pattern, the rules `Bash(osascript:*)` and `Bash(shortcuts:*)`,
-   and the sandbox key when the sandbox is on. The read-only roles share one settings file of this
-   form.
+2. The settings file holds `permissions.deny` from `Access.cli_rules()`: a `Read(...)` and an
+   `Edit(...)` rule per closed pattern and per entry of the data folder other than the workspace,
+   and the rules `Bash(osascript:*)` and `Bash(shortcuts:*)`.
 3. `tools` and `allowed_tools` carry the read tools. In auto mode a writing worker gains the
    mutating built-ins, and `WebSearch` and `WebFetch` stay in `tools` with each web call reaching
    the classifier; in safe mode the web tools stay in `allowed_tools`.
@@ -2910,8 +2894,8 @@ are bounded in four layers:
 
 The `escalation` role runs with no tools and no folder access.
 
-The panel tools read their source files through `ReadCheck`, which puts the same read roots, deny
-patterns and `cwd` to the session's `FolderPolicyHook` and returns its reason for a refused path.
+The panel tools read their source files through `Access`, with the same read roots, deny patterns
+and `cwd` as the session's `FolderPolicyHook`, and return its reason for a refused path.
 A shown page reads its own show folder through `loadFileURL:allowingReadAccessToURL:`, and its
 navigations stay inside that folder through `LocalOnly`.
 
@@ -2933,9 +2917,8 @@ navigations stay inside that folder through `LocalOnly`.
 | probe | `ClaudeSDKClient`, one per probe | haiku | low | none | none | `data/run/probe` | none | the CLI's default turns, `character.probe_answer_budget_usd` ($0.50) | file: the shadow or active session prompt |
 | heartbeat | `ClaudeSDKClient`, one per tick | sonnet | low | `Read`, `Glob`, `Grep` | `find_files`, `list_folder` | root folder | `FolderPolicyHook` | `heartbeat.max_budget_usd` ($1); `heartbeat.max_turns` (12) per query | file: rendered `heartbeat_wiki.md` |
 
-Common to all roles in `safe` mode (the shipped default of `claude.permissions`; the worker role
-differs in `auto`, 2.7): `setting_sources=[]`, `permission_mode="dontAsk"`, `disallowed_tools` for
-the four mutating built-ins; common to all in both modes: `strict_mcp_config=True`, `--no-session-persistence` (System 1's session persists, D-492), `env` as in 3.11, absolute
+Under `safe` (the shipped default of `claude.permissions`, 2.7) every role disallows the four
+mutating built-ins; common to all in both modes: `strict_mcp_config=True`, `--no-session-persistence` (System 1's session persists, D-492), `env` as in 3.11, absolute
 paths for the system prompt and `cwd`, model alias from `ClaudeConfig.roles`, cost metered into
 `sdk_runs` with role and job id, and the daily cap of the role from `budget.daily_usd` (D-034,
 D-040). Effort is fixed per client, so a different effort means a different client.

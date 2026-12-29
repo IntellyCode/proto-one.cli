@@ -15,7 +15,8 @@ access:
 
 claude:
   config_dir: null
-  # auto: System 1 holds the Claude Code default tools, the classifier judges each call.
+  # safe: Jarvis reads and moves views; nothing of yours is changed or sent.
+  # auto: every tool; the classifier judges deletes, sends, calls and code.
   permissions: safe
   request_timeout_s: 5
   request_retries: 1

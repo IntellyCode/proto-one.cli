@@ -1,9 +1,8 @@
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.personality.owner_name import OwnerName
-from jarvis.sdk.tool_reply import text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 OWNER_NAME_SCHEMA = {
     "type": "object",
@@ -29,15 +28,17 @@ class OwnerTools:
         self._owner = owner
 
     @property
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding `owner_name`."""
         return [
-            tool(
+            Tool(
                 "owner_name",
                 "Records the owner's name, when he introduces himself or tells you what to "
                 "call him.",
                 OWNER_NAME_SCHEMA,
-            )(self._learn)
+                Act.LOOK,
+                self._learn,
+            )
         ]
 
     async def _learn(self, args: dict[str, Any]) -> dict[str, Any]:

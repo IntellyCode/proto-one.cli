@@ -2,12 +2,13 @@ import asyncio
 
 from jarvis.brain.speak_tools import SpeakTools
 from jarvis.brain.speech_ledger import SpeechLedger
+from tests.fakes.served import served
 
 
 def rig(unplayed):
     ledger = SpeechLedger()
     speak = SpeakTools(ledger, lambda: unplayed[0], 30.0)
-    [definition] = speak.tools
+    [definition] = served(speak.tools)
     return ledger, definition.handler
 
 
@@ -55,6 +56,6 @@ async def test_the_handler_waits_for_the_stream_to_complete_the_call():
 
 
 def test_the_tool_is_named_speak_and_takes_text():
-    [definition] = SpeakTools(SpeechLedger(), lambda: 0.0, 30.0).tools
+    [definition] = served(SpeakTools(SpeechLedger(), lambda: 0.0, 30.0).tools)
     assert definition.name == "speak"
     assert set(definition.input_schema["properties"]) == {"text"}

@@ -56,8 +56,6 @@ async def opened(
         tools,
         ledger or SpeechLedger(),
         config.responder.model_copy(update={"read_files": read_files}),
-        read_roots=[tmp_path],
-        deny=["**/.env"],
         settings=tmp_path / "read.settings.json",
         cwd=tmp_path,
         job_id="responder-1",
@@ -114,16 +112,13 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
     assert options["partial"] is True
     assert options["thinking"] == config.responder.thinking
     assert options["auto_compact"] is False
-    assert options["mcp"]["name"] == "jarvis"
-    assert options["mcp_tools"] == tools.names
-    assert options["judged_tools"] == tools.judged
+    assert options["toolset"] is tools
 
 
 async def test_the_session_holds_the_read_tools_over_its_folder(session, gateway, tmp_path):
     [options] = gateway.opens
     assert options["tools"] == ["Read", "Glob", "Grep"]
-    assert options["read_roots"] == [tmp_path]
-    assert options["deny"] == ["**/.env"]
+    assert options["add_dirs"] == []
     assert options["settings"] == tmp_path / "read.settings.json"
 
 

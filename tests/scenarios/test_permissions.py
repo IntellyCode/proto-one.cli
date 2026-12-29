@@ -1,16 +1,14 @@
 """Which tools System 1, an agent and a one-shot session hold, and how each call is let through.
 
-A tool is `approved` (runs at once), `judged` (the classifier decides) or `closed`. The rows
-marked as expected failures state what `permissions: safe` is to close: Jarvis looks and changes
-nothing, while his own memory and reminders keep working.
+A tool is `approved` (runs at once), `judged` (the classifier decides) or `closed`. Under
+`permissions: safe` Jarvis looks and changes nothing, while his own memory and reminders keep
+working and the views of his apps move.
 """
 
 import pytest
 
 from tests.rig.capture import open_sessions
 from tests.rig.permission import PREFIX, served, standing
-
-SAFE_STEP = "passes with step 9, `safe` closes what acts (T2)"
 
 BUILTIN_READ = "Read Glob Grep ToolSearch Skill".split()
 BUILTIN_ACT = "Write Edit NotebookEdit Bash".split()
@@ -29,10 +27,10 @@ list_intentions drop_intention recall_thread agent_start agent_list agent_read a
 agent_answer agent_interrupt agent_stop agent_delete""".split()
 
 VIEW = """reminders_open whatsapp_open whatsapp_scroll safari_open safari_navigate safari_scroll
-safari_close_tab show_app iwork_close""".split()
-"""Tools that move what an app shows: `safe` leaves them open to decision."""
+safari_close_tab show_app""".split()
+"""Tools that move what an app shows."""
 
-CHANGE = """reminder_add reminder_edit reminder_done reminder_flag reminders_list_add
+CHANGE = """iwork_close reminder_add reminder_edit reminder_done reminder_flag reminders_list_add
 reminders_list_rename calendar_add calendar_edit calendar_create calendar_rename mail_mark
 mail_move mail_copy mail_mailbox_add mail_draft_open mail_draft_text mail_draft_save
 music_control music_set music_play music_playlist_create music_playlist_rename
@@ -87,8 +85,8 @@ def auto_agent(name: str) -> str:
 
 
 def test_every_served_tool_has_a_row(opened):
-    for mode in ("safe", "auto"):
-        assert sorted(served(opened(mode).system1)) == sorted(SYSTEM1)
+    for mode, system1 in (("safe", [*LOOK, *OWN, *VIEW]), ("auto", SYSTEM1)):
+        assert sorted(served(opened(mode).system1)) == sorted(system1)
         assert sorted(served(opened(mode).agent)) == sorted(AGENT)
 
 
@@ -102,20 +100,12 @@ def test_under_auto_an_agent(opened, name):
     assert standing(opened("auto").agent, full(name)) == auto_agent(name)
 
 
-def wanted_closed(names: list[str]) -> list:
-    """The rows `safe` is to close; today it approves them."""
-    mark = pytest.mark.xfail(strict=True, reason=SAFE_STEP)
-    return [pytest.param(name, marks=mark) for name in names]
-
-
-@pytest.mark.parametrize("name", [*BUILTIN_READ, *LOOK, *OWN])
+@pytest.mark.parametrize("name", [*BUILTIN_READ, *LOOK, *OWN, *VIEW])
 def test_under_safe_system1_looks_and_keeps_its_memory(opened, name):
     assert standing(opened("safe").system1, full(name)) == "approved"
 
 
-@pytest.mark.parametrize(
-    "name", [*BUILTIN_ACT, *LONG_WORK, *wanted_closed([*CHANGE, *JUDGED, *SEND])]
-)
+@pytest.mark.parametrize("name", [*BUILTIN_ACT, *LONG_WORK, *CHANGE, *JUDGED, *SEND])
 def test_under_safe_system1_changes_nothing(opened, name):
     assert standing(opened("safe").system1, full(name)) == "closed"
 
@@ -127,7 +117,7 @@ def test_under_safe_an_agent_reads(opened, name):
 
 @pytest.mark.parametrize(
     "name",
-    ["Write", "Edit", "NotebookEdit", *wanted_closed(["Bash"]), *LONG_WORK, *CHANGE, *SEND],
+    ["Write", "Edit", "NotebookEdit", "Bash", *LONG_WORK, *CHANGE, *SEND],
 )
 def test_under_safe_an_agent_changes_nothing(opened, name):
     assert standing(opened("safe").agent, full(name)) == "closed"

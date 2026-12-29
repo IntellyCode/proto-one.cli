@@ -1,10 +1,9 @@
 import difflib
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.memory.thread_folder import ThreadFolder
-from jarvis.sdk.tool_reply import READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 RECALL_THREAD_SCHEMA = {
     "type": "object",
@@ -31,16 +30,18 @@ class ThreadTools:
         self._folder = folder
 
     @property
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding `recall_thread`."""
         return [
-            tool(
+            Tool(
                 "recall_thread",
                 "Returns one thread of your memory whole, by its name from the thread index: "
                 "everything said on that subject, in order, with where it stands.",
                 RECALL_THREAD_SCHEMA,
-                READ_ONLY,
-            )(self._recall)
+                Act.LOOK,
+                self._recall,
+                reads=True,
+            )
         ]
 
     async def _recall(self, args: dict[str, Any]) -> dict[str, Any]:

@@ -2,13 +2,11 @@
 
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.mac.now_playing import detail_line, playing_line
 from jarvis.mac.player_remote import PlayerRemote
 from jarvis.mac.spotify_remote import SpotifyRemote
-from jarvis.mac.tool_reply import guarded
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, READ_ONLY, text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 NOW_PLAYING = (
     "spotify_now_playing",
@@ -20,7 +18,6 @@ NOW_PLAYING = (
     "- `spotify_play` replays the URI.\n"
     "- It answers 'Nothing plays in Spotify.' while Spotify is stopped.",
     EMPTY_SCHEMA,
-    READ_ONLY,
 )
 
 CONTROL = (
@@ -97,23 +94,21 @@ class SpotifyTools:
 
     `tools()` returns a fresh list of every Spotify tool; each answers with the player's
     state after the change.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = "Spotify: now playing, playback control, volume, and playing a track or playlist."
-    JUDGED: frozenset[str] = frozenset()
 
     def __init__(self, player: PlayerRemote, remote: SpotifyRemote):
         self._player = player
         self._remote = remote
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the Spotify tools."""
         return [
-            tool(*NOW_PLAYING)(guarded(self._now_playing)),
-            tool(*CONTROL)(guarded(self._control)),
-            tool(*SET)(guarded(self._set)),
-            tool(*PLAY)(guarded(self._play)),
+            Tool(*NOW_PLAYING, Act.LOOK, self._now_playing, reads=True),
+            Tool(*CONTROL, Act.CHANGE, self._control),
+            Tool(*SET, Act.CHANGE, self._set),
+            Tool(*PLAY, Act.CHANGE, self._play),
         ]
 
     async def _now_playing(self, args: dict[str, Any]) -> dict[str, Any]:

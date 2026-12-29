@@ -2,8 +2,9 @@
 
 **Owns.** `Agents`: Claude Code sessions Jarvis opens for long work (research helpers, D-507),
 each an `Agent` (`start`, `message`, `interrupt`, `stop`, `resume`; status starting, running,
-idle, stopped, failed), opened by `AgentOpener` as role `agent` with its tools, `escalate` and the
-`ToolFence` hook; prompt `config/prompts/agent.md`; store `data/agents/agents.json`; System 1's
+idle, stopped, failed), opened by `AgentOpener` as role `agent` with the Mac tools marked
+`agents=True`, `escalate` and the `ToolFence` hook over every `SEND` name; under `safe` an agent
+holds no shell, file write or changing tool; prompt `config/prompts/agent.md`; store `data/agents/agents.json`; System 1's
 eight `agent_*` tools; cores (a GPU-core metaphor the UI draws; `agents.max_running` 16 is a
 runaway guard).
 
@@ -13,9 +14,9 @@ an `[Agent <name>]` line; Jarvis never breaks
 the owner's flow (chime, ask when free, or wait).
 
 **Decisions.** D-505, D-506, D-507, D-511, D-514, D-516, D-523, D-528 (work kept in
-`data/workspace`).
+`data/workspace`), D-580.
 
 **Mistake.** The cap was set to 2 after Denis asked for fewer agents (round 13): a cap is a guard;
 the prompt carries how many agents a task deserves.
 
-**Tests.** `tests/agents/` (10 files).
+**Tests.** `tests/agents/`.

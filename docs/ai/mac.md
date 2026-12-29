@@ -1,18 +1,18 @@
 # mac: the owner's Mac apps as tools
 
 **Owns.** 76 files. `Mac` composes the tool sets, each behind an `automation.*` switch,
-each with a one-line `SUMMARY` and a `JUDGED` set (the tools the permission classifier judges):
+each with a one-line `SUMMARY`; every tool states its act ([tools](tools.md)):
 Calendar and Reminders through EventKit; Mail through JXA (reader, lister, editor, drafts, sender);
 Music and Spotify; WhatsApp; Safari through JXA (tabs, page functions, bookmarks, upload); Terminal
 (`terminal_run` in a background tab, `terminal_read`); `show_app`; the screen set (`look_at_screen`,
 `type_text` pasting into the front app, `copy_text`, `TextTyper`, `Clipboard`). `OsaRunner` runs
-one script with `--` before argv (D-301); `FocusKeeper` gives the front back (D-292); `tool_reply`
-answers errors as text.
+one script with `--` before argv (D-301); `FocusKeeper` gives the front back (D-292).
 
 **Contract.** `Mac` takes the owner's label, the time parser and formatter, the album queue's
-name and file, `readable`, `writable` and the Chrome environment. `MacTools.tools()` returns every
+name and file, `readable`, `writable` (the two answers of `Access`) and the Chrome environment. `MacTools.tools()` returns every
 tool of every switched-on set in set order. A tool description
-is one sentence then `- ` bullets of operational facts. Reads and writes pass one `ReadCheck`.
+is one sentence then `- ` bullets of operational facts. A path refusal and an adapter error answer their
+sentence with `is_error` (`Toolset`).
 Mail, WhatsApp and Safari sends return their full read-back first and run on the owner's yes.
 A Keynote slideshow belongs to the iWork set: `play start` records its deck, the other play
 actions and `play stop` act on that deck, and closing the deck stops it.
@@ -23,7 +23,7 @@ System 1 reads it aloud; the owner's "yes" runs the send (D-488, D-553 sends onl
 **Decisions in force.** D-286, D-308 full scripting coverage; D-292; D-301; D-478 behind
 ToolSearch; D-485 stdio server; D-486 Terminal; D-487 Safari upload; D-488 sends check in two
 steps; D-511 `show_app`; D-526; D-538; D-544 always-loaded tools (mute, chime, Safari); D-551 to
-D-553 Mail drafts.
+D-553 Mail drafts, D-580.
 
 **Mistakes made here.** A proposal covering a third of the scripting dictionaries Denis asked for
 in full (round 10): a coverage feature uses its source as the checklist. Seventeen verification
@@ -35,4 +35,4 @@ its own repository (agreed 2026-11-26, not started).
 **Open (agreed, not started).** Messages, Contacts, Notes, Shortcuts tool sets; the tool package
 as its own repository.
 
-**Tests.** `tests/mac/` (66 files).
+**Tests.** `tests/mac/`.

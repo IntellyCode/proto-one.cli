@@ -2,7 +2,6 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.mac.calendar_info import CalendarInfo
@@ -11,8 +10,9 @@ from jarvis.mac.recurrence import RECURRENCE, Recurrence
 from jarvis.mac.reminder_book import ReminderBook
 from jarvis.mac.reminder_flags import ReminderFlags
 from jarvis.mac.reminder_item import ReminderItem
-from jarvis.mac.tool_reply import ALREADY, N, guarded
-from jarvis.sdk.tool_reply import READ_ONLY, text
+from jarvis.mac.tool_reply import ALREADY, N
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 PRIORITY = {
     "type": "string",
@@ -100,7 +100,6 @@ REMINDERS_LISTS = (
             "n": N,
         },
     },
-    READ_ONLY,
 )
 
 REMINDERS_OPEN = (
@@ -154,7 +153,6 @@ REMINDERS_OPEN = (
             "n": N,
         },
     },
-    READ_ONLY,
 )
 
 REMINDERS_COMPLETED = (
@@ -183,7 +181,6 @@ REMINDERS_COMPLETED = (
         },
         "required": ["from", "to"],
     },
-    READ_ONLY,
 )
 
 REMINDER_ADD = (
@@ -406,14 +403,12 @@ class RemindersTools:
     Reading tools return one reminder per line, `id:<id>` first. Acting tools, deletes
     included, call the book with the arguments they take and run at once; each delete logs what
     it deletes.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Reminders: lists, open and completed reminders; add, edit, flag, complete and "
         "delete reminders and lists."
     )
-    JUDGED: frozenset[str] = frozenset({"reminder_delete", "reminders_list_delete"})
 
     def __init__(
         self,
@@ -429,20 +424,20 @@ class RemindersTools:
         self._parse = parse
         self._local = local
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the reminders tools."""
         return [
-            tool(*REMINDERS_LISTS)(guarded(self._lists)),
-            tool(*REMINDERS_OPEN)(guarded(self._open)),
-            tool(*REMINDERS_COMPLETED)(guarded(self._completed)),
-            tool(*REMINDER_ADD)(guarded(self._add)),
-            tool(*REMINDER_EDIT)(guarded(self._edit)),
-            tool(*REMINDER_DONE)(guarded(self._done)),
-            tool(*REMINDER_FLAG)(guarded(self._flag)),
-            tool(*REMINDER_DELETE)(guarded(self._delete)),
-            tool(*REMINDERS_LIST_ADD)(guarded(self._list_add)),
-            tool(*REMINDERS_LIST_RENAME)(guarded(self._list_rename)),
-            tool(*REMINDERS_LIST_DELETE)(guarded(self._list_delete)),
+            Tool(*REMINDERS_LISTS, Act.LOOK, self._lists, agents=True, reads=True),
+            Tool(*REMINDERS_OPEN, Act.LOOK, self._open, reads=True),
+            Tool(*REMINDERS_COMPLETED, Act.LOOK, self._completed, agents=True, reads=True),
+            Tool(*REMINDER_ADD, Act.CHANGE, self._add),
+            Tool(*REMINDER_EDIT, Act.CHANGE, self._edit),
+            Tool(*REMINDER_DONE, Act.CHANGE, self._done),
+            Tool(*REMINDER_FLAG, Act.CHANGE, self._flag),
+            Tool(*REMINDER_DELETE, Act.JUDGED, self._delete),
+            Tool(*REMINDERS_LIST_ADD, Act.CHANGE, self._list_add),
+            Tool(*REMINDERS_LIST_RENAME, Act.CHANGE, self._list_rename),
+            Tool(*REMINDERS_LIST_DELETE, Act.JUDGED, self._list_delete),
         ]
 
     async def _lists(self, args: dict[str, Any]) -> dict[str, Any]:

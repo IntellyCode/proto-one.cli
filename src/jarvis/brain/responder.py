@@ -94,8 +94,6 @@ class Responder:
         tools: JarvisTools,
         summarizer: ConversationSummarizer,
         config: ResponderConfig,
-        read_roots: list[Path],
-        deny: list[str],
         settings: Path,
         bus: EventBus,
         cwd: Path,
@@ -114,8 +112,6 @@ class Responder:
         self._tools = tools
         self._summarizer = summarizer
         self._config = config
-        self._read_roots = read_roots
-        self._deny = deny
         self._settings = settings
         self._bus = bus
         self._cwd = cwd
@@ -806,8 +802,6 @@ class Responder:
             self._tools,
             self._ledger,
             self._config,
-            self._read_roots,
-            self._deny,
             self._settings,
             self._cwd,
             job_id,

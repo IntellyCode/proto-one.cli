@@ -3,9 +3,10 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from jarvis.mac.send_approval import SendApproval
 from jarvis.mac.whatsapp_tools import WhatsAppTools
-from jarvis.sdk.tool_reply import text
+from jarvis.tools.reply import text
+from jarvis.tools.send_approval import SendApproval
+from tests.fakes.served import served
 
 BUBBLE = "Your message, Hi, 13:52, Sent to Anna, Sent"
 
@@ -89,7 +90,7 @@ class Gate:
         return text(f"Staged as A-{len(self.staged)}")
 
 
-async def readable(path: str) -> str | None:
+def readable(path: str) -> str | None:
     return "the path lies outside the read folders" if path.startswith("/secret") else None
 
 
@@ -98,7 +99,7 @@ def build(app: FakeApp, gate: Gate, keeper: FakeKeeper | None = None) -> WhatsAp
 
 
 async def call(hands: WhatsAppTools, name: str, args: dict) -> str:
-    definition = next(item for item in hands.tools() if item.name == name)
+    definition = next(item for item in served(hands.tools()) if item.name == name)
     return (await definition.handler(args))["content"][0]["text"]
 
 

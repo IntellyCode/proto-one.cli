@@ -23,7 +23,7 @@ list, such as `access.deny_read`, replaces the default list whole.
 | --- | --- | --- |
 | `paths.wiki_dir` | `~/Documents` | the root folder Jarvis reads, as a full path or beginning with `~` |
 | `access.deny_read` | passwords, keys, `.env` and shell files | folders and files Jarvis never reads; `~` is your home folder, `**` everything inside |
-| `claude.permissions` | `safe` | `safe` reads only; `auto` lets System 1 and the agents change files anywhere in the root outside the deny list |
+| `claude.permissions` | `safe` | `safe` reads and moves views, and changes or sends nothing of yours; `auto` serves every tool and lets System 1 and the agents change files anywhere in the root outside the deny list |
 | `claude.tool_timeout_s` | `60` | seconds one tool call of System 1 or an agent may run; a longer call is stopped, answers that it stopped, and the reply goes on |
 | `responder.mcp_servers` | `{}` | external MCP servers Jarvis holds beside his own tools, by name; Fusion 360's add-in is `fusion360: {type: http, url: "http://127.0.0.1:27182/mcp"}`, and its tools are his while Fusion runs |
 

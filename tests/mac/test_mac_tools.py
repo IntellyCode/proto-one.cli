@@ -2,10 +2,9 @@ import inspect
 from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from claude_agent_sdk import tool
 
 from jarvis.mac.app_front_tools import AppFrontTools
 from jarvis.mac.books_tools import BooksTools
@@ -21,7 +20,9 @@ from jarvis.mac.screen_tools import ScreenTools
 from jarvis.mac.spotify_tools import SpotifyTools
 from jarvis.mac.terminal_tools import TerminalTools
 from jarvis.mac.whatsapp_tools import WhatsAppTools
-from jarvis.sdk.tool_reply import EMPTY_SCHEMA, text
+from jarvis.tools import Act, SendApproval, Tool
+from jarvis.tools.reply import EMPTY_SCHEMA, text
+from tests.fakes.served import served
 
 
 class FakeTyper:
@@ -44,14 +45,13 @@ class FakeTyper:
 class FakeSet:
     """A tool set holding one tool per name, each answering its own name."""
 
-    def __init__(self, *names: str, summary: str = "", judged: tuple[str, ...] = ()):
+    def __init__(self, *names: str, summary: str = ""):
         self._names = names
         self.SUMMARY = summary
-        self.JUDGED = frozenset(judged)
 
     def tools(self) -> list[Any]:
         """Returns a fresh tool per name."""
-        return [tool(name, name, EMPTY_SCHEMA)(_answer(name)) for name in self._names]
+        return [Tool(name, name, EMPTY_SCHEMA, Act.LOOK, _answer(name)) for name in self._names]
 
 
 def _answer(name: str) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
@@ -94,31 +94,26 @@ def test_every_tool_set_carries_a_summary_string(tool_set):
     assert isinstance(tool_set.SUMMARY, str)
 
 
-@pytest.mark.parametrize("tool_set", TOOL_SETS)
-def test_every_judged_name_is_a_tool_of_its_set(tool_set):
+def built(tool_set, **given) -> list[Tool]:
+    """Returns the tools of `tool_set` over stand-ins, with `given` in place of named ones."""
     parameters = inspect.signature(tool_set).parameters
-    hands = tool_set(**{name: MagicMock() for name in parameters})
-    served = {definition.name for definition in hands.tools()}
-    assert tool_set.JUDGED <= served
+    return tool_set(**{name: given.get(name, MagicMock()) for name in parameters}).tools()
 
 
-def test_the_judged_tools_are_the_deletes_the_sends_the_calls_and_the_code_runners():
-    judged = frozenset().union(*(tool_set.JUDGED for tool_set in TOOL_SETS))
-    assert judged == {
+def of_act(act: Act) -> set[str]:
+    return {t.name for tool_set in TOOL_SETS for t in built(tool_set) if t.act is act}
+
+
+def test_the_judged_tools_are_the_deletes_the_calls_and_the_code_runners():
+    assert of_act(Act.JUDGED) == {
         "terminal_run",
         "terminal_type",
         "safari_js",
-        "safari_click",
-        "safari_submit",
-        "mail_send",
-        "mail_redirect",
         "mail_delete",
         "mail_mailbox_delete",
         "mail_draft_discard",
         "mail_draft_delete",
         "mail_settings",
-        "whatsapp_send",
-        "whatsapp_send_file",
         "whatsapp_call",
         "calendar_delete",
         "calendar_remove",
@@ -130,10 +125,32 @@ def test_the_judged_tools_are_the_deletes_the_sends_the_calls_and_the_code_runne
     }
 
 
-def test_judged_is_the_union_of_the_judged_names_of_the_sets():
-    hands = MacTools([FakeSet("a", "b", judged=("b",)), FakeSet("c", judged=("c",)), FakeSet("d")])
-    assert hands.judged() == {"b", "c"}
-    assert MacTools([]).judged() == frozenset()
+SENDS = {
+    "mail_send": (MailTools, {"draft": 1, "subject": "Lab"}),
+    "mail_redirect": (MailTools, {"message_id": 1, "to": ["kim@example.com"]}),
+    "safari_click": (SafariTools, {"selector": "a"}),
+    "safari_submit": (SafariTools, {"selector": "form"}),
+    "whatsapp_send": (WhatsAppTools, {"chat": "Kim", "message": "hi"}),
+    "whatsapp_send_file": (WhatsAppTools, {"chat": "Kim", "path": __file__}),
+}
+
+
+def test_every_send_tool_is_walked_below():
+    assert of_act(Act.SEND) == set(SENDS)
+
+
+@pytest.mark.parametrize("name", SENDS)
+async def test_a_send_answers_its_preview_and_a_code_before_anything_leaves(name):
+    tool_set, args = SENDS[name]
+    parameters = inspect.signature(tool_set).parameters
+    given = {key: AsyncMock() for key in parameters}
+    given["approval"] = SendApproval()
+    for check in ("readable", "writable"):
+        given[check] = lambda path: None
+    tools = served(built(tool_set, **given))
+    handler = next(t for t in tools if t.name == name).handler
+    reply = await handler(args)
+    assert reply["content"][0]["text"].startswith("Staged; nothing is sent yet.")
 
 
 def test_every_switch_off_serves_no_tool():
@@ -156,7 +173,9 @@ def test_each_call_builds_new_tool_objects():
 
 async def test_the_screen_set_serves_look_type_text_and_copy_text():
     typer = FakeTyper()
-    tools = {definition.name: definition for definition in MacTools([screen(typer)]).tools()}
+    tools = {
+        definition.name: definition for definition in served(MacTools([screen(typer)]).tools())
+    }
     assert list(tools) == ["look_at_screen", "type_text", "copy_text"]
     await tools["type_text"].handler({"text": "Dear Anna,"})
     await tools["copy_text"].handler({"text": "anna@example.com"})

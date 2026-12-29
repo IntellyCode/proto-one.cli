@@ -4,7 +4,8 @@ from typing import Any
 
 from jarvis.mac.safari_tab import SafariTab
 from jarvis.mac.safari_tools import WEB_ONLY, SafariTools
-from jarvis.sdk.tool_reply import text
+from jarvis.tools.reply import text
+from tests.fakes.served import served
 
 TAB = SafariTab(window=7, tab=2, title="Shop", url="https://shop.example/cart", current=True)
 
@@ -144,10 +145,10 @@ class Gate:
 def tools(app: FakeApp, page: FakePage, gate: Gate, root: Path = Path("/granted")) -> SafariTools:
     """Builds `SafariTools` over the fakes; the rules grant the paths under `root`."""
 
-    async def readable(path: str) -> str | None:
+    def readable(path: str) -> str | None:
         return None if path.startswith(str(root)) else f"{path} lies outside the read folders."
 
-    async def writable(path: str) -> str | None:
+    def writable(path: str) -> str | None:
         return None if path.startswith(str(root)) else f"{path} lies outside the write folders."
 
     return SafariTools(app, page, None, gate, readable, writable)
@@ -155,7 +156,7 @@ def tools(app: FakeApp, page: FakePage, gate: Gate, root: Path = Path("/granted"
 
 async def call(hands: SafariTools, name: str, args: dict) -> str:
     """Runs the tool named `name` and returns its text."""
-    definition = next(item for item in hands.tools() if item.name == name)
+    definition = next(item for item in served(hands.tools()) if item.name == name)
     return (await definition.handler(args))["content"][0]["text"]
 
 

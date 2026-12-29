@@ -2,7 +2,6 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, Literal
 
-from claude_agent_sdk import SdkMcpTool, tool
 from loguru import logger
 
 from jarvis.mac.calendar_book import DEFAULT_SOUND, CalendarBook
@@ -10,8 +9,9 @@ from jarvis.mac.calendar_event import CalendarEvent
 from jarvis.mac.calendar_info import CalendarInfo
 from jarvis.mac.place import ALARM_ON, PLACE, Place
 from jarvis.mac.recurrence import RECURRENCE, Recurrence
-from jarvis.mac.tool_reply import ALREADY, N, guarded
-from jarvis.sdk.tool_reply import READ_ONLY, text
+from jarvis.mac.tool_reply import ALREADY, N
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 ACCOUNT = {
     "type": "string",
@@ -102,7 +102,6 @@ CALENDAR_CALENDARS = (
             "n": N,
         },
     },
-    READ_ONLY,
 )
 
 CALENDAR_EVENTS = (
@@ -154,7 +153,6 @@ CALENDAR_EVENTS = (
             "n": N,
         },
     },
-    READ_ONLY,
 )
 
 CALENDAR_ADD = (
@@ -372,14 +370,12 @@ class CalendarTools:
     event. Acting tools, deletes included, call the book with the arguments they take and run at
     once; each delete logs what it deletes. `addresses` returns the owner's own addresses; a mail
     alert goes only to one of them.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = (
         "Calendar: calendars, events and their invitees; add, edit and delete events; "
         "create, rename and remove calendars."
     )
-    JUDGED: frozenset[str] = frozenset({"calendar_delete", "calendar_remove"})
 
     def __init__(
         self,
@@ -395,17 +391,17 @@ class CalendarTools:
         self._local = local
         self._addresses = addresses
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list of the calendar tools."""
         return [
-            tool(*CALENDAR_CALENDARS)(guarded(self._calendars)),
-            tool(*CALENDAR_EVENTS)(guarded(self._events)),
-            tool(*CALENDAR_ADD)(guarded(self._add)),
-            tool(*CALENDAR_EDIT)(guarded(self._edit)),
-            tool(*CALENDAR_DELETE)(guarded(self._delete)),
-            tool(*CALENDAR_CREATE)(guarded(self._create)),
-            tool(*CALENDAR_RENAME)(guarded(self._rename)),
-            tool(*CALENDAR_REMOVE)(guarded(self._remove)),
+            Tool(*CALENDAR_CALENDARS, Act.LOOK, self._calendars, agents=True, reads=True),
+            Tool(*CALENDAR_EVENTS, Act.LOOK, self._events, agents=True, reads=True),
+            Tool(*CALENDAR_ADD, Act.CHANGE, self._add),
+            Tool(*CALENDAR_EDIT, Act.CHANGE, self._edit),
+            Tool(*CALENDAR_DELETE, Act.JUDGED, self._delete),
+            Tool(*CALENDAR_CREATE, Act.CHANGE, self._create),
+            Tool(*CALENDAR_RENAME, Act.CHANGE, self._rename),
+            Tool(*CALENDAR_REMOVE, Act.JUDGED, self._remove),
         ]
 
     async def _calendars(self, args: dict[str, Any]) -> dict[str, Any]:

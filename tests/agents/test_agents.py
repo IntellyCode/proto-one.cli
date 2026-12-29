@@ -54,27 +54,13 @@ async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(
     await until(lambda: record.status == "idle")
     [opened] = rig.gateway.opens
     assert (opened["role"], opened["effort"], opened["model"]) == ("agent", "medium", "sonnet")
-    assert opened["mcp_tools"] == ["calendar_events", "mail_read", "escalate"]
+    assert opened["toolset"].names() == ["calendar_events", "mail_read", "escalate"]
     assert opened["tools"] == SESSION_TOOLS
-    assert {"mail_send", "safari_click", "whatsapp_send"} <= set(opened["fenced_tools"])
+    assert opened["fenced_tools"] == ["mail_send", "safari_click"]
     assert opened["resume"] is None
     assert opened["cwd"] == rig.paths.data_dir / "run" / "agents"
-    assert (
-        opened["read_roots"]
-        == opened["add_dirs"]
-        == [
-            rig.paths.wiki_dir,
-            rig.paths.workspace_dir,
-        ]
-    )
-
-
-async def test_an_agent_session_receives_the_write_roots_of_agents(rig: Rig):
-    rig.gateway.script(query("ok"))
-    record = await rig.agents.start("Read only")
-    await until(lambda: record.status == "idle")
-    [opened] = rig.gateway.opens
-    assert opened["write_roots"] == [] and opened["writes"] is False
+    assert opened["add_dirs"] == [rig.paths.wiki_dir, rig.paths.workspace_dir]
+    assert opened["settings"].parent == rig.paths.data_dir / "run" / "policy"
 
 
 async def test_a_stored_record_with_extra_fields_loads(rig: Rig):

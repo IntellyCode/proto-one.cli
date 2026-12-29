@@ -1,12 +1,12 @@
+import json
+import stat
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import create_sdk_mcp_server
 
 from jarvis.config import JarvisConfig
 from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.client_factory import (
-    CHROME_TOOLS,
     COMMIT_WAIT_S,
     DEFAULT_TOOLS,
     LONG_WORK_TOOLS,
@@ -16,6 +16,8 @@ from jarvis.sdk.commit_gate_hook import CommitGateHook
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.sdk.tool_fence import ToolFence
 from jarvis.skills.skills import Skills
+from jarvis.tools import Access, Act, Tool, Toolset
+from jarvis.tools.reply import EMPTY_SCHEMA, text
 
 CONFIG = JarvisConfig.load(Path("config/jarvis.yaml"))
 WIKI = CONFIG.paths.wiki_dir
@@ -23,7 +25,10 @@ PROMPT = CONFIG.paths.config_dir / "prompts" / "role.md"
 RUN = CONFIG.paths.data_dir / "run"
 READ_TOOLS = ["Read", "Glob", "Grep"]
 REQUEST_ENV = ["API_TIMEOUT_MS", "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS", "CLAUDE_CODE_MAX_RETRIES"]
-RESPONDER_MCP = ["calendar_events", "mute", "list_sessions"]
+LOOKING = ["calendar_events", "mute", "list_sessions"]
+CHANGING = ["reminder_add"]
+JUDGING = ["mail_delete", "mail_send"]
+ACCESS = Access([WIKI], [], ["**/.env"])
 MUTATING = ["Write", "Edit", "Bash", "NotebookEdit"]
 HOOK_MATCHER = "Read|Glob|Grep|Write|Edit|NotebookEdit"
 BASE_ENV = {
@@ -47,6 +52,27 @@ async def chrome() -> bool:
     return True
 
 
+async def done(args: dict) -> dict:
+    return text("done")
+
+
+def jarvis_tools() -> Toolset:
+    sends = {"type": "object", "properties": {"confirm": {"type": "string"}}}
+    acts = {"calendar_events": Act.LOOK, "mute": Act.LOOK, "list_sessions": Act.LOOK}
+    acts |= {"reminder_add": Act.CHANGE, "mail_delete": Act.JUDGED, "mail_send": Act.SEND}
+    return Toolset(
+        [
+            Tool(name, name, sends if act is Act.SEND else EMPTY_SCHEMA, act, done)
+            for name, act in acts.items()
+        ],
+        60.0,
+    )
+
+
+def named(names: list[str]) -> list[str]:
+    return [f"mcp__jarvis__{name}" for name in names]
+
+
 ROLES = {
     "responder": (
         "sonnet",
@@ -54,9 +80,8 @@ ROLES = {
         dict(
             cwd=RUN / "responder",
             tools=READ_TOOLS,
-            read_roots=[WIKI],
-            mcp=create_sdk_mcp_server("jarvis"),
-            mcp_tools=RESPONDER_MCP,
+            settings=RUN / "policy" / "read.settings.json",
+            toolset=jarvis_tools(),
             prompt_context=context,
             partial=True,
             thinking="adaptive",
@@ -68,19 +93,32 @@ ROLES = {
 }
 
 
-def responder(permissions: str = "safe", **kwargs):
+@pytest.fixture(autouse=True)
+def policy_folder(tmp_path, monkeypatch) -> Path:
+    """Points the settings file of the role tables into the test's own folder."""
+    for _, _, kwargs in ROLES.values():
+        if "settings" in kwargs:
+            monkeypatch.setitem(kwargs, "settings", tmp_path / "read.settings.json")
+    return tmp_path
+
+
+def factory(permissions: str = "safe") -> ClientFactory:
     claude = CONFIG.claude.model_copy(update={"permissions": permissions})
+    return ClientFactory(claude, ACCESS)
+
+
+def responder(permissions: str = "safe", **kwargs):
     _, effort, base = ROLES["responder"]
-    return ClientFactory(claude).options(
+    return factory(permissions).options(
         "responder", effort, system_prompt=PROMPT, **{**base, **kwargs}
     )
 
 
 def test_options_match_the_sdk_topology():
     for role, (model, effort, kwargs) in ROLES.items():
-        options = ClientFactory(CONFIG.claude).options(role, effort, system_prompt=PROMPT, **kwargs)
+        options = factory().options(role, effort, system_prompt=PROMPT, **kwargs)
         tools = kwargs.get("tools", [])
-        mcp_tools = [f"mcp__jarvis__{name}" for name in kwargs.get("mcp_tools", [])]
+        mcp_tools = named(LOOKING) if "toolset" in kwargs else []
         assert options.model == model, role
         assert options.effort == effort, role
         assert options.tools == tools, role
@@ -101,7 +139,7 @@ def test_options_match_the_sdk_topology():
         assert options.forward_subagent_text, role
         assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false", role
         assert options.strict_mcp_config is True, role
-        assert options.mcp_servers == ({"jarvis": kwargs["mcp"]} if "mcp" in kwargs else {})
+        assert set(options.mcp_servers) == ({"jarvis"} if "toolset" in kwargs else set())
         persisted = {} if role == "responder" else {"no-session-persistence": None}
         assert options.extra_args == persisted, role
         assert options.resume is None and not options.fork_session, role
@@ -110,7 +148,7 @@ def test_options_match_the_sdk_topology():
         folder_policy = [
             m for m in hooks.get("PreToolUse", []) if isinstance(m.hooks[0], FolderPolicyHook)
         ]
-        assert len(folder_policy) == ("read_roots" in kwargs), role
+        assert len(folder_policy) == ("settings" in kwargs), role
         assert all(m.matcher == HOOK_MATCHER and m.on_failure == "block" for m in folder_policy)
         assert len(hooks.get("UserPromptSubmit", [])) == ("prompt_context" in kwargs), role
         assert options.env["CLAUDE_CODE_ENTRYPOINT"] == "sdk-py-jarvis", role
@@ -118,37 +156,17 @@ def test_options_match_the_sdk_topology():
 
 @pytest.mark.parametrize("permissions", ["safe", "auto"])
 def test_permissions_open_auto_mode_for_the_responder_alone(permissions):
-    claude = CONFIG.claude.model_copy(update={"permissions": permissions})
     for role, (_, effort, kwargs) in ROLES.items():
-        options = ClientFactory(claude).options(role, effort, system_prompt=PROMPT, **kwargs)
+        options = factory(permissions).options(role, effort, system_prompt=PROMPT, **kwargs)
         auto = permissions == "auto" and role == "responder"
         assert options.permission_mode == ("auto" if auto else "dontAsk"), role
         assert options.setting_sources == [], role
 
 
-def test_an_auto_responder_allows_the_read_tools_and_the_jarvis_tools_alone():
+def test_an_auto_responder_allows_the_read_tools_and_the_look_and_change_tools():
     options = responder("auto", tools=[*READ_TOOLS, "WebSearch"])
-    assert options.allowed_tools == [*READ_TOOLS] + [f"mcp__jarvis__{n}" for n in RESPONDER_MCP]
-    assert options.disallowed_tools == [*MUTATING, *LONG_WORK_TOOLS]
-
-
-def test_an_auto_responder_leaves_the_judged_tools_out_of_allowed_tools():
-    options = responder("auto", tools=[*READ_TOOLS], judged_tools=["mute", "missing"])
-    assert options.allowed_tools == [*READ_TOOLS] + [
-        f"mcp__jarvis__{n}" for n in RESPONDER_MCP if n != "mute"
-    ]
-
-
-def test_a_safe_responder_allows_the_judged_tools():
-    options = responder("safe", judged_tools=["mute"])
-    assert "mcp__jarvis__mute" in options.allowed_tools
-
-
-def test_the_agent_options_ignore_an_empty_judged_set_under_auto():
-    plain = agent("auto")
-    empty = agent("auto", judged_tools=[])
-    assert plain.allowed_tools == empty.allowed_tools
-    assert plain.disallowed_tools == empty.disallowed_tools
+    assert options.allowed_tools == [*READ_TOOLS, *named([*LOOKING, *CHANGING])]
+    assert options.disallowed_tools == LONG_WORK_TOOLS
 
 
 def test_an_auto_responder_opens_with_the_default_tool_preset():
@@ -165,26 +183,26 @@ def test_the_other_roles_keep_their_tool_lists_under_auto():
         assert options.tools == [] and options.disallowed_tools == MUTATING, role
 
 
-def test_a_writing_auto_responder_holds_the_write_tools_over_its_write_roots(tmp_path):
-    options = responder("auto", writes=True, write_roots=[tmp_path])
+def test_an_auto_responder_holds_the_write_tools_and_its_added_folders(tmp_path):
+    options = responder("auto", add_dirs=[tmp_path])
     assert options.tools == DEFAULT_TOOLS
     assert options.disallowed_tools == LONG_WORK_TOOLS
     assert options.add_dirs == [tmp_path]
 
 
-def test_a_safe_responder_keeps_the_write_tools_out_whatever_it_writes(tmp_path):
-    options = responder("safe", writes=True, write_roots=[tmp_path])
+def test_a_safe_responder_holds_no_shell_and_no_file_write_whatever_it_asks():
+    options = responder("safe", tools=[*READ_TOOLS, "Bash", "Write"])
     assert options.tools == READ_TOOLS
     assert options.disallowed_tools == [*MUTATING, *LONG_WORK_TOOLS]
 
 
-def test_chrome_carries_the_flag_the_hook_and_in_safe_mode_the_allow_rule():
+def test_chrome_opens_with_its_flag_and_hook_under_auto_alone():
     safe = responder("safe", chrome=chrome)
     auto = responder("auto", chrome=chrome)
-    assert safe.extra_args == {"chrome": None}
-    assert CHROME_TOOLS in safe.allowed_tools
-    assert CHROME_TOOLS not in auto.allowed_tools
-    hooks = [m for m in safe.hooks["PreToolUse"] if isinstance(m.hooks[0], ChromeHook)]
+    assert safe.extra_args == {}
+    assert not [m for m in safe.hooks["PreToolUse"] if isinstance(m.hooks[0], ChromeHook)]
+    assert auto.extra_args == {"chrome": None}
+    hooks = [m for m in auto.hooks["PreToolUse"] if isinstance(m.hooks[0], ChromeHook)]
     assert [m.matcher for m in hooks] == ["mcp__claude-in-chrome__.*"]
 
 
@@ -237,11 +255,13 @@ def test_replay_adds_the_echo_flag():
     assert options.extra_args == {"replay-user-messages": None}
 
 
-def test_settings_and_add_dirs_reach_the_options(tmp_path):
-    settings = tmp_path / "read.settings.json"
-    options = responder(settings=settings, write_roots=[tmp_path])
+def test_an_open_writes_the_deny_rules_for_the_owner_alone_and_passes_the_file(tmp_path):
+    settings = tmp_path / "run" / "policy" / "read.settings.json"
+    options = responder(settings=settings, add_dirs=[tmp_path])
     assert options.settings == str(settings)
     assert options.add_dirs == [tmp_path]
+    assert json.loads(settings.read_text()) == {"permissions": {"deny": ACCESS.cli_rules()}}
+    assert stat.S_IMODE(settings.stat().st_mode) == 0o600
 
 
 def test_jarvis_writes_no_secret_into_its_environment():
@@ -313,13 +333,12 @@ def test_adaptive_thinking_sends_no_extra_body():
     assert "CLAUDE_CODE_EXTRA_BODY" not in options.env
 
 
-@pytest.mark.parametrize(("permissions", "allowed"), [("safe", True), ("auto", False)])
-def test_external_servers_sit_beside_jarvis_and_safe_mode_allows_them(permissions, allowed):
+@pytest.mark.parametrize(("permissions", "served"), [("safe", False), ("auto", True)])
+def test_external_servers_sit_beside_jarvis_under_auto_alone(permissions, served):
     fusion = {"type": "http", "url": "http://127.0.0.1:27182/mcp"}
-    mcp = create_sdk_mcp_server("jarvis", tools=[])
-    options = responder(permissions, mcp=mcp, mcp_servers={"fusion360": fusion})
-    assert options.mcp_servers == {"jarvis": mcp, "fusion360": fusion}
-    assert ("mcp__fusion360" in options.allowed_tools) is allowed
+    options = responder(permissions, mcp_servers={"fusion360": fusion})
+    assert ("fusion360" in options.mcp_servers) is served
+    assert "mcp__fusion360" not in options.allowed_tools
 
 
 def test_an_owner_root_whose_skills_link_to_the_claude_skills_loads_that_root_alone(tmp_path):
@@ -349,16 +368,13 @@ def test_a_session_id_names_the_session_through_the_cli_flag():
 
 
 def agent(permissions: str = "safe", **kwargs):
-    claude = CONFIG.claude.model_copy(update={"permissions": permissions})
-    return ClientFactory(claude).options(
+    return factory(permissions).options(
         "agent",
         "medium",
         model="opus",
         system_prompt=PROMPT,
         cwd=RUN / "agent",
-        mcp=create_sdk_mcp_server("jarvis"),
-        mcp_tools=["calendar_events", "escalate"],
-        read_roots=[WIKI],
+        toolset=jarvis_tools(),
         **kwargs,
     )
 
@@ -372,29 +388,27 @@ def test_the_long_work_tools_cover_background_work():
 
 @pytest.mark.parametrize("permissions", ["safe", "auto"])
 def test_an_agent_opens_in_auto_mode_with_its_own_tools_and_persists(permissions):
-    options = agent(permissions, tools=["Read", "Bash"])
+    options = agent(permissions, tools=["Read", "WebSearch"])
     assert options.model == "opus"
     assert options.permission_mode == "auto"
-    assert options.tools == ["Read", "Bash"]
+    assert options.tools[:2] == ["Read", "WebSearch"]
     assert set(LONG_WORK_TOOLS) <= set(options.disallowed_tools)
-    assert "Bash" not in options.disallowed_tools
-    assert {"Write", "Edit", "NotebookEdit"} <= set(options.disallowed_tools)
     assert "no-session-persistence" not in options.extra_args
     assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in options.env
     assert "API_TIMEOUT_MS" not in options.env
 
 
-def test_an_agent_holds_the_write_tools_only_with_writes(tmp_path):
-    assert {"Write", "Edit", "NotebookEdit"} <= set(agent().disallowed_tools)
-    writing = agent(write_roots=[tmp_path], writes=True)
-    assert not set(MUTATING) & set(writing.disallowed_tools)
+def test_a_safe_agent_holds_no_shell_and_no_file_write():
+    options = agent("safe", tools=["Read", "Bash"])
+    assert options.tools == ["Read"]
+    assert set(MUTATING) <= set(options.disallowed_tools)
 
 
-def test_a_writing_agent_holds_each_write_tool_once_over_its_write_roots(tmp_path):
-    options = agent(tools=["Read", "Bash"], write_roots=[tmp_path], writes=True, add_dirs=[WIKI])
-    assert sorted(options.tools) == sorted(["Read", "Bash", "Write", "Edit", "NotebookEdit"])
+def test_an_auto_agent_holds_each_write_tool_once_and_the_folder_policy(tmp_path):
+    options = agent("auto", tools=["Read", "Bash"], add_dirs=[WIKI], settings=tmp_path / "a.json")
+    assert sorted(options.tools) == sorted(["Read", *MUTATING])
     assert options.disallowed_tools == LONG_WORK_TOOLS
-    assert options.add_dirs == [tmp_path, WIKI]
+    assert options.add_dirs == [WIKI]
     assert any(isinstance(m.hooks[0], FolderPolicyHook) for m in options.hooks["PreToolUse"])
 
 
@@ -408,7 +422,7 @@ def test_fenced_tools_carry_a_pre_tool_use_hook_over_every_server():
     options = agent(fenced_tools=["mail_send", "safari_click"])
     matcher = next(m for m in options.hooks["PreToolUse"] if isinstance(m.hooks[0], ToolFence))
     assert matcher.matcher == "mcp__.*__(mail_send|safari_click)"
-    assert agent().hooks["PreToolUse"][0].matcher == HOOK_MATCHER
+    assert agent().hooks is None
 
 
 def test_the_responder_keeps_the_long_work_tools_closed_in_both_modes():

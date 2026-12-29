@@ -30,6 +30,7 @@ from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from jarvis.signals.reply_reader import NOTHING
+from jarvis.tools import Act
 
 JARVIS_PREFIX = "mcp__jarvis__"
 SPEAK_TOOL = f"{JARVIS_PREFIX}{SPEAK}"
@@ -38,12 +39,13 @@ SPEAK_TOOL = f"{JARVIS_PREFIX}{SPEAK}"
 class ResponderSession:
     """System 1's session of one conversation, with the `jarvis` tools and the read tools.
 
-    With `read_files` on, the session holds `Read`, `Glob` and `Grep` over its folder, and the
-    folder-policy hook bounds them. Under `claude.permissions: auto` the session holds the Claude
-    Code default tools beside them (the factory excludes `Agent` and the background-task tools, and
-    the agent tools of `jarvis` hold long work); `plugins` give the session the owner's skills,
-    and the config's `mcp_servers` are the external MCP servers served beside `jarvis`. With
-    `write_roots`, the session writes in those folders under `claude.permissions: auto`. With
+    With `read_files` on, the session holds `Read`, `Glob` and `Grep`. `settings` is the file of
+    its deny rules, and the gateway's `Access` judges every path. Under
+    `claude.permissions: auto` the session holds the Claude Code default tools beside them (the
+    factory excludes `Agent` and the background-task tools, and the agent tools of `jarvis` hold
+    long work), and the config's `mcp_servers` are the
+    external MCP servers served beside `jarvis`; `plugins` give the session the owner's skills.
+    `write_roots` are the folders written under `claude.permissions: auto`. With
     `tool_search` on, the schemas of the `jarvis` tools load on demand through `ToolSearch`.
     `chrome` opens the session with the Claude in Chrome integration. The session runs as role
     `responder` at the configured effort and thinking mode, with the CLI's auto-compaction off.
@@ -95,8 +97,6 @@ class ResponderSession:
         tools: JarvisTools,
         ledger: SpeechLedger,
         config: ResponderConfig,
-        read_roots: list[Path],
-        deny: list[str],
         settings: Path,
         cwd: Path,
         job_id: str,
@@ -118,8 +118,6 @@ class ResponderSession:
         self._tools = tools
         self._ledger = ledger
         self._config = config
-        self._read_roots = read_roots
-        self._deny = deny
         self._settings = settings
         self._cwd = cwd
         self._job_id = job_id
@@ -150,35 +148,28 @@ class ResponderSession:
         """Connects the session with `prompt` as its system prompt.
 
         With `rewind`, the session resumes the history of that session id up to that message
-        uuid, under a new session id. Each open logs the jarvis tools the permission classifier
-        judges.
+        uuid, under a new session id. Each open logs the count of the jarvis tools whose act the
+        permission classifier judges.
         """
         self._prompt = prompt
         self._rewind = rewind
-        judged = self._tools.judged
         logger.info(
             "Responder session open: session={} effort={} judged={}",
             self.session_id,
             self._config.effort,
-            len(judged),
+            len(self._tools.names(Act.JUDGED, Act.SEND)),
         )
-        logger.debug("Responder session judged tools: {}", ", ".join(judged) or "none")
         self._session = await self._gateway.open(
             "responder",
             self._config.effort,
             self._job_id,
             system_prompt=prompt.path,
             cwd=self._cwd,
-            mcp=self._tools.server(),
-            mcp_tools=self._tools.names,
-            judged_tools=self._tools.judged,
+            toolset=self._tools,
             tools=READ_TOOLS if self._config.read_files else [],
-            read_roots=self._read_roots,
-            write_roots=self._write_roots,
-            writes=bool(self._write_roots),
+            add_dirs=self._write_roots,
             chrome=self._chrome,
             tool_search=self._config.tool_search,
-            deny=self._deny,
             settings=self._settings,
             prompt_context=self._context,
             gate=self._cleared,
@@ -199,8 +190,6 @@ class ResponderSession:
             self._tools,
             self._ledger,
             self._config,
-            self._read_roots,
-            self._deny,
             self._settings,
             self._cwd,
             self._job_id,

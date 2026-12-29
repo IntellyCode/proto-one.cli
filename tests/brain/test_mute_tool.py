@@ -19,7 +19,7 @@ class FakeListening:
 
 
 def by_name(tools: JarvisTools, name: str):
-    return next(definition for definition in tools.tools if definition.name == name)
+    return next(definition for definition in tools.wrapped if definition.name == name)
 
 
 def text_of(result: dict) -> str:
@@ -36,13 +36,13 @@ async def test_the_mute_tool_arms_the_acknowledging_reply():
 
 def test_without_a_listening_port_the_tool_is_absent():
     tools = JarvisTools(lambda name, args, result: None, tool_timeout_s=60.0)
-    assert "mute" not in tools.names
+    assert "mute" not in tools.names()
 
 
 async def test_the_text_port_serves_the_mute_tool_and_records_the_request():
     listening = TextListening()
     tools = JarvisTools(lambda name, args, result: None, listening=listening, tool_timeout_s=60.0)
-    assert "mute" in tools.names
+    assert "mute" in tools.names()
     result = await by_name(tools, "mute").handler({})
     assert text_of(result) == "Listening stops when this reply ends; the reply ends here."
     assert listening.requests == ["said_for_else"]

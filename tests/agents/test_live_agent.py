@@ -10,8 +10,8 @@ from jarvis.config.paths_config import PathsConfig
 from jarvis.contracts import AgentAsked, AgentFinished
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.worker_policy import WorkerPolicy
 from jarvis.skills.skills import Skills
+from jarvis.tools import Access
 from tests.agents.conftest import PROMPTS, mac_tools, standing
 from tests.fakes import FakeRunSink
 from tests.fakes.owner import owner
@@ -43,17 +43,34 @@ def rig(tmp_path: Path):
         agents = Agents(
             config.agents.model_copy(update={"model": "haiku", "effort": "low"}),
             paths,
-            ClaudeGateway(config.claude, config.budget, sink, bus),
+            ClaudeGateway(
+                config.claude,
+                config.budget,
+                sink,
+                bus,
+                access=Access(
+                    [paths.wiki_dir, paths.workspace_dir],
+                    [],
+                    config.access.deny_read,
+                    paths.data_dir,
+                    paths.workspace_dir,
+                ),
+            ),
             bus,
             owner(),
             PromptLibrary(PROMPTS, run, owner(), "Jarvis"),
             Skills(Path("/absent"), None),
             standing(tmp_path / "standing"),
-            WorkerPolicy(config.access, paths, run),
+            Access(
+                [paths.wiki_dir, paths.workspace_dir],
+                [],
+                config.access.deny_read,
+                paths.data_dir,
+                paths.workspace_dir,
+            ),
             mac_tools,
             lambda: "C1",
             "Jarvis",
-            [],
             config.claude.tool_timeout_s,
         )
         agents.load()

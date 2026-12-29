@@ -2,10 +2,9 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.brain.speech_ledger import SpeechLedger
-from jarvis.sdk.tool_reply import text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 SPEAK = "speak"
 POLL_S = 0.05
@@ -43,15 +42,17 @@ class SpeakTools:
         self._queue_s = queue_s
 
     @property
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding `speak`."""
         return [
-            tool(
+            Tool(
                 SPEAK,
                 "Says one paragraph aloud in the room. Everything you say reaches the room through "
                 "this tool, one paragraph per call.",
                 SPEAK_SCHEMA,
-            )(self._speak)
+                Act.LOOK,
+                self._speak,
+            )
         ]
 
     async def _speak(self, args: dict[str, Any]) -> dict[str, Any]:

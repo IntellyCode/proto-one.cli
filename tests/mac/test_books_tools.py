@@ -5,6 +5,7 @@ import Quartz
 
 from jarvis.mac.book_record import BookRecord
 from jarvis.mac.books_tools import BooksTools
+from tests.fakes.served import served
 
 CONTAINER = (
     '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
@@ -97,7 +98,7 @@ class FakeFile:
         return False
 
 
-async def readable(path: str) -> str | None:
+def readable(path: str) -> str | None:
     """Returns None: every path is readable."""
     return None
 
@@ -105,7 +106,7 @@ async def readable(path: str) -> str | None:
 def tools(records: list[BookRecord], guard: int = 40000) -> dict[str, Any]:
     """Returns the Books tools by name over `records`."""
     built = BooksTools(FakeLibrary(records), FakeNotes(), FakeFile(), Quartz, readable, guard)
-    return {definition.name: definition.handler for definition in built.tools()}
+    return {definition.name: definition.handler for definition in served(built.tools())}
 
 
 def reply(result: dict[str, Any]) -> str:

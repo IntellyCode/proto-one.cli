@@ -1,6 +1,7 @@
 from typing import Any
 
 from jarvis.mac.mail_settings_tools import MailSettingsTools
+from tests.fakes.served import served
 
 FORWARDING = {
     "name": "Boss",
@@ -56,7 +57,7 @@ class FakeSettings:
 
 async def call(args: dict[str, Any]) -> tuple[str, FakeSettings]:
     settings = FakeSettings()
-    tool = MailSettingsTools(settings).tools()[0]
+    tool = served(MailSettingsTools(settings).tools())[0]
     result = await tool.handler(args)
     return result["content"][0]["text"], settings
 

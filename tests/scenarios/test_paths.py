@@ -86,10 +86,6 @@ async def test_a_search_stays_inside_the_open_folders(opened, mode):
     assert await denial(run.system1, "Grep", {"pattern": "x", "path": str(run.wiki)}) is None
 
 
-LATE = pytest.mark.xfail(strict=True, reason="passes with step 9, `Access` judges each path asked")
-
-
-@LATE
 @pytest.mark.parametrize("mode", ["safe", "auto"])
 async def test_a_search_of_the_whole_data_folder_is_closed(opened, mode):
     run = opened(mode)
@@ -106,7 +102,6 @@ async def test_the_shell_is_told_the_same_closed_files(opened, who):
     assert "Bash(osascript:*)" in rules
 
 
-@LATE
 async def test_a_file_created_in_the_data_folder_later_stays_closed(opened):
     run = opened("auto")
     later = run.data / "later.txt"

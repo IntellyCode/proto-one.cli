@@ -7,7 +7,7 @@ medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`Spe
 `SpeakStream`, `SpeechLedger`), drafts and the rewind (`Generation`, `Anchor`), context
 assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`),
 the handover (`ConversationSummarizer`), the per-exchange tool summary (`ExchangeSummarizer`, Haiku; an exchange inside an open off-the-record span gets none), and Jarvis's own MCP tools
-(`JarvisTools`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
+(`JarvisTools`, a `Toolset`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
 `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
 
 **Contract.** His words arrive as `Line(text, typed, unsure)`: `listen` takes the whole utterance

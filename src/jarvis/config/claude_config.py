@@ -12,17 +12,17 @@ class ClaudeConfig(BaseModel):
     """Claude CLI login directory and the model each role runs on.
 
     An unset `config_dir` uses the CLI's default login. A relative `config_dir` resolves against the
-    project folder. `permissions` is `safe` (every session read-only), the default, or `auto`
-    (System 1's session opens in auto permission mode with the write tools over
-    Jarvis's root). `request_timeout_s` is the time the CLI waits for the API before it
-    gives up and `request_retries` the number of retries it makes; both apply to the responder
-    session. `tool_timeout_s` is the time one tool call of System 1 or an agent may run before the
-    call is stopped; the CLI's own tools take the same bound. A role's model is `haiku`, `sonnet`,
-    `opus` or a full Claude model id such as `claude-sonnet-5`. The `responder` role runs
-    System 1, the `summary` role the rolling summary of a handover, the `memory` role the memory
-    pass, the `exchange` role the summary of each exchange's tool calls and the `probe` role the
-    usage probe. Agent sessions run on
-    `AgentsConfig.model`.
+    project folder. `permissions` is `safe`, the default (no session holds a shell, a file write or
+    a tool that changes or sends anything of the owner's; Jarvis's memory, intentions and agents
+    work), or `auto` (every tool is served, and System 1 and the agents write in Jarvis's root).
+    `request_timeout_s` is the time the CLI waits for the API before it gives up and
+    `request_retries` the number of retries it makes; both apply to the responder session.
+    `tool_timeout_s` is the time one tool call of System 1 or an agent may run before the call is
+    stopped; the CLI's own tools take the same bound. A role's model is `haiku`, `sonnet`, `opus` or
+    a full Claude model id such as `claude-sonnet-5`. The `responder` role runs System 1, the
+    `summary` role the rolling summary of a handover, the `memory` role the memory pass, the
+    `exchange` role the summary of each exchange's tool calls and the `probe` role the usage probe.
+    Agent sessions run on `AgentsConfig.model`.
     """
 
     config_dir: AbsolutePath | None

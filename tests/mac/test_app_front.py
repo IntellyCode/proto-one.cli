@@ -2,6 +2,7 @@ import pytest
 
 from jarvis.mac.app_front import ACTIVATE, AppFront
 from jarvis.mac.app_front_tools import AppFrontTools
+from tests.fakes.served import served
 
 
 class FakeRunner:
@@ -74,7 +75,7 @@ async def test_an_unknown_app_lists_the_served_names():
 
 async def test_the_tool_answers_in_text_and_names_the_apps_in_its_schema():
     app, _, safari, _ = front(set())
-    (definition,) = AppFrontTools(app).tools()
+    (definition,) = served(AppFrontTools(app).tools())
     assert definition.input_schema["properties"]["app"]["enum"] == ["Mail", "Safari", "Terminal"]
     reply = await definition.handler({"app": "Safari"})
     assert reply["content"][0]["text"] == "Safari is in front." and safari.raised == 1

@@ -3,8 +3,6 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from claude_agent_sdk import SdkMcpTool, tool
-
 from jarvis.mac.mail_editor import TRASH_NAMES
 from jarvis.mac.mail_log import logged
 from jarvis.mac.mail_settings import (
@@ -15,8 +13,8 @@ from jarvis.mac.mail_settings import (
     RULE_PROPS,
     MailSettings,
 )
-from jarvis.mac.tool_reply import guarded
-from jarvis.sdk.tool_reply import text
+from jarvis.tools import Act, Tool
+from jarvis.tools.reply import text
 
 OUTWARD = ("forward_message", "redirect_message", "reply_text", "delete_message")
 GATED_ACCOUNT = (
@@ -126,11 +124,9 @@ class MailSettingsTools:
     forwards, redirects, replies, deletes or moves mail into a mailbox named in `TRASH_NAMES`, a
     rule, signature or LDAP server delete, and an account change to a property of
     `GATED_ACCOUNT` log a line naming the change and one with its outcome.
-    `JUDGED` names the tools the permission classifier judges under `claude.permissions: auto`.
     """
 
     SUMMARY = ""
-    JUDGED: frozenset[str] = frozenset({"mail_settings"})
 
     def __init__(
         self,
@@ -138,9 +134,9 @@ class MailSettingsTools:
     ):
         self._settings = settings
 
-    def tools(self) -> list[SdkMcpTool[Any]]:
+    def tools(self) -> list[Tool]:
         """Returns a fresh list holding the `mail_settings` tool."""
-        return [tool(*MAIL_SETTINGS)(guarded(self._run))]
+        return [Tool(*MAIL_SETTINGS, Act.JUDGED, self._run)]
 
     async def _run(self, args: dict[str, Any]) -> dict[str, Any]:
         op = args["op"]

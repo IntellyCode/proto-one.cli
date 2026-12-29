@@ -3,23 +3,11 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from claude_agent_sdk import ToolAnnotations
 from loguru import logger
 
-from jarvis.sdk.tool_reply import text
+from jarvis.tools.reply import text
 
 CODE_TTL_S = 600.0
-SEND_TOOLS = frozenset(
-    {
-        "mail_send",
-        "mail_redirect",
-        "whatsapp_send",
-        "whatsapp_send_file",
-        "safari_submit",
-        "safari_click",
-    }
-)
-MARK = ToolAnnotations(destructiveHint=True, openWorldHint=True)
 CONFIRM = {
     "type": "string",
     "description": "The one-time code a first call without it returned with the preview. Call "

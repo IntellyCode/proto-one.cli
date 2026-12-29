@@ -2,6 +2,7 @@ import pytest
 
 from jarvis.brain.thread_tools import ThreadTools
 from jarvis.memory.thread_folder import ThreadFolder
+from tests.fakes.served import served
 
 SPEAK = "Speak tool: spoken or held.\n\n## Summary\nThe tool speaks or holds.\n"
 
@@ -18,7 +19,7 @@ def tools(tmp_path) -> ThreadTools:
 
 
 async def handler(tools: ThreadTools, name: str):
-    [definition] = tools.tools
+    [definition] = served(tools.tools)
     return await definition.handler({"name": name})
 
 
