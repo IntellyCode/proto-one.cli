@@ -4,7 +4,8 @@
 `transcript`, `tasks` (`VIEWS`); the status bar (audio, mind, hands); the transcript (labelled
 turns, Jarvis's reply growing clause by clause at speaking rate, collapsible tool blocks from
 `ToolCalled`/`ToolAnswered`); the Tasks page (agent cards and the Recent inbox); the line UI on
-prompt_toolkit; `tools/tui_harness.py` renders screens to SVG without a device.
+prompt_toolkit; `tools/tui_harness.py` runs a scripted session headlessly and saves each frame
+as SVG and text.
 
 **One transcript.** `Transcript` (`transcript.py`, without Textual) holds the conversation as
 `Entry` values: his turn (provisional, then recorded), Jarvis's reply (its words as spoken so

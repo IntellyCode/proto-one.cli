@@ -1,148 +1,94 @@
-"""Drive the real Jarvis TUI headlessly and save an SVG screenshot of each checkpoint.
+"""Run one scripted session of the Jarvis TUI headlessly and save a frame at each moment.
 
-The interface runs on the Textual pilot against fixed `UiSources` values, the same harness the
-UI tests use, so a run costs nothing and opens no device.
+The screen runs on the Textual pilot against fixed `UiSources` values, so a run opens no
+terminal, window or device. Each frame is `<name>.svg`, Textual's screenshot export, and
+`<name>.txt`, the rows of the screen, in the output folder.
 
 Usage:
-    uv run python tools/tui_harness.py --out data/tui_harness \
-        --step event:ready --step wait:idle --step shot:idle \
-        --step event:listening --step wait:listening --step shot:listening \
-        --step key:escape,m --step shot:muted \
-        --step key:ctrl+d
+    uv run python tools/tui_harness.py data/tui_harness
 
-Steps:
-    wait:<screen>      Pause until the screen reaches a named state. Screens are the state
-                       words idle, listening, thinking, speaking and closing, and the view
-                       names brain and transcript.
-    key:<keys>         Press comma-separated Textual key names, for example `key:ctrl+t` or
-                       `key:escape,m`. Escape moves focus from the input line to the view, so
-                       `key:escape,m` toggles the microphone mute in voice mode.
-    event:<name>       Publish a harness event: `register` (every system waiting), `ready`
-                       (every system ready), `ready=a,b` (the named systems ready), `close=a,b`
-                       (the named systems closed), `closing` (the closing view), `fade` (the
-                       fade into the background, running while the next steps proceed),
-                       `agents` (runs of the responder, the summary and the probe),
-                       `history` (a few transcript turns), `listening`, `listening_long` (a
-                       partial of more than three rows), `thinking` (reply running, no audio),
-                       `speaking` (audio playing), `speaking_long` (a clause of more than three
-                       rows) or `idle`.
-    advance:<seconds>  Let the app run for that many seconds.
-    shot:<name>        Save `<name>.svg` in the output directory and print its path.
-
-The final summary lists every checkpoint reached with its SVG path, and reports whether the
-quit request is set.
+The frames, in order: listening, provisional, recorded, answer, tool, cut, typed, typed_reply,
+agent_report, usage, dropped, reload.
 """
 
 import argparse
 import asyncio
-import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from textual.pilot import Pilot
-from textual.widgets import ContentSwitcher
 
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
     ClauseStarted,
     Correction,
+    Event,
     PartialTranscript,
     PlaybackChanged,
     SdkRunRecord,
     SdkRunRecorded,
-    SystemStatus,
-    SystemStatusChanged,
+    ToolAnswered,
+    ToolCalled,
+    TurnProvisional,
+    TurnRecord,
+    TurnRecorded,
+    TurnState,
     TurnStateChanged,
     TurnView,
-    VadFrame,
+    TurnWithdrawn,
+    UserTextSubmitted,
 )
-from jarvis.ui.jarvis_tui import VIEWS, JarvisTui
-from jarvis.ui.status_bar import LOOKS
+from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 
 SIZE = (130, 42)
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 COLOR_SYSTEM = "truecolor"
-SYSTEM_NAMES = [
-    "database",
-    "vad",
-    "smart_turn",
-    "parakeet",
-    "pocket_tts",
-    "embedder",
-    "mind",
-]
-CLOSE_ORDER = list(reversed(SYSTEM_NAMES))
-WAIT_POLL_S = 0.05
-SHOT_SETTLE_S = 0.2
-WAVE_FRAMES = 40
-LISTENING_RAW = "so what did Jervis write about uncertainty"
-LISTENING_TEXT = "so what did Jarvis write about uncertainty"
-LISTENING_LONG = (
-    "so what did Knight write about uncertainty in the second chapter, and how does the "
-    "distinction between risk and uncertainty change when a frequency cannot be assigned to "
-    "the event, because I remember a passage about entrepreneurs earning profit from exactly "
-    "that gap, and then the same argument came back in the chapter on insurance"
+CHARS_PER_S = 15.0
+SETTLE_S = 0.2
+CONVERSATION = "C-HARNESS"
+
+LIVE_RAW = "so what did Jervis write about uncertainty"
+LIVE = "so what did Jarvis write about uncertainty"
+USER_SPOKEN = "So what did Jarvis write about uncertainty?"
+ANSWER = (
+    "Knight calls it uncertainty when no frequency exists to price the event.",
+    "That is the case he sets apart from measurable risk.",
 )
-SPEAKING_CLAUSE = "Knight calls it uncertainty when no frequency exists to price it."
-SPEAKING_LONG = (
-    "Knight separates risk, where the odds can be counted from past cases, from uncertainty, "
-    "where the situation is too unique for any frequency to exist. Profit, in his account, is "
-    "the reward the entrepreneur earns for carrying exactly that second kind, and insurance "
-    "can only ever remove the first. That is why he treats judgment as the scarce input and "
-    "why the argument returns in the chapter on insurance."
+TOOL_CLAUSES = ("Let me check the reading notes.", "The chapter on uncertainty is marked as read.")
+TOOL_RESULT = "Chapter 7, marked read on 12 December."
+CUT_CLAUSE = (
+    "Knight gives two reasons. The first is that risk can be counted, and the second is that"
 )
-HISTORY = [
-    ("You", "What did Knight write about uncertainty?"),
-    ("Jarvis", "He calls it the case where no frequency exists to price the event."),
-    ("You", "And how does that relate to profit?"),
-    ("Jarvis", "Profit is the reward for bearing exactly that unmeasurable kind of risk."),
-]
-AGENT_RUNS = [
-    ("responder", "claude-sonnet-5-5", "medium", 0.012),
-    ("summary", "claude-sonnet-5-5", "low", 0.21),
-    ("probe", "claude-haiku-4-5", "low", 0.001),
-]
-SCREENS = frozenset(word for word, _, _ in LOOKS.values() if word) | frozenset(VIEWS)
-EVENTS = frozenset(
-    {
-        "register",
-        "ready",
-        "closing",
-        "fade",
-        "agents",
-        "history",
-        "listening",
-        "listening_long",
-        "thinking",
-        "speaking",
-        "speaking_long",
-        "idle",
-    }
-)
+CUT_SPOKEN = "Knight gives two reasons. The first is that risk can be counted,"
+TYPED = "which chapter was that in the notes?"
+TYPED_CLAUSE = "It is in the March reading, chapter 7."
+NEWS = "The reading agent has finished the chapter summaries."
+DROPPED = "maybe we should skip the"
 
 
-@dataclass
-class _Harness:
-    """The running app and the state the steps drive it through."""
-
-    app: JarvisTui
-    bus: EventBus
-    pilot: Pilot
-    mutes: list[bool]
-    out: Path
-    checkpoints: list[tuple[str, str]] = field(default_factory=list)
-    fading: asyncio.Task | None = None
+def _now() -> float:
+    return time.time()
 
 
-def _idle_turn() -> TurnView:
-    return TurnView(state="idle", p_end=None, hold_reason=None, held_since_ts=None)
+def _sources() -> UiSources:
+    return UiSources(
+        turn=lambda: TurnView(state="idle"),
+        connection_trouble=lambda: False,
+        playing=lambda: False,
+        chars_per_s=CHARS_PER_S,
+        systems=lambda: {},
+    )
+
+
+def _app(bus: EventBus) -> JarvisTui:
+    return JarvisTui(bus, CONFIG, _sources(), COLOR_SYSTEM)
 
 
 def _listening_correction() -> Correction:
-    start = LISTENING_TEXT.index("Jarvis")
+    start = LIVE.index("Jarvis")
     return Correction(
         raw_span="Jervis",
         term="Jarvis",
@@ -157,205 +103,222 @@ def _listening_correction() -> Correction:
     )
 
 
-def _sources() -> UiSources:
-    return UiSources(
-        turn=_idle_turn,
-        connection_trouble=lambda: False,
-        playing=lambda: False,
-        chars_per_s=15.0,
-        systems=lambda: {},
+def _turn(
+    turn_id: str, speaker: str, source: str, channel: str, text: str, now: float, **extra: object
+) -> TurnRecord:
+    return TurnRecord(
+        turn_id=turn_id,
+        conversation_id=CONVERSATION,
+        speaker=speaker,
+        source=source,
+        channel=channel,
+        t_start=now - 4.0,
+        t_end=now,
+        text=text,
+        created_ts=now,
+        utterance_id=turn_id,
+        **extra,
     )
 
 
-def _screen_reached(app: JarvisTui, name: str) -> bool:
-    if name in VIEWS:
-        return app.query_one(ContentSwitcher).current == name
-    return app.bar.word.lower() == name
+@dataclass
+class _Scene:
+    """The running screen and the frames and turn records the script has produced."""
+
+    app: JarvisTui
+    pilot: Pilot
+    bus: EventBus
+    out: Path
+    frames: list[str]
+    records: list[TurnRecord]
+
+    def publish(self, event: Event) -> None:
+        self.bus.publish(event)
+
+    def change(self, new: TurnState) -> None:
+        self.publish(TurnStateChanged(ts=_now(), old=self.app.state.turn_state, new=new))
+
+    def record(self, turn: TurnRecord) -> None:
+        self.records.append(turn)
+        self.publish(TurnRecorded(ts=_now(), record=turn))
+
+    async def frame(self, name: str) -> None:
+        await self.pilot.pause(SETTLE_S)
+        self.app.save_screenshot(filename=f"{name}.svg", path=str(self.out))
+        rows = self.app.screen._compositor.render_strips()
+        (self.out / f"{name}.txt").write_text("\n".join(row.text.rstrip() for row in rows) + "\n")
+        self.frames.append(name)
 
 
-def _status(name: str, phase: str, took_s: float | None = None) -> SystemStatusChanged:
-    status = SystemStatus(system=name, status=phase, detail=None, took_s=took_s)
-    return SystemStatusChanged(ts=time.time(), status=status)
-
-
-def _agents(harness: _Harness) -> None:
-    ts = time.time()
-    publish = harness.bus.publish
-    for role, model, effort, cost in AGENT_RUNS:
-        record = SdkRunRecord(
-            run_id=f"S-{role}",
-            role=role,
-            model=model,
-            effort=effort,
-            job_id="J-1",
-            started_ts=ts - 90,
-            finished_ts=ts - 30,
-            num_turns=6,
-            cost_usd=cost,
-            stop_reason="end_turn",
-            is_error=False,
-        )
-        publish(SdkRunRecorded(ts=ts, record=record))
-
-
-def _listen(harness: _Harness, text: str, corrections: list[Correction]) -> None:
-    ts = time.time()
-    harness.bus.publish(
-        TurnStateChanged(ts=ts, old=harness.app.state.turn_state, new="user_speaking")
-    )
-    harness.bus.publish(
+async def _speak(scene: _Scene) -> None:
+    now = _now()
+    scene.change("user_speaking")
+    scene.publish(
         PartialTranscript(
-            ts=ts,
-            utterance_id="U-HARNESS",
-            text=text,
-            raw_text=text,
+            ts=now,
+            utterance_id="U-1",
+            text=LIVE,
+            raw_text=LIVE_RAW,
             words=[],
-            corrections=corrections,
+            corrections=[_listening_correction()],
         )
     )
-    for k in range(WAVE_FRAMES):
-        rms = 0.003 + 0.08 * abs(math.sin(k * 0.55) * math.sin(k * 0.17))
-        harness.bus.publish(VadFrame(ts=ts, prob=0.9, rms=rms, muted=False))
+    await scene.frame("listening")
 
+    scene.publish(TurnProvisional(ts=now, utterance_id="U-1", text=USER_SPOKEN, end_ts=now))
+    await scene.frame("provisional")
 
-def _speak(harness: _Harness, clause: str) -> None:
-    ts = time.time()
-    harness.bus.publish(
-        TurnStateChanged(ts=ts, old=harness.app.state.turn_state, new="answer_speaking")
+    scene.record(_turn("U-1", "user", "owner", "voice", USER_SPOKEN, now))
+    await scene.frame("recorded")
+
+    scene.change("answer_speaking")
+    scene.publish(PlaybackChanged(ts=now, playing=True, utterance_id="R-1"))
+    for index, clause in enumerate(ANSWER):
+        scene.publish(
+            ClauseStarted(
+                ts=now, utterance_id="R-1", clause_id=f"R-1.{index}", text=clause, seconds=None
+            )
+        )
+    scene.publish(PlaybackChanged(ts=now, playing=False, utterance_id=None))
+    scene.record(_turn("R-1", "assistant", "system1", "voice", " ".join(ANSWER), now))
+    scene.change("idle")
+    await scene.frame("answer")
+
+    scene.change("answer_speaking")
+    scene.publish(PlaybackChanged(ts=now, playing=True, utterance_id="R-2"))
+    scene.publish(
+        ClauseStarted(
+            ts=now, utterance_id="R-2", clause_id="R-2.0", text=TOOL_CLAUSES[0], seconds=None
+        )
     )
-    harness.bus.publish(PlaybackChanged(ts=ts, playing=True, utterance_id="U-HARNESS"))
-    harness.bus.publish(
-        ClauseStarted(ts=ts, utterance_id="U-HARNESS", clause_id=clause, text=clause, seconds=None)
+    scene.publish(
+        ToolCalled(
+            ts=now,
+            reply_id="R-2",
+            call_id="T-1",
+            name="reading_notes",
+            args='{"topic": "uncertainty"}',
+        )
     )
+    scene.publish(
+        ToolAnswered(ts=now, reply_id="R-2", call_id="T-1", result=TOOL_RESULT, failed=False)
+    )
+    scene.publish(
+        ClauseStarted(
+            ts=now, utterance_id="R-2", clause_id="R-2.1", text=TOOL_CLAUSES[1], seconds=None
+        )
+    )
+    scene.publish(PlaybackChanged(ts=now, playing=False, utterance_id=None))
+    scene.record(_turn("R-2", "assistant", "system1", "voice", " ".join(TOOL_CLAUSES), now))
+    scene.change("idle")
+    await scene.frame("tool")
+
+    scene.change("answer_speaking")
+    scene.publish(PlaybackChanged(ts=now, playing=True, utterance_id="R-3"))
+    scene.publish(
+        ClauseStarted(ts=now, utterance_id="R-3", clause_id="R-3.0", text=CUT_CLAUSE, seconds=None)
+    )
+    scene.publish(PlaybackChanged(ts=now, playing=False, utterance_id=None))
+    scene.record(
+        _turn(
+            "R-3",
+            "assistant",
+            "system1",
+            "voice",
+            CUT_SPOKEN,
+            now,
+            was_interrupted=True,
+            interrupted_at_fraction=0.5,
+            interrupted_clause_index=0,
+            interrupted_clause_text=CUT_CLAUSE,
+        )
+    )
+    scene.change("idle")
+    await scene.frame("cut")
+
+    typed = UserTextSubmitted(ts=now, text=TYPED, utterance_id="U-2")
+    scene.app.transcript.conversation.apply(typed, time.monotonic())
+    scene.app.transcript.sync()
+    scene.publish(typed)
+    await scene.frame("typed")
+
+    scene.publish(PlaybackChanged(ts=now, playing=True, utterance_id="R-4", typed=True))
+    scene.publish(ToolCalled(ts=now, reply_id="R-4", call_id="T-2", name="notes_search", args="{}"))
+    scene.publish(
+        ToolAnswered(
+            ts=now, reply_id="R-4", call_id="T-2", result="Found: March reading.", failed=False
+        )
+    )
+    scene.publish(
+        ClauseStarted(ts=now, utterance_id="R-4", clause_id="R-4.0", text=TYPED_CLAUSE, seconds=0.0)
+    )
+    scene.publish(PlaybackChanged(ts=now, playing=False, utterance_id=None))
+    scene.record(_turn("R-4", "assistant", "system1", "text", TYPED_CLAUSE, now))
+    await scene.frame("typed_reply")
+
+    scene.change("answer_speaking")
+    scene.publish(PlaybackChanged(ts=now, playing=True, utterance_id="R-5"))
+    scene.publish(
+        ClauseStarted(ts=now, utterance_id="R-5", clause_id="R-5.0", text=NEWS, seconds=None)
+    )
+    scene.publish(PlaybackChanged(ts=now, playing=False, utterance_id=None))
+    scene.record(_turn("R-5", "assistant", "agent_report", "voice", NEWS, now))
+    scene.change("idle")
+    await scene.frame("agent_report")
+
+    run = SdkRunRecord(
+        run_id="S-1",
+        role="responder",
+        model="claude-sonnet-5-5",
+        effort="medium",
+        job_id="J-1",
+        started_ts=now - 90,
+        finished_ts=now - 30,
+        num_turns=6,
+        cost_usd=0.012,
+        stop_reason="end_turn",
+        is_error=False,
+    )
+    scene.publish(SdkRunRecorded(ts=now, record=run))
+    await scene.frame("usage")
+
+    scene.publish(TurnProvisional(ts=now, utterance_id="U-3", text=DROPPED, end_ts=now))
+    scene.publish(TurnWithdrawn(ts=now, utterance_id="U-3", dropped=True))
+    await scene.frame("dropped")
 
 
-def _publish(harness: _Harness, step: str) -> None:
-    name, _, argument = step.partition("=")
-    systems = argument.split(",")
-    ts = time.time()
-    old = harness.app.state.turn_state
-    if name == "register":
-        for system in SYSTEM_NAMES:
-            harness.bus.publish(_status(system, "waiting"))
-    elif name == "ready" and argument:
-        for system in systems:
-            harness.bus.publish(_status(system, "ready", 0.5))
-    elif name == "ready":
-        for system in SYSTEM_NAMES:
-            harness.bus.publish(_status(system, "ready", 1.0))
-    elif name == "close":
-        for system in systems:
-            harness.bus.publish(_status(system, "closed", 0.2))
-    elif name == "closing":
-        harness.app.show_closing()
-    elif name == "fade":
-        harness.fading = asyncio.create_task(harness.app.fade())
-    elif name == "agents":
-        _agents(harness)
-    elif name == "history":
-        for label, words in HISTORY:
-            harness.app.transcript.add_turn(label, words)
-    elif name == "thinking":
-        harness.bus.publish(TurnStateChanged(ts=ts, old=old, new="answer_speaking"))
-    elif name == "listening":
-        _listen(harness, LISTENING_TEXT, [_listening_correction()])
-    elif name == "listening_long":
-        _listen(harness, LISTENING_LONG, [])
-    elif name == "speaking":
-        _speak(harness, SPEAKING_CLAUSE)
-    elif name == "speaking_long":
-        _speak(harness, SPEAKING_LONG)
-    elif name == "idle":
-        harness.bus.publish(PlaybackChanged(ts=ts, playing=False, utterance_id=None))
-        harness.bus.publish(TurnStateChanged(ts=ts, old=old, new="idle"))
-    else:
-        raise SystemExit(f"unknown event {name!r}; choose {', '.join(sorted(EVENTS))}")
+async def capture(out: Path) -> list[str]:
+    """Runs the session, saves every frame into `out` and returns the frame names in order.
 
-
-async def _wait(harness: _Harness, name: str, timeout: float) -> None:
-    if name not in SCREENS:
-        raise SystemExit(f"unknown screen {name!r}; choose {', '.join(sorted(SCREENS))}")
-    deadline = time.monotonic() + timeout
-    while not _screen_reached(harness.app, name):
-        if time.monotonic() >= deadline:
-            raise SystemExit(f"timed out after {timeout:.1f}s waiting for {name!r}")
-        await harness.pilot.pause(WAIT_POLL_S)
-
-
-async def _run_step(harness: _Harness, step: str, timeout: float) -> None:
-    verb, _, value = step.partition(":")
-    if not value:
-        raise SystemExit(f"step {step!r} needs a value, for example shot:idle")
-    match verb:
-        case "wait":
-            await _wait(harness, value, timeout)
-        case "key":
-            await harness.pilot.press(*value.split(","))
-            await harness.pilot.pause()
-        case "event":
-            _publish(harness, value)
-            await harness.pilot.pause()
-        case "advance":
-            await harness.pilot.pause(float(value))
-        case "shot":
-            await harness.pilot.pause(SHOT_SETTLE_S)
-            path = harness.app.save_screenshot(filename=f"{value}.svg", path=str(harness.out))
-            harness.checkpoints.append((value, path))
-            print(f"checkpoint {value}: {path}")
-        case _:
-            raise SystemExit(f"unknown step {verb!r}; use wait, key, event, advance or shot")
-
-
-async def _drive(out: Path, steps: list[str], timeout: float) -> _Harness:
+    The reload frame opens a new screen whose history is the turns of the session.
+    """
+    frames: list[str] = []
+    records: list[TurnRecord] = []
     bus = EventBus(asyncio.get_running_loop())
-    mutes: list[bool] = []
-
-    async def mute(muted: bool) -> None:
-        mutes.append(muted)
-
-    app = JarvisTui(bus, CONFIG, _sources(), COLOR_SYSTEM, mute)
+    app = _app(bus)
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
-        harness = _Harness(app=app, bus=bus, pilot=pilot, mutes=mutes, out=out)
-        for step in steps:
-            await _run_step(harness, step, timeout)
-        if harness.fading is not None:
-            await harness.fading
-    return harness
+        app.show_view("transcript")
+        await pilot.pause()
+        await _speak(_Scene(app, pilot, bus, out, frames, records))
+    bus = EventBus(asyncio.get_running_loop())
+    app = _app(bus)
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        app.show_view("transcript")
+        app.show_history(records)
+        await _Scene(app, pilot, bus, out, frames, records).frame("reload")
+    return frames
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Drive the Jarvis TUI headlessly and save SVG screenshots."
-    )
-    parser.add_argument(
-        "--out",
-        type=Path,
-        default=Path("data/tui_harness"),
-        help="directory for the checkpoint SVGs",
-    )
-    parser.add_argument(
-        "--step",
-        action="append",
-        required=True,
-        help="one step; repeat for the sequence",
-    )
-    parser.add_argument(
-        "--wait-timeout",
-        type=float,
-        default=5.0,
-        help="seconds a wait step allows before it fails",
-    )
+    parser = argparse.ArgumentParser(description="Save each frame of the scripted Jarvis session.")
+    parser.add_argument("out", type=Path, help="folder for the frames, created when missing")
     args = parser.parse_args()
-
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    harness = asyncio.run(_drive(out, args.step, args.wait_timeout))
-    print(f"{len(harness.checkpoints)} checkpoints in {out}")
-    for name, path in harness.checkpoints:
-        print(f"  {name}: {path}")
-    quit_requested = "yes" if harness.app.quit_requested.is_set() else "no"
-    print(f"quit requested: {quit_requested}")
+    frames = asyncio.run(capture(out))
+    print(f"{len(frames)} frames in {out}: {', '.join(frames)}")
 
 
 if __name__ == "__main__":

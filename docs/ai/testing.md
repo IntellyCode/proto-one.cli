@@ -37,7 +37,7 @@ user-visible contract; the suite stays small and fast.
 - `tools/run_dialogue.py`: a scripted text conversation through the real app, recorded under
   `<data-dir>/harness`; `tools/latency_report.py` reads it.
 - `tools/voice_harness.py`: the real app with recorded audio as microphone and a silent sink.
-- `tools/tui_harness.py`: the TUI to SVG at named states.
+- `tools/tui_harness.py <folder>`: one scripted session of the TUI, a frame per moment as SVG and text.
 - Live model tests (`-m sdk`) run by hand; a full-Jarvis test replays Denis's own turns from the
   turn log and stops at its first action tool, so nothing touches the live Mac.
 
