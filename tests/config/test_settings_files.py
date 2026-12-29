@@ -13,7 +13,7 @@ from jarvis.config.settings_model import setting_keys
 ROOT = Path(__file__).parents[2]
 DEFAULTS = ROOT / "config" / "jarvis.yaml"
 GUIDE = ROOT / "docs" / "guide" / "settings.md"
-ROW = re.compile(r"^\| `([a-z_]+\.[a-z_]+)` \|", re.MULTILINE)
+ROW = re.compile(r"^\| `([a-z_]+(?:\.[a-z_]+)+)` \|", re.MULTILINE)
 
 
 def load(tmp_path: Path, body: str) -> JarvisConfig:

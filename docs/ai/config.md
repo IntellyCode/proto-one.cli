@@ -17,6 +17,10 @@ key in `REMOVED` gets a line and is ignored.
 4. Pass it from the builder in `app/` to its reader.
 Removing one: give its key a sentence in `config/removed_keys.py`.
 
+**Experimental.** `experimental` holds features under trial, one model per feature
+(`experimental.interpretation`: `InterpretationConfig`). Its `at` is a local time of day; YAML
+makes the number 1320 of an unquoted `22:00`, which the model reads as minutes after midnight.
+
 **Sounds.** `listen.wake_sound` is `null` by default and takes any absolute path; `~` expands. A
 path to a missing file plays no cue, and `Preflight.warnings` names it at start.
 

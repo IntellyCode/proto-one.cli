@@ -3,9 +3,11 @@
 A module that moves changes one line here and nothing in a scenario.
 """
 
+import asyncio
 import importlib
 import pkgutil
 import sys
+from functools import partial
 from unittest.mock import MagicMock
 
 import parakeet_mlx
@@ -20,6 +22,7 @@ from jarvis.intentions.intention_clock import IntentionClock
 from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.mac import event_store, osa_runner
 from jarvis.memory.turn_log import TurnLog
+from jarvis.reflex import Reflex
 from jarvis.sdk import claude_gateway, usage_gate
 from jarvis.sessions import session_watcher
 from jarvis.speech import speech_output, windowed_pass
@@ -52,12 +55,24 @@ for module in pkgutil.walk_packages(jarvis.mac.__path__, "jarvis.mac."):
     importlib.import_module(module.name)
 
 
-def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list, events: list):
+def replace(
+    monkeypatch,
+    claude,
+    voices,
+    mac,
+    faults: dict,
+    gates: list,
+    events: list,
+    reflexed: list,
+    clock,
+):
     """Puts the stand-ins in place of Claude, the speech models, the embedder and the Mac.
 
     `gates` receives the listening gate of each run, which holds the owner's mute switch, and
     `events` every event Jarvis publishes. `faults["user_write"]` is awaited ahead of each user
-    turn's database write, to hold it or to fail it.
+    turn's database write, to hold it or to fail it. `reflexed` receives the words of each
+    utterance the reflex is asked about, which it answers with no opener, and `clock` is what the
+    interpretation's nights run on.
     """
     for_turn, listening = ContextAssembler.for_turn, mind_builder.Listening
 
@@ -113,5 +128,19 @@ def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list, events:
     monkeypatch.setattr(speech_output, "ENGINES", {"pocket": engine, "qwen": engine})
     monkeypatch.setattr(osa_runner.OsaRunner, "run", run)
     monkeypatch.setattr(event_store, "EventStore", MagicMock())
+
+    async def judged(reflex, text, *args):
+        reflexed.append(text)
+
+    monkeypatch.setattr(Reflex, "opener", judged)
+    monkeypatch.setattr(
+        mind_builder,
+        "Interpretation",
+        partial(
+            mind_builder.Interpretation,
+            now=clock.now,
+            sleep=lambda _: asyncio.sleep(TURN_TICK_S),
+        ),
+    )
     for name in PYOBJC:
         monkeypatch.setitem(sys.modules, name, MagicMock())

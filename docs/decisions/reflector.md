@@ -272,7 +272,7 @@ replay rewrites the threads written from them.
 ## D-587 The notes have one owner
 **Status:** accepted, 2026-12-29; Denis's live test is pending.
 **Amends:** D-125, D-498, D-510, D-512, D-549, D-557, D-571.
-**Amended by:** D-593.
+**Amended by:** D-593, D-595 (the notes also hold the essays).
 
 **Decision:** `jarvis.notes.Notes` alone knows the paths, headings, reply grammar, checks, atomic
 writes and skills history of the memory folder; `app` builds it once. `Intentions.hold` stores a
@@ -284,3 +284,27 @@ does not exist leaves the held one open.
 
 **Assumptions:** The files, their format and the reflector's prompt are unchanged, byte for byte
 (`tests/reflector/test_characterisation.py`). **(that record left with D-593)**
+
+## D-595 Jarvis thinks how the two of them work together through, in essays
+**Status:** accepted, 2026-12-29, Denis and the orchestrator; experimental, Denis's voice test is
+pending.
+**Amends:** D-587, D-594.
+**Decision:** With `experimental.interpretation.enabled` (off as shipped; off leaves no tool, prompt
+text or task) a run at 22:00, or when he asks, takes a memory pass, lets one Opus session pick the
+subjects and gives each a fresh Opus session that writes one essay, `max_running` at once. The
+finder hands a subject on with a tool call and code opens the session. Sessions read; each changes
+only its own essay. Essays lie under `memory/interpretations/` in `open/` (something is still his to
+say), `ready/` or `closed/`, every saved version kept; `Notes` owns them and `recall_thread` returns
+them. One run at a time; a night Jarvis or the Mac is off or asleep is skipped, and shutdown starts
+none. The end of a run is an ordinary `Notice`; System 1's prompt has him keep it while the owner
+sleeps, works or talks. The finder runs at high effort and reads the record with
+`read_conversation`, which takes `only_his_words` to page his turns alone across weeks; each
+interpreter runs at medium effort. A session's cap is `budget_usd`, 15 USD as shipped, several
+times what a session took.
+**Why:** Denis wants what Jarvis made of their work thought further than a turn allows, and talked
+over as Jarvis's own thoughts. A model that launched the interpreters as its sub-agents would hand
+them its own context. Quiet at night is his judgement of his surroundings, so no mechanism serves
+it (owner's ruling).
+**Dropped:** an `overnight` kind of notice; catching up a missed night; copies of conversations for
+the sessions to read.
+

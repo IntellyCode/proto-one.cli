@@ -469,6 +469,15 @@ async def test_a_limit_result_pauses_the_gate_and_raises_the_refusal_line():
     assert not gate.available
 
 
+async def test_a_limit_in_a_session_without_a_gate_raises_with_the_limits_line():
+    client = StubClient(True, [LIMIT])
+    bus = EventBus(asyncio.get_running_loop())
+    stream = SdkSession(client, "interpretation", "J-1", FakeRunSink(), bus).ask("hi")
+    with pytest.raises(UsagePausedError, match="5-hour limit"):
+        async for _ in stream:
+            pass
+
+
 async def test_the_throttle_sentence_leaves_the_gate_available():
     gate = await guarded()
     throttle = replace(

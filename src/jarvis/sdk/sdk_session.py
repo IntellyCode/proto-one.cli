@@ -93,10 +93,10 @@ class SdkSession:
     A rejected `RateLimitEvent`, a result whose error prose reports a usage limit, and a
     `ResultError` carrying that payload each pause the gate. `ask()` raises `UsagePausedError` with
     the gate's refusal line after the result that reports the limit; a successful result ends the
-    pause. A query that ends in a connection, timeout or API failure, or in a `ResultMessage`
-    with `is_error` and subtype `success` (the CLI's API-error result) left uncut by
-    `interrupt()`, raises `ConnectionTroubleError` after its
-    `RunResult`.
+    pause. A session without a gate keeps the limit to itself: `ask()` raises `UsagePausedError`
+    with the limit's own line. A query that ends in a connection, timeout or API failure, or in a
+    `ResultMessage` with `is_error` and subtype `success` (the CLI's API-error result) left uncut
+    by `interrupt()`, raises `ConnectionTroubleError` after its `RunResult`.
 
     `point` holds the session id and uuid of the end of the latest completed step of the query,
     the last transcript entry a fork of the session can resume up to: a main-thread assistant
@@ -132,7 +132,7 @@ class SdkSession:
         self._lock = asyncio.Lock()
         self._query = 0
         self._in_flight = False
-        self._paused = False
+        self._limit_line: str | None = None
         self._cut = False
         self._injected_ids: set[str] = set()
         self._issued: set[str] = set()
@@ -211,8 +211,8 @@ class SdkSession:
             raise ConnectionTroubleError(str(error)) from error
         if self._ended:
             raise ConnectionTroubleError("The Claude message stream ended")
-        if self._paused and self._gate is not None:
-            raise UsagePausedError(self._gate.refusal())
+        if self._limit_line is not None:
+            raise self._paused_error()
         if failed and not self._cut:
             raise ConnectionTroubleError("The Claude query ended in an error result")
 
@@ -237,8 +237,8 @@ class SdkSession:
             while (message := await self._receive_any()) is not None:
                 async for item in self._translated(message):
                     yield item
-                if isinstance(message, ResultMessage) and self._paused and self._gate is not None:
-                    raise UsagePausedError(self._gate.refusal())
+                if isinstance(message, ResultMessage) and self._limit_line is not None:
+                    raise self._paused_error()
         except CONNECTION_ERRORS as error:
             raise ConnectionTroubleError(str(error)) from error
 
@@ -286,7 +286,7 @@ class SdkSession:
                 except ResultError as error:
                     self._in_flight = False
                     detail = _limit_payload(error.data)
-                    if detail is None or self._gate is None:
+                    if detail is None:
                         raise
                     await self._limited(detail, None)
                     return None
@@ -305,7 +305,7 @@ class SdkSession:
                 message = await self._next()
             except ResultError as error:
                 detail = _limit_payload(error.data)
-                if detail is None or self._gate is None:
+                if detail is None:
                     raise
                 await self._limited(detail, None)
                 return None
@@ -532,20 +532,21 @@ class SdkSession:
         await self._observed(message)
 
     async def _observed(self, message: ResultMessage):
-        if self._gate is None:
-            return
         detail = _limit(message)
         if detail is not None:
             await self._limited(detail, None)
         elif not message.is_error:
-            await self._gate.observe_success()
-            self._paused = False
+            if self._gate is not None:
+                await self._gate.observe_success()
+            self._limit_line = None
 
     async def _limited(self, detail: str, resets_at: float | None):
-        if self._gate is None:
-            return
-        await self._gate.observe_limit(detail, resets_at)
-        self._paused = True
+        self._limit_line = detail
+        if self._gate is not None:
+            await self._gate.observe_limit(detail, resets_at)
+
+    def _paused_error(self) -> UsagePausedError:
+        return UsagePausedError(self._limit_line if self._gate is None else self._gate.refusal())
 
 
 def _limit(message: ResultMessage) -> str | None:

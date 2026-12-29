@@ -21,7 +21,8 @@ class ClaudeConfig(BaseModel):
     stopped; the CLI's own tools take the same bound. A role's model is `haiku`, `sonnet`, `opus` or
     a full Claude model id such as `claude-sonnet-5`. The `responder` role runs System 1, the
     `summary` role the rolling summary of a handover, the `memory` role the memory pass, the
-    `exchange` role the summary of each exchange's tool calls and the `probe` role the usage probe.
+    `exchange` role the summary of each exchange's tool calls, the `probe` role the usage probe and
+    the `interpretation` role the sessions of the experimental interpretation feature.
     Agent sessions run on `AgentsConfig.model`.
     """
 

@@ -42,16 +42,20 @@ class ClaudeGateway:
     """The single entry point to Claude: opens the metered sessions of its three kinds.
 
     `open_mind()` opens System 1's session, `open_agent()` an agent's and `ask_once()` asks one
-    question in a fresh session with no tools. `claude.permissions` decides what each holds, here
-    and nowhere else: under `safe` no session holds a shell, a file write or a tool above `LOOK`,
-    and the Chrome integration and the external MCP servers, whose tools state no act, stay
-    closed; under `auto` System 1 and the agents hold the mutating built-ins and every tool of
-    their `toolset`, with `LOOK` and `CHANGE` tools allowed and `JUDGED` and `SEND` tools judged
-    by the permission classifier. `LONG_WORK_TOOLS` are closed to both in every mode.
+    question in a fresh session, with no tools or, given a toolset, with read tools and those. A
+    session of the latter kind is the same in both permission modes. `claude.permissions` decides
+    what each other session holds, here and nowhere else: under `safe` no session holds a shell, a
+    file write or a tool above `LOOK`, and the Chrome integration and the external MCP servers,
+    whose tools state no act, stay closed; under `auto` System 1 and the agents hold the mutating
+    built-ins and every tool of their `toolset`, with `LOOK` and `CHANGE` tools allowed and
+    `JUDGED` and `SEND` tools judged by the permission classifier. `LONG_WORK_TOOLS` are closed to
+    every session with tools in every mode.
 
     The gateway composes its `UsageGate` from the usage settings and a store. Every opening raises
     `UsagePausedError` with the gate's refusal line while usage is spent; `probe()` asks past the
-    gate whether usage returned. `access` holds the path rules of the sessions with file tools.
+    gate whether usage returned. A limit that a session of the `interpretation` role meets stays
+    with that session, since it may be Opus's own while the other roles' models answer. `access`
+    holds the path rules of the sessions with file tools.
     """
 
     def __init__(
@@ -69,6 +73,7 @@ class ClaudeGateway:
         access: Access | None = None,
     ):
         self._claude = claude
+        self._access = access
         self._factory = ClientFactory(claude, access)
         self._sink = sink
         self._bus = bus
@@ -297,11 +302,17 @@ class ClaudeGateway:
         *,
         effort: Effort,
         job_id: str,
+        toolset: Toolset | None = None,
+        access: Access | None = None,
+        settings_dir: Path | None = None,
+        timeout_s: float | None = None,
     ) -> tuple[str, RunResult]:
         """Asks `role` one question in a fresh session and returns its text and result.
 
-        The call creates `cwd`, opens a session with no tools and no transcript, asks `prompt`
-        and closes the session on success, on an exception and on cancellation.
+        The call creates `cwd`, opens a session with no transcript, asks `prompt` and closes the
+        session on success, on an exception and on cancellation. The session holds no tools. With
+        a `toolset` it holds `Read`, `Glob`, `Grep` and the toolset's `LOOK` tools, each approved,
+        and no other tool.
 
         Args:
             role: The role, which selects the model alias.
@@ -310,16 +321,46 @@ class ClaudeGateway:
             cwd: The absolute working directory; created when absent.
             max_budget_usd: The USD cap of the session.
             effort: The effort level.
-            job_id: The job the session's runs are metered under.
+            job_id: The job the session's runs are metered under, and the name of its settings
+                file.
+            toolset: The tools of the `jarvis` server.
+            access: The path rules of the file tools of a session with a `toolset`; None takes the
+                gateway's.
+            settings_dir: The folder that receives the session's settings file, required with a
+                `toolset`.
+            timeout_s: The seconds the question may take; None leaves it unbounded.
 
         Returns:
             The assistant text of the query and its `RunResult`.
 
         Raises:
             UsagePausedError: When usage is spent.
+            TimeoutError: When the question runs past `timeout_s`.
         """
         self._admit()
-        return await self._ask(role, prompt, system_prompt, cwd, max_budget_usd, effort, job_id)
+        tools = {}
+        if toolset is not None:
+            access = access or self._access
+            tools = {
+                "access": access,
+                "settings": settings_dir / f"{job_id}.settings.json",
+                "tools": list(READ_TOOLS),
+                "allowed_tools": [*READ_TOOLS, *_allowed(toolset, False)],
+                "disallowed_tools": [*MUTATING_TOOLS, *LONG_WORK_TOOLS],
+                "mcp_servers": {"jarvis": toolset.server("jarvis", *_served(False))},
+                "add_dirs": list(access.read),
+            }
+        return await self._ask(
+            role,
+            prompt,
+            system_prompt,
+            cwd,
+            max_budget_usd,
+            effort,
+            job_id,
+            timeout_s=timeout_s,
+            **tools,
+        )
 
     async def probe(self) -> bool:
         """Asks one word of the probe role, past the usage gate; returns whether Claude answered."""
@@ -361,6 +402,7 @@ class ClaudeGateway:
         effort: Effort,
         job_id: str,
         timeout_s: float | None = None,
+        **tools: Any,
     ) -> tuple[str, RunResult]:
         cwd.mkdir(parents=True, exist_ok=True)
         options = self._factory.options(
@@ -369,14 +411,20 @@ class ClaudeGateway:
             system_prompt=system_prompt,
             cwd=cwd,
             persist=False,
-            tools=[],
-            disallowed_tools=list(MUTATING_TOOLS),
             permission_mode="dontAsk",
             max_budget_usd=max_budget_usd,
+            **{"tools": [], "disallowed_tools": list(MUTATING_TOOLS), **tools},
         )
         session = await self._connect(role, job_id, options)
         try:
-            return await asyncio.wait_for(session.text(prompt), timeout_s)
+            async with asyncio.timeout(timeout_s) as limit:
+                return await session.text(prompt)
+        except TimeoutError:
+            if not limit.expired():
+                raise
+            raise TimeoutError(
+                f"The {role} question got no answer within {timeout_s:g} s"
+            ) from None
         finally:
             try:
                 await session.close()
@@ -406,7 +454,8 @@ class ClaudeGateway:
         )
         client = ClaudeSDKClient(options)
         await client.connect()
-        return SdkSession(client, role, job_id, self._sink, self._bus, gate=self._gate)
+        gate = None if role == "interpretation" else self._gate
+        return SdkSession(client, role, job_id, self._sink, self._bus, gate=gate)
 
 
 def _optional_tools(

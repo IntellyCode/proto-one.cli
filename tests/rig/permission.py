@@ -10,14 +10,19 @@ PREFIX = "mcp__jarvis__"
 
 def served(options: Any) -> list[str]:
     """The names of the `jarvis` tools the session serves."""
+    return list(described(options))
+
+
+def described(options: Any) -> dict[str, str]:
+    """The description of each `jarvis` tool the session serves, by name."""
     server = options.mcp_servers.get("jarvis")
     if server is None:
-        return []
+        return {}
     coroutine = server["instance"]._request_handlers["tools/list"].handler(None, ListToolsRequest())
     try:
         coroutine.send(None)
     except StopIteration as done:
-        return [tool.name for tool in done.value.tools]
+        return {tool.name: tool.description for tool in done.value.tools}
     coroutine.close()
     raise RuntimeError("tools/list suspended")
 

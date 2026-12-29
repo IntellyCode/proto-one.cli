@@ -3,11 +3,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import ResultMessage
+from claude_agent_sdk import RateLimitEvent, RateLimitInfo, ResultMessage
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes import FakeRunSink
 from tests.fakes.owner import owner
@@ -118,3 +119,29 @@ async def test_a_probe_that_meets_the_limit_reports_failure(config, tmp_path, cl
     await gateway.usage.observe_limit(LIMIT.result)
     assert not await gateway.probe()
     assert not gateway.available
+
+
+REJECTED = RateLimitEvent(
+    rate_limit_info=RateLimitInfo(status="rejected", rate_limit_type="seven_day_opus"),
+    uuid="u-1",
+    session_id="s-1",
+)
+
+
+@pytest.mark.parametrize("role, stays_open", [("interpretation", True), ("summary", False)])
+async def test_only_an_interpretation_session_keeps_its_limit_to_itself(
+    config, tmp_path, client, role, stays_open
+):
+    client.messages = [REJECTED, LIMIT]
+    gateway = build(config, tmp_path)
+    with pytest.raises((ConnectionTroubleError, UsagePausedError)):
+        await gateway.ask_once(
+            role,
+            "A question.",
+            tmp_path / "prompt.md",
+            tmp_path,
+            0.5,
+            effort="low",
+            job_id="J-1",
+        )
+    assert gateway.available is stays_open

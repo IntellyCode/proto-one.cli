@@ -2,7 +2,7 @@
 
 Jarvis is one Claude session (System 1, Sonnet) that hears the owner through local models, speaks
 through local TTS, acts on the Mac through tools, and remembers through files a background pass
-writes. About 47k lines of source and 54k of tests, in 26 packages under `src/jarvis/`. Each package
+writes. About 47k lines of source and 54k of tests, in 27 packages under `src/jarvis/`. Each package
 exports one composing class from its `__init__.py`; one class per file.
 
 **Before touching a package, read its dossier here. A commit that changes a package updates its
@@ -32,6 +32,8 @@ The conversation:
 - [reflector](reflector.md) `Reflector`: the memory pass. One background Sonnet query folds the
   turns into `MEMORY.md`, the threads, skills and intentions.
 - [intentions](intentions.md) `Intentions`: timed things Jarvis holds to say later.
+- [interpretation](interpretation.md) `Interpretation`: experimental essays on how the owner and
+  Jarvis work together, written at night or on request, off as shipped.
 - [personality](personality.md) `Personality`: character essay, preset, prompt library, time sense.
 
 State:

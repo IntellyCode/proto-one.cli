@@ -1,7 +1,7 @@
 # sdk: every Claude session
 
 **Owns.** `ClaudeGateway`, one opener for each kind of session (`open_mind` for System 1,
-`open_agent` for an agent, `ask_once` for one question), `ClientFactory` (what every session holds
+`open_agent` for an agent, `ask_once` for one question, with read tools when given a toolset), `ClientFactory` (what every session holds
 in common), `SdkSession` (query,
 interrupt, `point`/`steps`: the rewind point after the latest completed step), the hooks
 (`FolderPolicyHook` asks `Access` about each file-tool target, `CommitGateHook` holds System 1's
@@ -9,7 +9,14 @@ tool calls until its turn commits, `ToolFence`, `ChromeHook`), `SessionFiles`, `
 metering into `sdk_runs`.
 
 **Paths.** The rules live in `Access` ([tools](tools.md)). A session opened with a `settings` path
-gets `access.cli_rules()` written there (mode 0o600) at every open, and the folder-policy hook.
+gets its `access.cli_rules()` written there (mode 0o600) at every open, and the folder-policy hook.
+`access` is the run's unless the opening names its own.
+
+**One question with a toolset.** `ask_once(..., toolset=, access=, settings_dir=, timeout_s=)`
+opens a session holding `Read`, `Glob`, `Grep` and the toolset's `LOOK` tools, in `dontAsk`, the
+same under `safe` and `auto`. Its settings file is `<settings_dir>/<job_id>.settings.json`, so
+sessions side by side each write their own. `timeout_s` raises `TimeoutError` naming the role and
+closes the session.
 
 **Invariants.** Every session opens through `ClientFactory` with
 `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for every
@@ -28,7 +35,11 @@ session's running cost; each run records the rise.
 
 **Roles** (`claude.roles`). `responder` Sonnet medium; `summary` Sonnet low (handover); `memory`
 Sonnet medium (the reflector); `exchange` Haiku low; `probe` Haiku low (usage); an agent runs
-`agents.model`. Caps are runaway guards (D-040).
+`agents.model`; `interpretation` Opus (experimental). Caps are runaway guards (D-040).
+
+**Usage gate.** Every opening asks it. An `interpretation` session reports nothing to it: an Opus
+limit leaves the gate open for the other roles, and the session's query raises `UsagePausedError`
+with the limit's own line.
 
 **Example.** A barge-in at step 3 of a reply: `SdkSession.steps` lists step 1 (speak played),
 step 2 (`calendar_events` answered); `kept_point` is step 2's tool result; the next query resumes a

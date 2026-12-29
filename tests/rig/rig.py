@@ -1,6 +1,7 @@
 """The stand-ins of one test, shared by every run of the app in it."""
 
 from tests.rig import seams
+from tests.rig.clock import SetClock
 from tests.rig.fake_claude import FakeClaude
 from tests.rig.fake_mac import FakeMac
 from tests.rig.run import Run
@@ -25,6 +26,8 @@ class Rig:
         self.faults: dict[str, Exception] = {}
         self.gates: list = []
         self.events: list = []
+        self.reflexed: list[str] = []
+        self.clock = SetClock()
         self.machine = None
         seams.replace(
             monkeypatch,
@@ -34,6 +37,8 @@ class Rig:
             self.faults,
             self.gates,
             self.events,
+            self.reflexed,
+            self.clock,
         )
 
     def set(self, **sections: dict):

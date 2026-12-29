@@ -67,7 +67,8 @@ class Brain:
     is the app's one `Listening` gate in voice mode. `notices` holds the news the next query
     carries. `access` gives the folders System 1 writes, `tool_summary` the app lines of its prompt.
     `notes` are what Jarvis knows about the owner, and `intentions` what it holds for later. `extra`
-    tools are served beside the responder's own. `chrome` opens the Claude in Chrome integration,
+    tools are served beside the responder's own, and `sections` are further sections of the session
+    prompt, as `ContextAssembler` takes them. `chrome` opens the Claude in Chrome integration,
     `plugins` are the skill plugin roots, and `reflex` gives each draft its opener. `reflector` runs
     at `close`, at each handover and at `start`.
     """
@@ -91,6 +92,7 @@ class Brain:
         chrome: Callable[[], Awaitable[bool]] | None = None,
         plugins: list[Path] | None = None,
         reflex: "Reflex | None" = None,
+        sections: Sequence[Callable[[], str]] = (),
     ):
         run_dir = config.paths.data_dir / "run"
         prompts = PromptLibrary(
@@ -107,6 +109,7 @@ class Brain:
             notes,
             intentions.held,
             listening,
+            sections,
         )
         self.ledger = SpeechLedger()
         speak = SpeakTools(self.ledger, unplayed_s, config.speech.speak_queue_s)

@@ -31,6 +31,8 @@ claude:
     # The summary of the tool calls of each exchange, one short query per exchange.
     exchange: haiku
     probe: haiku
+    # The sessions of experimental.interpretation.
+    interpretation: opus
 
 audio:
   input_device: null
@@ -223,6 +225,25 @@ usage:
   probe_min_interval_s: 600
   probe_max_interval_s: 3600
   probe_budget_usd: 0.01
+
+experimental:
+  # Features under trial. Switch one on in config/local.yaml.
+  interpretation:
+    # Every night at `at`, and when you ask, Jarvis reads how the two of you work together, picks
+    # subjects worth thought and writes an essay on each for you to talk over. It is experimental
+    # and uses Opus. To switch it on, put these three lines in config/local.yaml:
+    #   experimental:
+    #     interpretation:
+    #       enabled: true
+    enabled: false
+    # The local time of day of the nightly run.
+    at: "22:00"
+    # The most essays written at once; the rest wait in a queue.
+    max_running: 4
+    # The USD cap of one session; a run opens one per essay and one to pick the subjects. The cap is
+    # several times what a session took: measured on 2026-12-29, the finder reading all weeks took
+    # about 2.1 USD and one essay about 2.6 USD.
+    budget_usd: 15.0
 
 ui:
   show_partials: true

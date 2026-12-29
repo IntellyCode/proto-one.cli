@@ -3,7 +3,8 @@
 **Owns.** `JarvisApp.run` builds one `AppParts` through four builders in order (`CoreBuilder`:
 bus, memory, owner name, time sense, prompts, startup and shutdown, gateway, lexicon;
 `ToolsBuilder`: send gate, Mac part over `parts.access`, skills; `MindBuilder`: the one `Notes`,
-intentions, reload and shutdown triggers, sessions, listening, notices, the brain with every System 1 tool;
+intentions, reload and shutdown triggers, sessions, listening, notices, the `Interpretation` when
+enabled (`parts.interpretation`, else None), the brain with every System 1 tool;
 `VoiceBuilder`: speech in and out, UI, the turn controller) and `AppLifecycle` (start, wait, reload,
 close). `Startup` (load steps, readiness per system; input opens once mind and voice are ready),
 `Shutdown` (close steps in reverse), `Preflight` (startup guard), `ModelFetcher` (pinned

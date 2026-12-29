@@ -118,6 +118,8 @@ class AppLifecycle:
         }
         if parts.sessions is not None:
             background["sessions"] = parts.sessions.run()
+        if parts.interpretation is not None:
+            background["interpretation"] = parts.interpretation.run()
         if parts.gateway.usage is not None:
             background["usage"] = parts.gateway.usage.run(parts.gateway.probe)
         parts.tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]

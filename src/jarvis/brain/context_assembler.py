@@ -1,5 +1,5 @@
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 from jarvis.brain.body_facts import BodyFacts
 from jarvis.brain.core_layers import CoreLayers
@@ -36,7 +36,8 @@ class ContextAssembler:
     `<data_dir>/run/responder/`; role prompts come from the prompt library. Every session prompt
     takes its enclave from one `CoreLayers`. The line `{tool_summary}` of `responder.md` becomes
     `tool_summary`, the tool package's app lines. `listening` gives the turn's lines the
-    woken-by-name line.
+    woken-by-name line. Each of `sections` writes one further section of the session prompt, read
+    anew for each session.
     """
 
     def __init__(
@@ -50,6 +51,7 @@ class ContextAssembler:
         notes: Notes,
         held: Callable[[], Awaitable[list[str]]],
         listening: ListeningPort | None = None,
+        sections: Sequence[Callable[[], str]] = (),
     ):
         self._personality = personality
         self._turns = turns
@@ -59,6 +61,7 @@ class ContextAssembler:
         self._notes = notes
         self._held = held
         self._listening = listening
+        self._sections = sections
         self._typed_as_spoken = config.ui.typed_as_spoken
         self._body = BodyFacts(config)
         self._screen = config.automation.screen
@@ -137,7 +140,8 @@ class ContextAssembler:
         of `responder_screen.md` with `automation.screen` on), `# Your character` with the whole
         character essay, `# How you speak and act by default` with the shipped defaults file
         whole, `# What you remember about <owner>` with `MEMORY.md` whole, "## Threads" with the
-        thread index and "## Held for later" with the open clock intentions, "## My body" and
+        thread index, the further sections, "## Held for later" with the open clock intentions,
+        "## My body" and
         "## Where I live" from the running config, "## Your skills" with one line per skill of the
         owner, and, for a session that continues a conversation, "## This conversation so far"
         with `summary` and the `carried` lines word for word. Each section is left out while it is
@@ -166,6 +170,7 @@ class ContextAssembler:
                 "## Threads\n\nEach thread loads whole with `recall_thread`, by its name.\n\n"
                 + index
             )
+        parts += [section() for section in self._sections]
         held = await self._held()
         if held:
             parts.append("## Held for later\n\n" + "\n".join(held))

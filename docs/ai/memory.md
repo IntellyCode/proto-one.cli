@@ -16,7 +16,10 @@ turns on the record, `ExchangeLog.between(start, end)` the summaries in a span; 
 off-the-record turns. An exchange summary's `ref` is a turn id or an utterance id: an off-the-record
 turn is found by either, so its summaries are left out of `ExchangeLog.after` and `between`.
 `ConversationReader` (`memory/conversation_reader.py`) reads the record by local time:
-`read(start, end)` pages whole turns to 40,000 characters and ends with `Goes on at <time>.`;
+`read(start, end, owner_only)` pages whole turns to 40,000 characters and ends with
+`Goes on at <time>.`; `owner_only` pages the owner's turns alone, selected in SQL, without
+exchange summaries; `owner_extent(since)` counts his turns from a time with the pages they fill,
+computed in SQL from the text lengths;
 `search(words, start, end)` returns matching turns and summaries, newest first, one page.
 `TranscriptLines` (`memory/transcript_lines.py`) renders the rows both readers and the reflector
 read, each led by its local date and time.

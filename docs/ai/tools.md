@@ -6,7 +6,7 @@
 **Contract.** `Tool(name, description, schema, act, run, agents=False, reads=False)` states what a
 tool does, beside its definition. `Toolset(tools, timeout_s)` wraps each once: time limit, error
 sentence with `is_error`, one `Tool returned:` log line; `server(name, *acts)`, `names(*acts)`,
-`for_agents()`. `Access(read, write, closed, data_dir, workspace, cwd)` answers
+`for_agents()`. `Access(read, write, closed, data_dir, open_folder, cwd)` answers
 `read_reason(path)` and `write_reason(path)` (None = open), `glob_reason` and `cli_rules()`.
 
 **The act** (D-580) decides what a session holds, in `ClaudeGateway` alone:
@@ -44,7 +44,7 @@ passes its preview, its send and every argument that shapes it (`args.model_dump
 `tests/scenarios/test_permissions.py`.
 
 **Paths.** A path is open inside a read (write) folder, outside every closed pattern, and outside
-the data folder except `data/workspace`; that last rule is judged at each call. The folder-policy
+the data folder except its one open folder (`data/workspace` in the run's rules); that last rule is judged at each call. The folder-policy
 hook, the Mac tools, `jarvis.mac_mcp` and the settings file ask one `Access`. The settings file is
 written from `cli_rules()` at every session open. A `Grep` or `Glob` over a parent of a closed path
 passes the hook, and the CLI turns its `Read` deny rules into ripgrep exclusion globs for that walk

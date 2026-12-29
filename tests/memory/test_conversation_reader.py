@@ -129,11 +129,11 @@ async def test_search_without_a_match_says_so(database, conversations, time_sens
     assert await reader(database, time_sense).search("nothing") == "No matches."
 
 
-async def walk(reader: ConversationReader, start: str) -> list[str]:
+async def walk(reader: ConversationReader, start: str, owner_only: bool = False) -> list[str]:
     """Returns every page of the record from `start`, each read at the time the one before ends."""
     pages = []
     while True:
-        page = await reader.read(start)
+        page = await reader.read(start, owner_only=owner_only)
         pages.append(page)
         last = page.splitlines()[-1]
         if not last.startswith("Goes on at "):
@@ -193,3 +193,52 @@ async def test_two_rows_in_one_second_at_a_page_boundary_do_not_repeat(
     text = "\n".join(pages)
     assert len(pages) == 2
     assert text.count("first-row") == 1 and text.count("second-row") == 1
+
+
+async def test_owner_only_pages_hold_his_turns_across_the_replies_between_them(
+    database, conversations, time_sense
+):
+    turns = TurnLog(database)
+    await turns.append(turn("T-1", "C-1", at(2026, 12, 1, 9), "first day", speaker="user"))
+    for index in range(5):
+        await turns.append(
+            turn(f"R-{index}", "C-1", at(2026, 12, 10, 9, index), "r" * 15_000, speaker="assistant")
+        )
+    await turns.append(turn("T-2", "C-1", at(2026, 12, 20, 9), "later day", speaker="user"))
+    rows = reader(database, time_sense)
+    page = await rows.read("2026-12-01", owner_only=True)
+    assert page.split("\n") == [
+        "[2026-12-01 09:00] Alex: first day",
+        "[2026-12-20 09:00] Alex: later day",
+        "End of the record in this range.",
+    ]
+    assert len(await walk(rows, "2026-12-01")) > 1
+
+
+async def test_owner_extent_counts_his_turns_from_a_time_and_the_pages_they_fill(
+    database, conversations, time_sense
+):
+    turns = TurnLog(database)
+    for index in range(3):
+        start = at(2026, 12, 28, 9, index)
+        await turns.append(turn(f"T-{index}", "C-1", start, "w" * 15_000, speaker="user"))
+    await turns.append(turn("R-1", "C-1", at(2026, 12, 28, 9, 5), "reply", speaker="assistant"))
+    rows = reader(database, time_sense)
+    extent = await rows.owner_extent(0.0)
+    assert extent.turns == 3
+    assert extent.first == "2026-12-28 09:00" and extent.last == "2026-12-28 09:02"
+    assert extent.pages == len(await walk(rows, "2026-12-28", owner_only=True)) == 2
+    later = await rows.owner_extent(at(2026, 12, 28, 9, 1))
+    assert later.turns == 2 and later.first == "2026-12-28 09:01"
+
+
+async def test_owner_extent_of_a_span_with_no_words_of_his_is_empty(
+    database, conversations, time_sense
+):
+    turns = TurnLog(database)
+    await turns.append(turn("R-1", "C-1", at(2026, 12, 28, 9), "reply", speaker="assistant"))
+    await turns.append(
+        turn("T-1", "C-1", at(2026, 12, 28, 9, 1), "between us", speaker="user", off_record=True)
+    )
+    extent = await reader(database, time_sense).owner_extent(0.0)
+    assert (extent.turns, extent.pages, extent.first, extent.last) == (0, 0, None, None)

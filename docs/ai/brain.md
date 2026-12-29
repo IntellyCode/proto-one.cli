@@ -8,7 +8,8 @@ medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`Spe
 assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`),
 the handover (`ConversationSummarizer`), the per-exchange tool summary (`ExchangeSummarizer`, Haiku; an exchange inside an open off-the-record span gets none), and Jarvis's own MCP server
 (`JarvisTools`, a `Toolset`: `mute` plus the tools handed to it, among them `speak`,
-`ThreadTools.recall_thread`, `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
+`ThreadTools.recall_thread` (threads, and essays of the
+same names while the interpretation is on), `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
 
 **Contract.** His words arrive as `Line(text, typed, unsure)`: `listen` takes the whole utterance
 and returns the draft `Generation`, `answer` releases that draft or sends the turn's lines, or the
@@ -17,6 +18,10 @@ waiting notices, and `unsure` becomes the `[Hearing]` line. `ResponderPort` (`li
 to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, spoken sentence by
 sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
 `dropped`. `<|nothing|>` alone means stay silent.
+
+**Further sections.** `Brain(sections=...)` hands `ContextAssembler` callables that each write one
+section of the session prompt, after the thread index; the interpretation's essays arrive so
+([interpretation](interpretation.md)).
 
 **Holds (D-581).** `Responder.hold` makes a tool call of the running reply wait at the gate while a
 sound of his holds the reply: a call that has not started is denied when words follow and runs when

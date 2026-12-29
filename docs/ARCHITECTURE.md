@@ -110,6 +110,11 @@ of its own for all that wait, and System 1 decides from what the owner asked whe
 chime or keep it. News survives a failed query, spent usage and a restart. After a failed turn
 Jarvis raises it again 60 s later (an assumed value).
 
+With `experimental.interpretation` on, a background run at a set time of night, or when the owner
+asks, writes essays on how he and Jarvis work together (`interpretation`): one Claude session picks
+the subjects and one per subject writes, all of them read-only apart from their own essay. The end
+of a run is a notice like any other.
+
 Jarvis starts two kinds of helper work:
 
 - **Agents** are Claude Code sessions Jarvis opens for one task each, such as reading many files.
@@ -185,6 +190,7 @@ Everything Jarvis writes about the owner is under `paths.data_dir` (`data/`).
 | `jarvis.db` | SQLite: conversations, turns, word corrections, tool summaries, reminders (*intentions*), notices, model runs, a key-value table |
 | `memory/MEMORY.md` | what Jarvis knows about the owner, read whole at each session start |
 | `memory/threads/open/`, `memory/threads/closed/` | one file per subject |
+| `memory/interpretations/` | the experimental essays, in `open/`, `ready/` and `closed/`, and every saved version in `versions/` |
 | `memory/skills.json`, `plugin/` | the skills the reflector keeps, and the owner's skills |
 | `lexicon.yaml`, `lexicon_known.txt` | the owner's word corrections and protected spellings |
 | `agents/agents.json` | each agent's task, state, inbox and report |
@@ -205,7 +211,8 @@ file to `backups/`, checks the row counts, then runs one step per version, each 
 transaction. The snapshot stays. A Jarvis that meets a newer file than it knows stops and leaves
 it untouched.
 
-**Settings.** `config/jarvis.yaml` holds every default; `config/local.yaml` overrides it key by
+**Settings.** Features under trial sit under `experimental`, each off as shipped; switched off, a
+feature adds no tool, prompt text or background task. `config/jarvis.yaml` holds every default; `config/local.yaml` overrides it key by
 key. An unknown key stops the start with a line naming the nearest one. A retired key is named and
 ignored.
 

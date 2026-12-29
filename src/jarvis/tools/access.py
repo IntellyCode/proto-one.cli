@@ -16,8 +16,8 @@ class Access:
     r"""Which paths a session reads and writes.
 
     A path is readable inside a read folder and writable inside a write folder, unless it matches
-    a closed pattern or lies in the data folder outside the workspace. That second rule is judged
-    at each call, so it covers a file created after the sessions opened.
+    a closed pattern or lies in the data folder outside its one open folder. That second rule is
+    judged at each call, so it covers a file created after the sessions opened.
 
     A path is normalised as the bundled CLI (`claude_agent_sdk/_bundled/claude` 2.1.319)
     normalises it: the CLI resolves `Read` `file_path` with `I_` and `Grep` and `Glob` `path` with
@@ -38,7 +38,7 @@ class Access:
         write: Sequence[Path],
         closed: Sequence[str],
         data_dir: Path | None = None,
-        workspace: Path | None = None,
+        open_folder: Path | None = None,
         cwd: Path | None = None,
     ):
         """Builds the rules of one run.
@@ -47,8 +47,8 @@ class Access:
             read: The folders read from.
             write: The folders written to; empty closes every write.
             closed: The path patterns closed to reads and writes.
-            data_dir: The folder that is closed apart from `workspace`; None closes none.
-            workspace: The open folder inside `data_dir`.
+            data_dir: The folder that is closed apart from `open_folder`; None closes none.
+            open_folder: The one open folder inside `data_dir`.
             cwd: The folder a relative path resolves against, the home folder by default.
         """
         self.read = list(read)
@@ -58,9 +58,9 @@ class Access:
         self._closed = list(closed)
         self._patterns = [_expand(pattern).casefold() for pattern in closed]
         self._data_dir = data_dir
-        self._workspace = workspace
+        self._open_folder = open_folder
         self._data = _folder_spellings(data_dir)
-        self._open = _folder_spellings(workspace)
+        self._open = _folder_spellings(open_folder)
         self._cwd = str(cwd or Path.home())
 
     def read_reason(self, path: str, cwd: str | None = None) -> str | None:
@@ -101,14 +101,14 @@ class Access:
         """Returns the `permissions.deny` rules of a CLI settings file, as the disk is now.
 
         A `Read` and an `Edit` rule for each closed pattern and, for the data folder, for each
-        entry directly inside it other than the workspace (the CLI's deny rules win over allow
+        entry directly inside it other than the open folder (the CLI's deny rules win over allow
         rules, so the open folder is expressed by denying its siblings), then the shell commands
         that script the Mac.
         """
         patterns = list(self._closed)
         if self._data_dir is not None and self._data_dir.is_dir():
             spellings = dict.fromkeys([str(self._data_dir), os.path.realpath(self._data_dir)])
-            kept = None if self._workspace is None else self._workspace.name
+            kept = None if self._open_folder is None else self._open_folder.name
             patterns += [
                 pattern
                 for name in sorted(entry.name for entry in self._data_dir.iterdir())

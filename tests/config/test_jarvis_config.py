@@ -1,3 +1,4 @@
+from datetime import time
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,7 @@ def test_override_changes_one_nested_value(tmp_path):
         "memory": "sonnet",
         "exchange": "haiku",
         "probe": "haiku",
+        "interpretation": "opus",
     }
     base = JarvisConfig.load(DEFAULTS).model_dump()
     base["claude"]["roles"]["summary"] = "haiku"
@@ -193,3 +195,26 @@ def test_agent_sessions_take_their_model_from_the_agents_section():
     config = JarvisConfig.load(DEFAULTS, None)
     assert "agent" not in config.claude.roles
     assert config.agents.model == "sonnet"
+
+
+def test_interpretation_ships_switched_off():
+    interpretation = JarvisConfig.load(DEFAULTS).experimental.interpretation
+    assert not interpretation.enabled
+    assert (interpretation.at, interpretation.max_running) == (time(22), 4)
+
+
+@pytest.mark.parametrize(
+    "written, at", [('"22:00"', time(22)), ("22:00", time(22)), ("07:30", time(7, 30))]
+)
+def test_the_interpretation_time_reads_quoted_and_unquoted(tmp_path, written, at):
+    override = tmp_path / "override.yaml"
+    override.write_text(f"experimental:\n  interpretation:\n    at: {written}\n")
+    assert JarvisConfig.load(DEFAULTS, override).experimental.interpretation.at == at
+
+
+@pytest.mark.parametrize("written", ["25:00", "-60", '"evening"'])
+def test_an_interpretation_time_outside_the_day_is_refused(tmp_path, written):
+    override = tmp_path / "override.yaml"
+    override.write_text(f"experimental:\n  interpretation:\n    at: {written}\n")
+    with pytest.raises(ConfigError, match="experimental.interpretation.at"):
+        JarvisConfig.load(DEFAULTS, override)

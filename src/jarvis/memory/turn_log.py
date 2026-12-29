@@ -118,14 +118,39 @@ class TurnLog:
             {"ts": ts, "limit": limit},
         )
 
-    async def between(self, start: float, end: float, limit: int | None = None) -> list[TurnRecord]:
+    async def between(
+        self, start: float, end: float, limit: int | None = None, owner_only: bool = False
+    ) -> list[TurnRecord]:
         """Returns the turns on the record with `start` <= t_start < `end`, in start order.
 
-        `limit` caps the count of turns read; None reads every turn in the span.
+        `limit` caps the count of turns read; None reads every turn in the span. `owner_only`
+        keeps the owner's turns alone.
         """
         return await self._select(
-            "t_start >= :start AND t_start < :end AND off_record = 0 ORDER BY t_start LIMIT :limit",
-            {"start": start, "end": end, "limit": -1 if limit is None else limit},
+            "t_start >= :start AND t_start < :end AND off_record = 0 "
+            "AND (:owner_only = 0 OR speaker = 'user') ORDER BY t_start LIMIT :limit",
+            {
+                "start": start,
+                "end": end,
+                "owner_only": owner_only,
+                "limit": -1 if limit is None else limit,
+            },
+        )
+
+    async def owner_words(self, since: float) -> tuple[int, int, float | None, float | None]:
+        """Returns the owner's turns on the record from `since`.
+
+        The tuple holds their count, the sum of their text lengths in characters, and the starts
+        of the first and the last of them, None when there are none.
+        """
+        return await self._database.run(
+            lambda connection: tuple(
+                connection.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(length(text)), 0), MIN(t_start), MAX(t_start) "
+                    "FROM turns WHERE t_start >= :since AND off_record = 0 AND speaker = 'user'",
+                    {"since": since},
+                ).fetchone()
+            )
         )
 
     async def containing(

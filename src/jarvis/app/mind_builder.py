@@ -1,6 +1,7 @@
 import asyncio
 import random
 import time
+from functools import partial
 
 from jarvis.agents import Agents
 from jarvis.agents.agent_tools import AgentTools
@@ -18,6 +19,8 @@ from jarvis.brain.record_tools import RecordTools
 from jarvis.brain.thread_tools import ThreadTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
+from jarvis.interpretation import Interpretation
+from jarvis.mac.osa_runner import OsaRunner
 from jarvis.machine.machine import Machine
 from jarvis.notes import Notes
 from jarvis.personality.preset import (
@@ -41,7 +44,9 @@ from jarvis.turns.notices import Notices
 class MindBuilder:
     """Builds the mind of a run: the brain with every tool System 1 holds.
 
-    It builds the `Notes` once. It sets `Agents` over the run's `Access`, the intentions, the reload
+    It builds the `Notes` once, whose essays are stamped in the configured zone, and, when
+    `experimental.interpretation.enabled`, the `Interpretation`, which opens files with the Mac's
+    `open`. It sets `Agents` over the run's `Access`, the intentions, the reload
     trigger, the shutdown trigger, the `Reflex` when `reflex.enabled` and the machine has an
     embedder (the head over the shipped weights and the preset's phrases), the `Sessions` bridge
     when `sessions.enabled`, the voice-mode `Listening` gate (or the `TextListening` port under
@@ -49,10 +54,10 @@ class MindBuilder:
     transcription over that typer, with the machine's badge, the `Notices`, and the brain, whose
     tools are the Mac tools, the send gate, the screen tools, `mute`, `reload` and `shut_down`,
     `off_record`, `lexicon_correct`, the intention tools, `recall_thread`, the agent tools of
-    `Agents` and the Claude Code session tools, and whose plugins are the owner's skills root
-    `owner_plugin_dir`; then it restores the brain from the saved state. It reads the parts of
-    `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn controller and the
-    speech parts at call time.
+    `Agents`, the Claude Code session tools and the interpretation's tools, and whose plugins are
+    the owner's skills root `owner_plugin_dir`; then it restores the brain from the saved state.
+    It reads the parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the
+    turn controller and the speech parts at call time.
     """
 
     def __init__(self, config: JarvisConfig, voice: bool, machine: Machine):
@@ -72,6 +77,29 @@ class MindBuilder:
             config.paths.data_dir / "memory",
             config.owner_skills_dir,
             config.memory_file.max_chars,
+            now=lambda: parts.time_sense.local(time.time()).replace(tzinfo=None),
+        )
+        essays = config.experimental.interpretation.enabled
+        parts.interpretation = (
+            Interpretation(
+                config,
+                parts.gateway,
+                memory,
+                notes,
+                parts.prompts,
+                parts.owner,
+                parts.time_sense,
+                lambda: parts.brain.reflector.start(),
+                parts.bus.publish,
+                partial(OsaRunner().run, "open"),
+            )
+            if essays
+            else None
+        )
+        essay_tools, essay_sections = (
+            ([], [])
+            if parts.interpretation is None
+            else (parts.interpretation.tools, [parts.interpretation.prompt_section])
         )
         parts.intentions = Intentions(
             memory.database,
@@ -199,13 +227,15 @@ class MindBuilder:
                 *LexiconTools(parts.lexicon).tools,
                 *OwnerTools(parts.owner, parts.lexicon).tools,
                 *parts.intentions.tools(),
-                *ThreadTools(notes).tools,
+                *ThreadTools(notes, essays=essays).tools,
+                *essay_tools,
                 *parts.agents.tools,
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],
             chrome=None if parts.mac.chrome is None else parts.mac.chrome.ready,
             plugins=parts.skills.plugins(),
             reflex=parts.reflex,
+            sections=essay_sections,
         )
         parts.skills.log_loaded()
         if parts.resume is not None:

@@ -8,6 +8,7 @@ from jarvis.config.agents_config import AgentsConfig
 from jarvis.config.audio_config import AudioConfig
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.config.claude_config import ClaudeConfig
+from jarvis.config.experimental_config import ExperimentalConfig
 from jarvis.config.lexicon_config import LexiconConfig
 from jarvis.config.listen_config import ListenConfig
 from jarvis.config.logging_config import LoggingConfig
@@ -50,6 +51,7 @@ class JarvisConfig(SettingsModel):
     sessions: SessionsConfig = Field(default_factory=SessionsConfig)
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
     usage: UsageConfig
+    experimental: ExperimentalConfig
     ui: UiConfig
     time: TimeConfig
     logging: LoggingConfig

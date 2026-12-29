@@ -24,6 +24,24 @@ REVIEWED = {
         "When a Chrome tool answers that the extension is not connected, call "
         "`list_connected_browsers`,",
     ): "quoted answer of a tool",
+    (
+        "interpretation.md",
+        "something he had felt and never said.",
+    ): "what the owner lives through or has said",
+    (
+        "interpretation.md",
+        "busy with something else. He may have circled such a question, tried an answer, or never "
+        "noticed it.",
+    ): "what the owner lives through or has said",
+    (
+        "interpretation.md",
+        "including those he never mentioned, and give the reason.",
+    ): "what the owner lives through or has said",
+    (
+        "interpretation.md",
+        '"he". He has forgotten the evening it happened, and the next reader was never there, '
+        "so the essay",
+    ): "what the owner lives through or has said",
 }
 
 

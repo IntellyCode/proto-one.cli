@@ -42,3 +42,27 @@ async def test_recall_of_a_path_or_a_traversing_name_answers_not_found_and_reads
     absolute = str(tmp_path / "secret")
     assert text_of(await handler(tools, absolute)) == f"No thread {absolute}."
     assert text_of(await handler(tools, "../../secret")) == "No thread ../../secret."
+
+
+async def test_recall_returns_the_thread_and_the_essay_of_one_name_with_his_words(tmp_path, tools):
+    notes = Notes(tmp_path, tmp_path / "skills", 1000)
+    notes.essays.draft("speak-tool").save("Speaking", "In short.", True, "You want less.")
+    path = notes.essays.root / "open" / "speak-tool.md"
+    path.write_text(path.read_text() + "\nOnly at night.\n")
+
+    recalled = text_of(await handler(ThreadTools(notes, essays=True), "speak-tool"))
+
+    assert recalled.startswith(f"Thread speak-tool (open):\n\n{SPEAK}\n\nEssay speak-tool (open, ")
+    assert "You want less." in recalled
+    assert "[+ Only at night. +]" in recalled
+    assert text_of(await handler(ThreadTools(notes, essays=True), "lunch")) == (
+        "No thread or essay lunch."
+    )
+
+
+async def test_recall_without_essays_knows_threads_alone(tmp_path, tools):
+    Notes(tmp_path, tmp_path / "skills", 1000).essays.draft("lunch").save("L", "S.", True, "E.")
+
+    assert text_of(await handler(tools, "lunch")) == "No thread lunch."
+    [recall] = tools.tools
+    assert "essay" not in recall.description + str(recall.input_schema())

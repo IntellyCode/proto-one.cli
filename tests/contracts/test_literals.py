@@ -8,7 +8,7 @@ def test_injection_kinds_are_the_lean_four():
     assert get_args(IntentionStatus) == ("open", "done", "dropped")
 
 
-def test_roles_are_the_responder_summary_memory_probe_agent_and_exchange():
+def test_roles_are_those_of_system_1_its_helpers_and_interpretation():
     assert get_args(Role) == (
         "responder",
         "summary",
@@ -16,4 +16,5 @@ def test_roles_are_the_responder_summary_memory_probe_agent_and_exchange():
         "probe",
         "agent",
         "exchange",
+        "interpretation",
     )

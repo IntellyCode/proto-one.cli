@@ -65,6 +65,7 @@ class ClientFactory:
         cwd: Path,
         persist: bool = True,
         settings: Path | None = None,
+        access: Access | None = None,
         env: Mapping[str, str] | None = None,
         hooks: Mapping[str, list[HookMatcher]] | None = None,
         extra_args: Mapping[str, str | None] | None = None,
@@ -80,6 +81,7 @@ class ClientFactory:
             persist: Whether the CLI keeps the session's transcript.
             settings: The file that receives the deny rules of `access` (mode 0o600) for a session
                 with file tools, whose every file-tool call `FolderPolicyHook` then judges.
+            access: The path rules of this session; None takes the factory's.
             env: Further environment variables of the CLI process.
             hooks: The session's own hooks by event, run after the folder policy.
             extra_args: Further CLI flags.
@@ -114,10 +116,11 @@ class ClientFactory:
             variables["CLAUDE_CONFIG_DIR"] = str(self._config.config_dir)
         matchers = dict(hooks or {})
         if settings is not None:
-            self._write_settings(settings)
+            access = access or self._access
+            _write_settings(settings, access)
             folder_policy = HookMatcher(
                 matcher="Read|Glob|Grep|Write|Edit|NotebookEdit",
-                hooks=[FolderPolicyHook(self._access)],
+                hooks=[FolderPolicyHook(access)],
                 on_failure="block",
             )
             matchers["PreToolUse"] = [folder_policy, *matchers.get("PreToolUse", [])]
@@ -137,8 +140,9 @@ class ClientFactory:
             **fields,
         )
 
-    def _write_settings(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        rules = {"permissions": {"deny": self._access.cli_rules()}}
-        path.write_text(json.dumps(rules, indent=2) + "\n", encoding="utf-8")
-        os.chmod(path, 0o600)
+
+def _write_settings(path: Path, access: Access):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rules = {"permissions": {"deny": access.cli_rules()}}
+    path.write_text(json.dumps(rules, indent=2) + "\n", encoding="utf-8")
+    os.chmod(path, 0o600)

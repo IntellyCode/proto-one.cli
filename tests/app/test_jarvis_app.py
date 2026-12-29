@@ -499,9 +499,9 @@ async def test_a_run_has_one_owner_of_the_notes(
     built: list[Notes] = []
     build = Notes.__init__
 
-    def record(self, *args):
+    def record(self, *args, **kwargs):
         built.append(self)
-        build(self, *args)
+        build(self, *args, **kwargs)
 
     monkeypatch.setattr(Notes, "__init__", record)
     rig.gateway.script("responder")

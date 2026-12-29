@@ -3,7 +3,7 @@
 The key decisions in force, one file per subject. Before changing a part, find its lines below and
 open that file; its first lines are the rules that hold there. Numbers never change, and code and
 dossiers cite them. A new entry goes at the end of its file and gets a line here. The next free
-number is **D-595**. Paths under `research/`, `plans/` and `.claude/` name the private record.
+number is **D-596**. Paths under `research/`, `plans/` and `.claude/` name the private record.
 
 ```
 ## D-NNN <the decision as a statement>
@@ -15,7 +15,7 @@ number is **D-595**. Paths under `research/`, `plans/` and `.claude/` name the p
 
 **What Jarvis is**
 - D-477 The lean Jarvis: [product.md](product.md) (amended by D-488, D-505, D-506, D-514, D-527, D-574)
-- D-594 What Jarvis is, and which models he runs on: [product.md](product.md)
+- D-594 What Jarvis is, and which models he runs on: [product.md](product.md) (amended by D-595)
 
 **Hearing: microphone, speech to text, wake, transcription**
 - D-009 Half-duplex is the fallback with echo cancellation off: [hearing.md](hearing.md)
@@ -137,7 +137,8 @@ number is **D-595**. Paths under `research/`, `plans/` and `.claude/` name the p
 - D-557 The reflector keeps threads, and intentions hold by time: [reflector.md](reflector.md) (amended by D-571, D-587)
 - D-565 The reflector keeps agreed text and closes threads by the next step; the character defends or concedes in two shapes; Mail reads the box first: [reflector.md](reflector.md)
 - D-571 Memory and threads carry principles, their sources and their records: [reflector.md](reflector.md) (amended by D-585, D-587)
-- D-587 The notes have one owner: [reflector.md](reflector.md) (amended by D-593)
+- D-587 The notes have one owner: [reflector.md](reflector.md) (amended by D-593, D-595)
+- D-595 Jarvis thinks how the two of them work together through, in essays: [reflector.md](reflector.md)
 
 **Safe, auto, paths, sends**
 - D-111 The session policy travels in a settings file: [permissions.md](permissions.md) (amended by D-580)
