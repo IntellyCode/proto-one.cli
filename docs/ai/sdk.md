@@ -21,15 +21,21 @@ shell, file write or tool above `LOOK`, and Chrome and external MCP servers stay
 tools approved, `JUDGED` and `SEND` tools judged by the classifier. `LONG_WORK_TOOLS` (subagents, workflows, scheduling,
 monitors, worktrees, cross-session messaging) are disallowed for System 1 and agents.
 
-**Roles** (`claude.roles`). `responder` Sonnet medium; `summary` Sonnet low (handover); `exchange` Haiku low;
-`probe` Haiku low (usage); an agent runs `agents.model`. Caps are runaway guards (D-040).
+**Connection trouble.** An unreachable API ends a query with an error result, which `SdkSession`
+raises as `ConnectionTroubleError`. System 1 asks with `claude.request_timeout_s` and
+`claude.request_retries`, so its trouble line follows within seconds. A result reports the
+session's running cost; each run records the rise.
+
+**Roles** (`claude.roles`). `responder` Sonnet medium; `summary` Sonnet low (handover); `memory`
+Sonnet medium (the reflector); `exchange` Haiku low; `probe` Haiku low (usage); an agent runs
+`agents.model`. Caps are runaway guards (D-040).
 
 **Example.** A barge-in at step 3 of a reply: `SdkSession.steps` lists step 1 (speak played),
 step 2 (`calendar_events` answered); `kept_point` is step 2's tool result; the next query resumes a
 fork at that uuid (`resume_session_at`, ~0.35 s, cache survives, `r12_rewind.md`).
 
 **Decisions in force.** D-012, D-016, D-039 handover, D-040 caps, D-111 settings file, D-275 one
-access rule, D-466 any model id, D-479 one read boundary, D-482 background subagents, D-492, D-504,
+access rule, D-466 any model id, D-479 one read boundary, D-492, D-504,
 D-508, D-526 one-way tools reach the classifier, D-544 alwaysLoad tools, D-569, D-570 rewind points,
 D-580 the act of a tool.
 

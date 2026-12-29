@@ -24,10 +24,9 @@ module loads without them; it names its `Weights`. `words.py` imports `AlignedTo
 reference (D-543, D-561); AEC3 removes Jarvis's voice; 300 ms of voiced time within 1 s passing the
 `ForegroundGate` publishes `VoiceBargeIn` (D-469); `turns` stops the reply.
 
-**Decisions in force.** D-009 half-duplex fallback; D-048, D-068 the listening gate and the comma
-rule (Denis's; changes only on his word); D-049 muted path on Parakeet; D-092 constant work per
+**Decisions in force.** D-009 half-duplex fallback; D-048 the listening gate; D-049 muted path on Parakeet; D-092 constant work per
 block; D-093 bounded windows; D-463, D-465, D-472 AEC3 in a duplex helper process; D-469 barge-in;
-D-476, D-490, D-502, D-536 transcription; D-529 canceller renews after a slip; D-539, D-542 the
+D-476, D-536 transcription; D-529 canceller renews after a slip; D-539, D-542 the
 address classifier judges a muted name; D-543 the cue never trains the canceller; D-555 utterance
 dumps; D-556 the final pass leads at a pause.
 
@@ -36,12 +35,12 @@ comma stopped false wakes. Experiments on recordings from a retired pipeline (20
 measurement uses data recorded by today's architecture (echo dumps, current logs).
 
 **Complexity leaks.** Transcription mode (dictation, paste, badge) is a second product inside
-hearing. 35 files; the echo dump takes `EchoSpans`, `EchoDump` and `EchoReset`.
+hearing. The echo dump takes `EchoSpans`, `EchoDump` and `EchoReset`.
 
 **Open.** Self-interruption at the first reply after start (canceller not yet adapted; tuning
 unless it recurs). Input Monitoring key tap and the collection insert of transcription v2 (parked
 2026-11-26).
 
-**Tests.** `tests/audio/` (30 test files, synthetic audio); `-m models` for real weights;
+**Tests.** `tests/audio/` (synthetic audio); `-m models` for real weights;
 `tools/echo_check`, `tools/voice_harness.py`. Evidence: `r11_echo.md`, `r13d_echo.md`,
 `r11_audio_process.md`, `vad_threshold.md`, `r15_ane_parakeet.md`, `name_classifier.md`.

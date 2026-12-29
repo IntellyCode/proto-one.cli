@@ -5,14 +5,13 @@ how to wake and mute him, how to type, and how to cut in.
 
 ## Speaking
 
-Speak normally. Jarvis follows what you say as you say it: each pause sends him the words since
-the last one, and he speaks once he has something to say and you are quiet. If you keep talking,
-he keeps listening.
+Speak normally. Jarvis follows what you say as you say it. At each short pause he starts on
+everything you have said in this turn, and when you go on he takes that start back. After about a
+second of silence your turn is over: his answer plays and his actions run. If you keep talking, he
+keeps listening. Words meant for someone else pass by with no answer.
 
-An instruction is carried out the moment its words are complete, while you go on talking. Say
-"remind me to call Sam", and Jarvis sets the reminder at once; what you say next is a new
-thought for him, and a correction ("make it five o'clock") or a cancellation ("never mind that")
-reaches the work he started. Words meant for someone else pass by with no answer.
+A correction after that ("make it five o'clock") or "never mind that" stops the answer; what
+already happened stays done, and he changes it on your word.
 
 A big research job, such as reading several documents or searching the web, goes to an agent,
 which reports back to Jarvis when it is done.
@@ -30,13 +29,13 @@ muted, in three cases:
 
 ## Waking him
 
-While he is muted, say his name followed by a short pause, the way you call a person:
-"Jarvis, what is on my calendar today?" The name at the end works too: "What time is it,
-Jarvis?" A short sound, a soft "tink", tells you he is listening again.
-
-He listens for his name as a call. A small model on your Mac reads the sentence around his name
+While he is muted, say his name in a sentence that calls him: "Jarvis, what is on my calendar
+today?" or "What time is it, Jarvis?" A small model on your Mac reads the sentence around his name
 and judges whether it speaks to him, so "I told Jarvis yesterday" or "Honestly, Jarvis was slow"
 leaves him muted. The model judges any name you give him.
+
+He can sound a short note when he wakes: set `listen.wake_sound` to a sound file
+([Settings](settings.md)). The shipped setting is silent, and the top bar shows the change.
 
 ## Muting with the M key
 
@@ -55,9 +54,9 @@ that needs no answer, he stays quiet and listens on.
 
 ## Typing
 
-Type in the input line at the bottom and press Enter. A typed line reaches him at once, and stops
-him while he speaks or prepares an answer, as your voice does. A line you type while you are
-speaking waits for your sentence, and he answers both together.
+Type in the input line at the bottom and press Enter. Enter means "answer now": the line stops
+whatever he is saying or preparing and reaches him at once. A line you type while you are saying
+words waits for your next pause, and he answers both together.
 
 To run Jarvis with typing only, with written answers and no microphone, start him with
 `uv run jarvis --text`.
@@ -66,14 +65,13 @@ To run Jarvis with typing only, with written answers and no microphone, start hi
 
 - Press Enter on an empty input line. He stops speaking and stops thinking at once; work he
   started keeps running.
-- From any app, press Option+Command+` (the key left of Z on an ISO keyboard). He stops speaking
-  and stops thinking at once.
-- Or speak over him, or while he thinks and nothing plays. He stops and listens.
+- From any app, press Option+Command+` (the key left of Z on an ISO keyboard). The same stop.
+- Or speak. While he thinks, or between two of his sentences, your words stop him; a cough or a
+  knock only holds him for a moment. While his voice plays, your voice over it stops him.
 
 Jarvis removes his own voice from what the microphone hears, so your voice comes through over
-his. Any voice that rises above the room's sound for `audio.barge_in_ms` (300 ms) stops him,
-from the first moment of each reply. Speech meant for someone else reaches him as a garbled
-turn, and he carries on.
+his. A voice over his speech counts once it rises above the room's sound for `audio.barge_in_ms`
+(300 ms). Speech meant for someone else reaches him as a turn he leaves unanswered.
 
 ## Closing
 
@@ -84,6 +82,6 @@ Press Ctrl-D, or say "Jarvis, shut down."
 Option+Command+\` interrupts and Control+Command+M toggles the mute, from any app and under every
 keyboard layout; a `transcribe` key you bind starts and ends a transcription recording
 ([Features](features.md)). `ui.global_keys` sets them
-([Settings](settings.md)); they need no macOS permission. A high note plays when the mute key
-unmutes him or transcription starts, and the same note lower when the mute key mutes him or the
-transcription key ends it; `listen.wake_sound` and `listen.off_sound` choose the two sounds.
+([Settings](settings.md)); they need no macOS permission. With `listen.wake_sound` set, it plays when the mute key unmutes him or
+transcription starts, and `listen.off_sound` plays when the mute key mutes him or the
+transcription key ends it.

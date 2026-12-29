@@ -14,6 +14,8 @@ silence; phrases by language, time window and length; one fallback per family).
 `CLASS_THRESHOLD` 0.4); "Let me check, sir." plays from a kept clip when the turn commits
 and enters System 1's session as its own queued speak call (D-560), so one voice speaks.
 
+**Switch.** `reflex.enabled` is `false` in the shipped settings; the machine needs an embedder.
+
 **Record.** The opener is recorded as `opener_text` on the reply's assistant turn (source
 `system1`), and the reflector reads it on its own row as `[reflex]`, with the rest of the reply
 on a `[reply]` row.
@@ -36,7 +38,7 @@ p50 29 ms. Weakest spot: 18-23% of real not-for-me turns fire.
 weight of real turns. Training: `python -m tools.train_reflex`; data `data/reflex/v31/` (local
 only); pipeline `tools/reflex/README.md`.
 
-**Tests.** `tests/reflex/` (7 files). Evidence: `r16_reflex_v3_results.md`,
+**Tests.** `tests/reflex/`. Evidence: `r16_reflex_v3_results.md`,
 `r16_reflex_v3_experiments.md`, `r16_reflex_v3_research.md`,
 `r16_reflex_v3_data_design.md`, `r16_reflex_v31_arch.md`, `r16_reflex_v31_confusion.md`,
 `r16_reflex_v31_encoders.md`, `r16_reflex_v31_separation.md`, `r16_reflex_v31_replay.md`,

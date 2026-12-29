@@ -34,4 +34,4 @@ orchestrator skill): run the artifact the owner uses.
 
 **Evidence.** `r14_ui_bugs.md`.
 
-**Tests.** `tests/ui/` (26 files); one `perf` test depends on machine load.
+**Tests.** `tests/ui/`; one `perf` test depends on machine load.

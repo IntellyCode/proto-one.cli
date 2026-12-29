@@ -10,4 +10,4 @@ skills into the owner's plugin; an owner's skill changes only on his instruction
 **Mistake.** Skills the memory pass created were accepted unread (round 13): a skill holds a
 recurring, context-dependent task; facts, preferences and mistakes go to memory.
 
-**Tests.** `tests/skills/` (2 files).
+**Tests.** `tests/skills/`.

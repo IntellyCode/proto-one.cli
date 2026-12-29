@@ -78,6 +78,9 @@ reply runs to its end, or is stopped after its first sound (D-575). His words ov
 its first sound stop it: `Responder.stop` rewinds its query and the notices ride with his words.
 A failed query is said once. Muted, notices are spoken; off the record, their turn is recorded so.
 
+A notice lapses after a day for an agent's, after 30 minutes for a session's or the reload's,
+and never for a due reminder. It is told as News below says; until then every query carries it.
+
 **The one rule (D-563, D-569, D-570).** After `turns.start_silence_s` (0.4 s) of silence System 1
 starts on the whole utterance as a draft. Speech that resumes in the pause calls
 `Responder.expect_more` (a cough keeps the draft); changed words rewind it. Dropped words (the stop
@@ -94,8 +97,7 @@ runs; "no, Friday" over the confirmation stops it, the completed call stays in t
 "no, Friday" goes in after it.
 
 **Decisions in force.** D-448 start at every pause; D-572 news is told once; D-469 a voice over
-Jarvis stops him; D-501 the sentence count belongs to the floor; D-533 conversation lifetime;
-D-540 drafts (amended by D-563); D-556 the final pass leads at a pause; D-560 the reflex plays
+Jarvis stops him; D-533 conversation lifetime; D-556 the final pass leads at a pause; D-560 the reflex plays
 first at the commit; D-563, D-569, D-570 the one rule; D-573 one rewind; D-574 a draft is the whole
 utterance; D-575 one query path; D-576 one reply task; D-579 a sound
 holds, a word takes the floor, and a typed line ends his turn.
@@ -104,8 +106,7 @@ holds, a word takes the floor, and a typed line ends his turn.
 is the model's act. Held-line notices, `repeat` and the quiet-room check (D-558 parts) were built
 and removed by D-570: one system, no queue.
 
-**Open.** A smarter end of turn than the fixed commit floor (parked). The barge-in key cuts no
-reply that has not reached its stream (pre-existing, noted 12-17).
+**Open.** A smarter end of turn than the fixed commit floor (parked).
 
 **Tests.** `tests/scenarios/` (`test_reply.py`, `test_news.py`, `test_interruption.py`);
 `tests/turns/` (`fakes.py` holds `drain()`); text-mode runs

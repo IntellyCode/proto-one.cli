@@ -42,6 +42,14 @@ beside it: what it owns, its contracts and the decisions behind it. Read it befo
 package, and update it in the same commit. [docs/ai/testing.md](docs/ai/testing.md) explains the
 tests.
 
+## Where to look for the usual contributions
+
+- A new tool: an `Args` class, a method and a `Tool(...)` entry with its act ([tools](docs/ai/tools.md)).
+- A new Mac app: a folder `src/jarvis/mac/<app>/`, a line in `mac/apps.py`, a switch ([mac](docs/ai/mac.md)).
+- A driver for another system: a field of `Machine` and `machine/<system>/` ([machine](docs/ai/machine.md)).
+- A setting: `src/jarvis/config/`, `config/jarvis.yaml` and the settings guide ([config](docs/ai/config.md)).
+- A database version: `schema.sql`, a step in `memory/migrations/`, a test ([memory](docs/ai/memory.md)).
+
 ## Other systems
 
 Jarvis is built for macOS on Apple silicon. Code that needs macOS loads only there, so a driver for

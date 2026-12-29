@@ -4,7 +4,8 @@ The key decisions in force, by D-id. Each says what was chosen, its reason, and 
 a mistake. An id is stable: dossiers in `docs/ai/` cite decisions by it. The file holds the lean
 Jarvis (D-477 onward) whole and the earlier decisions still in force in short form; entries about
 the full design (System 2, workers, the panel, speakers, curiosity, the night passes, lessons) and
-entries superseded later left on 2026-12-18.
+entries superseded later left on 2026-12-18. A status line names the later decisions that
+amend an entry. A replaced entry whose part is gone stands as its heading.
 
 Paths under `research/`, `plans/` and `.claude/`, commit ids and the tag
 `full-jarvis-2026-11-26` cited in this file name the private development record.
@@ -39,10 +40,12 @@ about 41.6k tokens per session (a read fell from $0.21 to $0.022) and put mail t
 A matcher runs once on each final: exact term protects, active alias replaces, then a spelling
 (0.55) plus phonetic (0.45) score over active terms, threshold 0.30 (0.12 for ordinary words).
 Partials stay raw. Measured 101 of 126 term occurrences right, 0 wrong.
+**Status:** amended since by D-585 and D-589 (the word list).
 
 ## D-027 Schema migration with a verified snapshot
 `PRAGMA user_version` versions the schema; before a step the migrator copies the database through
 the backup API, checks row counts, and rolls back on any mismatch, keeping the snapshot.
+**Status:** amended since by D-585 (the upgrade steps).
 
 ## D-039 Rolling context window for System 1
 Auto-compaction off. At 500,000 tokens a background handover seeds a new session with a summary
@@ -52,19 +55,20 @@ boundary; a forced handover at 800,000. (The 10-minute reset it named left with 
 ## D-040 Cost caps are runaway guards sized from measured costs
 A per-session cap is at least 10 times the highest measured normal cost (floor $0.50); a daily cap
 at least 20 times a heavy normal day. **Answers:** caps set from wishes stopped normal work.
+**Status:** amended since by D-583 (agents).
 
-## D-046 Every store reads back what it wrote before commit
-Each write reads back every column inside its transaction and raises `LostWriteError` on a
-mismatch. **Answers:** verifiers reproduced silent lost writes in round 2.
+## D-046 Every store reads back what it wrote before commit. Replaced by D-585.
 
 ## D-048 One listening gate, awake by name
 `Listening` holds the gate and its reason. It closes after `listen.idle_s`, at the mute key, or
 on a reply that called `mute`. While closed the microphone keeps running into the name search;
 a hit reopens one utterance from the start of the sentence carrying the name.
+**Status:** amended since by D-542 (the name).
 
 ## D-051 The owner's repeat activates a lexicon alias at once
 A correction repeated in one conversation, or a typed spelling after a mishearing, activates the
 alias immediately. **Answers:** the two-conversation floor kept his corrections out.
+**Status:** amended since by D-585 and D-589 (where a correction is kept).
 
 ## D-065 The paradigm: lines of `[tag]: text`, and `<|nothing|>` for silence
 Every prompt and context is lines `[tag]: text`, rendered through `signals/`. System 1
@@ -76,10 +80,7 @@ markdown and closes unfinished text. Behaviour comes from prompts written as pos
 `tests/personality/test_prompt_phrasing.py` lists the reviewed negations. **Answers:** word caps
 and validators cut meaning out of replies.
 
-## D-068 The wake reads punctuation (the comma rule)
-A name wakes the gate when a comma stands directly before or after it, or it is a sentence of
-its own. No word list. "I told Max about Jarvis" stays closed. Denis chose this rule; it changes
-only on his word. D-539 adds the address classifier for the muted gate.
+## D-068 The wake reads punctuation (the comma rule). Replaced by D-542.
 
 ## D-090 Language judgement belongs to the models
 Code moves text, records facts, routes events and measures time; every judgement of what words
@@ -88,11 +89,13 @@ mean is a model's, made in its prompt.
 ## D-091 Every loop ends, and the loop watch reports a stall
 Data-driven loops advance at least one step per pass. `LoopWatch` writes every thread's stack to
 `data/logs/stalls.log` when the event loop stands still past `turns.loop_stall_s`.
+**Status:** amended since by D-584 (the stall length is a constant).
 
 ## D-092 Constant work per audio block
 Partial jobs merge, the utterance buffer grows in place, the lexicon fix covers only the tail
 (`audio.partial_tail_words`), the name search starts from its last word: the tenth minute of
 speech costs what the first second does.
+**Status:** amended since by D-584 (the sizes are constants).
 
 ## D-093 Long speech is transcribed in bounded windows
 `WindowedPass` cuts at the longest silence in a window's second half, joins on the utterance
@@ -109,6 +112,7 @@ turn through TTS.
 ## D-103 The log records events; words live at DEBUG
 INFO holds events, decisions and errors; DEBUG adds what was heard and written. Log files 0600,
 directories 0700. (D-547 sets the two files.)
+**Status:** amended since by D-547 (the two log files).
 
 ## D-104 Downloads and dependencies are pinned
 Model downloads pass pinned revisions or SHA-256; runtime dependencies carry `==` versions from
@@ -117,10 +121,12 @@ Model downloads pass pinned revisions or SHA-256; runtime dependencies carry `==
 ## D-111 The session policy travels in a settings file
 `WorkerPolicy` writes a 0600 settings file with `permissions.deny` (`Read`/`Edit` per credential
 pattern, `//abs` form) that every session loads; the same rules back `FolderPolicyHook`.
+**Status:** amended since by D-580 (`Access` holds the rules).
 
 ## D-162, D-180 Off the record is a span; kept turns are one condition
 `off_record` marks the conversation's turns until the owner's word or the conversation's end.
 `memory/kept_turns.py` is the one SQL condition every pass reads (on the record, not forgotten).
+**Status:** amended since by D-585 (where the condition lives).
 
 ## D-185 Tests check deterministic code
 Prompt and document wording stays out of the suite, apart from the guards: the negation list, the
@@ -140,15 +146,18 @@ closed to Jarvis and every task it starts; the deny list enforces it.
 
 ## D-231, D-233 The suite runs on two workers, each test time-limited
 `-n 2` (33.7 s against 54.3 s serial). `pytest-timeout`: 60 s, 600 s for `models`, `sdk`, `perf`.
+**Status:** amended since: the suite's present limit, 30 s a test (`tests/conftest.py`).
 
 ## D-275 One access rule
 `paths.data_dir` is closed to every session apart from `data/workspace`; `access.deny_read` is the
 per-Mac deny list, applied through `FolderPolicyHook` and the settings file.
+**Status:** amended since by D-580 (`Access`).
 
 ## D-286, D-308 The `mac` package covers the apps' scripting surface
 One class per file under `src/jarvis/mac/`, each app behind its switch. A coverage feature uses
 the app's scripting dictionary as its checklist (Music, Calendar, Reminders, Mail in full).
 **Answers:** a proposal covering a third of the dictionaries was approved in round 10.
+**Status:** amended since by D-586, D-588 and D-590 (a folder per app).
 
 ## D-292 The focus keeper gives the front back
 An act on an app returns the front to the app the owner worked in.
@@ -170,14 +179,14 @@ speaks; `audio_started()` answers whether its audio began.
 After `turns.start_silence_s` of silence System 1 starts on the transcript so far; no end-of-turn
 model sits on the path. Claude's first-token time is the pause before Jarvis speaks. (The draft
 and commit rules are D-563, D-569, D-570.)
+**Status:** amended since by D-563, D-570 and D-574 (drafts and commit).
 
 ## D-451 The session bridge reaches the owner's Claude Code sessions
 `sessions/` reads the registry and transcripts and writes to a session's socket; a finished
 session reaches System 1 as a proposal. (D-527, D-541 set sending and watching.)
+**Status:** amended since by D-527, D-541 and D-572.
 
-## D-457 Items reach System 1 once and wait for the room
-Every notice enters System 1's session once, when the turn state is idle; one that arrives while
-the owner speaks rides with his next query.
+## D-457 Items reach System 1 once and wait for the room. Replaced by D-572.
 
 ## D-463, D-465, D-472 Echo cancellation on a plain microphone, in its own process
 One livekit AEC3 per run on a 24 kHz duplex stream, both sides resampled to 16 kHz in the same
@@ -193,6 +202,7 @@ While Jarvis speaks the room is assumed quiet: voice above the foreground gate f
 ## D-470 Global keys for interrupt and mute
 Option+Command+` interrupts, Control+Command+M mutes, from any app, through Carbon hot keys in a
 helper process (no Accessibility permission, every layout).
+**Status:** amended since by D-582 (the keys are a machine driver).
 
 ## D-473 One toolkit for helper processes
 `jarvis.helpers`: spec on stdin, ready within 10 s, restart on unplanned exit, stop after three
@@ -225,10 +235,12 @@ The character is one essay with no required headings; every reader takes it whol
 ## D-475 Jarvis follows the conversation in real time
 System 1 hears the room as one continuous session; each pause sends the words since the previous
 piece. Its draft, commit and stop rules are now D-563, D-569 and D-570.
+**Status:** amended since by D-563 and D-574.
 
 ## D-476 Transcription mode
 Control+Command+Z records everything heard into the owner's cursor while Jarvis stays muted.
 (D-536 sets record-and-paste-once.)
+**Status:** amended since by D-536.
 
 ---
 
@@ -236,7 +248,7 @@ Control+Command+Z records everything heard into the owner's cursor while Jarvis 
 
 ## D-477 The lean Jarvis
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-505, D-514 and D-574.
 
 **Decision:** Jarvis is one listening, speaking System 1 session on the owner's Mac that acts
 through the Mac tools and hands long work to Claude Code subagents. The packages `reflection`,
@@ -254,7 +266,7 @@ branch with the full version tagged.
 
 ## D-478 System 1 carries the full Mac set behind ToolSearch
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-488, D-580 and D-586.
 
 **Decision:** `MacTools.tools()` returns every tool of every switched-on app set, and System 1's
 `jarvis` server serves them beside the screen, transcription, `mute`, `reload`, intention and
@@ -269,7 +281,7 @@ while the whole tool set stays in reach.
 
 ## D-479 One read boundary, writes under auto, the foreground gate for barge-in
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-523 and D-580.
 
 **Decision:** one `ReadCheck` on Jarvis's root and deny list answers every Mac tool's read and
 write, by the same rules as the session's `FolderPolicyHook`. Under `claude.permissions: auto`
@@ -281,32 +293,11 @@ stays as the level check of voice barge-in: speech over playback that it admits 
 **Why:** results land as editable files in the owner's folders, the root and deny list stay the one
 boundary for every tool, and barge-in needs a guard against residual echo.
 
-## D-482 Background subagents and the turns the CLI runs by itself
-
-**Status:** accepted, 2026-11-26.
-
-**Decision:** System 1 holds `Agent`, and the responder session alone runs background tasks
-(`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` stays on every other session). `SdkSession.aside()`
-reads the stream between queries and sets aside each task notification as `TaskEnded` and each
-turn whose `ResultMessage` carries an origin other than `human` as `InjectedReply`; inside an
-`ask()`, every message before the echo of the asked prompt goes aside too, so each `ask()` reads
-its own answer. A `TaskEnded` publishes `SubagentFinished`, which plays no sound. System 1 decides
-from the prompt: by default it replies `<|nothing|>` and keeps the result for when the owner asks;
-when his request said to tell him, it tells the result; when it said to ping him, it calls the
-`chime` tool (`SelfTools`), which plays the configured on sound (Glass) through `Cues.chime()`,
-and replies `<|nothing|>`. When the subagent ended between queries, System 1's reply to it,
-written by the CLI's own turn, waits for the floor as a `status` proposal and
-`Responder.inject` speaks it as written (a `<|nothing|>` reply speaks nothing); when it ended
-during a query, that reply carries the report.
-
-**Why:** long work runs beside the conversation, and the owner's request sets how it reports.
-Measured: a subagent that ends
-while the session is idle starts a CLI turn with origin `task-notification`; one that ends inside
-a running turn reports inside it.
+## D-482 Background subagents and the turns the CLI runs by itself. Replaced by D-505, D-506 and D-523.
 
 ## D-483 The owner's skills and external MCP servers reach System 1
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-522, D-580 and D-584.
 
 **Decision:** the responder session loads `Skills.plugins()`, the plugin root
 `skills.owner_plugin_dir`, for System 1 and its subagents. The owner's Claude Code skills reach it
@@ -339,7 +330,7 @@ help him think each part through." `PARADIGM.md` names the one session and its s
 
 ## D-485 The Mac tools as a stdio MCP server
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-488 (the send check).
 
 **Decision:** `src/jarvis/mac_mcp/` serves `Mac`'s tools over stdio (`python -m jarvis.mac_mcp`,
 script `jarvis-mac-mcp`), built from the same tool classes Jarvis serves in-process. A YAML file
@@ -379,7 +370,7 @@ The tool reads the input back and compares name and size. Tests run the page scr
 ## D-488 The send tools check in two steps themselves
 
 **Status:** accepted, 2026-11-26. Replaces the send approval of D-477 (`ApprovalGate`,
-`confirm_action`, `drop_action`) and of D-485 (`ImmediateSends`, the client's `ask` rule).
+`confirm_action`, `drop_action`) and of D-485 (`ImmediateSends`, the client's `ask` rule). Amended since by D-580 and D-586.
 
 **Decision:** `mail_send`, `mail_redirect`, `whatsapp_send`, `whatsapp_send_file`, `safari_submit`
 and a `safari_click` that submits a form take an optional `confirm` code, through one
@@ -395,49 +386,13 @@ yes. System 1's prompt carries the same rule. Delete and every other tool run at
 **Why:** the check lives in the tool, so every client gets it with no client-side rule and no
 state in Jarvis.
 
-## D-490 Transcription v2: the collection, the caret, sessions, joins and the key tap
+## D-490 Transcription v2: the collection, the caret, sessions, joins and the key tap. Replaced by D-536.
 
-**Status:** accepted, 2026-11-26.
-
-**Decision:** the clipboard collection lives in `Transcription`: the next piece that finds a
-field goes in with the collection in front of it, and the collection clears. Each piece goes into
-the field `TextTyper.focus` reports; a session is one field (app and Accessibility element), a
-different field starts a new session, and the same field continues it. `TextTyper.insert`
-collapses a non-empty `AXSelectedTextRange` to its end before the paste and holds the piece back
-where the selection stays. A piece that starts with a lowercase letter after a session piece
-ending in one full stop continues a sentence the transcriber split at a pause: `TextTyper.replace`
-puts the last piece, its full stop dropped, joined with the new piece, in place of the last
-piece, while that field holds the focus with the caret and no selection right after it and no
-`OwnerTyped` or `FieldFocused` came since. The replace sets `AXSelectedText` over the piece's
-range where the field takes it (amended by D-502). The
-hot-key helper runs `KeyTap`, a listen-only Quartz event tap for key downs and mouse downs under
-Input Monitoring, written in `ctypes`, and reports `typed`, `paste` (Command-V) and `focus`
-(a click); every event `TextTyper` posts carries `OWN_EVENT` as its source user data, and the tap
-skips those. A tap that cannot start reports `off`. Input Monitoring access and the request path follow D-502.
-
-**Why:** every word heard reaches the field once and in order, and Jarvis edits only text it
-pasted and the owner has left alone.
-
-## D-491 Tool calls are never held
-
-**Status:** accepted, 2026-11-26. Supersedes D-480 and D-489 in their hold.
-
-**Decision:** `CommitHold`, its `PreToolUse` hook, `HOLD_TIMEOUT_S`, and every arm, release and
-cancel path leave the code, with their config, docs and tests. A tool call of a listening reply
-runs the moment System 1 makes it, while the owner talks or after. The 3 and 5 sentence rule
-(`turns.interrupt_sentences`, `turns.queue_sentences`) is unchanged and sets what System 1 has
-seen when it acts. The first tool call of a listening reply marks the reply ready with outcome
-`tool`. `config/prompts/responder.md` carries the rule for acting: with each piece of his speech
-System 1 judges whether the instruction is complete enough to act on or whether he is still
-building it, acts once it is complete, and takes no actions after a request to hold off until
-he says to go ahead.
-
-**Why:** the sentence rule fixes what System 1 has seen when it acts, and the prompt decides
-whether it acts.
+## D-491 Tool calls are never held. Replaced by D-563.
 
 ## D-492 An unheard reply leaves the session by a fork rewound at the owner's onset
 
-**Status:** accepted, 2026-11-26. Amends D-481 and the `[Listening]` line of the listening reply.
+**Status:** accepted, 2026-11-26. Amends D-481 and the `[Listening]` line of the listening reply. Amended since by D-573 and D-575 (the rewind).
 
 **Decision:** the `responder` role persists its session transcript: its options carry neither
 `--no-session-persistence` nor `CLAUDE_CODE_SKIP_PROMPT_HISTORY`; every other role keeps both.
@@ -466,7 +421,7 @@ the switch takes 0.01 s; 2% of onsets with a reply present bring no piece.
 
 ## D-495 The transcript is the main view; tool calls are collapsible blocks
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-496, D-503, D-514 and D-578.
 
 **Decision:** the Textual screen opens on the transcript (`VIEWS = ["transcript", "brain"]`). Turns
 draw under `Denis` and `Jarvis`; each `[Action]` line of an `ExchangeRecorded` draws as a one-line
@@ -492,7 +447,7 @@ entries of the cut reflection, heartbeat, vision, maintenance and worker systems
 ## D-498 One memory file, read whole, kept by a memory pass
 
 **Status:** accepted, 2026-11-26. D-510 amends the model, the reply, the cap and the start and
-shutdown timing.
+shutdown timing. Amended since by D-510, D-513, D-545, D-557, D-571 and D-587.
 
 **Decision:** `data/memory/MEMORY.md` holds everything Jarvis remembers about the owner, and
 `CoreLayers` places it whole under "## My memory" in every System 1 session prompt, after the
@@ -526,7 +481,7 @@ moments keeps every session current with one model call per conversation.
 
 ## D-499 Learned skills in the shared skills folder, owned by a manifest
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-512 and D-522.
 
 **Decision:** the same pass learns from the owner's corrections per kind of task. The first
 correction of a kind waits in the memory file under "## Corrections waiting for a skill"; the
@@ -553,7 +508,7 @@ and his own skills change only on his word, enforced in code.
 
 ## D-500 Off the record, taught words and silent turns stay out of memory
 
-**Status:** accepted, 2026-11-26. Extends D-498.
+**Status:** accepted, 2026-11-26. Extends D-498. Amended since by D-546 and D-585.
 
 **Decision:** System 1 holds two tools beside its others, served through `Brain`'s `extra` hook by
 `MindBuilder`. `off_record` (`RecordTools`, `brain/record_tools.py`) takes the conversation off
@@ -574,53 +529,9 @@ records what the owner said to Jarvis and about himself.
 the lexicon matcher remained after the lean cut. One `off_record` flag serves both kinds of
 withheld turn, so every reader of kept turns honours both.
 
-## D-501 The sentence count belongs to the floor; queued pieces wait for a boundary
+## D-501 The sentence count belongs to the floor; queued pieces wait for a boundary. Replaced by D-563.
 
-**Status:** accepted, 2026-11-26. Amends D-480 and D-491.
-
-**Decision:** The responder counts the owner's sentences with `count_sentences`
-(`audio/sentence_count.py`): runs of `.`, `?` or `!` before whitespace or the end, where a dot
-closing a known abbreviation (e.g., i.e., etc., vs., cf., Mr., Mrs., Ms., Dr., Prof., St.,
-approx., incl., and No. before a number, with or without the inner dots and spaces of "e. g.")
-counts zero. The count and the queue return to zero when a reply's audio starts playing
-(`PlaybackChanged(playing=True)` with an utterance id on the responder's bus subscription;
-cues carry no utterance id and publish nothing) and when the conversation ends. A piece queues
-once the count reaches `turns.interrupt_sentences` and a listening reply exists, whatever its
-utterance. Queued pieces leave at the running reply's next boundary: a tool call in flight takes
-them into the running query through `ResponderSession.append` (`SdkSession.append`), where they
-join the turn; the first text of the reply (`on_text`) cuts the reply and sends the queue as one
-piece; `turns.queue_sentences` (5) and the commit send the queue as before. The reply carries the
-utterance of its latest piece, and an appended piece joins its exchange and its `sent` text.
-`SdkSession.append` owes one replayed echo per appended prompt and ends the ask at the first
-`ResultMessage` once nothing is owed.
-
-**Why:** the owner's flow is the scarce resource. A sentence count that restarts at each
-utterance lets a resumed utterance interrupt the reply again; the floor is Jarvis's reply
-playing. A tool call is the one moment a prompt joins a running turn (research/notes/r11_ko_sdk.md
-A6 and A9, re-checked by the marked `sdk` test in `tests/sdk/test_live_gateway.py`), and the
-start of the reply's text is the moment a cut costs nothing the owner has heard. A `No.` outside
-the number position ends its sentence, since "no." is also a complete answer.
-
-## D-502 The collection always arrives; joins run only where text is replaced in place
-
-**Status:** accepted, 2026-11-26. Amends D-490. Amended by D-519 (the join).
-
-**Decision:** a piece that lands in a field brings the whole waiting collection in ahead of it,
-whatever the collection's age. `listen.transcribe_collect_s` starts a fresh collection only for a
-piece that itself collects (no field), and every discarded collection logs at INFO with its
-length and age. `TextTyper.replace` sets `AXSelectedText` and returns None where it is unsettable;
-`TextField.replaces`, read in `TextTyper.focus` from the settability of `AXSelectedText`, gates
-the join in `Transcription`, so Terminal and other fields that refuse the set take each piece in
-order with no join. The backspace path and `DELETE_KEY` leave. The hot-key helper's ready line
-carries `access` (`CGPreflightListenEventAccess`) beside `tap`; `GlobalKeys` logs
-`Key tap: on|off, Input Monitoring granted|missing` once per helper start, sends
-`{"tap": "request"}` at the first transcription start while access is missing, and the helper
-recreates its tap after the request (`KeyTap.restart`) and reports `{tap, prompted, granted}`.
-Each tap event logs `Key tap: typed|paste|focus` at INFO while transcription is on and at DEBUG
-otherwise.
-
-**Why:** every word dictated reaches a field in order, and edits touch only text that a field
-accepts as an in-place set.
+## D-502 The collection always arrives; joins run only where text is replaced in place. Replaced by D-536.
 
 ## D-503 The transcript draws the owner as You and the owner's name comes from the owner
 
@@ -640,7 +551,7 @@ transcript names the owner by role.
 
 ## D-504 System 1 holds every default Claude Code tool under `auto`
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-523 and D-580.
 
 **Decision:** under `claude.permissions: auto`, `ClientFactory` opens System 1's session with
 `tools={"type": "preset", "preset": "claude_code"}` (`--tools default`) beside its MCP servers.
@@ -656,7 +567,7 @@ without a per-tool list in code.
 
 ## D-505 Jarvis's agents are Claude Code sessions Jarvis opens and holds
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-507, D-523, D-583 and D-589.
 
 **Decision:** the component `src/jarvis/agents/` (`Agents`) opens one Claude Code session per
 agent as role `agent` through `ClaudeGateway`, on the model and effort `agent_start` names, in
@@ -686,7 +597,7 @@ knowledge. Measured on this machine (2026-11-26): one agent process holds about 
 
 ## D-506 System 1 holds Jarvis's agents in place of the CLI `Agent` tool
 
-**Status:** accepted, 2026-11-26.
+**Status:** accepted, 2026-11-26. Amended since by D-523, D-572 and D-580.
 
 **Decision:** System 1's session holds the nine `agent_*` tools and no `Agent` tool; the
 `SubagentFinished` event, the aside handling of subagent turns in `Responder` and
@@ -705,7 +616,7 @@ handover, a reload or a restart leaves them waiting for System 1.
 
 ## D-507 Agents are research helpers
 
-**Status:** accepted, 2026-11-26. Amends D-505 and D-506.
+**Status:** accepted, 2026-11-26. Amends D-505 and D-506. Amended since by D-523 and D-580.
 
 **Decision:** an agent finds, reads, runs and reports; `agent.md` states that its work leaves
 every file as it found it. Every agent runs on `agents.model` (Sonnet) at `agents.effort`
@@ -724,7 +635,7 @@ with tunable effort. Two agents at a time hold the process memory (about 210 MiB
 
 ## D-508 System 1 keeps one session transcript on disk
 
-**Status:** accepted, 2026-11-26. Amends D-492.
+**Status:** accepted, 2026-11-26. Amends D-492. Amended since by D-573.
 
 **Decision:** each `ResponderSession` takes a UUID at construction and opens its CLI process with
 `--session-id` (a fork under `--fork-session` carries its own), so its transcript is
@@ -744,7 +655,7 @@ lines and open fresh sessions, and nothing else reads System 1's transcripts.
 
 ## D-509 Round 13 verification fixes
 
-**Status:** accepted, 2026-11-26. Amends D-501, D-502, D-504, D-505, D-506, D-507 and D-508.
+**Status:** accepted, 2026-11-26. Amends D-501, D-502, D-504, D-505, D-506, D-507 and D-508. Amended since by D-523 and D-589.
 
 **Decision:**
 - An agent session opens with replay. `Agent` owes the prompts it sent while a turn runs until
@@ -775,7 +686,7 @@ lines and open fresh sessions, and nothing else reads System 1's transcripts.
 
 ## D-510 The memory pass edits, runs on Haiku and skips reloads
 
-**Status:** accepted, 2026-11-27. Amends D-498 and D-499.
+**Status:** accepted, 2026-11-27. Amends D-498 and D-499. Amended since by D-513 and D-587.
 
 **Decision:**
 - A reload carries its state across the restart. `HandoverState.point` holds System 1's latest
@@ -873,7 +784,7 @@ result into a skill in another; Sonnet with three prompt lines gave the same cle
 
 ## D-514 Agents hold cores; the Tasks page shows them as cards
 
-**Status:** accepted, 2026-11-27. Amends D-505 and D-507.
+**Status:** accepted, 2026-11-27. Amends D-505 and D-507. Amended since by D-516 and D-583.
 
 **Decision:**
 - The screen has a third view, Tasks (`VIEWS = ["brain", "transcript", "tasks"]`, Ctrl-G). The
@@ -914,7 +825,7 @@ callback, so their results read as before. `record_action` flattens and bounds e
 
 ## D-516 A message resumes an agent; selecting and opening are separate; agents work in the run folder
 
-**Status:** accepted, 2026-11-27. Amends D-514.
+**Status:** accepted, 2026-11-27. Amends D-514. Amended since by D-583 and D-589.
 
 **Decision:**
 - `Agents.message` wakes an agent that is idle, stopped, failed or recent with the message. The
@@ -978,7 +889,7 @@ slug, and `name` keeps addressing stable.
 
 ## D-520 A bundled plugin and one `jarvis init` for new installs and upgrades
 
-**Status:** accepted, 2026-11-27. Extends `skills.owner_plugin_dir`.
+**Status:** accepted, 2026-11-27. Extends `skills.owner_plugin_dir`. Amended since by D-522 and D-549.
 
 **Decision:**
 - `plugin/` in the repository root is a local Claude Code plugin named `jarvis`
@@ -1062,7 +973,7 @@ for agents that write (2026-11-28).
 
 ## D-524 Chrome is ready when its extension is on the bridge
 
-**Status:** accepted, 2026-11-28.
+**Status:** accepted, 2026-11-28. Amended since by D-584 (the wait is a constant).
 
 **Decision:** after a launch, `ChromeOpener.ready` waits for the native host's socket and then for
 `ChromeBridge.listed`: the bundled CLI started as `--claude-in-chrome-mcp` answers
@@ -1100,7 +1011,7 @@ the rework is `data/memory/MEMORY.pre-r13c.md`.
 
 ## D-526 Jarvis's one-way tools reach the permission classifier
 
-**Status:** accepted, 2026-11-28.
+**Status:** accepted, 2026-11-28. Amended since by D-580 (the act of a tool).
 
 **Decision:** which Jarvis tools Claude Code's auto-mode classifier judges for System 1.
 
@@ -1129,7 +1040,7 @@ proxy, no model call (research/notes/r13d_approval.md).
 
 ## D-527 Messages to the owner's Claude Code sessions go at once
 
-**Status:** accepted, 2026-11-28.
+**Status:** accepted, 2026-11-28. Amended since by D-541.
 
 **Decision:** how `message_session` and `interrupt_session` reach a session.
 
@@ -1142,7 +1053,7 @@ message, and the prompt carries the rule of his words.
 
 ## D-528 Jarvis keeps what it makes in its workspace
 
-**Status:** accepted, 2026-11-28.
+**Status:** accepted, 2026-11-28. Amended since by D-580.
 
 **Decision:** where Jarvis's sessions write files of their own.
 
@@ -1277,7 +1188,7 @@ doubled `. ` of D-530, which appeared at the boundary between two pastes.
 
 ## D-538 terminal_run opens its tab in the background
 
-**Status:** accepted, 2026-11-30.
+**Status:** accepted, 2026-11-30. Amended since by D-586 (where the tool lives).
 
 **Decision:** whether opening a Terminal tab brings Terminal forward.
 
@@ -1292,7 +1203,7 @@ new tab opened (measured with Finder in front).
 
 ## D-539 A muted Jarvis wakes when the address classifier judges the sentence speaks to him
 
-**Status:** accepted, 2026-11-30. Supersedes D-068 for the muted gate. Amended by D-542.
+**Status:** accepted, 2026-11-30. Supersedes D-068 for the muted gate. Amended by D-542. Amended since by D-542.
 
 **Decision:** how a muted Jarvis judges a sentence that holds his name.
 
@@ -1309,27 +1220,7 @@ where he is. On the owner's logged sentences (grouped two-fold split) the comma 
 precision 0.70 and recall 0.75, the classifier 0.89 and 0.89, at 15.6 ms per sentence
 (research/notes/name_classifier.md).
 
-## D-540 Drafts grow to a unit of three sentences, then anchor
-
-**Status:** accepted, 2026-11-30. Supersedes D-481; amends D-492 and D-501.
-
-**Decision:** every submission of the owner's words carries `Reply.tail`, the sentences since the
-anchor its query holds; the anchor is the end of the last kept submission's turn. A submission
-whose tail is under `turns.unit_sentences` (3) is a draft: the next piece cuts it if it runs,
-takes the fork rewound to the anchor and repeats the draft's text ahead of its own words; a
-finished `<|nothing|>` draft rewinds too, a draft that ran a tool call stays. A submission at three
-or more is kept and never rewound. While a kept run is going, pieces queue unseen with pending
-futures, counted on their joined text: a whole unit joins the run at a tool call
-(`ResponderSession.append`); the run's first text cuts it and the queue goes as one piece framed by
-`[Listening]`; the run's end, `turns.queue_sentences` (6) queued sentences, the playback and the
-commit send the queue. A piece after a finished kept run, or over a reply that played, goes at
-once. `paradigm.md` defines `[Listening]` as the owner having kept talking while what System 1
-started to say stayed unspoken. Speech still plays only from the commit.
-
-**Why:** pieces queued against a finished reply waited for the bound or the commit (log
-2026-11-30 16:30-16:31: up to 32 s after a `<|nothing|>` reply), and a queued piece resolved with an
-older reply's outcome; drafts give a ready reply at every pause, anchors keep three sentences of
-owner context out of the rewind, and the queue keeps System 1 silent while words wait.
+## D-540 Drafts grow to a unit of three sentences, then anchor. Replaced by D-563 and D-573.
 
 ## D-541 One tool sends, one tool watches
 
@@ -1355,7 +1246,7 @@ its completion is the news.
 ## D-542 The address classifier ships in the repository and is the only judge of an addressing name
 
 **Status:** accepted, 2026-11-30. Amends D-539; supersedes D-068 for the muted wake and for typed
-lines.
+lines. Amended since by D-559, D-578 and D-582.
 
 **Decision:** how Jarvis judges a sentence that holds his name, and which paths ask.
 
@@ -1382,7 +1273,7 @@ embedder Jarvis already loads (research/notes/name_classifier.md).
 
 ## D-543 The cue never trains the echo canceller
 
-**Status:** accepted, 2026-12-01.
+**Status:** accepted, 2026-12-01. Amended since by D-561.
 
 **Decision:** the reference the canceller receives for a block that holds a cue sample.
 
@@ -1399,7 +1290,7 @@ better. Undoing the change is a git revert.
 
 ## D-544 The always-loaded tools carry the SDK's alwaysLoad flag
 
-**Status:** accepted, 2026-12-02.
+**Status:** accepted, 2026-12-02. Amended since by D-584 (the list is a constant).
 
 **Decision:** `responder.always_loaded` names the `jarvis` tools whose schemas load with every
 System 1 session; the rest of the tools load through `ToolSearch`.
@@ -1460,6 +1351,7 @@ and shipped defects.
 join the message, so the pass sees the owner's lines beside the defaults and aligns scopes to them.
 `TurnLog.after` keeps the latest turns for `MemorySeed`, which seeds a memory file from the most
 recent conversation.
+**Status:** amended since by D-557, D-571 and D-585.
 
 ## D-547 Logging: a health log and a debug record
 
@@ -1474,6 +1366,7 @@ Each file rotates at `logging.file_mb` (50 MB) or when the local date changes. A
 The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per day, and 150 to 300 MB per fortnight, within the budget. The estimate is unmeasured; the first live run measures the bytes per turn.
 
 **Why:** The health log stays short enough to read in a minute. The debug record joins to the turn log and to the sessions and agents by the `run=`, `conv=`, `turn=`, `utt=`, `gen=`, `session=` and `agent=` ids and by time.
+**Status:** amended since by D-584 (the heartbeat interval is a constant).
 
 ## D-548 A preset is a name; its files load directly
 
@@ -1487,7 +1380,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-549 `jarvis init` holds the folders, the section and the checks
 
-**Status:** accepted, 2026-12-02.
+**Status:** accepted, 2026-12-02. Amended since: the first start writes an empty `MEMORY.md` with its four headings.
 
 **Decision:** `jarvis init` creates the data folders, offers the CLAUDE.md section, and reports the models, the bundled plugin and the macOS permissions. `DataFolder` holds the folder list, the manifest and `pending`. The `memory-seed` command is gone; the Brain's first start writes a missing `MEMORY.md` through `MemorySeed`.
 
@@ -1533,7 +1426,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-554 Speech groups queued sentences per engine call and pauses between paragraphs
 
-**Status:** accepted, 2026-12-04.
+**Status:** accepted, 2026-12-04. Amended since by D-558 and D-584.
 
 **Decision:** `SpeechOutput` synthesises a reply's first sentence alone. Each later engine call takes the queued sentences of its lane up to the next paragraph break, a blank line in System 1's text, joined by spaces, and plays them as one player clause. Before the first call after a paragraph break, the player plays a silence drawn from a normal distribution with mean `speech.paragraph_pause_s` (1.0 s) and standard deviation `speech.paragraph_pause_sd_s` (0.15 s), clipped to two standard deviations around the mean. The silence is its own player segment: it belongs to no clause and counts toward no clause's played or received audio. The reply's first audio and last audio carry no silence. The grouping is in the engine-independent path, so Pocket TTS and Qwen3-TTS both take it; the Qwen grouped output is not measured. A playback cut inside a group names the group's clause. A sealed clause credits its played share of its words. An unsealed clause credits the words whose text ends within its played seconds at the engine's speaking rate, `speech.pocket_chars_per_s` (15.5 characters a second, measured 2026-12-04) or `speech.qwen_chars_per_s` (14.0 characters a second, an estimate not yet measured), so a cut 2 s into an unsealed Pocket group credits about 31 characters, rounded down to whole words. The clause's ClauseStarted fires when its words start, after the silence, and its audio length excludes the silence. The transcript keeps each sentence as written, its paragraph breaks included.
 
@@ -1541,7 +1434,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-555 Utterance dump records each utterance's audio and timing
 
-**Status:** accepted, 2026-12-05.
+**Status:** accepted, 2026-12-05. Amended since by D-584.
 
 **Decision:** `UtteranceDump` saves each utterance the owner speaks under `data/utterance_dumps/<YYYYMMDD-HHMMSS>-<utterance_id>/` as `audio.wav`, 16 kHz mono float, the utterance's audio from its pre-roll to its close, and `meta.json`, with the utterance id, `start_ts`, `closed_ts`, how it closed (`flush`, `close` or `abandon`), every speech start and stop edge with its timestamp, every partial transcript published for it with its published time, its `audio_end_ts` and its text, and the final text when it closed through flush or close. `SpeechInput` hands a copy of the open utterance to the dump at each of those three closes when no dictation runs; the daemon thread writes the folder, and the newest `audio.utterance_dump_keep` (500) folders are kept. `audio.utterance_dump` is off by default and on in the local config.
 
@@ -1557,7 +1450,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-557 The reflector keeps threads, and intentions hold by time
 
-**Status:** accepted, 2026-12-06; the acceptance replay of the 2026-12-05 evening and Denis's text-mode test are pending.
+**Status:** accepted, 2026-12-06; the acceptance replay of the 2026-12-05 evening and Denis's text-mode test are pending. Amended since by D-571 and D-587.
 
 **Decision:** The memory pass is the reflector (`Reflector`, `config/prompts/reflector.md`). Each subject of a conversation is a thread, one file under `data/memory/threads/open/` or `closed/`, whose first line is its summary. Wishes and defects are threads marked `Kind: wish` or `Kind: defect`; Problems live as threads, and `problems.md` stays on disk as it was. System 1 receives the thread index and the open clock intentions in its session prompt, under `## Threads` and `## Held for later`, and loads a thread whole with `recall_thread`. The reflector's message holds every thread and neither the index nor the intentions. `hold_intention` takes `text` and `at`; cue intentions reach no model.
 
@@ -1569,7 +1462,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-558 System 1 speaks through the `speak` tool and learns the fate of each line by id
 
-**Status:** accepted, 2026-12-06; the live test is pending. Amends D-540 (a draft's speech lines rewind with the draft, and a rewound draft leaves no id) and D-554 (the paragraph pause is the drawn pause less the time the lane has been idle).
+**Status:** accepted, 2026-12-06; the live test is pending. Amends D-540 (a draft's speech lines rewind with the draft, and a rewound draft leaves no id) and D-554 (the paragraph pause is the drawn pause less the time the lane has been idle). Amended since by D-570, D-573, D-575 and D-577.
 
 **Decision:** Every word the room hears comes from a `speak` call of System 1, one paragraph in `text`, or `repeat` with the id of an earlier line. Text outside `speak` is System 1's own and silent; `<|nothing|>` as the whole text keeps its meaning. The call's `text` is decoded as the input JSON streams in (`ToolInputDelta`, `SpeakStream`) and reaches speech as sentences tagged with the call's speech id, the last sentence ending in a paragraph break. The call's line takes the next id `S<n>` of the session in `SpeechLedger` at the call's first token, `queued` when `Room.quiet()` holds and `held` while someone speaks; the handler answers `queued as S3` or `held as S4: {owner} is speaking, so you chose to hear {owner} out first`. A queued call returns once `SpeechOutput.unplayed_s()` is under `speech.speak_queue_s` (30 s). Only a cut or held line produces a message. A playback cut marks the cut line `cut` with its played words, the lines before it `played` and the later ones `held`; a superseded listening reply leaves its queued lines `held`; a rewound draft drops its lines. The next message that carries the owner's words opens with `[Listening]` when due and then one `<task-notification>` block per cut or held line, in the CLI's shape (`task-id` the speech id, `tool-use-id` the call's id, `status` `stopped`, a `summary` with where the line stopped or that it was held and can be repeated), each delivered once. A `speak` call shows as the reply text and counts as the text of its step for the queue's boundary; `[Action]` lines, tool rows and `ToolCalled` belong to the other tools. `[Said aloud]` is the record of earlier lines, set to the played words when a cut falls. Ids rise through the process; a new session keeps the lines still queued for playback, so a reply that plays on reaches its own lines. A handler call receives the completed, unanswered line whose text or `repeat` id equals its own, and the end of a query forgets the answers it left open. A line cut while its call was still being written produces one notice that names its played words, without ids. A stop between two calls marks the finished lines `played` and holds the lines still waiting to play. `<|nothing|>` in the plain text of a reply with other plain text yields the bare token alone. `SpeechInput.abandon()` publishes `SpeechAbandoned`, which `Room` reads as the end of the owner's speech. One assistant turn over two utterances replaces both reply entries of the transcript. The fork of a rewound draft repeats every message text sent after its anchor (`Reply.since_anchor`), the draft's own last. The TUI shows Jarvis's words as an entry of the transcript from the first clause of an utterance, growing with each clause and replaced in place by the recorded turn; the live area holds the owner's partial only.
 
@@ -1577,7 +1470,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-559 EmbeddingGemma on MLX is the one embedding model
 
-**Status:** accepted, 2026-12-06; Part 2 of the reflex plan builds on it.
+**Status:** accepted, 2026-12-06; Part 2 of the reflex plan builds on it. Amended since by D-585.
 
 **Decision:** One text embedding model is loaded per process: `mlx-community/embeddinggemma-300m-bf16` (EmbeddingGemma-300M, 768-d) through `mlx-embeddings` with `mlx-lm`, at the snapshot `EMBED_REVISION` in `models/`. `Embedder.embed_texts` is the only embedding path; `TurnLog` writes no `turn_vec` row, and `turn_vec` stays in the schema unwritten. fastembed and nomic-embed-text-v1.5 leave the project.
 
@@ -1587,7 +1480,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-560 The reflex: a content-free opener that plays first when the turn commits
 
-**Status:** accepted, 2026-12-06; the acceptance run and Denis's live test are pending. Amends D-540 (a draft's opener line rewinds with the draft) and D-558 (an opener is a `speak` line of the session that the model did not write).
+**Status:** accepted, 2026-12-06; the acceptance run and Denis's live test are pending. Amends D-540 (a draft's opener line rewinds with the draft) and D-558 (an opener is a `speak` line of the session that the model did not write). Amended since by D-563, D-564, D-566, D-567 and D-584.
 
 **Decision:** At the pause that sends the owner's words to System 1 (`turns.start_silence_s`), a softmax head on the EmbeddingGemma vector of the owner's words since the anchor picks one of nine classes (greeting, presence, task_ack, understood, thinking, thanks_received, goodbye, good_night, silence). A class other than `silence` whose probability reaches `reflex.threshold` draws a phrase from `config/presets/<preset>.reflex.yaml` (greetings by time of day, with and without the owner's name). The phrase is the first line of System 1's reply: the session holds it as a `speak` call answered `queued as S<n>` (a `queued` ledger line), and System 1's turn starts behind it. Nothing of a reply plays before `turns.commit_silence_s` (1.0 s) of silence after the owner's last word; at the commit the opener plays first, from a clip rendered at startup, then System 1's lines. Speech inside that second rewinds the draft, opener included. At most one opener plays per reply: once an opener's audio plays the reflex stays off until that reply ends or is interrupted. `reflex.enabled` switches it.
 
@@ -1611,7 +1504,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-563 Every submission is a draft of the whole utterance; tool calls wait for the commit
 
-**Status:** accepted, 2026-12-16; Part C of the reflex round 2 plan; Denis's live test is pending. Supersedes D-540 where it keeps a submission at `turns.unit_sentences` and queues later pieces (`turns.unit_sentences`, `turns.queue_sentences`, `Reply.tail`, `Reply.acted`, the `_queued` list with its joins at a tool call, at the reply's text, at the reply's end, at the playback and at the commit, `ResponderSession.append`, `on_text`); keeps D-540's draft, anchor and `[Listening]` definitions. Amends D-558 (a held line's notice carries the line's first words; every speak line's text is logged with its id) and D-560 (the reflex judges the whole utterance).
+**Status:** accepted, 2026-12-16; Part C of the reflex round 2 plan; Denis's live test is pending. Supersedes D-540 where it keeps a submission at `turns.unit_sentences` and queues later pieces (`turns.unit_sentences`, `turns.queue_sentences`, `Reply.tail`, `Reply.acted`, the `_queued` list with its joins at a tool call, at the reply's text, at the reply's end, at the playback and at the commit, `ResponderSession.append`, `on_text`); keeps D-540's draft, anchor and `[Listening]` definitions. Amends D-558 (a held line's notice carries the line's first words; every speak line's text is logged with its id) and D-560 (the reflex judges the whole utterance). Amended since by D-569, D-570, D-573, D-574, D-575 and D-581.
 
 **Decision:** Every submission of the owner's words before the commit is a draft. A piece cuts the draft that writes and takes the fork of the session rewound to the anchor, the end of the last committed turn; the fork's first message holds the whole utterance since the anchor, so the session receives an utterance of any number of pieces as one message. `Reply.since` holds the whole utterance so far and the reflex judges it. `Responder._rewinds` holds while the reply is listening, streaming, anchored, unreleased and unplayed. A tool call of System 1 other than `speak` and `ToolSearch` waits at a `PreToolUse` hook (`CommitGateHook`, installed by `ClientFactory` for the responder through `gate`) for the verdict of its reply: `Reply.decide(True)` when `mind()` releases the reply, `decide(False)` when a later piece or a cut replaces it; the hook answers `{}` on True and a deny with the reason "The owner kept talking; this turn was replaced." on False. A reply that starts `live` (a typed turn, an injection) is decided True. A decided reply keeps its verdict through `yield_floor`: a tool call after the commit runs. The hook's matcher timeout is `COMMIT_WAIT_S` (600 s). After the commit, speech over a released reply takes the `yield_floor` path: the opener and every line that played or stopped reach the session as notices, the owner's words before them, the opener, and his words after them arrive in spoken order. The notice of a held line reads `Speech S3 held, it began "<first eight words>": you chose to hear Denis out first; repeat S3 when it still fits`. `ResponderSession` logs `Speech text: session= line= text=` at DEBUG when a call completes and when an opener is injected, and `Speech text: session= line= cut text=` when a query ends with a speak call still being written. A piece that supersedes a draft that never reached the session (its query still waiting for the lock or the connection) sends the whole utterance since the draft (`Reply.since`) in its own query, and `[Listening]` follows only a draft that had started to write. A superseded draft's reflex opener line that never played leaves the ledger with no held notice.
 
@@ -1621,7 +1514,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-564 The reflex is a speak gate and a class head; a family fallback plays when the class is unsure
 
-**Status:** accepted, 2026-12-16; Part B amendment 12 of the reflex v2 plan. Supersedes the head shape of D-562 and the single `reflex.threshold` of D-560 and D-562.
+**Status:** accepted, 2026-12-16; Part B amendment 12 of the reflex v2 plan. Supersedes the head shape of D-562 and the single `reflex.threshold` of D-560 and D-562. Amended since by D-566 and D-567.
 
 **Decision:** The reflex reads one embedding of the window of the owner's words (the first 175 and the last 175 words, the whole text at 350 words or fewer) and runs two linear heads on it. The gate is binary, speak against silence, and fires at `reflex.gate_threshold`. The class head covers every class of the preset, with presence_check and vocative merged into presence_check. Its probabilities over the speaking classes are renormalised; the top class plays its phrase when its probability reaches `reflex.class_threshold` (0.4), and below it the fallback phrase of the speaking family with the highest summed probability plays. Each class of `config/presets/jarvis.reflex.yaml` carries a `family` (done, now, wait or silence), and the file holds one fallback phrase per family. `reflex.long_words` is 30. `ReflexHead` is a linear softmax; the hidden layer and the length input of D-562 are removed.
 
@@ -1641,7 +1534,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-566 Reflex v3: sentence segments, the assistant's previous line and a sympathy class
 
-**Status:** accepted, 2026-12-17; round 16, reflex v3 Parts A to B2. Supersedes the input of D-564 (one embedding of the utterance window); its gate, class head, family fallback and thresholds stand.
+**Status:** accepted, 2026-12-17; round 16, reflex v3 Parts A to B2. Supersedes the input of D-564 (one embedding of the utterance window); its gate, class head, family fallback and thresholds stand. Amended since by D-567.
 
 **Decision:** The orchestrator decided the following.
 - The preset holds 25 classes; `sympathy` (family now) joins the 24 of v2.
@@ -1686,7 +1579,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-569 New words stop a committed reply at its next step boundary; the anchor moves with each completed step
 
-**Status:** accepted, 2026-12-17; the interrupt-after-commit plan (`plans/r16_interrupt_after_commit.md`, orchestrator amendments 1 to 3). Amends D-563 (a decided reply keeps its verdict through `yield_floor`; the anchor is the end of the last committed turn) and D-540 (a piece that arrives over a running reply). Numbered after D-568; renumber at merge when another branch took it.
+**Status:** accepted, 2026-12-17; the interrupt-after-commit plan (`plans/r16_interrupt_after_commit.md`, orchestrator amendments 1 to 3). Amends D-563 (a decided reply keeps its verdict through `yield_floor`; the anchor is the end of the last committed turn) and D-540 (a piece that arrives over a running reply). Numbered after D-568; renumber at merge when another branch took it. Amended since by D-570 and D-575.
 
 **Decision:** The owner's words reach System 1 after the last completed step of the committed reply: a completed step stays in the session, an unfinished one stops, and the session's rewind point is always the end of the last completed step. The owner's sequence: sentence 1, interrupt, rewind; sentence 2, interrupt, rewind; sentence 3 commits; tool 1 runs and finishes; tool 2 starts; sentence 4 interrupts (tool 2 finishes first when it executes, and stops at once when it is being written or held); the new reply anchors after the last completed step; sentence 5 interrupts that draft and forks at the same point.
 `Responder._cut` interrupts a reply whose verdict is True through `ResponderSession.interrupt_after_step(turns.step_wait_s)`, which waits for the open tool calls to answer and then interrupts; every other reply and `close()` interrupt at once. `_deliver` cuts every running reply (a `live` committed reply included, which covers typed text over a running tool). `_rewinds` requires `not committed`: a committed reply never opens or takes a fork. `mind()` calls `ResponderSession.keep_turn()` at the commit, so a committed reply that completed no step still keeps its message in the anchor. `SdkSession.point` is the end of the latest completed step: a main-thread assistant message with no tool call and some block beyond thinking, or the tool-result message that answers the last open call the session saw issued, skipping the injected opener call; messages read after `interrupt()` or `abort()` leave it; `keep_prompt()` moves it to the latest prompt echo while no step followed the echo. A typed piece is a committed turn: its reply starts decided True, so its tool calls pass the gate, and it interrupts the running reply at the step boundary as a voice piece does. The reply to any piece after the commit is a draft under D-563. `turns.step_wait_s` is 60.0.
@@ -1697,7 +1590,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 
 ## D-570 The session holds exactly what happened in the world
 
-**Status:** accepted, 2026-12-17; the one-rule plan (`plans/r16_one_rule_turns.md`). Supersedes the held, cut, notice and `repeat` parts of D-558 (`held` and `cut` statuses, `SpeechNotice`, `Room`, `SpeechAbandoned`, the `repeat` field of `speak`), the post-commit parts of D-563 (a released reply that yields the floor and runs on) and the pause-triggered interrupt of D-569, keeping D-569's moving point and `turns.step_wait_s`. Numbered after D-569; renumber at merge when another branch took it.
+**Status:** accepted, 2026-12-17; the one-rule plan (`plans/r16_one_rule_turns.md`). Supersedes the held, cut, notice and `repeat` parts of D-558 (`held` and `cut` statuses, `SpeechNotice`, `Room`, `SpeechAbandoned`, the `repeat` field of `speak`), the post-commit parts of D-563 (a released reply that yields the floor and runs on) and the pause-triggered interrupt of D-569, keeping D-569's moving point and `turns.step_wait_s`. Numbered after D-569; renumber at merge when another branch took it. Amended since by D-575, D-578 and D-579.
 
 **Denis, 2026-12-17:** "We should have one clear system. We no longer should have any queuing. ... if you committed and I start speaking, you rewind immediately as soon as my new words come in. You don't wait for me to finish to rewind because otherwise that gives him time to do stuff." "A tool call that run can't be rewound. Generated text can (ah we have the speak tool now! ... Yes the speak tool should be rewound...)". "Yes barge in is the right thing here. That is a separate system and should be reused rather than a new mechanism for this."
 
@@ -1712,7 +1605,7 @@ The estimated volume with debug on is 50,000 to 80,000 lines, 10 to 20 MB per da
 ## D-571 Memory and threads carry principles, their sources and their records
 
 **Status:** accepted, 2026-12-18; spec and code plan from the memory audit with Denis (scratch
-copies of `memory_repair_spec.md` and `memory_repair_arch.md`, rulings R1-R4).
+copies of `memory_repair_spec.md` and `memory_repair_arch.md`, rulings R1-R4). Amended since by D-585 and D-587.
 
 **Denis, 2026-12-18:** "We are not arguing about positions. We are talking about principles. ...
 the vision, the goal, the why of the goal, maybe the how ... and then the examples."
@@ -1754,10 +1647,11 @@ leaves the session. A failed agent run is news. Jarvis retries a failed query ev
 
 **Why:** Each of those parts kept its own answer to whether he had heard something, so news was
 lost after a failed query or told twice after a held reply.
+**Status:** amended since by D-575.
 
 ## D-573 A reply the owner did not hear leaves by one rewind
 
-**Status:** accepted, 2026-12-28; Denis's live test is pending. Keeps D-570's rule and kept point.
+**Status:** accepted, 2026-12-28; Denis's live test is pending. Keeps D-570's rule and kept point. Amended since by D-575.
 
 **Decision:** There is one way out for a reply the owner did not hear: the session is rewound to
 the point before it, then asked. `Anchor` (`brain/anchor.py`) alone holds that point, which belongs
@@ -1784,7 +1678,7 @@ D-492), paid where no onset preceded the piece.
 
 ## D-574 A draft is the whole utterance, and a joke is spoken untagged
 
-**Status:** accepted, 2026-12-28; Denis's live test is pending.
+**Status:** accepted, 2026-12-28; Denis's live test is pending. Amended since by D-575.
 
 **Decision:** His words travel as `Line(text, typed, unsure)`. At each pause that adds words the
 turn side builds one `Line` from the whole final transcript, and the draft sends it on the session
@@ -1812,7 +1706,7 @@ of speakers carried one person. The humour tags had no reader.
 
 ## D-575 One query path, and the conversation's lines join when the reply is over
 
-**Status:** accepted, 2026-12-29; Denis's live test is pending. Keeps D-570's kept point.
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Keeps D-570's kept point. Amended since by D-577 and D-579.
 
 **Decision:** Every query of System 1 (draft, typed or held turn, turn about the notices) is a
 `Generation` run by one task of the responder; its listener reads a queue and going away cancels
@@ -1879,7 +1773,7 @@ What he heard of a reply the voice failed on midway is unknown and reads as `(no
 ## D-578 A typed line stops Jarvis, and a reply waits while he speaks
 
 **Status:** accepted, 2026-12-29 (the typed line: Denis, 2026-12-28); his live test is pending.
-Amends D-542 and D-570.
+Amends D-542 and D-570. Amended since by D-579.
 
 **Decision:** Every typed line stops Jarvis while he speaks or prepares an answer, as the owner's
 voice does. A line typed while the owner speaks or pauses, or during a sound of his that awaits
@@ -1910,7 +1804,7 @@ a typed line on the screen and in its record.
 ## D-579 A sound holds a reply, a word takes the floor, and a typed line ends his turn
 
 **Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-570, D-575, D-577 and
-D-578.
+D-578. Amended since by D-581.
 
 **Decision:** Whatever a reply is while nothing of it plays (committed and silent, about the
 notices, in a gap, being written), a sound of the owner's holds its sound, the first word stops it,
@@ -2033,7 +1927,7 @@ want to set.
 
 ## D-585 The database holds what is read, and the owner's words are files
 
-**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-027, D-046 and D-162.
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-027, D-046 and D-162. Amended since by D-589.
 
 **Decision:** Schema 20 holds conversations, turns, corrections, exchange summaries, intentions,
 notices, SDK runs and `kv` (the owner's name included). Source turns of forgotten memories are off
@@ -2052,7 +1946,7 @@ intention has a clock trigger (unmeasured on his data).
 ## D-586 A Mac tool states its arguments once, and a Mac app is one folder
 
 **Status:** accepted, 2026-12-29; Denis's live test is pending. Covers Terminal, Spotify, Calendar
-and Reminders; the other apps follow.
+and Reminders; the other apps follow. Amended since by D-588 and D-590.
 
 **Decision:** A tool's arguments are an `Args` class that holds each field's description, default
 and limits; the served schema comes from it, the handler receives the instance, and an edit
@@ -2135,4 +2029,4 @@ D-043 with its test, is removed.
 he wrote.
 
 **Assumptions:** The CLI echoes every prompt it takes up, the first of a session included
-(as the tests' fake does; unmeasured with a live model).
+(as the tests' fake does; the live check of the agents' inbox passed on 2026-12-29).

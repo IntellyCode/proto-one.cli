@@ -4,4 +4,4 @@
 `Event` with `ts` and `lossy`), ports (`typing.Protocol`, one per file), literals (`Role`,
 `Effort`). Data crossing a package boundary is a pydantic model here.
 
-**Tests.** `tests/contracts/` (5 files; `samples.py`).
+**Tests.** `tests/contracts/` (`samples.py`).

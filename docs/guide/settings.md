@@ -186,7 +186,7 @@ responder:
 | `memory_file.enabled` | `true` | the reflector runs at each quit, at each handover, and at a normal start in the background |
 | `memory_file.shutdown_timeout_s` | `300` | seconds the quit waits for the last pass |
 | `memory_file.max_chars` | `160000` | the size guard of `data/memory/MEMORY.md`; a pass result over it is refused |
-| `memory_file.max_turns` | `2000` | the most recent turns one pass reads |
+| `memory_file.max_turns` | `2000` | the most turns one pass reads, oldest first; the next pass reads on from there |
 | `memory_file.budget_usd` | `1.0` | the usage cap of one pass |
 | `memory.embed_model` | `mlx-community/embeddinggemma-300m-bf16` | the text embedding model that judges who a sentence speaks to |
 | `lexicon.enabled` | `true` | corrects misheard names from your word list |

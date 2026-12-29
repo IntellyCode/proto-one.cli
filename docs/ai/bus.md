@@ -6,4 +6,4 @@
 by `isinstance`. Every event: a frozen pydantic model in `contracts/events/`, one per file. DEBUG
 logs one `Event: type=…` line per event.
 
-**Tests.** `tests/bus/` (3 files).
+**Tests.** `tests/bus/`.

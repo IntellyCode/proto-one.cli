@@ -10,13 +10,13 @@
    `Responder.listen` with the whole utterance as a `Line`; words below `UNSURE_CONFIDENCE`
    ride along as `[Hearing]`. Speech that resumes during the pause calls `Responder.expect_more`, which
    opens a fork at the anchor (`Anchor`) ahead of the next draft.
-3. **Draft** (`brain`, D-563). Every submission is a draft of the whole utterance, sent on a fork rewound to the anchor. The reflex judges
+3. **Draft** (`brain`, D-563). Every submission is a draft of the whole utterance, sent on a fork rewound to the anchor. With `reflex.enabled` (off as shipped) the reflex judges
    the same utterance and may inject its opener as a queued `speak` call. A draft's tool calls
    other than `speak` and `ToolSearch` wait at `CommitGateHook`.
 4. **Commit** (`turns/turn_controller.py`). Once a sentence or a tool call waits and the silence
    reaches `turns.commit_silence_s`, the turn commits: `answer_speaking`, `SpeechInput.close`, and a
    `ReplyTask` whose `Responder.answer()` releases the draft (the gate opens its tool calls); the
-   user turn is written while the reply sounds. The reflex clip plays first.
+   user turn is written while the reply sounds. A reflex clip, when one is picked, plays first.
 5. **System 1** streams: `speak` calls become units with speech ids; tools run; `ToolCalled` and
    `ToolAnswered` go to the UI; `ExchangeRecorded` goes out when the reply is over. A reply of
    `<|nothing|>` holds the utterance open in `user_thinking` and writes no assistant turn.

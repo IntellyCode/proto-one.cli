@@ -14,4 +14,4 @@ and the reflector's `# Held for later` with `notes.DUE_FORMAT`. A row is `intent
 timed only, content lives in threads. The reflector writes an intention from its reply as
 `intentions/<slug>.md` with a `due:` line ([reflector](reflector.md), [notes](notes.md)).
 
-**Tests.** `tests/intentions/` (6 files).
+**Tests.** `tests/intentions/`.

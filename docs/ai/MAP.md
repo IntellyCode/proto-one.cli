@@ -2,13 +2,14 @@
 
 Jarvis is one Claude session (System 1, Sonnet) that hears the owner through local models, speaks
 through local TTS, acts on the Mac through tools, and remembers through files a background pass
-writes. About 50k lines of source and 50k of tests, in 26 packages under `src/jarvis/`. Each package
+writes. About 47k lines of source and 54k of tests, in 26 packages under `src/jarvis/`. Each package
 exports one composing class from its `__init__.py`; one class per file.
 
 **Before touching a package, read its dossier here. A commit that changes a package updates its
 dossier.** A dossier says what the package owns, its contracts, the decisions in force (by D-id in
 `docs/DECISIONS.md`), the mistakes made there, where its complexity leaks, and the tests that guard
-it. Flows follow a chain across packages. `docs/ARCHITECTURE.md` holds every contract in detail.
+it. Flows follow a chain across packages. `docs/ARCHITECTURE.md` shows the whole; the code and its
+docstrings hold the contracts.
 
 Evidence files named in the dossiers (`r14_ui_bugs.md` and the like, `research/notes/`,
 `research/repos/`) and commit ids belong to the private development record.
@@ -17,17 +18,17 @@ Evidence files named in the dossiers (`r14_ui_bugs.md` and the like, `research/n
 
 Hearing and speaking (local models, realtime):
 - [audio](audio.md) `SpeechInput`: microphone, echo cancellation (audio helper process), VAD,
-  Parakeet, the muted wake, transcription mode. 4.5k lines.
+  Parakeet, the muted wake, transcription mode. 4.4k lines.
 - [speech](speech.md) `SpeechOutput`: Pocket TTS or Qwen3-TTS, the clip player, kept clips,
   text-mode stand-in. 1.7k.
 - [signals](signals.md): the `[tag]: text` line format and the reading of a reply's sentences.
 - [lexicon](lexicon.md) `Lexicon`: the owner's terms and corrections of mishearings.
-- [reflex](reflex.md) `Reflex`: the first sound of a reply (EmbeddingGemma + two MLP heads). 0.4k.
+- [reflex](reflex.md) `Reflex`: the first sound of a reply (EmbeddingGemma + two MLP heads), off as shipped. 0.4k.
 
 The conversation:
 - [turns](turns.md) `TurnController`: pause, draft, commit, barge-in, stop, notices. 1.5k.
 - [brain](brain.md) `Brain`: System 1's session, the speak tool, context assembly, summaries,
-  Jarvis's own tools. 4.7k.
+  Jarvis's own tools. 3.7k.
 - [reflector](reflector.md) `Reflector`: the memory pass. One background Sonnet query folds the
   turns into `MEMORY.md`, the threads, skills and intentions.
 - [intentions](intentions.md) `Intentions`: timed things Jarvis holds to say later.
@@ -35,7 +36,7 @@ The conversation:
 
 State:
 - [memory](memory.md) `MemoryStore`: SQLite (turns, summaries, notices, kv), the embedder thread.
-- [notes](notes.md) `Notes`: `MEMORY.md`, the threads and the skills Jarvis keeps. 0.8k.
+- [notes](notes.md) `Notes`: `MEMORY.md`, the threads and the skills Jarvis keeps. 0.9k.
 
 Claude and the outside:
 - [tools](tools.md) `Toolset`, `Access`: what a tool does (its act), how it is served, which paths
@@ -43,12 +44,12 @@ Claude and the outside:
 - [sdk](sdk.md) `ClaudeGateway`: every Claude session, its options, hooks, rewind points.
 - [agents](agents.md) `Agents`: Claude Code sessions Jarvis starts for long work.
 - [sessions](sessions.md) `Sessions`: the owner's own Claude Code sessions.
-- [mac](mac.md) `Mac` + [mac_mcp](mac_mcp.md): the Mac apps as tools (14k lines, 28% of src).
+- [mac](mac.md) `Mac` + [mac_mcp](mac_mcp.md): the Mac apps as tools (13k lines, 28% of src).
 - [skills](skills.md) `Skills`: the bundled and owner plugins.
 
 Shell and plumbing:
-- [app](app.md) `JarvisApp`: builders, startup, shutdown, reload, init, logging. 2.5k.
-- [ui](ui.md) `TerminalUI`: the Textual brain view and the line UI. 5.2k.
+- [app](app.md) `JarvisApp`: builders, startup, shutdown, reload, init, logging. 2.4k.
+- [ui](ui.md) `TerminalUI`: the Textual brain view and the line UI. 5.5k.
 - [machine](machine.md) `Machine`: the drivers that differ by computer. [helpers](helpers.md): helper
   processes.
 - [bus](bus.md) `EventBus`, [contracts](contracts.md), [config](config.md), `ids.py`, `cli.py`.
@@ -63,7 +64,7 @@ Shell and plumbing:
   bookkeeping (`TurnRecorded`, `ExchangeRecorded`). Events are frozen pydantic models in
   `contracts/events/`; the UI learns of everything through events only.
 - **Ports** (`contracts/ports/`): `SpeechInputPort`, `SpeechOutputPort`, `ResponderPort`,
-  `ListeningPort` let packages test against fakes.
+  `ListeningPort`, `ClipboardPort`, `PermissionsPort` let packages test against fakes.
 - **Files and tables as interfaces between time scales.** System 1 reads `MEMORY.md`, the thread
   index and the intentions at session start; the reflector writes them in the background.
 

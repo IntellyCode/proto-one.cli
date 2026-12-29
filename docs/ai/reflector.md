@@ -34,9 +34,8 @@ The owner's lines read `<owner>: <text>` and the other assistant parts read `[in
 
 **Decisions in force.** D-498 one memory file read whole; D-510, D-513 Sonnet edits in place;
 D-546 exchange summaries in the message; D-557 threads and time-only intentions; D-565 the reflector
-keeps agreed text and closes threads by the next step. The repair of 2026-12-18 (threads with a
-subheading and a Summary, the source of each turn) awaits its D-entry in
-`docs/DECISIONS.md`.
+keeps agreed text and closes threads by the next step; D-571 threads with a subheading and a
+Summary, the source of each turn; D-587 `Notes` owns the files.
 
 **Mistakes made here.** A 6,000-character cap on `MEMORY.md` (round 13): the file reached it in a
 day. The guard now sits far above working size, and the pass edits in place. An unread skill

@@ -55,24 +55,22 @@ one line naming `jarvis init` and starts.
 Jarvis's character and his default preferences come from the preset that `personality.preset`
 names in `config/jarvis.yaml` (`jarvis` by default): `config/presets/jarvis.md` and
 `config/presets/jarvis.preferences.md`, read at each session. A missing preset file stops the
-start with a pointer to `personality.preset`. A fresh install writes a small
-`data/memory/MEMORY.md` at its first start, from what Jarvis learns in the conversation.
+start with a pointer to `personality.preset`. The first start writes `data/memory/MEMORY.md` with
+its headings; Jarvis fills it from your conversations.
 
-### Upgrading from the earlier Jarvis
+### Upgrading from an earlier Jarvis
 
-Pull `main` in the clone, then run `uv sync`, `uv run jarvis init`, `uv run jarvis fetch-models`
-and `uv run jarvis`. Your `data/` folder stays in place, and your name and conversations stay in the database. Skills
-Jarvis learns go to `data/plugin/skills/`; the two skills the reflector reads,
-`landau-thinking` and `skill-template`, come with Jarvis in the built-in `plugin/`. To keep
-using your own skills folder, set `skills.owner_plugin_dir` to its plugin root (a folder holding
-`skills/`).
+1. Quit Jarvis (Ctrl-D). Start the new version from a stopped Jarvis; Ctrl-R is for later changes.
+2. In the clone, pull `main`, then run `uv sync`. It may reinstall some packages.
+3. Run `uv run jarvis init` and `uv run jarvis fetch-models`.
+4. Run `uv run jarvis`. A setting that has left is named and ignored; an unknown one stops the
+   start with a line that says which to use.
+5. Your `data/` folder stays in place. The first start copies the database to
+   `data/backups/jarvis-v<version>-<time>.db` and then upgrades it. An older Jarvis opens your data
+   again only from that copy.
 
-The first start after an update that changes the database copies it to
-`data/backups/jarvis-v<version>-<time>.db` and keeps that copy; an older Jarvis opens your data
-again only from it.
-
-`fetch-models` downloads the default models, named `parakeet` (hearing), `embedder` (the turn
-log's search) and `pocket-tts` (speaking); the optional `qwen` voice downloads by name, see
+`fetch-models` downloads the default models, named `parakeet` (hearing), `embedder` (judges
+whether a sentence that names him speaks to him) and `pocket-tts` (speaking); the optional `qwen` voice downloads by name, see
 [Settings](settings.md#optional-models). Parakeet, the embedder and Qwen land in `models/` in the
 repository. Pocket TTS lands outside the repository, in `~/.cache/huggingface/hub` and
 `~/.cache/pocket_tts`. The download takes a while. `uv run jarvis fetch-models --list` prints
@@ -90,8 +88,8 @@ him for reading: the folder itself, every subfolder, every file.
 
 You choose the root folder in a small file of your own settings, `config/local.yaml`. Jarvis
 loads it by itself at every start, on top of the defaults in `config/jarvis.yaml`, key by key. You write in
-it only what you want different. A misspelled or unknown key is ignored, so check each name
-against [Settings](settings.md).
+it only what you want different. A misspelled or unknown key stops the start with a line naming
+the closest one; [Settings](settings.md) lists them.
 
 Create the file in the `jarvis` folder:
 
@@ -210,7 +208,7 @@ Jarvis checks everything at start and prints one line per problem, beginning `ja
 | `the Qwen speech model <path> is missing ...` | run `uv run jarvis fetch-models qwen` |
 | `Claude is logged out; ...` | run `claude` in a terminal and log in |
 | `data directory <path> is unwritable` | start Jarvis from a folder you own |
-| `the character essay <path> is missing; ...` | run `uv run jarvis init` |
+| `the character preset <path> is missing; ...` | set `personality.preset` to a preset in `config/presets` |
 | `symlink <path> resolves to <path>, outside ...` | replace the link under `data/` or `models/` with the real folder, or point it inside them |
 | `file <path> has a second hard link` | copy the file over itself to break the link, or remove the other link |
 | `the Pocket voice '<name>' is missing ...` | set `tts.voice` to a name the message lists |

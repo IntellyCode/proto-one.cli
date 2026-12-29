@@ -10,6 +10,9 @@ macOS asks the first time; you can also turn it on in System Settings, Privacy &
 quit Terminal and open it again. The last section, [Safety and access](#safety-and-access),
 explains what Jarvis may read, write and do.
 
+Jarvis starts in `safe` mode: he reads, looks and remembers. Everything on this page that changes,
+sends, deletes, runs or calls needs `claude.permissions: auto`.
+
 ## Conversation
 
 Jarvis answers in place, acts through his tools, and hands longer work to Claude Code. Every voice
@@ -22,8 +25,10 @@ session keeps exactly what happened: your words, the actions that finished and t
 heard. Paragraphs he had not yet said and calls that had not started are gone from it, and the
 message that carries your next words tells him which words you heard of the reply you stopped.
 
-While he speaks, any voice above the room's sound stops him, from the first moment of a reply:
-he removes his own voice from what the microphone hears, and your music and calls keep their
+A sound and a word count differently. While Jarvis prepares an answer, or between two of his
+sentences, a sound holds him back: words take the floor and stop the reply, and a cough or a knock
+lets him go on. While his voice plays, a voice above the room's sound for `audio.barge_in_ms` stops
+him. He removes his own voice from what the microphone hears, and your music and calls keep their
 volume.
 
 Jarvis waits for you as long as you keep speaking. Each pause sends him everything you have said since his last committed turn, as one message, and what he started to write for the earlier pause is taken back. His tools wait: a tool he calls before your turn commits runs once it commits and never runs when you go on. Once his reply has started, your next words stop it the moment they arrive: a tool call that is running finishes and keeps its result, and a call that has not started never runs.
@@ -47,7 +52,7 @@ family plays a general line ("Mm, I see, sir.", "One moment, sir." or "Very well
 While he is muted, his name wakes him when the sentence around it speaks to him ("Jarvis, what
 time is it?", "Thanks, Jarvis.") and leaves him muted when it mentions him ("I told Jarvis
 yesterday", "Hey Max, have you seen what Jarvis is doing?"). A small model on your Mac judges the
-sentence, the same for any name you give him, in about 20 ms.
+sentence, the same for any name you give him.
 
 Asks for: the Microphone permission, asked at the first start. Always on.
 
@@ -74,7 +79,8 @@ Asks for: nothing extra for reading. Writing files needs `claude.permissions: au
 ## Things he says later
 
 - "At five, remind me to call the bank." Jarvis says it aloud at five, while he runs.
-- "When we talk about the garden, remind me about the seeds." He brings it up with the topic.
+- "When we talk about the garden, remind me about the seeds." He keeps it with that subject's
+  thread and brings it up there.
 - "What are you holding for later?" "Drop that reminder."
 
 Asks for: nothing extra. For a reminder on your phone, use Reminders below.
@@ -131,7 +137,8 @@ Safari stays in the background; the form stays unsent until you say so.
 
 Jarvis opens a Terminal tab in the folder in the background and runs the command in it, `claude`
 included; your focus stays where it is, and the tab stays yours ("Bring up the Terminal" shows
-it). Every command runs. He reads a window's text: the end of its scrollback,
+it). Running a command needs `claude.permissions: auto`, where Claude Code's permission check
+judges it first. He reads a window's text: the end of its scrollback,
 up to 20,000 characters.
 
 Asks for: `automation.terminal: true` and Automation of Terminal.
@@ -270,21 +277,17 @@ you ask. When an agent asks a question, Jarvis answers it himself when the conve
 memory holds the answer; a question only you can answer reaches you as a chime, or as "do you
 have a moment?" once the floor is free, and waits until you ask when you prefer that. Say "tell me
 when it is done" and he tells you the result once the room is free; say "ping me" and you hear the
-on sound.
+on sound, once `listen.wake_sound` names one.
 
 - "Find the three newest PDFs in Downloads, in the background."
 - "What did it find?"
-
-His tool calls run the moment he makes them, while you speak or after. With each piece of your
-speech he judges whether your instruction is complete or still being built, and acts once it is
-complete; when you ask him to wait, he takes no actions until you say to go ahead.
 
 ## Agents
 
 An agent is a Claude Code helper Jarvis opens for one task and holds himself. It finds,
 reads, runs, writes inside Jarvis's folder under `claude.permissions: auto`, and reports. It works
-on Sonnet at medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Bash, Skill,
-Write, Edit, NotebookEdit and ToolSearch, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
+on Sonnet at medium effort with Claude Code's Read, Glob, Grep, WebSearch, WebFetch, Skill and
+ToolSearch, under `claude.permissions: auto` also Bash, Write, Edit and NotebookEdit, Jarvis's reading tools for Safari, Mail, Calendar, Reminders, Books and WhatsApp
 chats, and your skills, and it knows your facts and standing preferences. Up to sixteen agents run
 at once (`agents.max_running`), each holding one core (Core 1, Core 2, ...) and lighting its tile of the Brain's GPU. Jarvis starts, reads, messages, interrupts, stops and
 deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
@@ -310,10 +313,6 @@ answer, and a newer answer replaces one that still waits.
 
 ## Memory
 
-Jarvis's prompts (the character preset `config/presets/<preset>.md`, `config/prompts/responder.md`, `agent.md`) were
-reworked on 2026-11-28; the turns logged after that date are the baseline for judging how well
-he gets you.
-
 Jarvis remembers you through one file, `data/memory/MEMORY.md`, which he reads whole at the start
 of every session and after each handover. His reflector, a Sonnet session beside him that
 holds the bundled plugin's `landau-thinking` and `skill-template` skills, reads the conversation at each quit, each
@@ -326,7 +325,7 @@ recorded when you say "from now on", "always" or "I prefer", or when it recurs),
 standing, or merge with their neighbours), Mistakes (corrections outside every skill, each with
 its context). A request for the moment ends with its
 conversation, and Jarvis acts first unless a standing preference says otherwise. The first start
-without the file writes it from his old memories.
+without the file writes it with its four headings and no entries.
 
 Each subject you discuss keeps its own thread: a file under `data/memory/threads/open/` while the
 subject stands unsettled, or under `closed/` once it ended clear with its next step known. A
@@ -471,13 +470,14 @@ permission mode `auto`:
 under `auto`. The rest of `data/` stays closed to him.
 
 **What waits for your yes.** Every send: emails, WhatsApp messages and files, and Safari form
-submits. Jarvis shows you the send in full, with its recipient, account, subject, text and attachments.
+submits (all under `auto`; `safe` has no send). Jarvis shows you the send in full, with its recipient, account, subject, text and attachments.
 Your yes, typed or spoken, makes him call the tool again with its one-time code, and the send
 goes out; the code lapses after 10 minutes. Under `claude.permissions: auto`, Claude Code's permission
 check judges each terminal command, page script, page click, send, delete and call before it runs,
 and an act it declines comes back to Jarvis with its reason. Every other step runs when you ask for it.
 
-**What stays on your Mac.** Hearing, speech and the turn log's search run on the Mac. The log and
+**What stays on your Mac.** Hearing, speech and the judging of a
+sentence that names him run on the Mac. The log and
 his state live in the `data/` folder inside `jarvis`. What he thinks and says goes through Claude
 on your Claude subscription, so the words of the conversation and the files he reads travel to
 Claude to be answered. Each Mac app joins only when you switch it on.

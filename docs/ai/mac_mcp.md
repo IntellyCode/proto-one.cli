@@ -4,7 +4,7 @@
 (`python -m jarvis.mac_mcp`, script `jarvis-mac-mcp`); send tools carry `destructiveHint` and the
 `confirm` code of `SendApproval`. D-485.
 
-**Tests.** `tests/mac_mcp/` (2 files).
+**Tests.** `tests/mac_mcp/`.
 
 **Serving.** `Mac.tools()` in one `Toolset` without a time limit; its paths pass one `Access`
 over the config's folders and deny list (D-580).

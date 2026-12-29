@@ -35,7 +35,7 @@ flag `--claude-md-section` that adds it without asking), names his
 character, the preset `config/presets/<personality.preset>.md`, and checks the
 models, the bundled skills in `plugin/` and the macOS permissions of the switched-on features. It prints one line per step and
 ends with the next command. A second run changes nothing and says so. Edits to his character go
-into the preset file, followed by `uv run jarvis init`.
+into the preset file, which he reads at each new session.
 
 To start Jarvis from any folder with plain `jarvis`, run `uv run jarvis install-command` once. It
 writes `~/.local/bin/jarvis`, a two-line launcher that runs `uv run --project <this clone> jarvis`
@@ -56,28 +56,27 @@ explicit instruction, and a git repository around the folder keeps the history o
 default; to change it, see
 [Getting started](docs/guide/getting-started.md#2-give-jarvis-your-files).
 
-### Upgrading from the earlier Jarvis
+### Upgrading from an earlier Jarvis
 
-In the clone, pull `main`, then run `uv sync`, `uv run jarvis init`, `uv run jarvis
-fetch-models` and `uv run jarvis`. `init` creates the data folders, offers the CLAUDE.md
-section and reports the permissions, the models and the plugin. Jarvis starts without `init` too
-and prints one line naming `jarvis init` while a step is pending.
+Five steps, described in
+[Getting started](docs/guide/getting-started.md#upgrading-from-an-earlier-jarvis): quit Jarvis,
+pull `main`, `uv sync`, `uv run jarvis init` and `fetch-models`, then start him.
 
 Every command runs from the `jarvis` folder. Say hello: every voice he hears is the owner's,
 yours. Press Ctrl-D, or say "Jarvis, shut down", to close him.
 
 A few things to know from the start:
 
-- Jarvis stops listening after five quiet minutes. Say "Jarvis, ..." with a short pause after
-  the name to wake him.
-- Jarvis speaks through a `speak` tool, one paragraph per call; when you stop him, he learns where
-  each paragraph stopped.
-- Press Enter on an empty input line to stop him speaking. Option+Command+` stops him and
+- Jarvis stops listening after five quiet minutes. Say "Jarvis, ..." to wake him.
+- He starts in `safe` mode and only reads. `claude.permissions: auto` lets him change and send
+  things.
+- When you stop him, he learns which words you heard.
+- A typed line with Enter is answered now. Enter on an empty line stops him. Option+Command+` stops him and
   Control+Command+M toggles the mute from any app; see
   [Talking to Jarvis](docs/guide/talking-to-jarvis.md).
 - Your own settings go in `config/local.yaml`, which overrides `config/jarvis.yaml` key by key.
-  A misspelled or unknown key is ignored, so check each name against
-  [Settings](docs/guide/settings.md). The Mac apps (Mail, Calendar, Safari, WhatsApp
+  A misspelled or unknown key stops the start with a line naming
+  the closest one; [Settings](docs/guide/settings.md) lists them. The Mac apps (Mail, Calendar, Safari, WhatsApp
   and more) each have a switch there, off at the start.
 
 ## The guide

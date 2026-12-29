@@ -58,6 +58,12 @@ Every tool that takes a message id finds the message by the mailbox the call nam
 last listing saw it, else the unified inbox. `context.addresses` gives Calendar the
 owner's addresses. `ORDER` in `mail/__init__.py` is the served order.
 
+**Screen.** `look_at_screen` needs the Screen Recording grant and `type_text` the Accessibility
+grant. `type_text` names the app it writes into and puts nothing in when another app is in front;
+the text goes through the clipboard and one Command-V, and a Chromium browser gets a short line
+typed. One typing or clipboard operation runs at a time. An EventKit write that times out says the
+item may be saved.
+
 **Contract.** The typer and clipboard are the machine's ([machine](machine.md)); `mac/` names the
 `CaretTyper` it needs and imports no driver. `Mac` takes the owner's label, the time parser and formatter, the album queue's
 name and file, `readable`, `writable` (the two answers of `Access`), the Chrome environment and

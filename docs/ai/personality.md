@@ -15,5 +15,5 @@ default. Examples use `{owner}` and invented names, never real people.
 **Leak.** `PromptLibrary` and `TimeSense` serve every role; they are prompt infrastructure, not
 character.
 
-**Tests.** `tests/personality/` (11 files); `test_prompt_phrasing.py` fails on a new negation in
+**Tests.** `tests/personality/`; `test_prompt_phrasing.py` fails on a new negation in
 `config/prompts/`.

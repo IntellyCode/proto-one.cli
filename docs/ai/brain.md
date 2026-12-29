@@ -6,14 +6,14 @@ answer, ended, stop) over `Conversation` (the session, rewind, `Handover` and li
 medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`SpeakTools`,
 `SpeakStream`, `SpeechLedger`), drafts and the rewind (`Generation`, `Anchor`), context
 assembly (`ContextAssembler`, `SessionPrompt`, `TurnContext`, `CoreLayers`, `BodyFacts`),
-the handover (`ConversationSummarizer`), the per-exchange tool summary (`ExchangeSummarizer`, Haiku; an exchange inside an open off-the-record span gets none), and Jarvis's own MCP tools
-(`JarvisTools`, a `Toolset`: `mute`, reload, intentions, sessions, transcription; `ThreadTools.recall_thread`,
-`RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
+the handover (`ConversationSummarizer`), the per-exchange tool summary (`ExchangeSummarizer`, Haiku; an exchange inside an open off-the-record span gets none), and Jarvis's own MCP server
+(`JarvisTools`, a `Toolset`: `mute` plus the tools handed to it, among them `speak`,
+`ThreadTools.recall_thread`, `RecordTools.off_record`, `LexiconTools`, `OwnerTools`).
 
 **Contract.** His words arrive as `Line(text, typed, unsure)`: `listen` takes the whole utterance
 and returns the draft `Generation`, `answer` releases that draft or sends the turn's lines, or the
 waiting notices, and `unsure` becomes the `[Hearing]` line. `ResponderPort` (`listen`,
-`expect_more`, `drop_draft`, `answer`, `ended`, `stop`, `failing`, `failure_line`)
+`expect_more`, `drop_draft`, `hold`, `answer`, `ended`, `stop`, `failing`, `failure_line`)
 to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, spoken sentence by
 sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
 `dropped`. `<|nothing|>` alone means stay silent.
@@ -38,7 +38,8 @@ line kept for a later action and a reply the voice failed on put `[Said aloud]: 
 reflex opener from the turn log.
 
 **Example.** The owner says "what's on my calendar". At the pause `Responder.listen` sends the
-utterance as a draft on a session fork; the reflex injects "Let me check, sir." as a queued speak call;
+utterance as a draft on a session fork; with `reflex.enabled` the reflex injects "Let me check, sir." as a
+queued speak call;
 Sonnet calls `calendar_events` (held at the commit gate until the turn commits), then
 `speak("You have the lab at two.")`. A barge-in after the tool answered keeps the tool result in
 the session and rewinds the unheard speech (D-570). A pause he talks over instead sends the whole
@@ -69,6 +70,6 @@ first text, 2026-12-05).
 **Evidence.** `speak_study_current_path.md`, `speak_study_interrupt.md`, `r7_mute_measure.md`
 (the `mute` replies), `held_lines_study.md`.
 
-**Tests.** `tests/brain/` (25 files); live: `tests/brain/test_live_*.py` (`-m sdk`). Prompts:
+**Tests.** `tests/brain/`; live: `tests/brain/test_live_*.py` (`-m sdk`). Prompts:
 `config/prompts/responder.md`, `handover_summary.md`, `exchange_summary.md`. The reflector is
 documented in [reflector](reflector.md).

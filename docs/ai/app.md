@@ -11,6 +11,11 @@ revisions, SHA-256), `Initializer` (`jarvis init`, safe to rerun), the Ctrl+R re
 `ReloadPreflight` runs `uv sync`, then imports and loads the settings a new process would load), `LoopWatch`, `LogSetup` (`jarvis.log`
 INFO health, `debug.log` DEBUG record, rotation and retention), `HealthBeat`.
 
+**Start guard.** `Preflight` stops a start with one line per problem, among them an
+`ANTHROPIC_API_KEY` in the environment (Claude runs on the subscription login), a logged-out
+Claude, a link under `data/` or `models/` that leads outside both, and missing weights.
+`ReloadState` is honoured when it is at most an hour old.
+
 **Machine.** `cli` builds `this_machine(config)` and hands it to `JarvisApp`, `Preflight`,
 `ModelFetcher` and `Initializer`; see [machine](machine.md).
 
@@ -34,5 +39,5 @@ D-547 logging.
 **Leak.** Four concerns in one package: composition, installation (`init`, model fetch, command
 installer, Claude login), reload, logging.
 
-**Tests.** `tests/app/` (30 files). Two app tests that enumerate threads by name are flaky in a
+**Tests.** `tests/app/`. Two app tests that enumerate threads by name are flaky in a
 full run and pass alone.

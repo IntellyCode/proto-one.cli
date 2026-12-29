@@ -26,5 +26,5 @@ so clips are made once per startup. Phonon, Qwen 1.7B and LuxTTS sounded as flat
 
 **Complexity leaks.** `WindowedPass` transcribes long audio (a hearing concern) and lives here.
 
-**Tests.** `tests/speech/` (11 files). Evidence: `r14_tts_landscape.md`, `expressive_tts.md`,
+**Tests.** `tests/speech/`. Evidence: `r14_tts_landscape.md`, `expressive_tts.md`,
 `delivery_samples.md`, `r15_voice_latency.md`.

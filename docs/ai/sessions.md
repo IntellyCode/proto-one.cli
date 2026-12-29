@@ -19,4 +19,4 @@ is told within a second. A watch added or replaced during a poll is read at the 
 **Decisions.** D-451, D-453 entrypoint `sdk-py-jarvis`, D-459, D-527 messages go at once, D-541
 one tool sends, one tool watches.
 
-**Tests.** `tests/sessions/` (9 files). Evidence: `r11_sessions.md`.
+**Tests.** `tests/sessions/`. Evidence: `r11_sessions.md`.
