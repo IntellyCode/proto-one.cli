@@ -32,13 +32,13 @@ The conversation:
 - [reflector](reflector.md) `Reflector`: the memory pass. One background Sonnet query folds the
   turns into `MEMORY.md`, the threads, skills and intentions.
 - [intentions](intentions.md) `Intentions`: timed things Jarvis holds to say later.
-- [interpretation](interpretation.md) `Interpretation`: experimental essays on how the owner and
+- [interpretation](interpretation.md) `InterpretationRuns`: experimental interpretations on how the owner and
   Jarvis work together, written at night or on request, off as shipped.
 - [personality](personality.md) `Personality`: character essay, preset, prompt library, time sense.
 
 State:
 - [memory](memory.md) `MemoryStore`: SQLite (turns, summaries, notices, kv), the embedder thread.
-- [notes](notes.md) `Notes`: `MEMORY.md`, the threads, the essays and the skills Jarvis keeps. 0.9k.
+- [notes](notes.md) `Notes`: `MEMORY.md`, the threads, the interpretations and the skills Jarvis keeps. 0.9k.
 - [transcript](transcript.md) `ConversationReader`, `TranscriptLines`: the record as dated text.
 
 Claude and the outside:

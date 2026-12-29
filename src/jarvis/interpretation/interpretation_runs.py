@@ -25,34 +25,36 @@ from jarvis.transcript.conversation_reader import ConversationReader
 PROMPT = "responder_interpretation"
 
 
-class ShowEssay(Args):
-    """The arguments of `show_essay`."""
+class ShowInterpretation(Args):
+    """The arguments of `show_interpretation`."""
 
-    name: str = Field(description="The essay's name, as your essays are listed.")
+    name: str = Field(description="The interpretation's name, as your interpretations are listed.")
 
 
-class CloseEssay(Args):
-    """The arguments of `close_essay`."""
+class CloseInterpretation(Args):
+    """The arguments of `close_interpretation`."""
 
-    name: str = Field(description="The essay's name, as your essays are listed.")
+    name: str = Field(description="The interpretation's name, as your interpretations are listed.")
     reason: str = Field(min_length=1, description="Why it is closed, in one sentence.")
 
 
-class Interpretation:
-    """The essays Jarvis writes on how he and the owner work together, as the app holds them.
+class InterpretationRuns:
+    """The runs that write the interpretations of how he and the owner work together.
 
     `tools` are System 1's `start_interpretation_run`, `stop_interpretation_run`,
-    `interpretation_progress`, `show_essay` and `close_essay`, and `prompt_section` is its part of
+    `interpretation_progress`, `show_interpretation` and `close_interpretation`, and
+    `prompt_section` is its part of
     the session prompt. `run` starts a run each night. One run is under way at a time, beside the
     conversation; its end reaches System 1 as one `Notice`. A run the owner asked for always
-    reports, a run of the night reports the essays it wrote, and a stopped run is told by the
+    reports, a run of the night reports the interpretations it wrote, and a stopped run is told by
+    the
     answer of the stop alone.
 
     Args:
         config: The configuration.
         gateway: The Claude gateway.
         memory: The stores of the conversation record and `kv`.
-        notes: The memory file, the threads and the essays.
+        notes: The memory file, the threads and the interpretations.
         prompts: The prompt library.
         owner: The owner's name.
         time_sense: The time sense.
@@ -96,9 +98,9 @@ class Interpretation:
         self._clock = NightClock(
             config.experimental.interpretation.at, config.time.zone, now, sleep
         )
-        self._report = RunReport(notes.essays, owner, time_sense)
+        self._report = RunReport(notes.interpretations, owner, time_sense)
         self._gateway = gateway
-        self._essays = notes.essays
+        self._interpretations = notes.interpretations
         self._prompts = prompts
         self._time = time_sense
         self._publish = publish
@@ -117,16 +119,17 @@ class Interpretation:
             Tool(
                 "start_interpretation_run",
                 "Sets going your thinking about how the two of you work together: you pick the "
-                "subjects worth it and write an essay on each. It answers at once and goes on "
-                "beside the conversation; a [Status] line tells you what came of it.",
+                "subjects worth it and write an interpretation on each. It answers at once and "
+                "goes on beside the conversation; a [Status] line tells you what came of it.",
                 {"type": "object", "properties": {}},
                 Act.LOOK,
                 self._start,
             ),
             Tool(
                 "stop_interpretation_run",
-                "Ends your thinking that is under way. Essays saved by then stay; the answer says "
-                "what was written and what was left for the next run.",
+                "Ends your thinking that is under way. Interpretations saved by then stay; the "
+                "answer "
+                "says what was written and what was left for the next run.",
                 {"type": "object", "properties": {}},
                 Act.LOOK,
                 self._stop,
@@ -141,34 +144,35 @@ class Interpretation:
                 reads=True,
             ),
             Tool(
-                "show_essay",
-                "Opens one of your essays on the screen, for reading and writing into.",
-                ShowEssay,
+                "show_interpretation",
+                "Opens one of your interpretations on the screen, for reading and writing into.",
+                ShowInterpretation,
                 Act.LOOK,
                 self._show,
             ),
             Tool(
-                "close_essay",
-                "Closes the subject of one of your essays, with the reason. The essay is kept.",
-                CloseEssay,
+                "close_interpretation",
+                "Closes the subject of one of your interpretations, with the reason. The "
+                "interpretation is kept.",
+                CloseInterpretation,
                 Act.LOOK,
                 self._close,
             ),
         ]
 
     def prompt_section(self) -> str:
-        """Returns the essays' part of the session prompt: how they are used, and their index."""
+        """Returns the part of the session prompt about interpretations, with their index."""
         return (
             self._prompts.text(PROMPT).strip()
             + "\n\n"
-            + (self._essays.index() or "You have written none yet.")
+            + (self._interpretations.index() or "You have written none yet.")
         )
 
     async def run(self):
         """Starts a run each night at the set time, until cancelled.
 
         Cancelling it also cancels the run under way, which closes its sessions and keeps the
-        essays saved by then.
+        interpretations saved by then.
         """
         try:
             while True:
@@ -237,12 +241,12 @@ class Interpretation:
             return self._report.idle(self._ended)
         return self._report.progress(self._run.progress(), self._by_owner, self._since)
 
-    async def _show(self, args: ShowEssay) -> str:
-        essay = self._essays.find(args.name)
-        if essay is None:
-            raise ValueError(f"There is no essay named {args.name}.")
-        await self._open_file(str(essay.path))
-        return f"Opened the essay {essay.name}."
+    async def _show(self, args: ShowInterpretation) -> str:
+        interpretation = self._interpretations.find(args.name)
+        if interpretation is None:
+            raise ValueError(f"There is no interpretation named {args.name}.")
+        await self._open_file(str(interpretation.path))
+        return f"Opened the interpretation {interpretation.name}."
 
-    async def _close(self, args: CloseEssay) -> str:
-        return self._essays.close(args.name, args.reason)
+    async def _close(self, args: CloseInterpretation) -> str:
+        return self._interpretations.close(args.name, args.reason)

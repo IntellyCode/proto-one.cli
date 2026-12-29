@@ -5,8 +5,8 @@ from pydantic import BaseModel
 from jarvis.interpretation.subject import Subject
 
 Stand = Literal["waiting", "working", "written", "rewritten", "dropped", "failed"]
-"""Where a subject stands: `rewritten` is written over an earlier essay, and `dropped` is one whose
-essay the owner closed."""
+"""Where a subject stands: `rewritten` is written over an earlier interpretation, and `dropped`
+is one whose interpretation the owner closed."""
 
 
 class RunState(BaseModel):
@@ -39,7 +39,7 @@ class RunState(BaseModel):
 
     @property
     def written(self) -> list[str]:
-        """Returns the names of the essays written, in the order their sessions ended."""
+        """Returns the names of the interpretations written, in the order their sessions ended."""
         return [name for name, stand in self.stands.items() if stand in ("written", "rewritten")]
 
     @property
@@ -49,6 +49,6 @@ class RunState(BaseModel):
 
     @property
     def failed(self) -> list[str]:
-        """Returns the names of the subjects with no essay that still need one."""
+        """Returns the names of the subjects with no interpretation that still need one."""
         settled = self.settled
         return [subject.name for subject in self.subjects if subject.name not in settled]

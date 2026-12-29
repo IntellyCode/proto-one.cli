@@ -19,7 +19,7 @@ from jarvis.brain.record_tools import RecordTools
 from jarvis.brain.thread_tools import ThreadTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
-from jarvis.interpretation import Interpretation
+from jarvis.interpretation import InterpretationRuns
 from jarvis.mac.osa_runner import OsaRunner
 from jarvis.machine.machine import Machine
 from jarvis.notes import Notes
@@ -44,8 +44,9 @@ from jarvis.turns.notices import Notices
 class MindBuilder:
     """Builds the mind of a run: the brain with every tool System 1 holds.
 
-    It builds the `Notes` once, whose essays are stamped in the configured zone, and, when
-    `experimental.interpretation.enabled`, the `Interpretation`, which opens files with the Mac's
+    It builds the `Notes` once, whose interpretations are stamped in the configured zone, and, when
+    `experimental.interpretation.enabled`, the `InterpretationRuns`, which opens files with the
+    Mac's
     `open`. It sets `Agents` over the run's `Access`, the intentions, the reload
     trigger, the shutdown trigger, the `Reflex` when `reflex.enabled` and the machine has an
     embedder (the head over the shipped weights and the preset's phrases), the `Sessions` bridge
@@ -79,9 +80,9 @@ class MindBuilder:
             config.memory_file.max_chars,
             now=lambda: parts.time_sense.local(time.time()).replace(tzinfo=None),
         )
-        essays = config.experimental.interpretation.enabled
-        parts.interpretation = (
-            Interpretation(
+        interpretations = config.experimental.interpretation.enabled
+        parts.interpretation_runs = (
+            InterpretationRuns(
                 config,
                 parts.gateway,
                 memory,
@@ -93,13 +94,13 @@ class MindBuilder:
                 parts.bus.publish,
                 partial(OsaRunner().run, "open"),
             )
-            if essays
+            if interpretations
             else None
         )
-        essay_tools, essay_sections = (
+        interpretation_tools, interpretation_sections = (
             ([], [])
-            if parts.interpretation is None
-            else (parts.interpretation.tools, [parts.interpretation.prompt_section])
+            if parts.interpretation_runs is None
+            else (parts.interpretation_runs.tools, [parts.interpretation_runs.prompt_section])
         )
         parts.intentions = Intentions(
             memory.database,
@@ -227,15 +228,15 @@ class MindBuilder:
                 *LexiconTools(parts.lexicon).tools,
                 *OwnerTools(parts.owner, parts.lexicon).tools,
                 *parts.intentions.tools(),
-                *ThreadTools(notes, essays=essays).tools,
-                *essay_tools,
+                *ThreadTools(notes, interpretations=interpretations).tools,
+                *interpretation_tools,
                 *parts.agents.tools,
                 *([] if parts.sessions is None else parts.sessions.tools),
             ],
             chrome=None if parts.mac.chrome is None else parts.mac.chrome.ready,
             plugins=parts.skills.plugins(),
             reflex=parts.reflex,
-            sections=essay_sections,
+            sections=interpretation_sections,
         )
         parts.skills.log_loaded()
         if parts.resume is not None:

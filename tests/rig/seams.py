@@ -135,9 +135,9 @@ def replace(
     monkeypatch.setattr(Reflex, "opener", judged)
     monkeypatch.setattr(
         mind_builder,
-        "Interpretation",
+        "InterpretationRuns",
         partial(
-            mind_builder.Interpretation,
+            mind_builder.InterpretationRuns,
             now=clock.now,
             sleep=lambda _: asyncio.sleep(TURN_TICK_S),
         ),

@@ -1,4 +1,4 @@
-from jarvis.interpretation.essay_tools import EssayTools
+from jarvis.interpretation.interpretation_tools import InterpretationTools
 from jarvis.interpretation.reading_sessions import ReadingSessions
 from jarvis.interpretation.run_state import RunState
 from jarvis.interpretation.subject import Subject
@@ -10,17 +10,19 @@ EFFORT = "medium"
 
 
 class Interpreter:
-    """The sessions that each think one subject through and write its essay.
+    """The sessions that each think one subject through and write its interpretation.
 
-    A session's message holds the subject, where to look, the thread index and the earlier essay
+    A session's message holds the subject, where to look, the thread index and the earlier
+    interpretation
     of that name whole. The state of the run takes a subject as written or rewritten once its
-    essay is saved, and as dropped when the owner closed the essay while the session ran and
+    interpretation is saved, and as dropped when the owner closed the interpretation while the
+    session ran and
     nothing was saved.
 
     Args:
         sessions: Opens the sessions.
         prompts: The prompt library, read at construction.
-        notes: The threads and essays.
+        notes: The threads and interpretations.
         state: The state of the run.
     """
 
@@ -37,26 +39,28 @@ class Interpreter:
         self._state = state
 
     async def interpret(self, subject: Subject):
-        """Runs the session of `subject`, which saves the essay of that name.
+        """Runs the session of `subject`, which saves the interpretation of that name.
 
-        An essay saved counts as written however the session ends.
+        An interpretation saved counts as written however the session ends.
 
         Raises:
             UsagePausedError: When Claude usage is spent.
             TimeoutError: When the session runs too long.
             RuntimeError: When the session ends in an error result, or without a save while the
-                essay stayed open to writing.
+                interpretation stayed open to writing.
         """
-        draft = self._notes.essays.draft(subject.name)
-        tools = EssayTools(draft)
-        earlier = self._notes.essays.find(subject.name)
+        draft = self._notes.interpretations.draft(subject.name)
+        tools = InterpretationTools(draft)
+        earlier = self._notes.interpretations.find(subject.name)
         sections = [
             f"# The subject\n{subject.name}: {subject.subject}",
             f"# Where to look\n{subject.where_to_look}",
             f"# The threads\n{self._notes.index().strip() or 'none'}",
         ]
         if earlier is not None:
-            sections.append(f"# The earlier essay, in {earlier.folder}\n{earlier.text.strip()}")
+            sections.append(
+                f"# The earlier interpretation, in {earlier.folder}\n{earlier.text.strip()}"
+            )
         try:
             await self._sessions.ask(
                 self._prompt,
@@ -70,5 +74,5 @@ class Interpreter:
                 self._state.put(subject.name, "written" if earlier is None else "rewritten")
         if not tools.saved:
             if not draft.closed_meanwhile:
-                raise RuntimeError("The session ended with no essay saved")
+                raise RuntimeError("The session ended with no interpretation saved")
             self._state.put(subject.name, "dropped")

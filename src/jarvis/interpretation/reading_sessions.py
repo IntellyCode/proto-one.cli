@@ -34,7 +34,7 @@ class ReadingSessions:
         config: The configuration.
         gateway: The Claude gateway.
         reader: The conversation record by time, which the reading tools read.
-        notes: The memory file, the threads and the essays.
+        notes: The memory file, the threads and the interpretations.
         owner: The owner's name.
         time: The time sense, which names the local times.
         now: The clock, in epoch seconds.
@@ -73,7 +73,7 @@ class ReadingSessions:
         self._now = now
         self._reading = [
             *ReadingTools(reader, owner.label, config.listen.name).tools,
-            *ThreadTools(notes, essays=True).tools,
+            *ThreadTools(notes, interpretations=True).tools,
         ]
 
     async def ask(

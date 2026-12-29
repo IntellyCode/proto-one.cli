@@ -95,7 +95,7 @@ number is **D-597**. Paths under `research/`, `plans/` and `.claude/` name the p
 - D-545 The defaults and the owner's memory are two named sections of the prompt: [prompts.md](prompts.md) (amended by D-557)
 - D-548 A preset is a name; its files load directly: [prompts.md](prompts.md) (amended by D-545)
 - D-550 Conversation style: three kinds of turn, read from the words and learned: [prompts.md](prompts.md)
-- D-596 He speaks of remembering as people do, and of its mechanism when asked: [prompts.md](prompts.md)
+- D-596 He speaks of himself as people do, and explains the mechanism when asked: [prompts.md](prompts.md)
 
 **Agents, Claude Code sessions, news**
 - D-451 The session bridge reaches the owner's Claude Code sessions: [agents.md](agents.md) (amended by D-527, D-541, D-572)
@@ -139,7 +139,7 @@ number is **D-597**. Paths under `research/`, `plans/` and `.claude/` name the p
 - D-565 The reflector keeps agreed text and closes threads by the next step; the character defends or concedes in two shapes; Mail reads the box first: [reflector.md](reflector.md)
 - D-571 Memory and threads carry principles, their sources and their records: [reflector.md](reflector.md) (amended by D-585, D-587)
 - D-587 The notes have one owner: [reflector.md](reflector.md) (amended by D-593, D-595)
-- D-595 Jarvis thinks how the two of them work together through, in essays: [reflector.md](reflector.md)
+- D-595 Jarvis thinks how the two of them work together through, in interpretations: [reflector.md](reflector.md)
 
 **Safe, auto, paths, sends**
 - D-111 The session policy travels in a settings file: [permissions.md](permissions.md) (amended by D-580)

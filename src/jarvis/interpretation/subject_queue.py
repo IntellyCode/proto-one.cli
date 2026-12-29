@@ -41,11 +41,12 @@ class SubjectQueue:
         return Tool(
             "interpret_subject",
             "Hands one subject on to be thought through in a session of its own, which writes an "
-            "essay on it. That session starts with none of what you have read: it has your words, "
-            "the memory file, the earlier essay of the same name and the same reading tools. "
-            "Answers at once; the essay is written while you go on. A subject that has an essay is "
-            "handed on under that essay's name, exactly as the index of essays writes it; a new "
-            "name means a new essay. Each name is taken once.",
+            "interpretation on it. That session starts with none of what you have read: it has "
+            "your words, the memory file, the earlier interpretation of the same name and the same "
+            "reading tools. Answers at once; the interpretation is written while you go on. A "
+            "subject that has an interpretation is handed on under that interpretation's name, "
+            "exactly as the index of interpretations writes it; a new name means a new "
+            "interpretation. Each name is taken once.",
             Subject,
             Act.LOOK,
             self._hand_on,

@@ -20,19 +20,22 @@ from jarvis.transcript.conversation_reader import ConversationReader
 LAST_RUN = "interpretation.last_run_ts"
 """The `kv` key of the start of the last finished run, in epoch seconds."""
 UNTOLD = "interpretation.untold"
-"""The `kv` key of the subjects whose sessions failed and that no essay tells yet, as JSON."""
+"""The `kv` key of the subjects whose sessions failed and no interpretation tells yet, as JSON."""
 SUBJECTS = TypeAdapter(list[Subject])
 
 
 class InterpretationRun:
-    """One background job that reads how the two of them work together and writes essays.
+    """One background job that reads how the two of them work together and writes interpretations.
 
     A run brings the notes up to date with a memory pass, lets one finder session pick subjects,
-    and gives each subject a session of its own that writes its essay, `max_running` at once.
-    A run is finished when its finder ends, usage lasts and some subject handed on got its essay
+    and gives each subject a session of its own that writes its interpretation, `max_running` at
+    once.
+    A run is finished when its finder ends, usage lasts and some subject handed on got its
+    interpretation
     or none was handed on; the start of the last finished run is kept in `kv`, and so are the
     subjects whose sessions failed, which the next finder is told. A cancelled run is unfinished,
-    and its subjects without an essay are kept in the same way. `progress` tells where the run
+    and its subjects without an interpretation are kept in the same way. `progress` tells where the
+    run
     stands. The owner of this object runs one run at a time.
 
     `asked` is whether the owner asked for this job or about it; he may ask while it runs.
@@ -41,11 +44,11 @@ class InterpretationRun:
         sessions: Opens the sessions.
         reader: The conversation record by time.
         memory: The stores of the conversation record and `kv`.
-        notes: The memory file, the threads and the essays.
+        notes: The memory file, the threads and the interpretations.
         prompts: The prompt library.
         time: The time sense.
         learn: Starts a memory pass and returns its task, None while the pass is off.
-        max_running: The most essays written at once.
+        max_running: The most interpretations written at once.
         now: The clock, in epoch seconds.
     """
 
@@ -78,19 +81,20 @@ class InterpretationRun:
     def progress(self) -> RunState:
         """Returns where the run under way, or the last run, stands.
 
-        A subject whose essay is closed by now stands as dropped.
+        A subject whose interpretation is closed by now stands as dropped.
         """
         state = self._state.model_copy(deep=True)
         for name in state.written:
-            essay = self._notes.essays.find(name)
-            if essay is not None and essay.closed:
+            interpretation = self._notes.interpretations.find(name)
+            if interpretation is not None and interpretation.closed:
                 state.stands[name] = "dropped"
         return state
 
     async def run(self, asked: bool) -> RunState:
         """Runs once and returns what it did.
 
-        Cancelling the run closes its sessions and leaves a started memory pass running; essays
+        Cancelling the run closes its sessions and leaves a started memory pass running;
+        interpretations
         saved by then stay, and the subjects without one are kept for the next finder.
 
         Args:

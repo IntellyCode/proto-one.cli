@@ -16,7 +16,7 @@ from jarvis.brain import Brain
 from jarvis.bus import EventBus
 from jarvis.contracts import TypedMode
 from jarvis.intentions import Intentions
-from jarvis.interpretation import Interpretation
+from jarvis.interpretation import InterpretationRuns
 from jarvis.lexicon import Lexicon
 from jarvis.mac import Mac
 from jarvis.memory import MemoryStore
@@ -67,7 +67,7 @@ class AppParts:
     skills: Skills
     intentions: Intentions
     agents: Agents
-    interpretation: Interpretation | None
+    interpretation_runs: InterpretationRuns | None
     trigger: ReloadTrigger
     shutdown_trigger: ShutdownTrigger
     sessions: Sessions | None

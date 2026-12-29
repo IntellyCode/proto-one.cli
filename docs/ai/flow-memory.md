@@ -23,8 +23,8 @@ What the owner said becomes, in the background, lasting text System 1 reads at i
    `## Held for later`. It loads a thread whole with `recall_thread`. Due intentions arrive
    through `IntentionClock` as notices.
 
-**Essays (experimental, D-595).** With `experimental.interpretation` on, a run at night or on
-request reads the record and writes essays under `memory/interpretations/`; System 1 reads their
+**Interpretations (experimental, D-595).** With `experimental.interpretation` on, a run at night or on
+request reads the record and writes interpretations under `memory/interpretations/`; System 1 reads their
 index at session start and one whole with `recall_thread` ([interpretation](interpretation.md)).
 
 **Where a finding goes.** The reflector writes to `MEMORY.md`, `threads/open/<slug>.md`,

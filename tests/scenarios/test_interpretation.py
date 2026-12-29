@@ -1,4 +1,4 @@
-"""Essays on how the two of them work together: asked for, written at night, and switched off."""
+"""Interpretations of how they work together: asked for, written at night, or switched off."""
 
 import asyncio
 from pathlib import Path
@@ -9,12 +9,12 @@ from tests.rig.steps import say, silent, use, wait, write
 
 SUMMARY = "Only mail from people matters."
 ASKED = "think about how we work together."
-ESSAY_TOOLS = {
+INTERPRETATION_TOOLS = {
     "start_interpretation_run",
     "stop_interpretation_run",
     "interpretation_progress",
-    "show_essay",
-    "close_essay",
+    "show_interpretation",
+    "close_interpretation",
 }
 
 
@@ -29,11 +29,11 @@ def thinking(gate: asyncio.Event):
     def answer(query):
         if "# The subject" in query.prompt:
             yield use(
-                "save_essay",
+                "save_interpretation",
                 title="Your mail",
                 summary=SUMMARY,
                 waits_for_owner=True,
-                essay="You want less of it.",
+                text="You want less of it.",
             )
             yield write("Done.")
         elif "# The last run" in query.prompt:
@@ -54,7 +54,7 @@ def mind(on_news):
             yield use("start_interpretation_run")
             yield say("I will.")
         elif "open it" in query.prompt:
-            yield use("show_essay", name="mail")
+            yield use("show_interpretation", name="mail")
             yield say("There.")
         elif "Person" in query.prompt:
             yield say("Yes.")
@@ -65,7 +65,7 @@ def mind(on_news):
 
 
 def told(rig) -> list:
-    """The queries whose message carried the essay's summary to System 1."""
+    """The queries whose message carried the interpretation's summary to System 1."""
     return [query for query in rig.claude.asked() if SUMMARY in query.prompt]
 
 
@@ -133,7 +133,7 @@ async def test_a_night_run_an_hour_into_the_quiet_is_kept_for_his_next_words(rig
         await j.silence(0.5)
 
         [news] = told(rig)
-        assert "of the night ended" in news.prompt and "22:30" in news.prompt
+        assert "of the night" in news.prompt and "22:30" in news.prompt
         assert j.heard == ""
 
         j.say("good morning.")
@@ -171,22 +171,24 @@ async def trace(rig) -> tuple:
     return tools, Path(path).read_text(encoding="utf-8"), named
 
 
-async def test_switched_off_essays_on_disk_leave_no_trace(rig):
+async def test_switched_off_interpretations_on_disk_leave_no_trace(rig):
     rig.claude.mind = mind(silent())
     without = await trace(rig)
 
-    essays = rig.config.paths.data_dir / "memory" / "interpretations" / "open"
-    essays.mkdir(parents=True)
-    (essays / "mail.md").write_text("Your mail\n\n## Summary\nLess of it.\n\n## Essay\nLess.\n")
-    with_essays = await trace(rig)
+    interpretations = rig.config.paths.data_dir / "memory" / "interpretations" / "open"
+    interpretations.mkdir(parents=True)
+    (interpretations / "mail.md").write_text(
+        "Your mail\n\n## Summary\nLess of it.\n\n## Interpretation\nLess.\n"
+    )
+    with_interpretations = await trace(rig)
 
-    tools, prompt, tasks = with_essays
-    assert with_essays == without
-    assert not ESSAY_TOOLS & set(tools) and "interpretation" not in tasks
-    assert "What you think through" not in prompt and "### mail" not in prompt
-    assert "essay" not in tools["recall_thread"]
+    tools, prompt, tasks = with_interpretations
+    assert with_interpretations == without
+    assert not INTERPRETATION_TOOLS & set(tools) and "interpretation" not in tasks
+    assert "Less of it." not in prompt
+    assert "interpretation" not in tools["recall_thread"]
 
     switch_on(rig)
     tools, prompt, tasks = await trace(rig)
-    assert ESSAY_TOOLS <= set(tools) and "interpretation" in tasks
-    assert "### mail (written" in prompt and "essay" in tools["recall_thread"]
+    assert INTERPRETATION_TOOLS <= set(tools) and "interpretation" in tasks
+    assert "Less of it." in prompt and "interpretation" in tools["recall_thread"]

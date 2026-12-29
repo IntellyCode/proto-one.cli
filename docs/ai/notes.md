@@ -2,7 +2,7 @@
 
 **Owns.** `data/memory/`: `MEMORY.md`, `threads/open/<slug>.md`, `threads/closed/<slug>.md`,
 `interpretations/`
-(the essays, `Essays`), `skills.json` (the skills the reflector owns); the skills in the owner's
+(the interpretations, `Interpretations`), `skills.json` (the skills the reflector owns); the skills in the owner's
 skills folder that it writes, and their git history. `Notes` is the one interface; `app` builds it once. Behind it:
 `MemoryFolder`, `ThreadFolder` (the `Thread` model, the index), `MemoryEdits` (replace, append,
 delete, section), `ReplyBlocks` (the `=== <path>` blocks), `SkillsHistory`; it writes with
@@ -31,30 +31,30 @@ in place, the guard sits far above working size.
 **Complexity leaks.** The formats also stand in `config/prompts/reflector.md` and
 `memory_shape.md`, which the model reads.
 
-**Essays.** `Notes.essays` is an `Essays` over `interpretations/`: `open/` and `ready/` hold the
-live essays, `closed/` the closed ones. An essay is one file: the title, `Written <YYYY-MM-DD
-HH:MM>`, `## Summary`, `## Essay`. Its time is read from that line (the file's time while it holds
+**Interpretations.** `Notes.interpretations` is an `Interpretations` over `interpretations/`: `open/` and `ready/` hold the
+live interpretations, `closed/` the closed ones. An interpretation is one file: the title, `Written <YYYY-MM-DD
+HH:MM>`, `## Summary`, `## Interpretation`. Its time is read from that line (the file's time while it holds
 none). Before a write replaces or moves a file, the file is copied byte for byte to
 `versions/<name>/<YYYY-MM-DD-HHMMSS>.md` (a counter `-2`, `-3` within one second), and every copy of
 the name in another folder goes the same way. A draft's own last text needs no copy. `versions/` is a
 paper trail that code only writes.
 
-- `index()` lists the open and ready essays with title, summary and time, the closed ones in one
+- `index()` lists the open and ready interpretations with title, summary and time, the closed ones in one
   line each.
-- `names()`; `find(name)` returns an `Essay` (`path`, `folder`, `title`, `summary`, `text`,
+- `names()`; `find(name)` returns an `Interpretation` (`path`, `folder`, `title`, `summary`, `text`,
   `written`, `closed`, `waits_for_owner`).
-- `draft(name)` returns an `EssayDraft`: `save(title, summary, waits_for_owner, essay)` writes to
-  `open/` (waiting) or `ready/`, and `edit(old, new)` replaces the one match in the essay; it needs
-  an earlier save. An essay closed after the draft was made takes no write, and
+- `draft(name)` returns an `InterpretationDraft`: `save(title, summary, waits_for_owner, interpretation)` writes to
+  `open/` (waiting) or `ready/`, and `edit(old, new)` replaces the one match in the interpretation; it needs
+  an earlier save. An interpretation closed after the draft was made takes no write, and
   `closed_meanwhile` turns true.
-- `close(name, reason)` moves the essay to `closed/` with the line `Closed <date>: <reason>` last;
+- `close(name, reason)` moves the interpretation to `closed/` with the line `Closed <date>: <reason>` last;
   a later draft that saves it opens it again.
 
-**One name, one essay.** The owner's editor can write a file back into a folder the essay has
-left. The essay is then the closed copy, else the one written last. A file in another encoding is
+**One name, one interpretation.** The owner's editor can write a file back into a folder the interpretation has
+left. The interpretation is then the closed copy, else the one written last. A file in another encoding is
 read with replacement characters.
 
-Files: `essays.py`, `essay.py` (the format of the file), `essay_draft.py`. A write returns the
+Files: `interpretations.py`, `interpretation.py` (the format of the file), `interpretation_draft.py`. A write returns the
 sentence the model is told and raises `ValueError` with it when refused. Every write is atomic. The
 clock is the `now` argument of `Notes`.
 

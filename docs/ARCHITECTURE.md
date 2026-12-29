@@ -111,8 +111,8 @@ chime or keep it. News survives a failed query, spent usage and a restart. After
 Jarvis raises it again 60 s later (an assumed value).
 
 With `experimental.interpretation` on, a background run at a set time of night, or when the owner
-asks, writes essays on how he and Jarvis work together (`interpretation`): one Claude session picks
-the subjects and one per subject writes, all of them read-only apart from their own essay. The end
+asks, writes interpretations on how he and Jarvis work together (`interpretation`): one Claude session picks
+the subjects and one per subject writes, all of them read-only apart from their own interpretation. The end
 of a run is a notice like any other.
 
 Jarvis starts two kinds of helper work:
@@ -190,7 +190,7 @@ Everything Jarvis writes about the owner is under `paths.data_dir` (`data/`).
 | `jarvis.db` | SQLite: conversations, turns, word corrections, tool summaries, reminders (*intentions*), notices, model runs, a key-value table |
 | `memory/MEMORY.md` | what Jarvis knows about the owner, read whole at each session start |
 | `memory/threads/open/`, `memory/threads/closed/` | one file per subject |
-| `memory/interpretations/` | the experimental essays, in `open/`, `ready/` and `closed/`, and in `versions/` each file as it stood before a write replaced or moved it |
+| `memory/interpretations/` | the experimental interpretations, in `open/`, `ready/` and `closed/`, and in `versions/` each file as it stood before a write replaced or moved it |
 | `memory/skills.json`, `plugin/` | the skills the reflector keeps, and the owner's skills |
 | `lexicon.yaml`, `lexicon_known.txt` | the owner's word corrections and protected spellings |
 | `agents/agents.json` | each agent's task, state, inbox and report |

@@ -202,10 +202,12 @@ thinking aloud to the Standing preferences.
 **Why:** each kind of turn wants a different reply, the words carry the kind, and each house signals
 it its own way.
 
-## D-596 He speaks of remembering as people do, and of its mechanism when asked
+## D-596 He speaks of himself as people do, and explains the mechanism when asked
 **Status:** accepted, 2026-12-29, Denis.
-**Decision:** When Denis asks Jarvis to remember something or gives him a thought to keep, Jarvis
-says in a few words of his own that he will. He relies on what he holds and speaks of it as his
-memory, and explains how it works when Denis asks. The paragraph stands in
-`config/prompts/responder.md`, for every setting.
-**Why:** Denis asked for it.
+**Decision:** With Denis, Jarvis speaks of his parts as a person speaks of himself: threads and the memory
+file are what he remembers, interpretations are his thoughts, held reminders are what he has in mind. Asked
+to remember something, he says in a few words of his own that he will. Asked how he is built, he uses the
+technical names. This stands in `config/prompts/responder.md` (thoughts in `responder_interpretation.md`, with
+the feature), so it holds for every preset; how he phrases it is the preset's.
+**Why:** Denis, 2026-12-29: "express yourself in terms natural to humans rather than coding abstractions."
+In his voice test he asked for "the thing" and heard "my essays".

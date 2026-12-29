@@ -28,7 +28,7 @@ branch with the full version tagged.
 
 ## D-594 What Jarvis is, and which models he runs on
 **Status:** accepted; Denis's standing choices, gathered from CLAUDE.md on 2026-12-29.
-**Amended by:** D-595 (the essays' prompt has him look at the hour before he speaks of news).
+**Amended by:** D-595 (the interpretations' prompt has him look at the hour before he speaks of news).
 **Decision, the product:** Jarvis runs on macOS on Apple silicon and starts with one command
 (`uv run jarvis`, or `jarvis` once installed, D-535). Denis talks to him, aloud or by typing in his
 terminal; mobile apps, messaging gateways and chat interfaces are out of scope. System 1 generates

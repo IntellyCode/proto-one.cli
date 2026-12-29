@@ -4,11 +4,12 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class InterpretationConfig(BaseModel):
-    """Interpretation: essays Jarvis writes on how he and the owner work together.
+    """Interpretation runs: the interpretations Jarvis writes on how he and the owner work together.
 
     `enabled` switches it on. `at` is the local time of day of the nightly run, written `HH:MM`;
     a whole number is read as minutes after midnight, which is what YAML makes of an unquoted
-    `22:00`. `max_running` is the most essays written at once. `budget_usd` is the USD cap of one
+    `22:00`. `max_running` is the most interpretations written at once. `budget_usd` is the USD cap
+    of one
     session, so a run costs up to this for each of its sessions.
     """
 

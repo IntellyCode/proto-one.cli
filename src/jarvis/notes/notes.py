@@ -6,7 +6,7 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.notes.applied import Applied
-from jarvis.notes.essays import Essays
+from jarvis.notes.interpretations import Interpretations
 from jarvis.notes.memory_edits import MemoryEdits
 from jarvis.notes.memory_folder import MEMORY, SKILL, MemoryFolder
 from jarvis.notes.reminder import Reminder
@@ -42,7 +42,7 @@ class Notes:
         folder: The memory folder, `<data_dir>/memory`.
         skills_dir: The skills folder, shared with Claude Code.
         max_chars: The most characters `MEMORY.md` holds.
-        now: The local time of an essay write, as `datetime.datetime.now`.
+        now: The local time of an interpretation write, as `datetime.datetime.now`.
     """
 
     def __init__(
@@ -54,12 +54,12 @@ class Notes:
     ):
         self._memory = MemoryFolder(folder, skills_dir, max_chars)
         self._threads = ThreadFolder(folder / "threads")
-        self._essays = Essays(folder / "interpretations", now)
+        self._interpretations = Interpretations(folder / "interpretations", now)
 
     @property
-    def essays(self) -> Essays:
-        """Returns the owner's essays, the `Essays` over `<data_dir>/memory/interpretations`."""
-        return self._essays
+    def interpretations(self) -> Interpretations:
+        """Returns the owner's `Interpretations` over `<data_dir>/memory/interpretations`."""
+        return self._interpretations
 
     def create(self):
         """Writes `MEMORY.md` with its headings and no entries while the file is absent."""

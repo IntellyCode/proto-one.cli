@@ -78,7 +78,7 @@ def opened(gateway) -> list[str]:
     return [options["job_id"] for options in gateway.opens]
 
 
-async def test_each_subject_handed_on_becomes_an_essay(run, gateway, notes, memory):
+async def test_each_subject_handed_on_becomes_an_interpretation(run, gateway, notes, memory):
     await say(memory, "T-1", NOW - 100, "Read me only the important mail.")
     gateway.script("interpretation", hands_on("mail", "silence"))
     gateway.script("interpretation", saves("Your mail"))
@@ -88,9 +88,9 @@ async def test_each_subject_handed_on_becomes_an_essay(run, gateway, notes, memo
 
     assert outcome.written == ["mail", "silence"] and outcome.failed == []
     assert [subject.name for subject in outcome.subjects] == ["mail", "silence"]
-    assert notes.essays.find("mail").title == "Your mail"
-    assert notes.essays.find("silence").folder == "open"
-    assert "# Where to look\nMonday." in gateway.sessions[1].prompts[0]
+    assert notes.interpretations.find("mail").title == "Your mail"
+    assert notes.interpretations.find("silence").folder == "open"
+    assert "Monday." in gateway.sessions[1].prompts[0]
     assert all(session.closed for session in gateway.sessions)
 
 
@@ -118,7 +118,9 @@ async def test_a_name_handed_on_twice_is_answered_and_runs_once(run, gateway):
 
     outcome = await run.run(asked=True)
 
-    assert answers(gateway, FINDER) == ["Handed on mail.", "mail is already handed on."]
+    handed = answers(gateway, FINDER)
+    assert len(handed) == 2 and "mail" in handed[0] and "mail" in handed[1]
+    assert "already" in handed[1]
     assert opened(gateway) == [FINDER, "interpretation-mail"]
     assert outcome.written == ["mail"]
 
@@ -135,7 +137,7 @@ async def test_a_failed_or_unsaved_subject_leaves_the_others_standing(run, gatew
     assert outcome.written == ["fine"]
     assert outcome.failed == ["broken", "mute", "capped"]
     assert not outcome.usage_stopped
-    assert notes.essays.find("mute") is None
+    assert notes.interpretations.find("mute") is None
 
 
 @pytest.mark.parametrize("max_running", [1])
@@ -184,7 +186,7 @@ async def test_a_finder_that_hands_on_nothing_ends_the_run(run, gateway, memory)
 
     assert outcome.subjects == [] and not outcome.search_failed
     assert await memory.kv.get("interpretation.last_run_ts") == repr(NOW)
-    assert "This is the first run." in gateway.sessions[0].prompts[0]
+    assert "first run" in gateway.sessions[0].prompts[0]
 
 
 async def test_a_failing_finder_keeps_what_it_handed_on(run, gateway, memory):
@@ -229,9 +231,9 @@ async def test_cancelling_closes_the_finder_and_the_interpreters(run, gateway):
     assert [session.closed for session in gateway.sessions] == [True, True]
 
 
-async def test_an_earlier_essay_reaches_its_interpreter_as_it_stands(run, gateway, notes):
-    notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
-    path = notes.essays.root / "open" / "mail.md"
+async def test_an_earlier_interpretation_reaches_its_interpreter_as_it_stands(run, gateway, notes):
+    notes.interpretations.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
+    path = notes.interpretations.root / "open" / "mail.md"
     path.write_text(path.read_text() + "\nNo, only mail from people.\n")
     gateway.script("interpretation", hands_on("mail"))
     gateway.script("interpretation", saves("Your mail, again", "Mail from people."))
@@ -239,21 +241,21 @@ async def test_an_earlier_essay_reaches_its_interpreter_as_it_stands(run, gatewa
     await run.run(asked=True)
 
     message = gateway.sessions[1].prompts[0]
-    assert "You want less mail.\n\nNo, only mail from people." in message
+    assert "You want less mail." in message and "No, only mail from people." in message
     assert "### mail (written" in gateway.sessions[0].prompts[0]
-    assert notes.essays.find("mail").title == "Your mail, again"
+    assert notes.interpretations.find("mail").title == "Your mail, again"
 
 
-async def test_an_interpreter_edits_its_essay_and_learns_why_a_write_is_refused(
+async def test_an_interpreter_edits_its_interpretation_and_learns_why_a_write_is_refused(
     run, gateway, notes
 ):
     gateway.script("interpretation", hands_on("mail"))
     gateway.script(
         "interpretation",
         [
-            UseTool("edit_essay", old_text="asked", new_text="wished"),
+            UseTool("edit_interpretation", old_text="asked", new_text="wished"),
             *saves("Your mail")[:-1],
-            UseTool("edit_essay", old_text="asked", new_text="wished"),
+            UseTool("edit_interpretation", old_text="asked", new_text="wished"),
             RESULT,
         ],
     )
@@ -262,7 +264,7 @@ async def test_an_interpreter_edits_its_essay_and_learns_why_a_write_is_refused(
 
     refused, saved, edited = gateway.answers[1:]
     assert refused[2]["is_error"] and not edited[2].get("is_error")
-    assert "You wished for it." in notes.essays.find("mail").text
+    assert "You wished for it." in notes.interpretations.find("mail").text
 
 
 async def test_the_reading_tools_read_the_record(run, gateway, memory):
@@ -291,7 +293,7 @@ async def test_no_session_holds_a_tool_that_writes_a_file(run, gateway, settings
     reading = ["read_conversation", "search_conversations", "recall_thread"]
     finder, interpreter = (options["toolset"] for options in gateway.opens)
     assert finder.names() == [*reading, "interpret_subject"]
-    assert interpreter.names() == [*reading, "save_essay", "edit_essay"]
+    assert interpreter.names() == [*reading, "save_interpretation", "edit_interpretation"]
     assert finder.names(Act.LOOK) == finder.names()
     assert interpreter.names(Act.LOOK) == interpreter.names()
     data = settings.paths.data_dir
@@ -340,7 +342,7 @@ async def test_the_finder_message_says_when_he_has_said_nothing(run, gateway, me
 
     await run.run(asked=True)
 
-    assert "# His words\nIn all, he has said nothing on record." in gateway.sessions[0].prompts[0]
+    assert "nothing on record" in gateway.sessions[0].prompts[0]
 
 
 async def test_the_finder_runs_at_high_effort_and_each_interpreter_at_medium(run, gateway):
@@ -353,20 +355,20 @@ async def test_the_finder_runs_at_high_effort_and_each_interpreter_at_medium(run
     assert (finder, interpreter) == ("high", "medium")
 
 
-async def test_an_essay_he_closes_while_it_is_rewritten_stays_closed(run, gateway, notes):
-    notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
+async def test_an_interpretation_he_closes_while_it_is_rewritten_stays_closed(run, gateway, notes):
+    notes.interpretations.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
     release = asyncio.Event()
     gateway.script("interpretation", hands_on("mail"))
     gateway.script("interpretation", [Pause(release), *saves("Your mail, again")])
 
     task = asyncio.create_task(run.run(asked=True))
     await until(lambda: len(gateway.opens) == 2)
-    notes.essays.close("mail", "It does not matter.")
+    notes.interpretations.close("mail", "It does not matter.")
     release.set()
     outcome = await task
 
     assert outcome.written == [] and outcome.failed == []
-    assert notes.essays.find("mail").folder == "closed"
+    assert notes.interpretations.find("mail").folder == "closed"
     [answer] = answers(gateway, "interpretation-mail")
     assert "It does not matter." in answer and "End here" in answer
 

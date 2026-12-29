@@ -65,10 +65,10 @@ def hands_on(*names: str) -> list:
     return [*calls, RESULT]
 
 
-def saves(title: str, essay: str = "You asked for it.") -> list:
-    """Returns an interpreter's script that saves an essay."""
+def saves(title: str, text: str = "You asked for it.") -> list:
+    """Returns an interpreter's script that saves an interpretation."""
     call = UseTool(
-        "save_essay", title=title, summary="In short.", waits_for_owner=True, essay=essay
+        "save_interpretation", title=title, summary="In short.", waits_for_owner=True, text=text
     )
     return [call, RESULT]
 

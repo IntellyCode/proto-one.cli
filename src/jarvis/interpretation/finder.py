@@ -15,14 +15,15 @@ EFFORT = "high"
 class Finder:
     """The session that reads how the two of them work together and hands on subjects.
 
-    Its message holds the thread index, the essay index, the time of the last run, the subjects
+    Its message holds the thread index, the interpretation index, the time of the last run, the
+    subjects
     still untold, the time the conversation record begins, and how many pages the owner's words
     fill since the last run.
 
     Args:
         sessions: Opens the session.
         prompts: The prompt library, read at construction.
-        notes: The threads and essays.
+        notes: The threads and interpretations.
         reader: The conversation record by time, which counts the owner's pages.
         turns: The turn log.
         time: The time sense.
@@ -61,7 +62,7 @@ class Finder:
         extent = await self._reader.owner_extent(last_run or 0.0)
         sections = [
             f"# The threads\n{self._notes.index().strip() or 'none'}",
-            f"# The essays\n{self._notes.essays.index() or 'none'}",
+            f"# The interpretations\n{self._notes.interpretations.index() or 'none'}",
             "# The last run\n" + (self._moment(last_run) if last_run else "This is the first run."),
             *([self._still(untold)] if untold else []),
             "# The conversations begin\n"
@@ -76,8 +77,8 @@ class Finder:
             for subject in untold
         ]
         return (
-            "# Still untold\nThese were handed on before and their sessions failed, so no essay "
-            "tells them yet.\n" + "\n".join(lines)
+            "# Still untold\nThese were handed on before and their sessions failed, so no "
+            "interpretation tells them yet.\n" + "\n".join(lines)
         )
 
     def _moment(self, ts: float) -> str:

@@ -150,7 +150,7 @@ With `tts.engine: qwen` and the model absent, Jarvis stops at start and names th
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `claude.roles` | `responder`, `summary`, `memory`: `sonnet`; `exchange`, `probe`: `haiku`; `interpretation`: `opus` | the model of each role: the one he talks with, the handover summary, the reflector, the tool-call summaries, the usage check, the essays of `experimental.interpretation`; `haiku`, `sonnet`, `opus` or a full id such as `claude-sonnet-5` |
+| `claude.roles` | `responder`, `summary`, `memory`: `sonnet`; `exchange`, `probe`: `haiku`; `interpretation`: `opus` | the model of each role: the one he talks with, the handover summary, the reflector, the tool-call summaries, the usage check, the interpretations of `experimental.interpretation`; `haiku`, `sonnet`, `opus` or a full id such as `claude-sonnet-5` |
 | `responder.effort` | `medium` | how hard he thinks before he speaks: `medium` or `high` |
 | `responder.thinking` | `adaptive` | `adaptive` lets the model think before it speaks; `disabled` answers at once |
 | `responder.tool_search` | `true` | his tools load on demand through `ToolSearch` |
@@ -184,7 +184,7 @@ responder:
 Features under trial, each off by default.
 
 Interpretation: every night at a set time, and when you ask, Jarvis reads how the two of you work
-together, picks subjects worth thought and writes an essay on each for you to talk over. It uses
+together, picks subjects worth thought and writes an interpretation on each for you to talk over. It uses
 Opus. To switch it on:
 
 ```yaml
@@ -197,8 +197,8 @@ experimental:
 | --- | --- | --- |
 | `experimental.interpretation.enabled` | `false` | switches the feature on |
 | `experimental.interpretation.at` | `22:00` | the local time of the nightly run |
-| `experimental.interpretation.max_running` | `4` | the most essays written at once |
-| `experimental.interpretation.budget_usd` | `15.0` | the usage cap of one session; a run opens one per essay and one to pick the subjects |
+| `experimental.interpretation.max_running` | `4` | the most interpretations written at once |
+| `experimental.interpretation.budget_usd` | `15.0` | the usage cap of one session; a run opens one per interpretation and one to pick the subjects |
 
 ## Memory and word list
 

@@ -25,7 +25,9 @@ AREAS = (
 
 
 def open_sessions(base_config, permissions: str, root: Path) -> "Opened":
-    """Starts Jarvis with all Mac areas and the essays on, starts one agent, and keeps what opened.
+    """Starts Jarvis with all Mac areas and the interpretations on, and one agent.
+
+    Keeps what opened.
 
     The data folder lies inside the read root `root/home`, so only the policy closes it.
     """

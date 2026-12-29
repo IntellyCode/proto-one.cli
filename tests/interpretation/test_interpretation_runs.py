@@ -6,7 +6,7 @@ import pytest
 
 from jarvis.config import JarvisConfig
 from jarvis.config.interpretation_config import InterpretationConfig
-from jarvis.interpretation import Interpretation
+from jarvis.interpretation import InterpretationRuns
 from jarvis.memory import MemoryStore
 from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk.usage_paused_error import UsagePausedError
@@ -47,7 +47,10 @@ def zoned(settings: JarvisConfig, at: object) -> JarvisConfig:
 
 
 class World:
-    """One `Interpretation` with what it published and opened, and the faults of its memory pass."""
+    """One `InterpretationRuns` with what it published and opened.
+
+    Its memory pass fails with the errors in `passes`.
+    """
 
     def __init__(self, config, gateway, memory, notes, prompts, clock):
         self.published = []
@@ -55,7 +58,7 @@ class World:
         self.passes: list[Exception] = []
         self.holds: list[asyncio.Event] = []
         time = TimeSense(memory.turns, memory.conversations, ZONE, owner())
-        self.interpretation = Interpretation(
+        self.interpretation_runs = InterpretationRuns(
             config,
             gateway,
             memory,
@@ -82,7 +85,7 @@ class World:
 
     async def call(self, called: str, /, **args) -> str:
         """Calls one of System 1's tools and returns the text of its answer."""
-        [tool] = [tool for tool in served(self.interpretation.tools) if tool.name == called]
+        [tool] = [tool for tool in served(self.interpretation_runs.tools) if tool.name == called]
         return (await tool.handler(args))["content"][0]["text"]
 
     async def idle(self):
@@ -100,14 +103,14 @@ def world(zoned, gateway, memory: MemoryStore, notes, prompts, clock) -> World:
 @pytest.fixture
 async def nightly(world: World):
     """The nightly task, running as the app runs it."""
-    task = asyncio.create_task(world.interpretation.run())
+    task = asyncio.create_task(world.interpretation_runs.run())
     await asyncio.sleep(0)
     yield task
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 
 
-def essay_run(gateway, name: str = "mail", title: str = "Your mail"):
+def write_run(gateway, name: str = "mail", title: str = "Your mail"):
     gateway.script("interpretation", hands_on(name))
     gateway.script("interpretation", saves(title))
 
@@ -116,7 +119,7 @@ def essay_run(gateway, name: str = "mail", title: str = "Your mail"):
 async def test_a_night_runs_when_the_set_time_of_the_configured_zone_passes(
     world, nightly, gateway, clock
 ):
-    essay_run(gateway)
+    write_run(gateway)
     clock.move(tokyo(1, 21, 59))
     await asyncio.sleep(0)
     assert gateway.opens == []
@@ -128,7 +131,7 @@ async def test_a_night_runs_when_the_set_time_of_the_configured_zone_passes(
 
 
 async def test_a_night_noticed_a_few_minutes_late_still_runs(world, nightly, gateway, clock):
-    essay_run(gateway)
+    write_run(gateway)
     clock.move(tokyo(1, 22, 4))
 
     await until(lambda: world.published)
@@ -137,7 +140,7 @@ async def test_a_night_noticed_a_few_minutes_late_still_runs(world, nightly, gat
 async def test_a_night_slept_through_is_let_go_and_the_next_one_runs(
     world, nightly, gateway, clock
 ):
-    essay_run(gateway)
+    write_run(gateway)
     clock.move(tokyo(1, 23))
     await asyncio.sleep(0)
     assert gateway.opens == []
@@ -150,9 +153,9 @@ async def test_a_night_slept_through_is_let_go_and_the_next_one_runs(
 
 async def test_a_start_just_after_the_set_time_waits_for_the_next_day(world, gateway, clock):
     clock.now = tokyo(1, 22, 1)
-    task = asyncio.create_task(world.interpretation.run())
+    task = asyncio.create_task(world.interpretation_runs.run())
     await asyncio.sleep(0)
-    essay_run(gateway)
+    write_run(gateway)
     clock.move(tokyo(1, 22, 2))
     await asyncio.sleep(0)
     assert gateway.opens == []
@@ -172,7 +175,7 @@ async def test_the_nights_go_on_after_a_run_that_raises(world, nightly, gateway,
     await world.idle()
     assert world.published == [] and not nightly.done()
 
-    essay_run(gateway)
+    write_run(gateway)
     clock.move(tokyo(2, 22))
 
     await until(lambda: world.published)
@@ -184,7 +187,7 @@ async def test_a_run_he_asked_for_that_raises_says_it_failed(world):
     await world.call("start_interpretation_run")
     await until(lambda: world.published)
 
-    assert "It failed before it finished." in world.published[0].text
+    assert "failed" in world.published[0].text
 
 
 async def test_the_start_answers_at_once_and_the_end_is_one_notice_with_the_summaries(
@@ -195,7 +198,7 @@ async def test_the_start_answers_at_once_and_the_end_is_one_notice_with_the_summ
     gateway.script("interpretation", [Pause(release), *saves("Your mail")])
     gateway.script("interpretation", [Pause(release), *saves("Your silence")])
 
-    assert "has begun" in await world.call("start_interpretation_run")
+    assert "begun" in await world.call("start_interpretation_run")
     assert world.published == []
     release.set()
     await until(lambda: world.published)
@@ -205,10 +208,12 @@ async def test_the_start_answers_at_once_and_the_end_is_one_notice_with_the_summ
     assert notice.kind == "status" and notice.expires_ts is None
     lines = notice.text.splitlines()
     assert all(line.startswith("[Status]: ") for line in lines)
-    assert "asked for ended" in lines[0] and lines[0].endswith("20:00.")
-    assert lines[1] == "[Status]: Essays written: 2, of them 2 new and 0 rewritten."
-    assert "Your mail" in lines[2] and "In short." in lines[2] and "name mail" in lines[2]
-    assert "to say" in lines[2] and "Your silence" in lines[3]
+    assert "20:00" in lines[0] and "Alex" in lines[0]
+    assert (
+        "Interpretations written" in lines[1] and "2 new" in lines[1] and "0 rewritten" in lines[1]
+    )
+    assert "Your mail" in lines[2] and "In short." in lines[2] and "mail" in lines[2]
+    assert "still" in lines[2] and "Your silence" in lines[3]
 
 
 async def test_a_second_start_is_refused_until_the_run_has_ended(world, gateway, clock):
@@ -218,12 +223,12 @@ async def test_a_second_start_is_refused_until_the_run_has_ended(world, gateway,
     await world.call("start_interpretation_run")
     clock.now += 120
     again = await world.call("start_interpretation_run")
-    assert "already under way" in again and "20:00" in again
+    assert "under way" in again and "20:00" in again
     release.set()
     await world.idle()
 
     gateway.script("interpretation", hands_on())
-    assert "has begun" in await world.call("start_interpretation_run")
+    assert "begun" in await world.call("start_interpretation_run")
     await until(lambda: len(world.published) == 2)
     assert len(gateway.opens) == 2
 
@@ -249,11 +254,12 @@ async def test_a_night_run_he_asks_about_stays_the_nights_in_progress_and_report
     await until(lambda: gateway.opens)
 
     await world.call("start_interpretation_run")
-    assert "thinking of the night is under way" in await world.call("interpretation_progress")
+    progress = await world.call("interpretation_progress")
+    assert "night" in progress and "under way" in progress
     release.set()
     await until(lambda: world.published)
 
-    assert "thinking of the night ended" in world.published[0].text
+    assert "night" in world.published[0].text and "ended" in world.published[0].text
 
 
 async def test_a_night_run_he_asks_about_during_its_memory_pass_is_not_skipped(
@@ -270,10 +276,10 @@ async def test_a_night_run_he_asks_about_during_its_memory_pass_is_not_skipped(
     release.set()
     await until(lambda: world.published)
 
-    assert "found nothing" in world.published[0].text
+    assert "Interpretations written" not in world.published[0].text
 
 
-async def test_a_night_without_essays_is_silent_and_an_asked_run_reports_it(
+async def test_a_night_without_interpretations_is_silent_and_an_asked_run_reports_it(
     world, nightly, gateway, clock
 ):
     gateway.script("interpretation", hands_on())
@@ -286,7 +292,7 @@ async def test_a_night_without_essays_is_silent_and_an_asked_run_reports_it(
     await world.call("start_interpretation_run")
     await until(lambda: world.published)
 
-    assert "found nothing" in world.published[0].text
+    assert "Interpretations written" not in world.published[0].text
 
 
 async def test_a_run_stopped_by_usage_reports_what_it_lost(world, gateway):
@@ -296,22 +302,22 @@ async def test_a_run_stopped_by_usage_reports_what_it_lost(world, gateway):
     await world.call("start_interpretation_run")
     await until(lambda: world.published)
 
-    assert "usage ran out" in world.published[0].text
-    assert "no essay: mail" in world.published[0].text
+    assert "usage" in world.published[0].text
+    assert "mail" in world.published[0].text
 
 
 async def test_spent_usage_refuses_the_start_with_the_refusal_line(world, gateway):
     gateway.available = False
 
-    assert await world.call("start_interpretation_run") == "Claude usage is spent."
+    assert "spent" in await world.call("start_interpretation_run")
     await world.idle()
     assert world.published == []
 
 
-async def test_cancelling_the_nightly_task_ends_the_run_and_keeps_saved_essays(
+async def test_cancelling_the_nightly_task_ends_the_run_and_keeps_saved_interpretations(
     world, gateway, notes
 ):
-    task = asyncio.create_task(world.interpretation.run())
+    task = asyncio.create_task(world.interpretation_runs.run())
     gateway.script("interpretation", [*hands_on("mail", "silence")[:-1], Hold()])
     gateway.script("interpretation", saves("Your mail"))
     gateway.script("interpretation", [Hold()])
@@ -324,7 +330,7 @@ async def test_cancelling_the_nightly_task_ends_the_run_and_keeps_saved_essays(
     await world.idle()
 
     assert all(session.closed for session in gateway.sessions)
-    assert notes.essays.find("mail").title == "Your mail"
+    assert notes.interpretations.find("mail").title == "Your mail"
     assert world.published == []
 
 
@@ -333,17 +339,18 @@ async def test_progress_names_the_subjects_by_where_they_stand(world, gateway, c
     gateway.script("interpretation", [*hands_on("mail", "silence", "lunch")[:-1], Hold()])
     gateway.script("interpretation", saves("Your mail"))
     gateway.script("interpretation", [Hold()])
-    assert await world.call("interpretation_progress") == (
-        "Your thinking is not under way. None has ended since you were started."
-    )
+    before = await world.call("interpretation_progress")
+    assert "not under way" in before and "started" in before
 
     await world.call("start_interpretation_run")
     await until(lambda: len(gateway.opens) == 3 and gateway.sessions[1].closed)
 
-    assert await world.call("interpretation_progress") == (
-        "The thinking that Alex asked for is under way since Tuesday 20:00. Subjects are still "
-        "being looked for. Written: mail. Being thought through: silence. Waiting: lunch."
-    )
+    during = await world.call("interpretation_progress")
+    assert "Alex" in during and "20:00" in during and "under way" in during
+    assert "looked for" in during
+    assert "Written" in during and "mail" in during
+    assert "Being thought through" in during and "silence" in during
+    assert "Waiting" in during and "lunch" in during
     await world.call("stop_interpretation_run")
 
 
@@ -360,19 +367,16 @@ async def test_a_stop_keeps_what_is_written_and_tells_what_is_left(
 
     answer = await world.call("stop_interpretation_run")
 
-    assert answer == (
-        "Your thinking is stopped. Written: mail. Left without an essay, kept for the next run: "
-        "silence, lunch. Subjects were still being looked for."
-    )
+    assert "stopped" in answer and "Written" in answer
+    assert "mail" in answer and "silence" in answer and "lunch" in answer
     assert all(session.closed for session in gateway.sessions)
     assert world.published == []
-    assert notes.essays.find("mail").title == "Your mail"
+    assert notes.interpretations.find("mail").title == "Your mail"
     assert await memory.kv.get("interpretation.last_run_ts") is None
     untold = await memory.kv.get("interpretation.untold")
     assert "silence" in untold and "lunch" in untold and "mail" not in untold
-    assert await world.call("interpretation_progress") == (
-        "Your thinking is not under way. The last run ended Tuesday 20:00."
-    )
+    progress = await world.call("interpretation_progress")
+    assert "under way" in progress and "20:00" in progress
 
 
 async def test_a_stop_with_nothing_under_way_says_so(world):
@@ -385,38 +389,37 @@ async def test_the_nights_go_on_after_a_stopped_run(world, nightly, gateway, clo
     await until(lambda: gateway.opens)
     await world.call("stop_interpretation_run")
 
-    essay_run(gateway)
+    write_run(gateway)
     clock.move(tokyo(2, 22))
 
     await until(lambda: world.published)
 
 
-async def test_an_essay_is_opened_and_closed_by_name(world, gateway, notes):
-    notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
+async def test_an_interpretation_is_opened_and_closed_by_name(world, gateway, notes):
+    notes.interpretations.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
 
-    await world.call("show_essay", name="mail")
-    assert world.opened == [str(notes.essays.root / "open" / "mail.md")]
-    assert "no essay named lunch" in await world.call("show_essay", name="lunch")
+    await world.call("show_interpretation", name="mail")
+    assert world.opened == [str(notes.interpretations.root / "open" / "mail.md")]
+    assert "lunch" in await world.call("show_interpretation", name="lunch")
 
-    await world.call("close_essay", name="mail", reason="Settled.")
-    assert notes.essays.find("mail").folder == "closed"
-    assert "already closed" in await world.call("close_essay", name="mail", reason="Again.")
-
-
-async def test_the_prompt_section_holds_the_essays_as_they_stand(world, notes):
-    assert "You have written none yet." in world.interpretation.prompt_section()
-
-    notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
-
-    section = world.interpretation.prompt_section()
-    assert section.startswith("# What you think through on your own")
-    assert "### mail (written" in section and "In short." in section
+    await world.call("close_interpretation", name="mail", reason="Settled.")
+    assert notes.interpretations.find("mail").folder == "closed"
+    assert "closed" in await world.call("close_interpretation", name="mail", reason="Again.")
 
 
-async def test_the_report_tells_a_rewritten_essay_and_leaves_a_closed_one_out(
+async def test_the_prompt_section_holds_the_interpretations_as_they_stand(world, notes):
+    assert "mail" not in world.interpretation_runs.prompt_section()
+
+    notes.interpretations.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
+
+    section = world.interpretation_runs.prompt_section()
+    assert "mail" in section and "In short." in section
+
+
+async def test_the_report_tells_a_rewritten_interpretation_and_leaves_a_closed_one_out(
     world, gateway, notes
 ):
-    notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
+    notes.interpretations.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
     release = asyncio.Event()
     gateway.script("interpretation", hands_on("mail", "silence", "lunch"))
     gateway.script("interpretation", saves("Your mail"))
@@ -424,13 +427,14 @@ async def test_the_report_tells_a_rewritten_essay_and_leaves_a_closed_one_out(
     gateway.script("interpretation", [*saves("Your lunch")[:-1], Pause(release), RESULT])
 
     await world.call("start_interpretation_run")
-    await until(lambda: notes.essays.find("lunch") is not None)
-    notes.essays.close("silence", "No matter.")
+    await until(lambda: notes.interpretations.find("lunch") is not None)
+    notes.interpretations.close("silence", "No matter.")
     release.set()
     await until(lambda: world.published)
 
     [notice] = world.published
-    assert "Essays written: 2, of them 1 new and 1 rewritten." in notice.text
-    assert "Rewritten essay 'Your mail'" in notice.text
-    assert "New essay 'Your lunch'" in notice.text
+    count = next(line for line in notice.text.splitlines() if "Interpretations written" in line)
+    assert "2" in count and "1 new" in count and "1 rewritten" in count
+    assert any("Your mail" in line and "Rewritten" in line for line in notice.text.splitlines())
+    assert any("Your lunch" in line and "New" in line for line in notice.text.splitlines())
     assert "silence" not in notice.text

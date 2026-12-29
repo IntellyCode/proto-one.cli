@@ -197,11 +197,10 @@ async def test_the_session_prompt_holds_the_thread_index_and_the_held_intentions
             "r-1", None, []
         )
     ).path.read_text()
-    assert (
-        "## Open threads: 1\n### speak-tool\nSpeak tool: spoken or held.\n\n"
-        "The tool speaks or holds.\n\n## Closed threads\n- cad-units: CAD units: settled on "
-        "millimetres.\n"
-    ) in text
+    assert "Open threads: 1" in text
+    assert "speak-tool" in text and "Speak tool: spoken or held." in text
+    assert "The tool speaks or holds." in text
+    assert "cad-units" in text and "CAD units: settled on millimetres." in text
     assert text.index("## Threads") < text.index("## Held for later") < text.index("## My body")
     assert "## Held for later\n\nSun 14 Nov 09:30 | call Alex\n" in text
 

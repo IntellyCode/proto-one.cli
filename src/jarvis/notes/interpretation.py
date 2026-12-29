@@ -12,11 +12,11 @@ Folder = Literal["open", "ready", "closed"]
 FOLDERS: tuple[Folder, ...] = ("open", "ready", "closed")
 MINUTE = "%Y-%m-%d %H:%M"
 WRITTEN = re.compile(r"^Written (\d{4}-\d{2}-\d{2} \d{2}:\d{2})$", re.MULTILINE)
-"""The line that says when an essay was written."""
+"""The line that says when an interpretation was written."""
 
 
-class Essay(BaseModel):
-    """One essay file: the title, the `Written` line, `## Summary` and `## Essay`.
+class Interpretation(BaseModel):
+    """One interpretation file: the title, the `Written` line, `## Summary` and `## Interpretation`.
 
     Args:
         name: The kebab-case name, which is the file's stem.
@@ -32,8 +32,11 @@ class Essay(BaseModel):
     written: datetime.datetime
 
     @classmethod
-    def read(cls, path: Path) -> "Essay":
-        """Returns the essay in `path`, each byte that is no UTF-8 read as a replacement."""
+    def read(cls, path: Path) -> "Interpretation":
+        """Returns the interpretation in `path`.
+
+        Each byte that is no UTF-8 is read as a replacement.
+        """
         text = path.read_text(encoding="utf-8", errors="replace")
         written = None
         if (line := WRITTEN.search(text)) is not None:
@@ -45,12 +48,12 @@ class Essay(BaseModel):
 
     @property
     def folder(self) -> Folder:
-        """Returns the folder the essay stands in."""
+        """Returns the folder the interpretation stands in."""
         return self.path.parent.name
 
     @property
     def closed(self) -> bool:
-        """Returns whether the essay's subject is closed."""
+        """Returns whether the interpretation's subject is closed."""
         return self.folder == "closed"
 
     @property
@@ -70,7 +73,10 @@ class Essay(BaseModel):
 
     @property
     def closing_line(self) -> str:
-        """Returns the last line, which in a closed essay says when and why it was closed."""
+        """Returns the last line.
+
+        In a closed interpretation it says when and why it was closed.
+        """
         return self.text.rstrip().rsplit("\n", 1)[-1]
 
     def closed_text(self, day: datetime.date, reason: str) -> str:
@@ -78,9 +84,9 @@ class Essay(BaseModel):
         return f"{self.text.rstrip()}\n\nClosed {day:%Y-%m-%d}: {' '.join(reason.split())}\n"
 
 
-def compose(title: str, summary: str, essay: str, written: datetime.datetime) -> str:
-    """Returns the text of an essay file written at `written`."""
+def compose(title: str, summary: str, text: str, written: datetime.datetime) -> str:
+    """Returns the text of an interpretation file written at `written`."""
     return (
         f"{title.strip()}\nWritten {written:{MINUTE}}\n\n## Summary\n{summary.strip()}\n\n"
-        f"## Essay\n{essay.strip()}\n"
+        f"## Interpretation\n{text.strip()}\n"
     )

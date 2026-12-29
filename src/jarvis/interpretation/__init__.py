@@ -1,5 +1,5 @@
-"""The essays on how the owner and Jarvis work together: the run that writes them and its use."""
+"""Interpretations on how the owner and Jarvis work together, and the runs that write them."""
 
-from jarvis.interpretation.interpretation import Interpretation
+from jarvis.interpretation.interpretation_runs import InterpretationRuns
 
-__all__ = ["Interpretation"]
+__all__ = ["InterpretationRuns"]

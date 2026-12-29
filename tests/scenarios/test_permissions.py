@@ -25,7 +25,7 @@ iwork_read look_at_screen list_sessions sessions_recent read_session watch_sessi
 OWN = """speak reload shut_down chime off_record lexicon_correct owner_name hold_intention
 list_intentions drop_intention recall_thread agent_start agent_list agent_read agent_message
 agent_answer agent_interrupt agent_stop agent_delete start_interpretation_run
-stop_interpretation_run interpretation_progress show_essay close_essay""".split()
+stop_interpretation_run interpretation_progress show_interpretation close_interpretation""".split()
 
 VIEW = """reminders_open whatsapp_open whatsapp_scroll safari_open safari_navigate safari_scroll
 safari_close_tab show_app""".split()

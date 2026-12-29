@@ -1,6 +1,6 @@
 from jarvis.contracts import SignalLine
 from jarvis.interpretation.run_state import RunState
-from jarvis.notes import Essay, Essays
+from jarvis.notes import Interpretation, Interpretations
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.time_sense import TimeSense
 from jarvis.signals.signal_renderer import SignalRenderer
@@ -10,19 +10,21 @@ class RunReport:
     """The words that tell System 1 about a run: how it ended and where it stands.
 
     `text` gives the `[Status]` lines of a run's end. The first line says who started the run and
-    when it ended. Lines follow for how many essays were written, what went wrong or why nothing
-    came of it, and one for each essay written, with whether it is new or rewritten, its title,
+    when it ended. Lines follow for how many interpretations were written, what went wrong or why
+    nothing
+    came of it, and one for each interpretation written, with whether it is new or rewritten, its
+    title,
     its name, when it was written, whether something is still the owner's to say and its summary.
     `progress`, `stopped` and `idle` are answers of System 1's tools.
 
     Args:
-        essays: The essays.
+        interpretations: The interpretations.
         owner: The owner's name.
         time: The time sense, which names the local times.
     """
 
-    def __init__(self, essays: Essays, owner: OwnerName, time: TimeSense):
-        self._essays = essays
+    def __init__(self, interpretations: Interpretations, owner: OwnerName, time: TimeSense):
+        self._interpretations = interpretations
         self._owner = owner
         self._time = time
 
@@ -54,7 +56,7 @@ class RunReport:
         lines += self._named("Written", state.written)
         lines += self._named("Being thought through", state.named("working"))
         lines += self._named("Waiting", state.named("waiting"))
-        lines += self._named("Ended with no essay", state.named("failed"))
+        lines += self._named("Ended with no interpretation", state.named("failed"))
         return " ".join(lines)
 
     def stopped(self, state: RunState) -> str:
@@ -67,7 +69,7 @@ class RunReport:
         lines += self._named("Written", state.written) or ["Nothing was written."]
         left = [*state.named("waiting"), *state.named("failed")]
         if left:
-            lines += self._named("Left without an essay, kept for the next run", left)
+            lines += self._named("Left without an interpretation, kept for the next run", left)
         if state.finding:
             lines.append("Subjects were still being looked for.")
         return " ".join(lines)
@@ -95,16 +97,17 @@ class RunReport:
         return [f"{kind}: {', '.join(names)}."] if names else []
 
     def _outcome(self, outcome: RunState) -> list[str]:
-        essays = [
-            (essay, outcome.stands[name] == "rewritten")
+        interpretations = [
+            (interpretation, outcome.stands[name] == "rewritten")
             for name in outcome.written
-            if (essay := self._essays.find(name)) is not None
+            if (interpretation := self._interpretations.find(name)) is not None
         ]
         lines = []
-        if essays:
-            rewritten = sum(again for _, again in essays)
+        if interpretations:
+            rewritten = sum(again for _, again in interpretations)
             lines.append(
-                f"Essays written: {len(essays)}, of them {len(essays) - rewritten} new and "
+                f"Interpretations written: {len(interpretations)}, of them "
+                f"{len(interpretations) - rewritten} new and "
                 f"{rewritten} rewritten."
             )
         if outcome.usage_stopped:
@@ -112,25 +115,29 @@ class RunReport:
         if outcome.search_failed:
             lines.append("The search for subjects failed, so some may be missing.")
         if outcome.failed:
-            lines.append(f"These subjects got no essay: {', '.join(outcome.failed)}.")
+            lines.append(f"These subjects got no interpretation: {', '.join(outcome.failed)}.")
         if outcome.skipped:
             lines.append("Nothing was said since the time before, so nothing was written.")
-        lines += [self._essay(essay, "Rewritten" if again else "New") for essay, again in essays]
+        lines += [
+            self._interpretation(interpretation, "Rewritten" if again else "New")
+            for interpretation, again in interpretations
+        ]
         if not lines:
             lines.append(
                 "The subjects it took up were closed meanwhile."
                 if outcome.subjects
-                else "It found nothing to write an essay on."
+                else "It found nothing to write an interpretation on."
             )
         return lines
 
-    def _essay(self, essay: Essay, kind: str) -> str:
+    def _interpretation(self, interpretation: Interpretation, kind: str) -> str:
         waiting = (
             f"something is still {self._owner.label}'s to say"
-            if essay.waits_for_owner
+            if interpretation.waits_for_owner
             else "all is said"
         )
         return (
-            f"{kind} essay '{essay.title}' (name {essay.name}, written "
-            f"{essay.written:%Y-%m-%d %H:%M}, {waiting}): {' '.join(essay.summary.split())}"
+            f"{kind} interpretation '{interpretation.title}' (name {interpretation.name}, "
+            f"written {interpretation.written:%Y-%m-%d %H:%M}, {waiting}): "
+            f"{' '.join(interpretation.summary.split())}"
         )
