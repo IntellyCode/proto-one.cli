@@ -45,6 +45,8 @@ SelfEffort = Literal["medium", "high"]
 Thinking = Literal["adaptive", "disabled"]
 ModelAlias = Literal["haiku", "sonnet", "opus"]
 Role = Literal["responder", "summary", "memory", "probe", "agent", "exchange", "interpretation"]
+OWN_LIMIT_ROLES: frozenset[Role] = frozenset({"interpretation"})
+"""The roles whose spent limit stays their own and leaves the other sessions admitted."""
 AgentStatus = Literal["starting", "running", "idle", "stopped", "failed"]
 AgentSender = Literal["owner", "jarvis"]
 InjectionKind = Literal["intention", "status", "session", "agent"]

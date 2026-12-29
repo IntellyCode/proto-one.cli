@@ -16,6 +16,7 @@ from jarvis.config import JarvisConfig
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.claude_gateway import MUTATING_TOOLS
 from jarvis.sdk.client_factory import LONG_WORK_TOOLS
+from jarvis.sdk.reading import Reading
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.usage_paused_error import UsagePausedError
@@ -192,7 +193,7 @@ def folders(tmp_path: Path) -> Path:
     return root
 
 
-def reading(root: Path) -> Access:
+def reader_access(root: Path) -> Access:
     data, logs = root / "data", root / "data" / "logs"
     return Access([root / "src", logs], [], [], data, logs, cwd=root / "src")
 
@@ -209,9 +210,7 @@ async def open_reader(
         0.5,
         effort="medium",
         job_id=job_id,
-        toolset=reader_tools(),
-        access=reading(root),
-        settings_dir=root / "data" / "run",
+        reading=Reading(reader_tools(), reader_access(root), root / "data" / "run"),
     )
     return StubClient.instances[-1].options
 

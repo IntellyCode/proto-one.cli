@@ -12,11 +12,12 @@ metering into `sdk_runs`.
 gets its `access.cli_rules()` written there (mode 0o600) at every open, and the folder-policy hook.
 `access` is the run's unless the opening names its own.
 
-**One question with a toolset.** `ask_once(..., toolset=, access=, settings_dir=, timeout_s=)`
-opens a session holding `Read`, `Glob`, `Grep` and the toolset's `LOOK` tools, in `dontAsk`, the
+**One question with a toolset.** `ask_once(..., reading=Reading(toolset, access, settings_dir),
+timeout_s=)` opens a session holding `Read`, `Glob`, `Grep` and the toolset's `LOOK` tools, in `dontAsk`, the
 same under `safe` and `auto`. Its settings file is `<settings_dir>/<job_id>.settings.json`, so
 sessions side by side each write their own. `timeout_s` raises `TimeoutError` naming the role and
-closes the session.
+closes the session. A spent limit met by a role in `OWN_LIMIT_ROLES` (`interpretation`) leaves
+the other sessions admitted.
 
 **Invariants.** Every session opens through `ClientFactory` with
 `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for every

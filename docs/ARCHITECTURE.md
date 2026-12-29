@@ -190,7 +190,7 @@ Everything Jarvis writes about the owner is under `paths.data_dir` (`data/`).
 | `jarvis.db` | SQLite: conversations, turns, word corrections, tool summaries, reminders (*intentions*), notices, model runs, a key-value table |
 | `memory/MEMORY.md` | what Jarvis knows about the owner, read whole at each session start |
 | `memory/threads/open/`, `memory/threads/closed/` | one file per subject |
-| `memory/interpretations/` | the experimental essays, in `open/`, `ready/` and `closed/`, and every saved version in `versions/` |
+| `memory/interpretations/` | the experimental essays, in `open/`, `ready/` and `closed/`, and in `versions/` each file as it stood before a write replaced or moved it |
 | `memory/skills.json`, `plugin/` | the skills the reflector keeps, and the owner's skills |
 | `lexicon.yaml`, `lexicon_known.txt` | the owner's word corrections and protected spellings |
 | `agents/agents.json` | each agent's task, state, inbox and report |

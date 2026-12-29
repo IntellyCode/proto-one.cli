@@ -3,10 +3,10 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.contracts.literals import Effort, Role
+from jarvis.sdk.reading import Reading
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_message import SdkMessage
 from jarvis.sdk.usage_paused_error import UsagePausedError
-from jarvis.tools import Access, Toolset
 from tests.fakes.fake_sdk_session import FakeSdkSession, Hold, RunTool
 
 
@@ -57,9 +57,7 @@ class FakeClaudeGateway:
         *,
         effort: Effort,
         job_id: str,
-        toolset: Toolset | None = None,
-        access: Access | None = None,
-        settings_dir: Path | None = None,
+        reading: Reading | None = None,
         timeout_s: float | None = None,
     ) -> tuple[str, RunResult]:
         """Runs one scripted query and closes its session whatever the outcome."""
@@ -70,11 +68,11 @@ class FakeClaudeGateway:
             "cwd": cwd,
             "max_budget_usd": max_budget_usd,
         }
-        if toolset is not None:
+        if reading is not None:
             options |= {
-                "toolset": toolset,
-                "access": access,
-                "settings_dir": settings_dir,
+                "toolset": reading.toolset,
+                "access": reading.access,
+                "settings_dir": reading.settings_dir,
                 "timeout_s": timeout_s,
             }
         session = self._open(role, job_id, options)

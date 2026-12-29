@@ -10,8 +10,8 @@ DESCRIPTION = (
     "everything said on that subject, in order, with where it stands."
 )
 ESSAYS_DESCRIPTION = (
-    " An essay of yours comes back whole the same way, by its name from your essays, with what "
-    "was written into it by hand; a thread and an essay of one name come back together."
+    " An essay of yours comes back whole the same way, by its name from your essays; a thread and "
+    "an essay of one name come back together."
 )
 NAME = "The thread's name: its slug as the thread index lists it, for example 'speak-tool'."
 ESSAY_NAME = " An essay's name, as your essays are listed, is given the same way."
@@ -68,12 +68,6 @@ class ThreadTools:
 
 
 def _essay(essay: Essay) -> str:
-    """Returns `essay` headed by what it is, followed by what was written into it by hand."""
+    """Returns `essay` headed by what it is."""
     head = f"Essay {essay.name} ({essay.folder}, written {essay.written:%Y-%m-%d %H:%M})"
-    whole = f"{head}:\n\n{essay.text}"
-    if not essay.his_changes:
-        return whole
-    return (
-        f"{whole.rstrip()}\n\nWritten into it by hand since you saved it, as [+ added +] and "
-        f"[- removed -]:\n{essay.his_changes}"
-    )
+    return f"{head}:\n\n{essay.text}"

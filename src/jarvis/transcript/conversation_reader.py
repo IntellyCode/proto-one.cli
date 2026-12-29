@@ -128,14 +128,14 @@ class ConversationReader:
         The pages are the rendered size of those turns over the body of a page, so a page that
         ends at a whole turn can make the reading one page longer than the count.
         """
-        count, chars, first, last = await self._turns.owner_words(since)
-        rendered = self._transcript.owner_size(count, chars)
+        words = await self._turns.owner_words(since)
+        rendered = self._transcript.owner_size(words.turns, words.chars)
         pages = math.ceil(rendered / (PAGE_CHARS - READ_CLOSING_CHARS))
         return OwnerExtent(
-            turns=count,
+            turns=words.turns,
             pages=pages,
-            first=None if first is None else self._stamp(first),
-            last=None if last is None else self._stamp(last),
+            first=None if words.first is None else self._stamp(words.first),
+            last=None if words.last is None else self._stamp(words.last),
         )
 
     async def _page(
@@ -153,32 +153,25 @@ class ConversationReader:
         size, index, seen, limit = 0, 0, 0, FIRST_BATCH
         while True:
             batch = await self._turns.between(begin, stop, limit, owner_only)
+            units = []
             for turn in batch[seen:]:
-                units = []
                 while index < len(exchanges) and exchanges[index].ts < turn.t_start:
-                    units.append(
-                        (exchanges[index].ts, self._transcript.lines([], [exchanges[index]]))
-                    )
+                    units.append((exchanges[index].ts, [], [exchanges[index]]))
                     index += 1
-                units.append((turn.t_start, self._transcript.lines([turn], [])))
-                for ts, rows in units:
-                    if page and size + _size(rows) > budget:
-                        return page, ts
-                    rows = _cut(rows, budget - size)
-                    page += rows
-                    size += _size(rows)
-            seen = len(batch)
-            if len(batch) < limit:
-                break
-            limit *= 2
-        for summary in exchanges[index:]:
-            rows = self._transcript.lines([], [summary])
-            if page and size + _size(rows) > budget:
-                return page, summary.ts
-            rows = _cut(rows, budget - size)
-            page += rows
-            size += _size(rows)
-        return page, None
+                units.append((turn.t_start, [turn], []))
+            ended = len(batch) < limit
+            if ended:
+                units += [(summary.ts, [], [summary]) for summary in exchanges[index:]]
+            for ts, turns, summaries in units:
+                rows = self._transcript.lines(turns, summaries)
+                if page and size + _size(rows) > budget:
+                    return page, ts
+                rows = _cut(rows, budget - size)
+                page += rows
+                size += _size(rows)
+            if ended:
+                return page, None
+            seen, limit = len(batch), limit * 2
 
     def _start(self, text: str) -> float:
         return self._time.parse(text) - START_MARGIN_S

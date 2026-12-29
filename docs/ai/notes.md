@@ -32,31 +32,30 @@ in place, the guard sits far above working size.
 `memory_shape.md`, which the model reads.
 
 **Essays.** `Notes.essays` is an `Essays` over `interpretations/`: `open/` and `ready/` hold the
-live essays, `closed/` the closed ones, `versions/<name>/<YYYY-MM-DD-HHMMSS>.md` every save (a
-counter `-2`, `-3` when a second save shares the second).
+live essays, `closed/` the closed ones. An essay is one file: the title, `Written <YYYY-MM-DD
+HH:MM>`, `## Summary`, `## Essay`. Its time is read from that line (the file's time while it holds
+none). Before a write replaces or moves a file, the file is copied byte for byte to
+`versions/<name>/<YYYY-MM-DD-HHMMSS>.md` (a counter `-2`, `-3` within one second), and every copy of
+the name in another folder goes the same way. A draft's own last text needs no copy. `versions/` is a
+paper trail that code only writes.
 
 - `index()` lists the open and ready essays with title, summary and time, the closed ones in one
-  line each, and says which the owner wrote into. It compares whole texts, never words.
-- `names()`; `find(name)` returns the folder, text, time written and `his_changes`, the owner's
-  words as `[+ added +]` and `[- removed -]` with their surroundings; `written_since(ts)` says
-  whether words of his were saved since.
+  line each.
+- `names()`; `find(name)` returns an `Essay` (`path`, `folder`, `title`, `summary`, `text`,
+  `written`, `closed`, `waits_for_owner`).
 - `draft(name)` returns an `EssayDraft`: `save(title, summary, waits_for_owner, essay)` writes to
-  `open/` (waiting) or `ready/` and refuses once with the owner's changes when the files differ
-  from those the draft last saw. `edit(old, new)` replaces the one match in the essay and in the
-  run version; it needs an earlier save. An essay closed since the draft last saw it takes no
-  write, and `closed_meanwhile` turns true.
+  `open/` (waiting) or `ready/`, and `edit(old, new)` replaces the one match in the essay; it needs
+  an earlier save. An essay closed after the draft was made takes no write, and
+  `closed_meanwhile` turns true.
 - `close(name, reason)` moves the essay to `closed/` with the line `Closed <date>: <reason>` last;
   a later draft that saves it opens it again.
 
 **One name, one essay.** The owner's editor can write a file back into a folder the essay has
-left. The essay is then the closed copy, else the one holding the latest version, else the one
-written last. His words are found in every copy, and a write keeps each text that is in no version
-as `versions/<name>/<stamp>-owner.md`, byte for byte. A file in another encoding is read with
-replacement characters. A closed copy written back after a save reopened its essay reads as closed.
+left. The essay is then the closed copy, else the one written last. A file in another encoding is
+read with replacement characters.
 
-Files: `essay_folder.py` (`EssayFolder`, all paths, copies, versions and the closing line),
-`essays.py`, `essay.py`, `essay_draft.py`, `essay_changes.py`, `outcome.py`. A write returns an
-`Outcome` (`done`, `sentence`); the sentence is what the model is told. Every write is atomic. The
+Files: `essays.py`, `essay.py` (the format of the file), `essay_draft.py`. A write returns the
+sentence the model is told and raises `ValueError` with it when refused. Every write is atomic. The
 clock is the `now` argument of `Notes`.
 
 **Tests.** `tests/notes/`; `tests/reflector/test_reflector.py` runs replies into the files.

@@ -44,7 +44,7 @@ async def test_recall_of_a_path_or_a_traversing_name_answers_not_found_and_reads
     assert text_of(await handler(tools, "../../secret")) == "No thread ../../secret."
 
 
-async def test_recall_returns_the_thread_and_the_essay_of_one_name_with_his_words(tmp_path, tools):
+async def test_recall_returns_the_thread_and_the_essay_of_one_name_as_it_stands(tmp_path, tools):
     notes = Notes(tmp_path, tmp_path / "skills", 1000)
     notes.essays.draft("speak-tool").save("Speaking", "In short.", True, "You want less.")
     path = notes.essays.root / "open" / "speak-tool.md"
@@ -54,7 +54,7 @@ async def test_recall_returns_the_thread_and_the_essay_of_one_name_with_his_word
 
     assert recalled.startswith(f"Thread speak-tool (open):\n\n{SPEAK}\n\nEssay speak-tool (open, ")
     assert "You want less." in recalled
-    assert "[+ Only at night. +]" in recalled
+    assert recalled.endswith("\nOnly at night.\n")
     assert text_of(await handler(ThreadTools(notes, essays=True), "lunch")) == (
         "No thread or essay lunch."
     )

@@ -6,6 +6,7 @@ from loguru import logger
 
 from jarvis.contracts import TurnRecord
 from jarvis.memory.database import Database
+from jarvis.memory.owner_words import OwnerWords
 
 TURN_COLUMNS = (
     "turn_id",
@@ -137,21 +138,17 @@ class TurnLog:
             },
         )
 
-    async def owner_words(self, since: float) -> tuple[int, int, float | None, float | None]:
-        """Returns the owner's turns on the record from `since`.
-
-        The tuple holds their count, the sum of their text lengths in characters, and the starts
-        of the first and the last of them, None when there are none.
-        """
-        return await self._database.run(
-            lambda connection: tuple(
-                connection.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(length(text)), 0), MIN(t_start), MAX(t_start) "
-                    "FROM turns WHERE t_start >= :since AND off_record = 0 AND speaker = 'user'",
-                    {"since": since},
-                ).fetchone()
-            )
+    async def owner_words(self, since: float) -> OwnerWords:
+        """Returns the owner's turns on the record from `since`, counted."""
+        row = await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT COUNT(*) AS turns, COALESCE(SUM(length(text)), 0) AS chars, "
+                "MIN(t_start) AS first, MAX(t_start) AS last "
+                "FROM turns WHERE t_start >= :since AND off_record = 0 AND speaker = 'user'",
+                {"since": since},
+            ).fetchone()
         )
+        return OwnerWords(**dict(row))
 
     async def containing(
         self, words: list[str], start: float, end: float, limit: int

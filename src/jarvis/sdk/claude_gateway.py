@@ -11,13 +11,14 @@ from loguru import logger
 from jarvis.bus.event_bus import EventBus
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.usage_config import UsageConfig
-from jarvis.contracts.literals import Effort, Role, Thinking
+from jarvis.contracts.literals import OWN_LIMIT_ROLES, Effort, Role, Thinking
 from jarvis.memory.kv_store import KvStore
 from jarvis.personality.owner_name import OwnerName
 from jarvis.sdk.chrome_hook import ChromeHook
 from jarvis.sdk.client_factory import LONG_WORK_TOOLS, ClientFactory
 from jarvis.sdk.commit_gate_hook import CommitGateHook
 from jarvis.sdk.read_tools import READ_TOOLS
+from jarvis.sdk.reading import Reading
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.run_sink import RunSink
 from jarvis.sdk.sdk_session import SdkSession
@@ -302,16 +303,14 @@ class ClaudeGateway:
         *,
         effort: Effort,
         job_id: str,
-        toolset: Toolset | None = None,
-        access: Access | None = None,
-        settings_dir: Path | None = None,
+        reading: Reading | None = None,
         timeout_s: float | None = None,
     ) -> tuple[str, RunResult]:
         """Asks `role` one question in a fresh session and returns its text and result.
 
         The call creates `cwd`, opens a session with no transcript, asks `prompt` and closes the
         session on success, on an exception and on cancellation. The session holds no tools. With
-        a `toolset` it holds `Read`, `Glob`, `Grep` and the toolset's `LOOK` tools, each approved,
+        `reading` it holds `Read`, `Glob`, `Grep` and its toolset's `LOOK` tools, each approved,
         and no other tool.
 
         Args:
@@ -323,11 +322,7 @@ class ClaudeGateway:
             effort: The effort level.
             job_id: The job the session's runs are metered under, and the name of its settings
                 file.
-            toolset: The tools of the `jarvis` server.
-            access: The path rules of the file tools of a session with a `toolset`; None takes the
-                gateway's.
-            settings_dir: The folder that receives the session's settings file, required with a
-                `toolset`.
+            reading: The tools and path rules of a session that reads.
             timeout_s: The seconds the question may take; None leaves it unbounded.
 
         Returns:
@@ -339,11 +334,11 @@ class ClaudeGateway:
         """
         self._admit()
         tools = {}
-        if toolset is not None:
-            access = access or self._access
+        if reading is not None:
+            toolset, access = reading.toolset, reading.access
             tools = {
                 "access": access,
-                "settings": settings_dir / f"{job_id}.settings.json",
+                "settings": reading.settings_dir / f"{job_id}.settings.json",
                 "tools": list(READ_TOOLS),
                 "allowed_tools": [*READ_TOOLS, *_allowed(toolset, False)],
                 "disallowed_tools": [*MUTATING_TOOLS, *LONG_WORK_TOOLS],
@@ -454,7 +449,7 @@ class ClaudeGateway:
         )
         client = ClaudeSDKClient(options)
         await client.connect()
-        gate = None if role == "interpretation" else self._gate
+        gate = None if role in OWN_LIMIT_ROLES else self._gate
         return SdkSession(client, role, job_id, self._sink, self._bus, gate=gate)
 
 

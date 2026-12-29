@@ -1,6 +1,6 @@
 from pydantic import Field
 
-from jarvis.notes import EssayDraft, Outcome
+from jarvis.notes import EssayDraft
 from jarvis.tools import Act, Args, Tool
 
 
@@ -43,9 +43,7 @@ class EssayTools:
             Tool(
                 "save_essay",
                 "Saves your essay whole, with its title, its summary and whether something is "
-                "still to be said. A second save replaces the essay. When the owner has written "
-                "into the essay in the meantime, the answer gives his changes and nothing is "
-                "saved; save again, with what he wrote taken in.",
+                "still to be said. A second save replaces the essay.",
                 SaveEssay,
                 Act.LOOK,
                 self._save,
@@ -60,16 +58,9 @@ class EssayTools:
         ]
 
     async def _save(self, args: SaveEssay) -> str:
-        outcome = self._draft.save(args.title, args.summary, args.waits_for_owner, args.essay)
-        self.saved = self.saved or outcome.done
-        return _told(outcome)
+        said = self._draft.save(args.title, args.summary, args.waits_for_owner, args.essay)
+        self.saved = True
+        return said
 
     async def _edit(self, args: EditEssay) -> str:
-        return _told(self._draft.edit(args.old_text, args.new_text))
-
-
-def _told(outcome: Outcome) -> str:
-    """Returns the sentence of a write, raised as a `ValueError` when the write was refused."""
-    if not outcome.done:
-        raise ValueError(outcome.sentence)
-    return outcome.sentence
+        return self._draft.edit(args.old_text, args.new_text)

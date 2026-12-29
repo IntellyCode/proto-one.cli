@@ -2,19 +2,21 @@ import datetime
 from collections.abc import Callable
 from pathlib import Path
 
-from jarvis.notes.essay import Essay
+from jarvis.atomic_write import atomic_write
+from jarvis.notes.essay import FOLDERS, Essay, Folder
 from jarvis.notes.essay_draft import EssayDraft
-from jarvis.notes.essay_folder import STAMP, EssayFolder
-from jarvis.notes.outcome import Outcome
 from jarvis.notes.thread_folder import SLUG
+
+STAMP = "%Y-%m-%d-%H%M%S"
 
 
 class Essays:
     """The essays Jarvis writes for the owner, one file each in `open/`, `ready/` or `closed/`.
 
-    `root` is `<data_dir>/memory/interpretations`. An essay's name is kebab case and unique across
-    the three folders. The files, their copies and their versions are `EssayFolder`'s; this class
-    answers the session with them.
+    `root` is `<data_dir>/memory/interpretations`. An essay's name is kebab case. Every write first
+    copies each file of the name, byte for byte, to `versions/<name>/<stamp>.md`, and leaves one
+    file. Where the owner's editor has written a file back into another folder, the essay is the
+    closed one, else the one written last.
 
     Args:
         root: The interpretations folder.
@@ -23,7 +25,6 @@ class Essays:
 
     def __init__(self, root: Path, now: Callable[[], datetime.datetime]):
         self.root = root
-        self._folder = EssayFolder(root)
         self._now = now
 
     def index(self) -> str:
@@ -31,83 +32,97 @@ class Essays:
 
         Open and ready essays come first, each as `### <name> (written <time>)`, its title, a blank
         line and its summary. Closed essays follow under `## Closed essays`, one line each with
-        the title and the closing line. An essay the owner wrote into says so beside its name.
-        Returns an empty string while no essay exists.
+        the title and the closing line. Returns an empty string while no essay exists.
         """
-        essays = [self._folder.essay(name) for name in self._folder.names()]
+        essays = [Essay.read(self._files(name)[0]) for name in self.names()]
         live = sorted(
-            (essay for essay in essays if essay.folder != "closed"),
-            key=lambda essay: essay.folder,
+            (essay for essay in essays if not essay.closed), key=lambda essay: essay.folder
         )
-        closed = [essay for essay in essays if essay.folder == "closed"]
+        closed = [essay for essay in essays if essay.closed]
         sections = []
         if live:
             blocks = [
-                f"### {essay.name} (written {essay.written:%Y-%m-%d %H:%M}"
-                f"{', written into by hand since' if essay.written_into else ''})\n"
+                f"### {essay.name} (written {essay.written:%Y-%m-%d %H:%M})\n"
                 f"{essay.title}\n\n{essay.summary}".rstrip()
                 for essay in live
             ]
             sections.append("## Essays\n" + "\n\n".join(blocks))
         if closed:
-            lines = [
-                f"- {essay.name}: {essay.title} ({EssayFolder.closing_line(essay.text)})"
-                f"{' written into by hand since' if essay.written_into else ''}"
-                for essay in closed
-            ]
+            lines = [f"- {essay.name}: {essay.title} ({essay.closing_line})" for essay in closed]
             sections.append("## Closed essays\n" + "\n".join(lines))
         return "\n\n".join(sections)
 
     def names(self) -> list[str]:
-        """Returns the name of every essay, in order."""
-        return self._folder.names()
-
-    def find(self, name: str) -> Essay | None:
-        """Returns essay `name` with its folder, text, time written and the owner's changes.
-
-        Returns None while there is no essay `name` or `name` is not kebab case.
-        """
-        if SLUG.match(name) is None or (essay := self._folder.essay(name)) is None:
-            return None
-        return essay.model_copy(update={"his_changes": self._folder.his_changes(name)})
-
-    def written_since(self, ts: float) -> bool:
-        """Returns whether the owner's words in some essay were saved at `ts` or later.
-
-        `ts` is in epoch seconds.
-        """
-        return any(
-            path.stat().st_mtime >= ts
-            for name in self._folder.names()
-            for path in self._folder.written_into(name)
+        """Returns the name of every essay, once each, in order."""
+        return sorted(
+            {path.stem for folder in FOLDERS for path in (self.root / folder).glob("*.md")}
         )
 
+    def find(self, name: str) -> Essay | None:
+        """Returns essay `name`, or None while there is none or `name` is not kebab case."""
+        if SLUG.match(name) is None or not (files := self._files(name)):
+            return None
+        return Essay.read(files[0])
+
     def draft(self, name: str) -> EssayDraft:
-        """Returns a draft of essay `name`, which holds the live file as it stands now.
+        """Returns a draft of essay `name`.
 
         Raises:
             ValueError: `name` is not kebab case.
         """
         if SLUG.match(name) is None:
             raise ValueError(f"{name!r} is not an essay name")
-        return EssayDraft(self._folder, self._now, name)
+        return EssayDraft(self, self._now, name)
 
-    def close(self, name: str, reason: str) -> Outcome:
+    def close(self, name: str, reason: str) -> str:
         """Moves essay `name` to `closed/` and appends the line `Closed <date>: <reason>`.
 
-        The file is kept, and the owner's text it holds is kept as a version when it differs from
-        the latest one. Returns an Outcome refused with nothing written while there is no essay
-        `name`, the essay is already closed, or `reason` is empty.
+        Returns:
+            The sentence that says it was closed.
+
+        Raises:
+            ValueError: There is no essay `name`, it is already closed, or `reason` is empty;
+                nothing is written.
         """
-        copies = self._folder.copies(name) if SLUG.match(name) else []
-        if not copies:
-            return Outcome(done=False, sentence=f"There is no essay named {name}; nothing closed.")
-        folder, _ = copies[0]
-        if folder == "closed":
-            return Outcome(done=False, sentence=f"The essay {name} is already closed.")
+        essay = self.find(name)
+        if essay is None:
+            raise ValueError(f"There is no essay named {name}; nothing closed.")
+        if essay.closed:
+            raise ValueError(f"The essay {name} is already closed.")
         if not reason.strip():
-            return Outcome(done=False, sentence="A closing needs a reason; nothing was closed.")
-        now = self._now()
-        text = EssayFolder.closed_text(self._folder.texts(name)[folder], now.date(), reason)
-        self._folder.write(name, "closed", text, now.strftime(STAMP))
-        return Outcome(done=True, sentence=f"Closed the essay {name}; its file is kept.")
+            raise ValueError("A closing needs a reason; nothing was closed.")
+        self.write(name, "closed", essay.closed_text(self._now().date(), reason))
+        return f"Closed the essay {name}; its file is kept."
+
+    def write(self, name: str, folder: Folder, text: str, replacing: str | None = None):
+        """Writes essay `name` into `folder` and leaves no file of it in another folder.
+
+        Each file of the name is first copied to `versions/<name>/`, unless its text is
+        `replacing`, the text the writer itself wrote last.
+        """
+        target = self.root / folder / f"{name}.md"
+        files = self._files(name)
+        own = None if replacing is None else replacing.encode()
+        for path in files:
+            if path.read_bytes() != own:
+                self._keep(name, path)
+        atomic_write(target, text)
+        for path in files:
+            if path != target:
+                path.unlink()
+
+    def _files(self, name: str) -> list[Path]:
+        """Returns the files of essay `name`, the essay's own first."""
+        files = [
+            path for folder in FOLDERS if (path := self.root / folder / f"{name}.md").is_file()
+        ]
+        return sorted(files, key=lambda path: (path.parent.name != "closed", -path.stat().st_mtime))
+
+    def _keep(self, name: str, path: Path):
+        """Copies `path`, byte for byte, to a version of essay `name` at the time it is now."""
+        folder = self.root / "versions" / name
+        stamp = self._now().strftime(STAMP)
+        kept, counter = folder / f"{stamp}.md", 2
+        while kept.exists():
+            kept, counter = folder / f"{stamp}-{counter}.md", counter + 1
+        atomic_write(kept, path.read_bytes())

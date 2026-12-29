@@ -12,6 +12,7 @@ from jarvis.app.reload_preflight import ReloadPreflight
 from jarvis.app.reload_state import RELOAD_CODE, ReloadState
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.config import JarvisConfig
+from jarvis.config.logging_config import LOG_STEM
 from jarvis.contracts import Notice, SignalLine
 from jarvis.ids import new_id
 from jarvis.signals.signal_renderer import SignalRenderer
@@ -173,7 +174,7 @@ class AppLifecycle:
                 if self._saved:
                     line = "Jarvis stopped; the conversation is saved."
                 if self._failed:
-                    logs = self._config.paths.data_dir / "logs" / "jarvis.log"
+                    logs = self._config.paths.data_dir / "logs" / f"{LOG_STEM}.log"
                     line += f" Errors are logged in {logs}."
                 await parts.ui.close(
                     "Reloading..." if self._reloading else line, fade=not self._reloading

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from jarvis.brain.thread_tools import ThreadTools
 from jarvis.config import JarvisConfig
+from jarvis.config.logging_config import DEBUG_LOG_STEM, LOG_STEM
 from jarvis.config.paths_config import PROJECT
 from jarvis.contracts.literals import Effort
 from jarvis.interpretation.reading_tools import ReadingTools
@@ -10,13 +11,14 @@ from jarvis.notes import Notes
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
+from jarvis.sdk.reading import Reading
 from jarvis.tools import Access, Tool, Toolset
 from jarvis.transcript.conversation_reader import ConversationReader
 
 ROLE = "interpretation"
 SESSION_TIMEOUT_S = 3600.0
 """The longest one session runs, in seconds; assumed, to be set from measured runs."""
-CLOSED_LOGS = "**/debug*.log"
+CLOSED_LOGS = f"**/{DEBUG_LOG_STEM}*.log"
 """The debug logs, which hold speech taken off the record."""
 
 
@@ -49,15 +51,17 @@ class ReadingSessions:
         now: Callable[[], float],
     ):
         paths = config.paths
-        logs = paths.data_dir / "logs"
-        self._cwd = PROJECT / "src"
+        self._source = PROJECT / "src"
+        self._docs = PROJECT / "docs"
+        self._config_dir = paths.config_dir
+        self._logs = paths.data_dir / "logs"
         self._access = Access(
-            [self._cwd, PROJECT / "docs", paths.config_dir, logs],
+            [self._source, self._docs, self._config_dir, self._logs],
             [],
             [*config.access.deny_read, CLOSED_LOGS],
             data_dir=paths.data_dir,
-            open_folder=logs,
-            cwd=self._cwd,
+            open_folder=self._logs,
+            cwd=self._source,
         )
         self._settings_dir = paths.data_dir / "run" / "interpretation"
         self._budget_usd = config.experimental.interpretation.budget_usd
@@ -107,13 +111,15 @@ class ReadingSessions:
             ROLE,
             message,
             system_prompt,
-            self._cwd,
+            self._source,
             self._budget_usd,
             effort=effort,
             job_id=job_id,
-            toolset=Toolset([*self._reading, *tools], self._tool_timeout_s),
-            access=self._access,
-            settings_dir=self._settings_dir,
+            reading=Reading(
+                Toolset([*self._reading, *tools], self._tool_timeout_s),
+                self._access,
+                self._settings_dir,
+            ),
             timeout_s=SESSION_TIMEOUT_S,
         )
         if result.is_error:
@@ -124,8 +130,11 @@ class ReadingSessions:
 
         The logs stand one by one, since `Grep` passes over a folder that git ignores.
         """
-        source, docs, config, logs = self._access.read
-        files = sorted(logs.glob("jarvis*.log"), key=lambda path: path.stat().st_mtime)
-        lines = [f"- source: {source}", f"- documents: {docs}", f"- settings and prompts: {config}"]
+        files = sorted(self._logs.glob(f"{LOG_STEM}*.log"), key=lambda path: path.stat().st_mtime)
+        lines = [
+            f"- source: {self._source}",
+            f"- documents: {self._docs}",
+            f"- settings and prompts: {self._config_dir}",
+        ]
         lines += [f"- log: {path}" for path in files]
         return "# Files to read and search, a log by its own path\n" + "\n".join(lines)

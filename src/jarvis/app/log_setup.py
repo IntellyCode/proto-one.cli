@@ -7,9 +7,12 @@ from loguru import logger
 from jarvis.app.log_retention import LogRetention
 from jarvis.app.log_rotation import MEGABYTE, LogRotation
 from jarvis.config import JarvisConfig
+from jarvis.config.logging_config import DEBUG_LOG_STEM, LOG_STEM
 from jarvis.ids import new_id
 
-LIVE_LOGS = frozenset({"jarvis.log", "debug.log", "native.log"})
+LOG = f"{LOG_STEM}.log"
+DEBUG_LOG = f"{DEBUG_LOG_STEM}.log"
+LIVE_LOGS = frozenset({LOG, DEBUG_LOG, "native.log"})
 RAW_LOGS = ("native.log", "stalls.log")
 
 
@@ -40,8 +43,8 @@ class LogSetup:
         retention = LogRetention(logs, settings.keep_days, settings.max_total_mb, LIVE_LOGS)
         retention.sweep()
         logger.remove()
-        for name, level in (("jarvis.log", "INFO"), ("debug.log", "DEBUG")):
-            if name == "debug.log" and not settings.debug:
+        for name, level in ((LOG, "INFO"), (DEBUG_LOG, "DEBUG")):
+            if name == DEBUG_LOG and not settings.debug:
                 continue
             logger.add(
                 logs / name,

@@ -2,7 +2,6 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from functools import partial
-from pathlib import Path
 
 from loguru import logger
 from pydantic import Field
@@ -12,6 +11,7 @@ from jarvis.contracts import Notice
 from jarvis.ids import new_id
 from jarvis.interpretation.interpretation_run import InterpretationRun
 from jarvis.interpretation.night_clock import NightClock
+from jarvis.interpretation.reading_sessions import ReadingSessions
 from jarvis.interpretation.run_report import RunReport
 from jarvis.memory import MemoryStore
 from jarvis.notes import Notes
@@ -20,6 +20,7 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
 from jarvis.tools import Act, Args, Tool
+from jarvis.transcript.conversation_reader import ConversationReader
 
 PROMPT = "responder_interpretation"
 
@@ -77,17 +78,20 @@ class Interpretation:
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
+        reader = ConversationReader(
+            memory.turns, memory.exchanges, time_sense, owner, config.listen.name
+        )
         self._new_run = partial(
             InterpretationRun,
-            config,
-            gateway,
-            memory,
-            notes,
-            learn,
-            prompts,
-            owner,
-            time_sense,
-            now,
+            sessions=ReadingSessions(config, gateway, reader, notes, owner, time_sense, now),
+            reader=reader,
+            memory=memory,
+            notes=notes,
+            prompts=prompts,
+            time=time_sense,
+            learn=learn,
+            max_running=config.experimental.interpretation.max_running,
+            now=now,
         )
         self._clock = NightClock(
             config.experimental.interpretation.at, config.time.zone, now, sleep
@@ -103,7 +107,6 @@ class Interpretation:
         self._job: asyncio.Task[None] | None = None
         self._run: InterpretationRun | None = None
         self._by_owner = False
-        self._asked = False
         self._since = 0.0
         self._ended: float | None = None
 
@@ -182,23 +185,23 @@ class Interpretation:
         return self._job is not None and not self._job.done()
 
     def _begin(self, asked: bool):
-        self._asked = self._by_owner = asked
+        self._by_owner = asked
         self._since = self._now()
         self._run = self._new_run()
-        self._job = asyncio.create_task(self._think(self._run), name="interpretation_run")
+        self._job = asyncio.create_task(self._think(self._run, asked), name="interpretation_run")
         self._job.add_done_callback(self._note_end)
 
     def _note_end(self, job: asyncio.Task):
         self._ended = self._now()
 
-    async def _think(self, run: InterpretationRun):
+    async def _think(self, run: InterpretationRun, asked: bool):
         """Runs once and publishes the report of how it ended."""
         try:
-            outcome = await run.run(self._asked)
+            outcome = await run.run(asked)
         except Exception:
             logger.exception("Interpretation run failed")
             outcome = None
-        if not (self._asked or (outcome is not None and outcome.written)):
+        if not (run.asked or (outcome is not None and outcome.written)):
             return
         ended = self._now()
         self._publish(
@@ -206,13 +209,13 @@ class Interpretation:
                 ts=ended,
                 key=new_id("I"),
                 kind="status",
-                text=self._report.text(outcome, self._asked, ended),
+                text=self._report.text(outcome, self._by_owner, ended),
             )
         )
 
     async def _start(self, args: dict) -> str:
         if self._running:
-            self._asked = True
+            self._run.asked = True
             return (
                 f"Your thinking is already under way, since "
                 f"{self._time.local(self._since):%A %H:%M}. A [Status] line tells you when it ends."
@@ -238,11 +241,8 @@ class Interpretation:
         essay = self._essays.find(args.name)
         if essay is None:
             raise ValueError(f"There is no essay named {args.name}.")
-        await self._open_file(str(Path(self._essays.root, essay.folder, f"{essay.name}.md")))
+        await self._open_file(str(essay.path))
         return f"Opened the essay {essay.name}."
 
     async def _close(self, args: CloseEssay) -> str:
-        outcome = self._essays.close(args.name, args.reason)
-        if not outcome.done:
-            raise ValueError(outcome.sentence)
-        return outcome.sentence
+        return self._essays.close(args.name, args.reason)

@@ -1,5 +1,10 @@
 from pydantic import BaseModel, PositiveInt, model_validator
 
+LOG_STEM = "jarvis"
+"""The health log is `<LOG_STEM>.log` in `data/logs/`, and its rotated files keep the stem."""
+DEBUG_LOG_STEM = "debug"
+"""The debug record is `<DEBUG_LOG_STEM>.log`, which holds speech off the record too."""
+
 
 class LoggingConfig(BaseModel):
     """The log settings: the health log, the debug record and their retention.

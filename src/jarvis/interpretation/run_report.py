@@ -1,6 +1,5 @@
 from jarvis.contracts import SignalLine
-from jarvis.interpretation.run_outcome import RunOutcome
-from jarvis.interpretation.run_progress import RunProgress
+from jarvis.interpretation.run_state import RunState
 from jarvis.notes import Essay, Essays
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.time_sense import TimeSense
@@ -27,49 +26,49 @@ class RunReport:
         self._owner = owner
         self._time = time
 
-    def text(self, outcome: RunOutcome | None, asked: bool, ended: float) -> str:
+    def text(self, outcome: RunState | None, by_owner: bool, ended: float) -> str:
         """Returns the report of the run that ended at `ended`, in epoch seconds.
 
         Args:
             outcome: What the run did, None when it failed as a whole.
-            asked: Whether the owner asked for the run.
+            by_owner: Whether the owner started the run.
             ended: The end of the run.
         """
-        lines = [f"The thinking {self._origin(asked)} ended {self._moment(ended)}."]
+        lines = [f"The thinking {self._origin(by_owner)} ended {self._moment(ended)}."]
         lines += ["It failed before it finished."] if outcome is None else self._outcome(outcome)
         return SignalRenderer().render(
             [SignalLine(tag="Status", label=None, text=line) for line in lines]
         )
 
-    def progress(self, progress: RunProgress, asked: bool, since: float) -> str:
+    def progress(self, state: RunState, by_owner: bool, since: float) -> str:
         """Returns where the run under way stands.
 
         Args:
-            progress: Where its subjects stand.
-            asked: Whether the owner started the run.
+            state: Where the run stands.
+            by_owner: Whether the owner started the run.
             since: The start of the run, in epoch seconds.
         """
-        lines = [f"The thinking {self._origin(asked)} is under way since {self._moment(since)}."]
-        if progress.finding:
+        lines = [f"The thinking {self._origin(by_owner)} is under way since {self._moment(since)}."]
+        if state.finding:
             lines.append("Subjects are still being looked for.")
-        lines += self._named("Written", progress.written)
-        lines += self._named("Being thought through", progress.working)
-        lines += self._named("Waiting", progress.waiting)
-        lines += self._named("Ended with no essay", progress.missing)
+        lines += self._named("Written", state.written)
+        lines += self._named("Being thought through", state.named("working"))
+        lines += self._named("Waiting", state.named("waiting"))
+        lines += self._named("Ended with no essay", state.named("failed"))
         return " ".join(lines)
 
-    def stopped(self, progress: RunProgress) -> str:
+    def stopped(self, state: RunState) -> str:
         """Returns what a stopped run wrote and what it left.
 
         Args:
-            progress: Where its subjects stood when it had stopped.
+            state: Where the run stood when it had stopped.
         """
         lines = ["Your thinking is stopped."]
-        lines += self._named("Written", progress.written) or ["Nothing was written."]
-        left = [*progress.working, *progress.waiting, *progress.missing]
+        lines += self._named("Written", state.written) or ["Nothing was written."]
+        left = [*state.named("waiting"), *state.named("failed")]
         if left:
             lines += self._named("Left without an essay, kept for the next run", left)
-        if progress.finding:
+        if state.finding:
             lines.append("Subjects were still being looked for.")
         return " ".join(lines)
 
@@ -86,8 +85,8 @@ class RunReport:
         )
         return f"Your thinking is not under way. {last}"
 
-    def _origin(self, asked: bool) -> str:
-        return f"that {self._owner.label} asked for" if asked else "of the night"
+    def _origin(self, by_owner: bool) -> str:
+        return f"that {self._owner.label} asked for" if by_owner else "of the night"
 
     def _moment(self, ts: float) -> str:
         return f"{self._time.local(ts):%A %H:%M}"
@@ -95,9 +94,9 @@ class RunReport:
     def _named(self, kind: str, names: list[str]) -> list[str]:
         return [f"{kind}: {', '.join(names)}."] if names else []
 
-    def _outcome(self, outcome: RunOutcome) -> list[str]:
+    def _outcome(self, outcome: RunState) -> list[str]:
         essays = [
-            (essay, name in outcome.rewritten)
+            (essay, outcome.stands[name] == "rewritten")
             for name in outcome.written
             if (essay := self._essays.find(name)) is not None
         ]
@@ -128,7 +127,7 @@ class RunReport:
     def _essay(self, essay: Essay, kind: str) -> str:
         waiting = (
             f"something is still {self._owner.label}'s to say"
-            if essay.folder == "open"
+            if essay.waits_for_owner
             else "all is said"
         )
         return (

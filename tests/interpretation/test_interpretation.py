@@ -53,6 +53,7 @@ class World:
         self.published = []
         self.opened = []
         self.passes: list[Exception] = []
+        self.holds: list[asyncio.Event] = []
         time = TimeSense(memory.turns, memory.conversations, ZONE, owner())
         self.interpretation = Interpretation(
             config,
@@ -72,6 +73,9 @@ class World:
     def _learn(self):
         if self.passes:
             raise self.passes.pop()
+        if self.holds:
+            return asyncio.create_task(self.holds.pop().wait())
+        return None
 
     async def _open(self, path: str):
         self.opened.append(path)
@@ -234,6 +238,39 @@ async def test_a_night_run_he_asks_about_reports_to_him(world, nightly, gateway,
     release.set()
 
     await until(lambda: world.published)
+
+
+async def test_a_night_run_he_asks_about_stays_the_nights_in_progress_and_report(
+    world, nightly, gateway, clock
+):
+    release = asyncio.Event()
+    gateway.script("interpretation", [Pause(release), *hands_on()])
+    clock.move(tokyo(1, 22))
+    await until(lambda: gateway.opens)
+
+    await world.call("start_interpretation_run")
+    assert "thinking of the night is under way" in await world.call("interpretation_progress")
+    release.set()
+    await until(lambda: world.published)
+
+    assert "thinking of the night ended" in world.published[0].text
+
+
+async def test_a_night_run_he_asks_about_during_its_memory_pass_is_not_skipped(
+    world, nightly, gateway, memory, clock
+):
+    await memory.kv.set("interpretation.last_run_ts", repr(tokyo(1, 21)))
+    release = asyncio.Event()
+    world.holds.append(release)
+    gateway.script("interpretation", hands_on())
+    clock.move(tokyo(1, 22))
+    await until(lambda: not world.holds)
+
+    await world.call("start_interpretation_run")
+    release.set()
+    await until(lambda: world.published)
+
+    assert "found nothing" in world.published[0].text
 
 
 async def test_a_night_without_essays_is_silent_and_an_asked_run_reports_it(

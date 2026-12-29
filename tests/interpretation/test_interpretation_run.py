@@ -1,17 +1,18 @@
 import asyncio
-import os
 from pathlib import Path
 
 import pytest
 
 from jarvis.config import JarvisConfig
 from jarvis.interpretation.interpretation_run import LAST_RUN, InterpretationRun
+from jarvis.interpretation.reading_sessions import ReadingSessions
 from jarvis.memory import MemoryStore
 from jarvis.personality.time_sense import TimeSense
 from jarvis.reflector.reflector import Reflector
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.skills.skills import BUNDLED_PLUGIN
 from jarvis.tools import Act
+from jarvis.transcript.conversation_reader import ConversationReader
 from tests.brain.conftest import intentions_of
 from tests.fakes.fake_gateway import UseTool
 from tests.fakes.fake_sdk_session import Fail, Hold, Pause
@@ -59,8 +60,17 @@ def run(
         tmp_path / "preferences.md",
         time,
     )
+    reader = ConversationReader(memory.turns, memory.exchanges, time, owner(), "Jarvis")
     return InterpretationRun(
-        settings, gateway, memory, notes, reflector.start, prompts, owner(), time, clock
+        sessions=ReadingSessions(settings, gateway, reader, notes, owner(), time, clock),
+        reader=reader,
+        memory=memory,
+        notes=notes,
+        prompts=prompts,
+        time=time,
+        learn=reflector.start,
+        max_running=settings.experimental.interpretation.max_running,
+        now=clock,
     )
 
 
@@ -219,7 +229,7 @@ async def test_cancelling_closes_the_finder_and_the_interpreters(run, gateway):
     assert [session.closed for session in gateway.sessions] == [True, True]
 
 
-async def test_an_earlier_essay_reaches_its_interpreter_with_his_words(run, gateway, notes):
+async def test_an_earlier_essay_reaches_its_interpreter_as_it_stands(run, gateway, notes):
     notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
     path = notes.essays.root / "open" / "mail.md"
     path.write_text(path.read_text() + "\nNo, only mail from people.\n")
@@ -230,7 +240,6 @@ async def test_an_earlier_essay_reaches_its_interpreter_with_his_words(run, gate
 
     message = gateway.sessions[1].prompts[0]
     assert "You want less mail.\n\nNo, only mail from people." in message
-    assert "[+ No, only mail from people. +]" in message
     assert "### mail (written" in gateway.sessions[0].prompts[0]
     assert notes.essays.find("mail").title == "Your mail, again"
 
@@ -342,37 +351,6 @@ async def test_the_finder_runs_at_high_effort_and_each_interpreter_at_medium(run
 
     finder, interpreter = (options["effort"] for options in gateway.opens)
     assert (finder, interpreter) == ("high", "medium")
-
-
-def comment(notes, name: str, ts: float):
-    """Writes a line of the owner's into the open essay `name`, saved at `ts`."""
-    path = notes.essays.root / "open" / f"{name}.md"
-    path.write_text(path.read_text() + "\nNo, only mail from people.\n")
-    os.utime(path, (ts, ts))
-
-
-async def test_a_night_whose_only_news_is_his_comment_runs_and_shows_it(
-    run, gateway, notes, memory, clock
-):
-    await say(memory, "T-1", NOW - 100, "Think about us.")
-    gateway.script("interpretation", hands_on())
-    await run.run(asked=False)
-    for name in ("mail", "lunch"):
-        notes.essays.draft(name).save(name, "In short.", True, "You want less.")
-    comment(notes, "mail", NOW + 100)
-    clock.now += 86_400
-    gateway.script("interpretation", hands_on())
-
-    outcome = await run.run(asked=False)
-
-    assert not outcome.skipped
-    heads = [
-        line for line in gateway.sessions[1].prompts[0].splitlines() if line.startswith("### ")
-    ]
-    assert heads[0].startswith("### lunch") and "by hand" not in heads[0]
-    assert heads[1].startswith("### mail") and "written into by hand since" in heads[1]
-    clock.now += 86_400
-    assert (await run.run(asked=False)).skipped
 
 
 async def test_an_essay_he_closes_while_it_is_rewritten_stays_closed(run, gateway, notes):

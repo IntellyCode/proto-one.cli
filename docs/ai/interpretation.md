@@ -2,8 +2,8 @@
 
 **Owns.** `Interpretation` (`interpretation.py`), the package's one export: System 1's five tools,
 its prompt section, the nightly task. Behind it `NightClock`, `InterpretationRun` (one background
-job) with `Finder`, `Interpreter`, `SubjectQueue`, `ReadingSessions` (how every session opens),
-`ReadingTools`, `EssayTools`, and `RunReport`, which words the
+job) with `Finder`, `Interpreter`, `SubjectQueue`, `RunState`, `ReadingSessions` (how every
+session opens), `ReadingTools`, `EssayTools`, and `RunReport`, which words the
 end of a run and the answers about one. The essays' files belong to [notes](notes.md), the
 record's pages to [transcript](transcript.md), the prompts are `config/prompts/noticing.md`,
 `interpretation.md` and `responder_interpretation.md`. Experimental
@@ -36,15 +36,18 @@ it only when enabled; `AppLifecycle` runs `run()` among the background tasks.
 **NightClock.** The next `at` strictly after now in `time.timezone`, compared with the wall clock
 every 30 s; a night noticed more than 5 minutes late is let go.
 
-**The run.** `await InterpretationRun(...).run(asked) -> RunOutcome(subjects, written, rewritten,
-failed, skipped, search_failed, usage_stopped)`; `progress() -> RunProgress(finding, written,
-working, waiting, missing)`, read from the run's `SubjectQueue` and `Interpreter`. Each run is a
-new object. A cancelled run is unfinished and keeps its subjects without an essay as untold. It knows no clock times, notices or System 1.
+**The run.** `InterpretationRun(sessions, reader, memory, notes, prompts, time, learn,
+max_running, now)`, one object per run: `await run(asked) -> RunState`, `progress() -> RunState`,
+and `asked`, which turns true when the owner asks about the run. `RunState` holds the subjects
+handed on, where each stands (`waiting`, `working`, `written`, `rewritten`, `dropped`, `failed`),
+`finding`, `skipped`, `search_failed` and `usage_stopped`; the queue and the interpreters write it,
+and progress, the report and what is kept for the next run are read from it. A cancelled run is
+unfinished and keeps its subjects without an essay as untold. It knows no clock times of the
+night, notices or System 1. Who started the run and when is `Interpretation`'s.
 
 1. The memory pass runs first (`Reflector.start`). Cancelling the run leaves it running.
-2. A run he did not ask for stops here when, since the last finished run (`kv`
-   `interpretation.last_run_ts`, the start of that run), he has said nothing on record and written
-   into no essay. A run is finished when the finder ends normally, usage lasts and some subject
+2. A run he has neither asked for nor about stops here when he has said nothing on record since
+   the last finished run (`kv` `interpretation.last_run_ts`, the start of that run). A run is finished when the finder ends normally, usage lasts and some subject
    handed on got its essay, or none was handed on. The subjects whose sessions failed are kept
    (`kv` `interpretation.untold`) and the next finder is told them.
 3. The finder (effort high, job `interpretation-find`) hands each subject on with
@@ -65,12 +68,14 @@ sentence when he said nothing. The count is `ConversationReader.owner_extent`, c
 **Sessions.** Role `interpretation`, one question each, `budget_usd` per session, one hour at most
 (assumed). Tools: `read_conversation`, `search_conversations`, `recall_thread`, `Read`, `Glob`,
 `Grep`, plus the caller's. File tools read `src`, `docs`, `config` and `<data_dir>/logs`, write
-nothing, and have `debug*.log` closed, since it holds off-the-record speech. Settings files:
+nothing, and have `debug*.log` closed (`DEBUG_LOG_STEM` in `config/logging_config.py`, which also
+names the sink), since it holds off-the-record speech. Settings files:
 `<data_dir>/run/interpretation/<job>.settings.json`. The message starts with the date and
 `MEMORY.md`.
 
 **Invariants.** No session writes a file or the database; an essay changes only through its draft.
-Off-the-record words reach no session. An essay the owner wrote into is kept.
+Off-the-record words reach no session. Each essay file a write replaces is
+kept in `versions/`.
 
 **Measured** (2026-12-29, on a copy of the data, the SDK's estimate). The finder at high effort
 read all weeks in 168 s for about 2.1 USD and handed on eight subjects. One interpreter at medium
