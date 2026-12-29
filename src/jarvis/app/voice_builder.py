@@ -6,7 +6,6 @@ from jarvis.audio import SpeechInput
 from jarvis.audio.address_classifier import WEIGHTS, AddressClassifier
 from jarvis.audio.duplex_audio import DuplexAudio
 from jarvis.audio.echo_dump import EchoDump
-from jarvis.audio.name_gate import NameGate
 from jarvis.audio.utterance_dump import UtteranceDump
 from jarvis.config import JarvisConfig
 from jarvis.contracts import TypedMode
@@ -184,7 +183,6 @@ class VoiceBuilder:
             parts.notices,
             memory.turns,
             parts.clock,
-            NameGate(config.listen, parts.lexicon.matcher, address_classifier(config, parts)),
             muted=lambda: parts.listening is not None and parts.listening.muted,
         )
 

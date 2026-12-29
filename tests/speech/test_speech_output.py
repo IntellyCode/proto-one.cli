@@ -312,6 +312,29 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     assert np.all(pull(stream, CHUNK) == 0.0)
 
 
+async def test_a_held_clause_stays_silent_until_released(speech):
+    output, engine, stream = await speech(False)
+    output.hold(True)
+    say = asyncio.create_task(output.say(clauses(spoken("One two three four.")), "U-1"))
+    await until(lambda: engine.finished == 1)
+    assert np.all(pull(stream, CHUNK) == 0.0)
+    assert not output.is_playing() and not output.audio_started()
+    output.hold(False)
+    assert pull(stream, CHUNK).any() and output.is_playing()
+    output.stop()
+    await asyncio.wait_for(say, 1.0)
+
+
+async def test_a_stop_ends_a_reply_that_is_held(speech):
+    output, engine, stream = await speech(False)
+    output.hold(True)
+    say = asyncio.create_task(output.say(clauses(spoken("One two three four.")), "U-1"))
+    await until(lambda: engine.finished == 1)
+    assert output.stop() is None
+    result = await asyncio.wait_for(say, 1.0)
+    assert result.was_stopped and result.text_spoken == ""
+
+
 async def test_current_clause_text_reads_the_playing_clause(speech):
     output, engine, stream = await speech(False)
     say = asyncio.create_task(

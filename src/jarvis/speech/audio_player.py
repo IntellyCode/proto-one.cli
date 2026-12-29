@@ -46,7 +46,9 @@ class AudioPlayer:
     its seconds played, whether its final marker arrived and whether it has played every sample.
     `enqueue_silence()` adds a segment that belongs to no clause: it plays zeros and appears in
     no clause's samples, progress, states or events. `idle_since()` reports the seconds the
-    queue has held nothing to play: no clause, no silence segment.
+    queue has held nothing to play: no clause, no silence segment. While `hold(True)` stands, no
+    clause starts: a playing clause and silence segments play on, and `active()` reads that
+    clause alone.
 
     The callback hands one batch of notices per block to the loop thread, which logs the start
     and end of each clause with its utterance id and publishes `PlaybackChanged`: `playing` when
@@ -85,6 +87,7 @@ class AudioPlayer:
         self._queued: dict[str, int] = {}
         self._fading: dict[str, int] = {}
         self._idle_from: float | None = None
+        self._held = False
         self._cue = np.zeros(0, np.float32)
         self._cue_at = 0
         self._stream = stream_factory(
@@ -112,6 +115,11 @@ class AudioPlayer:
         with self._lock:
             self._cue = samples
             self._cue_at = 0
+
+    def hold(self, held: bool):
+        """Keeps queued clauses from starting while `held`."""
+        with self._lock:
+            self._held = held
 
     def begin_utterance(self, utterance_id: str):
         """Keeps playback from reporting idle between the clauses of an utterance."""
@@ -232,7 +240,7 @@ class AudioPlayer:
     def active(self) -> bool:
         """Returns whether a clause is playing or waiting in the queue."""
         with self._lock:
-            return self._current is not None or bool(self._queue)
+            return self._current is not None or (bool(self._queue) and not self._held)
 
     def progress(self) -> dict[str, float]:
         """Returns the fraction played of each tracked clause, keyed by clause id."""
@@ -290,6 +298,8 @@ class AudioPlayer:
                     outdata[filled : filled + len(block), 0] = block
                     filled += len(block)
                     continue
+                if self._held and clause_id != self._current:
+                    break
                 utterance_id = self._utterances[clause_id]
                 if samples is None:
                     queue.popleft()

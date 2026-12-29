@@ -31,7 +31,7 @@ def tool_ids(rig, kind) -> list[str]:
     return [event.reply_id for event in rig.events if isinstance(event, kind)]
 
 
-@pytest.mark.parametrize("origin", ["spoken", "typed", "held", "news"])
+@pytest.mark.parametrize("origin", ["spoken", "typed", "typed over", "news"])
 async def test_all_of_one_reply_carries_one_id_and_two_replies_carry_two(rig, origin):
     builder = ClaudeCodeSession(rig.config.sessions.registry_dir, rig.config.sessions.projects_dir)
 
@@ -60,7 +60,7 @@ async def test_all_of_one_reply_carries_one_id_and_two_replies_carry_two(rig, or
             builder.finish(REPORT)
         else:
             j.say("tell me the first thing.")
-            if origin == "held":
+            if origin == "typed over":
                 await j.until(lambda: "step3" in j.room.heard)
                 j.type("the second thing")
             else:
@@ -73,9 +73,10 @@ async def test_all_of_one_reply_carries_one_id_and_two_replies_carry_two(rig, or
         recorded = {row["utterance_id"]: row["text"] for row in replies(j)}
         assert len(recorded) == 2 and None not in recorded
         shown = spoken_ids(rig)
-        assert {key: text.split() for key, text in shown.items()} == {
-            key: text.split() for key, text in recorded.items()
-        }
+        heard = {key: text.removesuffix("…").split() for key, text in recorded.items()}
+        assert {key: shown[key].split()[: len(words)] for key, words in heard.items()} == heard
+        cut = [key for key, text in recorded.items() if shown[key].split() != text.split()]
+        assert shown.keys() == recorded.keys() and len(cut) == (origin == "typed over")
         assert tool_ids(rig, ToolCalled) == list(recorded)
         assert tool_ids(rig, ToolAnswered) == list(recorded)
 

@@ -244,7 +244,8 @@ keeps its timing and its latest partial text. Speech that stops within `turns.ba
 is complete once `backchannel_settle_ms` (500) have passed since the stop. Complete words take the
 floor, as a voice barge-in does. A complete sound without words leaves the turn with Jarvis. Speech
 that runs past `backchannel_ms` is a voice barge-in, or the start of an utterance once the reply has
-ended.
+ended. While the guard runs, the controller holds speech output (`hold`), so a silent reply starts
+to sound after the verdict; a wordless sound that reaches `silent_close_s` counts as complete.
 
 On a confirmed barge-in the controller stops the current `ReplyTask`, with a 100 ms target:
 
@@ -800,8 +801,7 @@ one per file.
 `TurnStateChanged`), `UtteranceTracker` (speech onsets, the pause, the draft started at it and the
 commit), `ReplyTask` (one reply of any origin, from the call of System 1 to its record),
 `TurnRecorder` (one row per user turn and one per reply), `BackchannelGuard`, `HalfDuplex` (mute
-and barge-in mode), `QueuedSpeech` (the words held for the next reply) and `Notices` (the news
-System 1 has yet to hear, and when Jarvis raises it). `run()` subscribes to `SpeechStarted`,
+and barge-in mode) and `Notices` (the news System 1 has yet to hear, and when Jarvis raises it). `run()` subscribes to `SpeechStarted`,
 `SpeechStopped`, `VoiceBargeIn`, `PartialTranscript`, `UserTextSubmitted` and `StopRequested`.
 The table of each state against each event is in `docs/ai/turns.md`.
 
@@ -834,7 +834,8 @@ makes a `ReplyTask` (`turns/reply_task.py`):
 
 1. it calls `Responder.answer`, which releases the draft, and then writes the owner's user
    `TurnRecord` (text, raw text, corrections, span, mean confidence, mode, utterance id); a failed
-   write is logged and the reply sounds. Held items stay in the hold for the idle reply.
+   write is logged and the reply sounds. Lines typed meanwhile follow his words as user turns of
+   the same query, which takes the place of the draft.
 2. it reads each `AnswerUnit` with `ReplyReader` into a `SpokenClause` and passes the stream to
    `speech_out.say(..., reply_id)`.
 3. after a failed query it says the usage line (when nothing was spoken) or the next connection
@@ -846,12 +847,13 @@ makes a `ReplyTask` (`turns/reply_task.py`):
    puts the answered turn off the record. A reply whose stream raises is logged at ERROR and
    recorded as interrupted with what it spoke.
 
-Typed lines and held speech reach a `ReplyTask` the same way, one user turn each and one query. A
-typed line is written `channel="text"` with `end_of_turn_mode="text"`, and its reply is recorded on
+A typed line stops the reply that runs and reaches a new `ReplyTask`; a line typed while the owner
+speaks or pauses joins his spoken turn. Each line is one user turn, and the lines of one reply go
+in one query. A typed line is written `channel="text"` with `end_of_turn_mode="text"`, and its reply is recorded on
 the text channel with the words shown. Every reply ends by returning the controller to `idle`.
 
-Typed mode. `TypedMode` is one shared flag, `on`. `ReplyTask` sets it to the channel of the turn it
-answers; it is off at startup. `SpeechRouter.say` (`speech/speech_router.py`, an implementation of `SpeechOutputPort`)
+Typed mode. `TypedMode` is one shared flag, `on`. `ReplyTask` sets it to voice when any turn it
+answers is spoken, else to text; it is off at startup. `SpeechRouter.say` (`speech/speech_router.py`, an implementation of `SpeechOutputPort`)
 is the one show-or-speak switch: while `on`, the clauses of answers, task results and thoughts go
 to `TextSpeechOutput`, which shows each clause in the live area as it arrives and writes the whole
 reply to the transcript as one entry through `ui.write`; a spoken turn sends its clauses to
@@ -1214,7 +1216,7 @@ stream, then the rest as they arrive, so the first complete sentence plays as th
 sound.
 
 A reply ends with `ended(played_ids)`, once its speech ran to its end, or `stop(cut)`, at a
-barge-in (voice, the key, addressed typed text). Then its lines join the conversation's lines in
+barge-in (voice, the key, a typed line). Then its lines join the conversation's lines in
 this order: the notices it told, the owner's words, and the words said aloud. A notice is told
 when its reply ran to its end or was stopped after its first sound (D-575).
 

@@ -88,7 +88,7 @@ to `ask` when a session should check with you first.
 | --- | --- | --- |
 | `listen.name` | `Jarvis` | his name: the word that wakes him and the name he uses |
 | `listen.idle_s` | `300` | seconds of quiet after which he stops listening until you say his name |
-| `listen.wake_threshold` | `0.5` | the address classifier's probability (0 to 1) at which a sentence holding his name speaks to him: it wakes him from mute, and a typed line during his reply cuts in. Higher wakes him less often by mistake and misses more calls |
+| `listen.wake_threshold` | `0.5` | the address classifier's probability (0 to 1) at which a sentence holding his name speaks to him: it wakes him from mute. Higher wakes him less often by mistake and misses more calls |
 | `listen.wake_sound` | `null` | the on sound: his name or the mute key wakes him, or transcription starts. An absolute path to a sound file, for example `/System/Library/Sounds/Glass.aiff` on a Mac; `null` switches both sounds off. A path to a missing file plays nothing and prints one warning at start |
 | `listen.wake_sound_gain_db` | `0` | the loudness of both sounds in decibels; a negative number is quieter |
 | `listen.transcription_sound` | `true` | `true` plays the on sound when a recording starts and the off sound when the key ends it; `false` plays no sound there, and his listening sounds stay as set |

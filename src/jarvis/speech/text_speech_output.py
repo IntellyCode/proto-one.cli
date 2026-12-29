@@ -104,6 +104,9 @@ class TextSpeechOutput:
         self._cuts[self._last] = cut
         return cut
 
+    def hold(self, held: bool) -> None:
+        """Holds nothing: a written reply makes no sound."""
+
     def is_playing(self) -> bool:
         """Returns whether a reply is being written."""
         return bool(self._written)

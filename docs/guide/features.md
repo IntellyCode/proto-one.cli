@@ -48,8 +48,7 @@ family plays a general line ("Mm, I see, sir.", "One moment, sir." or "Very well
 While he is muted, his name wakes him when the sentence around it speaks to him ("Jarvis, what
 time is it?", "Thanks, Jarvis.") and leaves him muted when it mentions him ("I told Jarvis
 yesterday", "Hey Max, have you seen what Jarvis is doing?"). A small model on your Mac judges the
-sentence, the same for any name you give him, in about 20 ms; a typed line during his reply cuts
-in when the same model judges that it speaks to him, and waits otherwise.
+sentence, the same for any name you give him, in about 20 ms.
 `listen.wake_threshold` sets how sure the model must be.
 
 Asks for: the Microphone permission, asked at the first start. Always on.

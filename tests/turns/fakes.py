@@ -180,6 +180,8 @@ class FakeSpeechOutput:
         self.stops = 0
         self.gap = False
         self.lead_s = 0.0
+        self.held = False
+        self._released = asyncio.Event()
         self._played: list[str] = []
 
     async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
@@ -199,6 +201,10 @@ class FakeSpeechOutput:
                 texts.append(text)
                 if clause.speech_id is not None:
                     ids.append(clause.speech_id)
+                while self.held and not stop.is_set():
+                    await first(self._released.wait(), stop.wait())
+                if stop.is_set():
+                    return
                 if not first_audio:
                     if self.lead_s:
                         await first(self._clock.sleep(self.lead_s), stop.wait())
@@ -251,6 +257,14 @@ class FakeSpeechOutput:
         )
         self._cuts[utterance_id] = cut
         return cut
+
+    def hold(self, held: bool):
+        """Keeps the next clause from starting while `held`."""
+        self.held = held
+        if held:
+            self._released.clear()
+        else:
+            self._released.set()
 
     def is_playing(self) -> bool:
         """Returns whether samples play; `gap` holds the silence between two clauses."""

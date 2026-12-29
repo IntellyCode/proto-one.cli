@@ -28,6 +28,14 @@ class SpeechOutputPort(Protocol):
         """
         ...
 
+    def hold(self, held: bool) -> None:
+        """While `held`, no clause starts to sound.
+
+        A reply waits ahead of its first sample and in a gap between clauses, and `is_playing()`
+        reads False meanwhile; a sounding clause plays on. Releasing lets the reply sound.
+        """
+        ...
+
     def is_playing(self) -> bool:
         """Returns whether a reply plays: samples reach the device now."""
         ...

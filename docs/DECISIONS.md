@@ -1854,3 +1854,27 @@ answered.
 
 **Why:** Five classes each held a part of one reply, and a stop between the commit and the call of
 System 1 lost the owner's words.
+
+## D-578 A typed line stops Jarvis, and a reply waits while he speaks
+
+**Status:** accepted, 2026-12-29 (the typed line: Denis, 2026-12-28); his live test is pending.
+Amends D-542 and D-570.
+
+**Decision:** Every typed line stops Jarvis while he speaks or prepares an answer, as the owner's
+voice does. A line typed while the owner speaks or pauses, or during a sound of his that awaits
+its verdict, waits for his spoken turn: one query holds his words and the lines, in that order,
+in place of the draft, and the reply is spoken. While a sound of his awaits its verdict in a
+speaking state, speech output holds its next clause (`SpeechOutputPort.hold`); words take the
+floor, a wordless sound lets the reply sound, and a sound of `turns.silent_close_s` with no words
+counts as wordless.
+
+**Replaces:** in D-542, "`NameGate` asks it for every muted name and for every typed line during a
+reply": the classifier judges muted names alone. In D-570, "addressed typed text" among the
+barge-ins: every typed line. The hold of speech and typed lines for the reply after
+(`QueuedSpeech`) leaves: with the sound held, no reply plays while a sound of his is undecided.
+
+**Why:** A line typed while he spoke to Jarvis started a reply at once and left his sentence for
+the next query; a reply that began to sound as he finished a sentence turned echo listening on,
+which abandons the open utterance, and the sentence was lost.
+
+**Assumptions:** `silent_close_s` is longer than any run of words without a partial transcript.

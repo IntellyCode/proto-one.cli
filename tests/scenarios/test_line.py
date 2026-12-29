@@ -141,18 +141,15 @@ async def test_lines_exchanged_during_a_handover_are_carried_once_over_replaced_
         assert query.holds().count("Book the lab") == 1
 
 
-async def test_two_lines_held_during_a_reply_arrive_as_two_lines(rig):
-    def answer(query):
-        yield say("Noted." if "lights" in query.prompt else LONG)
-
-    rig.claude.mind = answer
+async def test_two_lines_typed_while_he_speaks_arrive_as_two_lines(rig):
+    rig.claude.mind = lambda query: [say("Noted.")]
     async with rig.run() as j:
-        j.say("is the lab free?")
-        await j.until(lambda: "the" in j.heard)
+        j.say("please remember that the lab is free on Friday at noon.")
+        await j.until(lambda: any(getattr(e, "new", None) == "user_speaking" for e in rig.events))
         j.type("check the oven")
         j.type("and the lights")
-        await j.until(lambda: "Noted." in j.screen)
-        assert "]: check the oven\n[Typed]: and the lights" in j.claude.asked()[-1].prompt
+        await j.until(lambda: "Noted." in j.heard)
+        assert "\n[Typed]: check the oven\n[Typed]: and the lights" in j.claude.asked()[-1].prompt
 
 
 async def test_a_reload_asked_for_by_voice_continues_the_conversation(rig):

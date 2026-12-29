@@ -63,7 +63,7 @@ class TurnRecorder:
             words: The transcript of his speech, or the line he typed.
             now: When the turn is made, and for a typed line when it was said.
             turn_id: The id of the turn, a new one when None.
-            mode: The end of turn that committed his speech, None for speech held during a reply.
+            mode: The end of turn that committed his speech, None for a typed line.
         """
         turn = {
             "turn_id": turn_id or new_id("T"),

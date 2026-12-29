@@ -125,10 +125,6 @@ async def typed_line(rig: Rig):
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="and the weather"))
 
 
-async def typed_to_jarvis(rig: Rig):
-    rig.publish(UserTextSubmitted(ts=rig.time.now(), text="Jarvis, stop."))
-
-
 async def stop_key(rig: Rig):
     rig.publish(StopRequested(ts=rig.time.now(), source="key"))
 
@@ -149,7 +145,6 @@ EVENTS = {
     "a wordless sound": wordless_sound,
     "voice over playback": voice_over,
     "typed line": typed_line,
-    "typed to Jarvis": typed_to_jarvis,
     "stop key": stop_key,
     "time passes": time_passes,
     "news at a tick": news_tick,
@@ -170,7 +165,7 @@ def counts(rig: Rig) -> dict[str, int]:
         "ended": responder.ends,
         "abandon": rig.speech_in.abandons,
         "cut": sum(1 for e in rig.of(QueueNoted) if e.kind == "cut"),
-        "hold": sum(1 for e in rig.of(QueueNoted) if e.kind == "held_speech"),
+        "wait": int(rig.speech_out.held),
     }
 
 
@@ -183,7 +178,6 @@ TABLE = {
             "a wordless sound": ("user_paused", ""),
             "voice over playback": ("user_speaking", ""),
             "typed line": ("answer_speaking", "answer"),
-            "typed to Jarvis": ("answer_speaking", "answer"),
             "stop key": ("idle", "stop"),
             "time passes": ("idle", ""),
             "news at a tick": ("interjecting", "news"),
@@ -196,8 +190,7 @@ TABLE = {
             "first word": ("user_speaking", ""),
             "a wordless sound": ("user_paused", ""),
             "voice over playback": ("user_speaking", ""),
-            "typed line": ("answer_speaking", "answer"),
-            "typed to Jarvis": ("answer_speaking", "answer"),
+            "typed line": ("user_speaking", ""),
             "stop key": ("user_speaking", "stop"),
             "time passes": ("user_speaking", ""),
             "news at a tick": ("user_speaking", ""),
@@ -211,7 +204,6 @@ TABLE = {
             "a wordless sound": ("user_paused", "expect_more"),
             "voice over playback": ("user_speaking", "expect_more"),
             "typed line": ("user_paused", ""),
-            "typed to Jarvis": ("user_paused", ""),
             "stop key": ("idle", "drop_draft stop abandon"),
             "time passes": ("answer_speaking", "answer"),
             "news at a tick": ("user_paused", ""),
@@ -225,7 +217,6 @@ TABLE = {
             "a wordless sound": ("user_thinking", "expect_more"),
             "voice over playback": ("user_speaking", "expect_more"),
             "typed line": ("user_thinking", ""),
-            "typed to Jarvis": ("user_thinking", ""),
             "stop key": ("idle", "drop_draft stop abandon"),
             "time passes": ("idle", "answer ended"),
             "news at a tick": ("user_thinking", ""),
@@ -238,8 +229,7 @@ TABLE = {
             "first word": ("user_speaking", "stop silence"),
             "a wordless sound": ("user_paused", "stop silence"),
             "voice over playback": ("user_speaking", "stop silence"),
-            "typed line": ("answer_speaking", ""),
-            "typed to Jarvis": ("answer_speaking", "stop silence answer cut"),
+            "typed line": ("answer_speaking", "stop silence answer cut"),
             "stop key": ("idle", "stop silence cut"),
             "time passes": ("idle", "ended"),
             "news at a tick": ("answer_speaking", ""),
@@ -252,8 +242,7 @@ TABLE = {
             "first word": ("answer_speaking", ""),
             "a wordless sound": ("answer_speaking", ""),
             "voice over playback": ("user_speaking", "stop silence cut"),
-            "typed line": ("answer_speaking", ""),
-            "typed to Jarvis": ("answer_speaking", "stop silence answer cut"),
+            "typed line": ("answer_speaking", "stop silence answer cut"),
             "stop key": ("idle", "stop silence cut"),
             "time passes": ("idle", "ended"),
             "news at a tick": ("answer_speaking", ""),
@@ -262,12 +251,11 @@ TABLE = {
     "a gap in a reply": (
         "answer_speaking",
         {
-            "speech start": ("answer_speaking", ""),
+            "speech start": ("answer_speaking", "wait"),
             "first word": ("user_speaking", "stop silence cut"),
             "a wordless sound": ("answer_speaking", "abandon"),
-            "voice over playback": ("answer_speaking", ""),
-            "typed line": ("answer_speaking", ""),
-            "typed to Jarvis": ("answer_speaking", "stop silence answer cut"),
+            "voice over playback": ("answer_speaking", "wait"),
+            "typed line": ("answer_speaking", "stop silence answer cut"),
             "stop key": ("idle", "stop silence cut"),
             "time passes": ("idle", "ended"),
             "news at a tick": ("answer_speaking", ""),
@@ -280,8 +268,7 @@ TABLE = {
             "first word": ("user_speaking", "stop silence"),
             "a wordless sound": ("user_paused", "stop silence"),
             "voice over playback": ("user_speaking", "stop silence"),
-            "typed line": ("interjecting", ""),
-            "typed to Jarvis": ("answer_speaking", "stop silence answer"),
+            "typed line": ("answer_speaking", "stop silence answer"),
             "stop key": ("idle", "stop silence"),
             "time passes": ("idle", "ended"),
             "news at a tick": ("interjecting", ""),
@@ -294,8 +281,7 @@ TABLE = {
             "first word": ("interjecting", ""),
             "a wordless sound": ("interjecting", ""),
             "voice over playback": ("user_speaking", "stop silence cut"),
-            "typed line": ("interjecting", ""),
-            "typed to Jarvis": ("answer_speaking", "stop silence answer cut"),
+            "typed line": ("answer_speaking", "stop silence answer cut"),
             "stop key": ("idle", "stop silence cut"),
             "time passes": ("idle", "ended"),
             "news at a tick": ("interjecting", ""),

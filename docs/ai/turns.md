@@ -3,7 +3,7 @@
 **Owns.** The turn layer between hearing and System 1. One spoken turn reads in three files:
 `TurnController` (who has the floor), `UtteranceTracker` (his words: pauses, drafts, the commit)
 and `ReplyTask` (Jarvis's answer, from the call of System 1 to its record). Beside them:
-`TurnStateMachine`, `BackchannelGuard`, `HalfDuplex`, `QueuedSpeech`, `Notices`, `TurnRecorder`,
+`TurnStateMachine`, `BackchannelGuard`, `HalfDuplex`, `Notices`, `TurnRecorder`,
 `ConversationClock`, `line_of`.
 
 **Contract.** In: `SpeechInput` events and transcript reads, typed lines, `StopRequested`,
@@ -11,7 +11,7 @@ and `ReplyTask` (Jarvis's answer, from the call of System 1 to its record). Besi
 `TurnStateChanged`, `TurnProvisional`, `QueueNoted`, `NoticeTold` on the bus.
 
 **One reply (D-576).** `ReplyTask` is made with what it answers: a committed draft and its
-transcript, typed or held lines, or nothing (the turn about the notices). Construction calls
+transcript, typed lines, or nothing (the turn about the notices). Construction calls
 `Responder.answer`, so from the commit on his words belong to a reply that a stop can end. Its
 `reply_id` is the `utterance_id` of every clause (`ClauseStarted`, `PlaybackChanged`), of the tool
 events (`reply_id`) and of the assistant row. It speaks the sentences while the user turns are
@@ -37,22 +37,34 @@ His voice:
 | draft of nothing (`user_thinking`) | speaking, `expect_more` | speaking, `expect_more` | thinking, `expect_more` | speaking, `expect_more` |
 | reply without sound | floor (resume) | floor | paused: his turn goes on | floor |
 | reply plays | backchannel guard | guard | guard | floor, cut noted |
-| gap in a reply | guard | floor, cut noted | guard drops it | - |
+| gap in a reply | guard, sound held | floor, cut noted | guard drops it | guard, sound held |
 | news without sound | floor | floor | paused | floor |
 | news plays | guard | guard | guard | floor, cut noted |
 
-Keyboard and time ("to Jarvis" is a typed line that starts with his name):
+Keyboard and time:
 
-| State \ event | typed line | typed to Jarvis | stop key | time passes | news at a tick |
-|---|---|---|---|---|---|
-| `idle` | answered | answered | `Responder.stop` | - | turn about it |
-| he speaks | answered | answered | `Responder.stop` | - | waits |
-| a draft waits | waits for the spoken turn | waits | draft dropped, idle | commit, answered | waits |
-| draft of nothing | waits | waits | draft dropped, idle | silent close: commit, answered, idle | waits |
-| reply without sound | held for the next reply | stopped, line answered | stopped, idle | reply ends, idle | waits |
-| reply plays or gaps | held | stopped, line answered | stopped, idle | reply ends, idle | waits |
-| news without sound | held | stopped, line answered | stopped, idle, news put off | ends, idle | waits |
-| news plays | held | stopped, line answered | stopped, idle | ends, idle | waits |
+| State \ event | typed line | stop key | time passes | news at a tick |
+|---|---|---|---|---|
+| `idle` | answered | `Responder.stop` | - | turn about it |
+| he speaks | waits for the spoken turn | `Responder.stop` | - | waits |
+| a draft waits | waits for the spoken turn | draft dropped, idle | commit, answered | waits |
+| draft of nothing | waits for the spoken turn | draft dropped, idle | silent close: commit, answered, idle | waits |
+| reply without sound | stopped, line answered | stopped, idle | reply ends, idle | waits |
+| reply plays or gaps | stopped, line answered | stopped, idle | reply ends, idle | waits |
+| news without sound | stopped, line answered | stopped, idle, news put off | ends, idle | waits |
+| news plays | stopped, line answered | stopped, idle | ends, idle | waits |
+
+**Typed lines.** A line that waits joins his spoken turn: the commit sends one query of his words
+and the lines, in that order, in place of the draft, and the reply is spoken. A turn that ends
+with no commit leaves the lines to be answered at the next idle tick. A line typed during a sound
+of his that awaits its verdict stops the reply and waits for the verdict.
+
+**A reply waits while he speaks.** While the guard runs in a speaking state, the controller holds
+speech output (`hold(True)`): a silent reply and a gap ahead of the next clause stay silent, and
+`is_playing()` reads False. Words take the floor at their first partial; a wordless sound is
+abandoned and the reply sounds. A sound that reaches `turns.silent_close_s` with no words counts
+as wordless, and the owner's mute clears the guard. This covers the reply of a typed line and of a
+tool commit; a voice commit with speech waiting and the news take the floor at the speech start.
 
 **News (D-572).** `Notices` alone knows whether a notice was told, and when Jarvis raises news by
 himself: `due` and `postpone` (`turns.notices.RETRY_S`, 60 s, assumed). A notice is told when its

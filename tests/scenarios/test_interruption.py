@@ -99,7 +99,6 @@ async def test_speech_while_a_tool_runs_lets_it_finish_and_keeps_its_result(rig)
         assert len(rig.mac.ran("do script")) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="passes with step 7, a reply waits while he speaks")
 async def test_words_said_as_a_tool_finishes_reach_jarvis(rig):
     done = asyncio.Event()
 
@@ -123,6 +122,29 @@ async def test_words_said_as_a_tool_finishes_reach_jarvis(rig):
         await j.until(lambda: not j.room.talking)
         done.set()
         await j.until(lambda: "Noted." in j.heard)
+
+
+async def test_a_cough_as_a_tool_finishes_lets_the_reply_go_on(rig):
+    done = asyncio.Event()
+
+    async def window(*_):
+        await done.wait()
+        return "7"
+
+    rig.mac.rule("do script", window)
+    rig.claude.mind = lambda query: [
+        use("terminal_run", folder=str(rig.config.paths.wiki_dir)),
+        say("The window is open."),
+    ]
+    async with rig.run() as j:
+        j.say("open a terminal there.")
+        await j.until(lambda: rig.mac.ran("do script"))
+        await j.silence(0.2)
+        j.room.cough(0.4)
+        await j.until(lambda: not j.room.talking)
+        done.set()
+        await j.until(lambda: "The window is open." in j.heard)
+        assert len(j.claude.asked()) == 1
 
 
 async def test_the_stop_key_while_a_tool_runs_lets_it_finish_and_says_nothing_more(rig):

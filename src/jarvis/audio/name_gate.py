@@ -13,7 +13,6 @@ from jarvis.lexicon.phonetic_key import PhoneticKey
 
 SENTENCE_MARKS = ".!?"
 WINDOW = 2
-TYPED_WORD_S = 0.3
 
 type Span = tuple[str, float, float, float]
 type NameWindow = tuple[int, int]
@@ -37,7 +36,7 @@ class NameGate:
     searches a growing partial from the first token of the previous search's last word, with
     `wake_back_s` of earlier tokens as context, judges a name once a word or a punctuation mark
     follows it, and judges each name window once; `reset` starts
-    again for a new muted segment. `addresses` reads a typed line by the same judgement.
+    again for a new muted segment.
     """
 
     def __init__(
@@ -90,22 +89,6 @@ class NameGate:
         `source` names the pass that produced the tokens, `streaming` or `batch`, in the log.
         """
         return self._judge(tokens, source, None, settled_only=False)[0]
-
-    def addresses(self, text: str) -> bool:
-        """Returns whether the typed line `text` holds the name and speaks to the assistant.
-
-        Each word of `text` becomes one token of confidence 1.0 and `TYPED_WORD_S` seconds.
-        """
-        typed = [
-            Token(
-                text=f" {word}",
-                start_ts=index * TYPED_WORD_S,
-                end_ts=(index + 1) * TYPED_WORD_S,
-                confidence=1.0,
-            )
-            for index, word in enumerate(text.split())
-        ]
-        return bool(typed) and self.match(typed, "typed") is not None
 
     def _judge(
         self,

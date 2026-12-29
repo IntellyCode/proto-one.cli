@@ -198,6 +198,9 @@ class FakeDevice:
         """Returns False."""
         return False
 
+    def hold(self, held: bool):
+        """Does nothing."""
+
     def set_user_muted(self, muted: bool):
         """Does nothing."""
 

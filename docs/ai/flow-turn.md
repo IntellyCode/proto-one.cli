@@ -26,8 +26,8 @@
 7. **Record.** `ReplyTask` writes the assistant turn through `TurnRecorder.reply`: one row with
    `utterance_id` (the `reply_id`), `source` and `opener_text` (the words spoken, latency to first
    audio); `TurnRecorded` goes out. `Responder.ended` adds the reply's lines to the conversation.
-8. **Stop** (D-569, D-570). New words over a committed reply (voice barge-in, the key, addressed
-   typed text) stop playback at once; `Responder.stop(cut)` marks what played, closes the reply's
+8. **Stop** (D-569, D-570, D-578). New words over a committed reply (voice barge-in, the key, a
+   typed line) stop playback at once; `Responder.stop(cut)` marks what played, closes the reply's
    tool gate, lets an executing call answer (at most `turns.step_wait_s`), interrupts, and resumes
    a fork at `kept_point`, the latest step that completed an action or whose speech played whole.
    The new words go in after it. A reply with no sound and no finished action leaves the session,

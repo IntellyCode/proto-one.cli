@@ -215,6 +215,11 @@ class SpeechOutput:
                 first = first or cut
         return first
 
+    def hold(self, held: bool) -> None:
+        """While `held`, no queued clause starts to sound."""
+        if self._player is not None:
+            self._player.hold(held)
+
     def play_cue(self, samples: np.ndarray) -> None:
         """Plays 24 kHz float32 mono samples once, outside the queue and its events."""
         if self._player is not None:

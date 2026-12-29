@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.audio.name_gate import NameGate
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -36,9 +35,7 @@ from tests.turns.fakes import (
     FakeSpeechInput,
     FakeSpeechOutput,
     FakeTurnLog,
-    PlainMatcher,
     VirtualClock,
-    addressed_by_comma,
     notice,
     settle,
     tokens,
@@ -97,7 +94,6 @@ class Rig:
             self.notices,
             self.turns,
             self.clock,
-            NameGate(DEFAULTS.listen, PlainMatcher(), addressed_by_comma),
             self.time.now,
             self.time.sleep,
             muted=lambda: self.muted,
@@ -618,6 +614,26 @@ def user_texts(rig: Rig) -> list[str]:
     return [record.text for record in rig.turns.records if record.speaker == "user"]
 
 
+async def test_a_sound_that_never_stops_lets_the_reply_sound_after_the_silent_close(make):
+    rig = await thinking_rig(make)
+    rig.start_speech()
+    await rig.time.advance(1.0)
+    assert rig.speech_out.held
+    await rig.time.advance(DEFAULTS.turns.silent_close_s)
+    assert not rig.speech_out.held
+    assert rig.responder.stops == 0
+
+
+async def test_the_mute_releases_a_held_reply(make):
+    rig = await thinking_rig(make)
+    rig.start_speech()
+    await rig.time.advance(0.2)
+    assert rig.speech_out.held
+    rig.muted = True
+    await rig.time.advance(0.2)
+    assert not rig.speech_out.held
+
+
 async def test_a_wordless_short_sound_writes_no_turn(make):
     rig = await thinking_rig(make)
     rig.start_speech()
@@ -655,13 +671,6 @@ def final(text: str, utterance_id: str, start: float, end: float) -> FinalTransc
     )
 
 
-def hold_during_reply(rig: Rig, text: str, utterance_id: str, seconds: float = 0.3):
-    """Holds `text` as the speech of `utterance_id`, as the guard holds words heard in a reply."""
-    end = rig.time.now()
-    held = final(text, utterance_id, end - seconds, end)
-    rig.controller._held.hold_voice(held)
-
-
 async def test_words_while_the_mind_thinks_take_the_floor(make):
     rig = await thinking_rig(make)
     rig.start_speech()
@@ -686,62 +695,17 @@ async def test_jarvis_stop_while_the_mind_thinks_takes_the_floor_from_its_onset(
     assert [record.speaker for record in rig.turns.records] == ["user"]
 
 
-async def test_two_held_utterances_reach_one_reply(make):
-    rig = await thinking_rig(make)
-    hold_during_reply(rig, "okay so it looks at that now", "U-2")
-    hold_during_reply(rig, "and then we eat", "U-3")
-    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
-    await rig.time.advance(3.0)
-    assert len(rig.responder.calls) == 2
-    lines = rig.responder.asked[-1]
-    assert [line.text for line in lines] == ["okay so it looks at that now", "and then we eat"]
-
-
-async def test_held_speech_while_muted_is_written_with_no_reply(make):
-    rig = await thinking_rig(make)
-    rig.muted = True
-    hold_during_reply(rig, "it is looking now", "U-2")
-    await rig.time.advance(8.0)
-    assert user_texts(rig) == [QUESTION, "it is looking now"]
-    rig.muted = False
-    await rig.time.advance(2.0)
-    assert len(rig.responder.calls) == 1
-
-
-async def test_a_key_stop_writes_the_held_speech_and_starts_no_query(make):
-    rig = await thinking_rig(make)
-    hold_during_reply(rig, "it is looking now", "U-2")
-    rig.publish(StopRequested(ts=rig.time.now(), source="key"))
-    await rig.time.advance(3.0)
-    assert rig.responder.stops == 1
-    assert user_texts(rig) == [QUESTION, "it is looking now"]
-    assert len(rig.responder.calls) == 1
-    assert not rig.controller._held.pending
-
-
-async def test_a_typed_line_during_a_reply_is_answered_after_it(make):
+async def test_a_typed_line_during_a_reply_stops_it_and_is_answered(make):
     rig = await make(voice=False)
     rig.responder.delay_s = 2.0
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="what is the plan?"))
     await rig.time.advance(0.5)
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="and the weather"))
     await rig.time.advance(0.5)
-    assert rig.responder.stops == 0
-    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=10.0)
+    assert rig.responder.stops == 1
     turn = rig.responder.calls[-1]
     assert (turn.text, turn.channel) == ("and the weather", "text")
     assert [line.typed for line in rig.responder.asked[-1]] == [True]
-
-
-async def test_a_typed_line_naming_jarvis_cuts_the_reply(make):
-    rig = await make(voice=False)
-    rig.responder.delay_s = 2.0
-    rig.publish(UserTextSubmitted(ts=rig.time.now(), text="what is the plan?"))
-    await rig.time.advance(0.5)
-    rig.publish(UserTextSubmitted(ts=rig.time.now(), text="Jarvis, stop."))
-    await rig.time.advance(0.1)
-    assert rig.responder.stops == 1
-    assert [turn.text for turn in rig.responder.calls] == ["what is the plan?", "Jarvis, stop."]
 
 
 async def test_words_heard_with_nothing_playing_take_the_floor(make):
@@ -872,21 +836,7 @@ async def test_a_key_stop_while_paused_drops_the_utterance_and_no_reply_plays(ma
     assert rig.turns.records == [] and rig.speech_out.said == []
 
 
-async def test_an_addressed_typed_line_while_paused_waits_for_the_spoken_turns_reply(make):
-    rig = await make()
-    rig.responder.start_outcome = None
-    await rig.speak()
-    await rig.time.advance(0.5)
-    rig.publish(UserTextSubmitted(ts=rig.time.now(), text="Jarvis, what time is it?"))
-    await rig.time.advance(0.2)
-    assert rig.controller.state == "user_paused"
-    assert rig.responder.stops == 0
-    rig.responder.started[-1].mark_ready("words")
-    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=8.0)
-    assert [call.text for call in rig.responder.calls] == [QUESTION, "Jarvis, what time is it?"]
-
-
-async def test_another_typed_line_while_paused_waits_for_the_spoken_turns_reply(make):
+async def test_a_typed_line_while_paused_is_answered_with_the_spoken_turn(make):
     rig = await make()
     rig.responder.start_outcome = None
     await rig.speak()
@@ -894,11 +844,13 @@ async def test_another_typed_line_while_paused_waits_for_the_spoken_turns_reply(
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="and the weather too"))
     await rig.time.advance(0.2)
     assert rig.controller.state == "user_paused"
+    assert rig.responder.stops == 0
     rig.responder.started[-1].mark_ready("words")
-    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=8.0)
-    first_call, second_call = rig.responder.calls
-    assert first_call.text == QUESTION
-    assert second_call.text == "and the weather too"
+    await advance_until(rig, lambda: rig.responder.calls, limit_s=8.0)
+    await rig.time.advance(3.0)
+    assert len(rig.responder.calls) == 1
+    assert [line.text for line in rig.responder.asked[-1]] == [QUESTION, "and the weather too"]
+    assert rig.responder.drafts == [None]
     users = [t.text for t in rig.turns.records if t.speaker == "user"]
     assert users == [QUESTION, "and the weather too"]
 
@@ -973,28 +925,3 @@ async def test_a_voice_commit_hands_its_draft_to_the_responder(make):
     await rig.time.advance(3.0)
     assert rig.responder.drafts == [rig.responder.started[-1]]
     assert rig.turns.records[-1].channel == "voice"
-
-
-async def test_a_voice_commit_leaves_held_speech_for_the_idle_reply(make):
-    rig = await make()
-    rig.controller._held.hold_text("and the weather")
-    rig.responder.start_outcome = None
-    await rig.speak()
-    await rig.time.advance(0.5)
-    rig.responder.started[-1].mark_ready("words")
-    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=8.0)
-    assert [call.text for call in rig.responder.calls] == [QUESTION, "and the weather"]
-
-
-async def test_a_failed_write_of_held_speech_keeps_it_held(make):
-    rig = await make()
-    rig.muted = True
-
-    async def broken(record):
-        raise RuntimeError("disk full")
-
-    rig.turns.append = broken
-    rig.controller._held.hold_text("and the weather")
-    await rig.time.advance(0.5)
-    assert rig.controller._held.take() == ["and the weather"]
-    assert rig.responder.calls == []

@@ -38,6 +38,10 @@ class SpeechRouter:
         cuts = [self._speech.stop(), self._text.stop()]
         return next((cut for cut in cuts if cut is not None), None)
 
+    def hold(self, held: bool) -> None:
+        """Holds the speech output's sound while `held`; a written reply shows as it comes."""
+        self._speech.hold(held)
+
     def is_playing(self) -> bool:
         """Returns whether audio is playing."""
         return self._speech.is_playing()

@@ -9,7 +9,8 @@ reflex phrases at startup); `utterance_cut` names the `speak` call a cut fell in
 paces the speak tool; `Cues` (on and off sounds); `WindowedPass`; `TextSpeechOutput` (text mode);
 `SpeechRouter` (the one show-or-speak switch, D-098).
 
-**Contract.** `SpeechOutputPort`: `say`, `keep`, `stop`, `is_playing`, `speaking`,
+**Contract.** `SpeechOutputPort`: `say`, `keep`, `stop`, `hold` (no clause starts while held;
+`is_playing` then reads the sounding clause alone), `is_playing`, `speaking`,
 `audio_started`, `unplayed_s`, `current_clause_text`. `speaking()` is
 the one predicate for "Jarvis is speaking" (D-427).
 

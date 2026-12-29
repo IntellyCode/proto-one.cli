@@ -42,7 +42,7 @@ class ReplyTask:
         responder: System 1.
         recorder: Writes the turns.
         notices: Put off when a turn about them fails.
-        typed: Set to the channel of the turn answered.
+        typed: Set to the channel the reply answers: text when every turn is typed.
         now: The clock, in seconds.
         done: Called with the reply when `run` ends.
         conversation_id: The conversation the reply belongs to.
@@ -94,11 +94,12 @@ class ReplyTask:
         self._texts: list[str] = []
         self._openers: list[str] = []
         self._quiet = responder.failing
-        if self._turns:
-            typed.on = self._turns[-1].channel == "text"
-        answered = self._turns[-1] if self._turns else None
+        spoken = [turn for turn in self._turns if turn.channel == "voice"]
+        self._answered = (spoken or self._turns or [None])[-1]
+        if self._answered is not None:
+            typed.on = self._answered.channel == "text"
         self._units = responder.answer(
-            conversation_id, self.reply_id, answered, list(lines) or None, draft
+            conversation_id, self.reply_id, self._answered, list(lines) or None, draft
         )
 
     @property
@@ -239,7 +240,7 @@ class ReplyTask:
                     utterance_id=self.reply_id,
                 )
             return
-        answered = self._turns[-1]
+        answered = self._answered
         if NOTHING in text and not text.replace(NOTHING, "").strip():
             await self._recorder.withhold([answered])
         await self._recorder.reply(

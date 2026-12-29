@@ -148,19 +148,6 @@ def test_words_without_the_name_reach_no_judge(gate, judge):
     assert judge.texts == []
 
 
-@pytest.mark.parametrize(
-    ("text", "verdict", "addressed"),
-    [
-        ("Jarvis, stop.", True, True),
-        ("by the way, Jarvis is going to look at that now", False, False),
-        ("and the weather", True, False),
-        ("", True, False),
-    ],
-)
-def test_a_typed_line_addresses_the_name_by_the_judge(listen, lexicon, text, verdict, addressed):
-    assert NameGate(listen, lexicon, Judge(verdict)).addresses(text) is addressed
-
-
 def test_a_comma_spaced_before_the_name_joins_the_word_before_it(gate, judge):
     spans = tokens("what time is it", 100.0)
     spans += [
