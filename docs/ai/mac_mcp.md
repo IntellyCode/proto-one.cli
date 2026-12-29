@@ -6,5 +6,5 @@
 
 **Tests.** `tests/mac_mcp/` (2 files).
 
-**Serving.** `MacTools.tools()` in one `Toolset` without a time limit; its paths pass one `Access`
+**Serving.** `Mac.tools()` in one `Toolset` without a time limit; its paths pass one `Access`
 over the config's folders and deny list (D-580).

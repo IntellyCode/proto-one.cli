@@ -1,5 +1,5 @@
-from jarvis.mac.screen_tools import ScreenTools
-from jarvis.mac.window_info import WindowInfo
+from jarvis.mac.screen.screen_tools import ScreenTools
+from jarvis.mac.screen.window_info import WindowInfo
 from tests.fakes.served import served
 
 MAIL = WindowInfo(
@@ -81,8 +81,10 @@ def find(screen: ScreenTools, name: str):
 async def test_look_at_screen_shows_the_caption_and_the_capture():
     shot = FakeShot()
     screen = screen_tools(shot=shot)
-    window = await find(screen, "look_at_screen").handler({})
-    display = await find(screen, "look_at_screen").handler({"scope": "screen"})
+    window = await find(screen, "look_at_screen").handler({"reason": "what is there"})
+    display = await find(screen, "look_at_screen").handler(
+        {"reason": "what is there", "scope": "screen"}
+    )
 
     assert shot.calls == [(MAIL, "window"), (MAIL, "screen")]
     assert window["content"] == [
@@ -126,9 +128,9 @@ def test_both_text_schemas_take_at_least_one_character():
 async def test_a_failed_window_look_answers_the_error_line_and_the_tool_stays_usable():
     shot = FakeShot(error=RuntimeError("The capture failed (boom); look_at_screen again to retry."))
     screen = screen_tools(shot=shot)
-    first = await find(screen, "look_at_screen").handler({})
+    first = await find(screen, "look_at_screen").handler({"reason": "what is there"})
     shot._error = None
-    second = await find(screen, "look_at_screen").handler({})
+    second = await find(screen, "look_at_screen").handler({"reason": "what is there"})
     assert first["content"][0]["text"] == (
         "The capture failed (boom); look_at_screen again to retry."
     )

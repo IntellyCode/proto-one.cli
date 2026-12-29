@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.mac.books_library import SERIES, BooksLibrary
+from jarvis.mac.books.books_library import SERIES, BooksLibrary
 
 UBIQUITY = "com.apple.ibooks.datasource.ubiquity"
 PURCHASES = "com.apple.ibooks.datasource.jalisco.purchases"

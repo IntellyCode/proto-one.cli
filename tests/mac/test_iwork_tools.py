@@ -5,16 +5,25 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis.mac.iwork_content import EDIT, IWorkContent
-from jarvis.mac.iwork_documents import CLOSE, EXPORT, ID, MAKE, OPEN, PASSWORD, SEND, IWorkDocuments
-from jarvis.mac.iwork_tools import IWorkTools
-from jarvis.mac.keynote_document import EDIT as KEYNOTE_EDIT
-from jarvis.mac.keynote_document import KeynoteDocument
-from jarvis.mac.numbers_document import NumbersDocument
-from jarvis.mac.pages_document import READ, PagesDocument
+from jarvis.mac.iwork.iwork_content import EDIT, IWorkContent
+from jarvis.mac.iwork.iwork_documents import (
+    CLOSE,
+    EXPORT,
+    ID,
+    MAKE,
+    OPEN,
+    PASSWORD,
+    SEND,
+    IWorkDocuments,
+)
+from jarvis.mac.iwork.iwork_tools import IWorkTools
+from jarvis.mac.iwork.keynote_document import EDIT as KEYNOTE_EDIT
+from jarvis.mac.iwork.keynote_document import KeynoteDocument
+from jarvis.mac.iwork.numbers_document import NumbersDocument
+from jarvis.mac.iwork.pages_document import READ, PagesDocument
 from jarvis.tools import Access
 from tests.fakes.served import served
-from tests.mac.iwork_fakes import FakeApp, FakeFoundation, FakeKeeper
+from tests.mac.iwork_fakes import FakeApp, FakeFoundation
 
 
 class Harness:
@@ -38,7 +47,6 @@ class Harness:
                 ".key": self.keynote,
                 ".numbers": self.numbers,
             },
-            FakeKeeper(),
             self.foundation,
             poll_s=0.0,
             timeout_s=1.0,

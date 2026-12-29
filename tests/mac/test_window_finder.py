@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from jarvis.mac.window_finder import WindowFinder
+from jarvis.mac.screen.window_finder import WindowFinder
 
 
 class FakeKeeper:

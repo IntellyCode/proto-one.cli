@@ -17,6 +17,11 @@ _AUTOMATION = (
 _STARTING = "{name} is still starting; the request can run again in a moment."
 
 
+def flag(value: bool | None) -> str:
+    """Returns a switch as a script takes it in argv: "true", "false", or "" left as it is."""
+    return "" if value is None else "true" if value else "false"
+
+
 class ScriptedApp:
     """One app of the Mac, asked through AppleScript or JavaScript for Automation.
 

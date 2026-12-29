@@ -1,7 +1,7 @@
 import json
 
-from jarvis.mac.iwork_documents import ID
-from jarvis.mac.pages_document import FORMAT, LOCATE, READ, WRITE, PagesDocument
+from jarvis.mac.iwork.iwork_documents import ID
+from jarvis.mac.iwork.pages_document import FORMAT, LOCATE, READ, WRITE, PagesDocument
 from tests.mac.iwork_fakes import FakeApp
 
 

@@ -2,12 +2,14 @@ import re
 
 import pytest
 
-from jarvis.mac.player_remote import (
-    ACT,
+from jarvis.mac.music.player_scripts import (
     MUSIC_ACT,
     MUSIC_ONLY,
     SETTINGS_MUSIC,
     STATE_MUSIC,
+)
+from jarvis.mac.player_remote import (
+    ACT,
     PlayerRemote,
 )
 from jarvis.mac.scripted_app import ScriptedApp

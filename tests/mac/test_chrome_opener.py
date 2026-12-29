@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.mac.app_launcher import RUNNING, AppLauncher
-from jarvis.mac.chrome_opener import HOST, LAUNCH, ChromeOpener
+from jarvis.mac.chrome.chrome_opener import HOST, LAUNCH, ChromeOpener
 from jarvis.mac.osa_error import OsaError
 
 

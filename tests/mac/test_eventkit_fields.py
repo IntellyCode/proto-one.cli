@@ -199,7 +199,7 @@ async def reached(monkeypatch, tool: str, args: dict) -> list[str]:
         typer=object(),
         clipboard=object(),
     )
-    server = Toolset(mac.tools.tools(), None).server("jarvis")
+    server = Toolset(mac.tools(), None).server("jarvis")
     reply, failed = await invoke(SimpleNamespace(mcp_servers={"jarvis": server}), tool, args)
     if failed and (reply.startswith("Input validation error") or reply.startswith("`")):
         reply = "refused"

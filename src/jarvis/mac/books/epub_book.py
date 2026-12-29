@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
-from jarvis.mac.html_text import HtmlText
+from jarvis.mac.books.html_text import HtmlText
 
 CONTAINER = "META-INF/container.xml"
 FAIRPLAY = "META-INF/sinf.xml"

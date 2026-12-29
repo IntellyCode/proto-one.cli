@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from jarvis.mac.iwork_documents import (
+from jarvis.mac.iwork.iwork_documents import (
     CLOSE,
     DISCARD,
     ID,
@@ -14,7 +14,7 @@ from jarvis.mac.iwork_documents import (
     STATE,
     IWorkDocuments,
 )
-from tests.mac.iwork_fakes import FakeApp, FakeFoundation, FakeKeeper
+from tests.mac.iwork_fakes import FakeApp, FakeFoundation
 
 
 class FakeClock:
@@ -39,7 +39,6 @@ def documents(
             ".key": keynote or FakeApp("Keynote", running=False),
             ".numbers": FakeApp("Numbers", running=False),
         },
-        FakeKeeper(),
         foundation or FakeFoundation(),
         poll_s=0.0,
         timeout_s=3.0,

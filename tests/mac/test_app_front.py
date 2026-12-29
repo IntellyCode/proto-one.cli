@@ -64,4 +64,4 @@ async def test_the_tool_answers_in_text_and_names_the_apps_in_its_schema():
     reply = await definition.handler({"app": "Safari"})
     assert reply["content"][0]["text"] == "Safari is in front." and safari.raised == 1
     reply = await definition.handler({"app": "Chess"})
-    assert "is none of them" in reply["content"][0]["text"]
+    assert reply["content"][0]["text"].startswith("`app`: input should be")

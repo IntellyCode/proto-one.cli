@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from jarvis.mac.book_record import BookRecord
+from jarvis.mac.books.book_record import BookRecord
 
 LIBRARY_DIR = (
     Path.home()

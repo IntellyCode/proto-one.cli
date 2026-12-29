@@ -44,7 +44,7 @@ class MacMcpServer:
             typer=typer,
             clipboard=clipboard,
         )
-        self._tools = Toolset(mac.tools.tools(), None)
+        self._tools = Toolset(mac.tools(), None)
 
     def tools(self) -> Toolset:
         """Returns the tools the server lists."""

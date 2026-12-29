@@ -3,8 +3,8 @@ from typing import Any
 
 import Quartz
 
-from jarvis.mac.book_record import BookRecord
-from jarvis.mac.books_tools import BooksTools
+from jarvis.mac.books.book_record import BookRecord
+from jarvis.mac.books.books_tools import BooksTools
 from tests.fakes.served import served
 
 CONTAINER = (

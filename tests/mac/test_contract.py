@@ -44,7 +44,7 @@ def mac(monkeypatch) -> tuple[Mac, list]:
 
 
 def test_every_tool_declares_its_act_and_a_schema_that_parses(mac):
-    tools = mac[0].tools.tools()
+    tools = mac[0].tools()
     assert len({tool.name for tool in tools}) == len(tools) > 90
     for tool in tools:
         jsonschema.Draft202012Validator.check_schema(tool.input_schema())
@@ -53,7 +53,7 @@ def test_every_tool_declares_its_act_and_a_schema_that_parses(mac):
 
 
 def test_every_description_is_one_sentence_and_then_bullets(mac):
-    for tool in mac[0].tools.tools():
+    for tool in mac[0].tools():
         head, _, bullets = tool.description.partition("\n\n")
         assert head.endswith(".") and "\n" not in head, tool.name
         assert not re.search(r"\.\s+[A-Z]", head), tool.name
@@ -62,18 +62,13 @@ def test_every_description_is_one_sentence_and_then_bullets(mac):
 
 async def test_a_wrong_argument_answers_a_sentence_and_reaches_nothing(mac):
     built, ran = mac
-    options = SimpleNamespace(
-        mcp_servers={"jarvis": Toolset(built.tools.tools(), None).server("jarvis")}
-    )
-    for tool in built.tools.tools():
+    options = SimpleNamespace(mcp_servers={"jarvis": Toolset(built.tools(), None).server("jarvis")})
+    for tool in built.tools():
         properties = tool.input_schema().get("properties", {})
         if not properties:
             continue
         name, schema = next(iter(properties.items()))
         wrong = 5 if schema.get("type") == "object" else {"x": 1}
         reply, _ = await invoke(options, tool.name, {name: wrong})
-        if isinstance(tool.schema, dict):
-            assert reply.startswith("Input validation error: "), (tool.name, reply)
-        else:
-            assert reply.startswith(f"`{name}`") and "\n" not in reply, (tool.name, reply)
+        assert reply.startswith(f"`{name}`") and "\n" not in reply, (tool.name, reply)
     assert ran == []

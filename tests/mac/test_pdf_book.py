@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 import Quartz
 
-from jarvis.mac.pdf_book import PdfBook
+from jarvis.mac.books.pdf_book import PdfBook
 
 
 def write_pdf(path: Path, pages: list[str]):

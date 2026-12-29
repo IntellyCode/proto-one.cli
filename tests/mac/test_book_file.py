@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.mac import book_file
-from jarvis.mac.book_file import BookFile
+from jarvis.mac.books import book_file
+from jarvis.mac.books.book_file import BookFile
 
 
 class FakeFoundation:

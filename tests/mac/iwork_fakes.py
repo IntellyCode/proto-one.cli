@@ -1,8 +1,9 @@
-"""Fakes shared by the iWork tests: an app, a focus keeper and a Foundation module."""
+"""Fakes shared by the iWork tests: an app and a Foundation module."""
 
+from contextlib import asynccontextmanager
 from typing import Any
 
-from jarvis.mac.iwork_documents import SEND, STATE
+from jarvis.mac.iwork.iwork_documents import SEND, STATE
 
 
 class FakeApp:
@@ -17,13 +18,20 @@ class FakeApp:
         self._running = running
         self._replies = replies or {}
         self.calls: list[tuple[str, tuple[str, ...]]] = []
+        self.visits = 0
         self._sent = "gone"
 
     async def running(self) -> bool:
         """Returns the scripted state."""
         return self._running
 
-    async def ask(self, script: str, *args: str, timeout_s: float | None = None) -> str:
+    @asynccontextmanager
+    async def visit(self):
+        """Counts the visit."""
+        self.visits += 1
+        yield
+
+    async def run(self, script: str, *args: str, timeout_s: float | None = None) -> str:
         """Records the call and returns the reply for `script`, or an empty string."""
         self.calls.append((script, args))
         if script == SEND:
@@ -34,26 +42,10 @@ class FakeApp:
             return self._sent
         return self._replies.get(script, "")
 
-    async def send(self, script: str, *args: str) -> str:
+    async def run_applescript(self, script: str, *args: str) -> str:
         """Records the AppleScript call and returns the reply for `script`."""
         self.calls.append((script, args))
         return self._replies.get(script, "")
-
-
-class FakeKeeper:
-    """Stand-in for `FocusKeeper` that records each restore."""
-
-    def __init__(self):
-        self.restored: list[str] = []
-
-    async def front(self) -> tuple[int, str]:
-        """Returns a fixed front app."""
-        return 1, "com.apple.Terminal"
-
-    async def restore(self, before: tuple[int, str] | None, app_bundle: str) -> bool:
-        """Records the app."""
-        self.restored.append(app_bundle)
-        return True
 
 
 class FakeURL:

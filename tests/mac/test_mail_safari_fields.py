@@ -606,7 +606,7 @@ def build(safe: bool) -> Toolset:
         clipboard=None,
         safe=safe,
     )
-    return Toolset(mac.tools.tools(), None)
+    return Toolset(mac.tools(), None)
 
 
 def fill(value, folder: str):

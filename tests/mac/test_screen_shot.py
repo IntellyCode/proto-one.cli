@@ -8,8 +8,8 @@ from loguru import logger
 
 from jarvis.mac.access_error import AccessError
 from jarvis.mac.osa_error import OsaError
-from jarvis.mac.screen_shot import TIMED_OUT, ScreenShot
-from jarvis.mac.window_info import WindowInfo
+from jarvis.mac.screen.screen_shot import TIMED_OUT, ScreenShot
+from jarvis.mac.screen.window_info import WindowInfo
 
 MAIN = 1
 SECOND = 2

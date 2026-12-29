@@ -6,10 +6,10 @@ from datetime import datetime
 from typing import Any
 
 from jarvis.mac.caret_typer import CaretTyper
+from jarvis.mac.checked_path import given_path
 from jarvis.mac.mail.draft_args import Discard, NewDraft, OpenDraft, SavedDraft, Send, Text
 from jarvis.mac.mail.mail_drafts import MailDrafts, opened_line
 from jarvis.mac.mail.mail_log import logged
-from jarvis.mac.mail.mail_path import mail_path
 from jarvis.mac.mail.names import names
 from jarvis.tools import Act, SendApproval, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA
@@ -202,7 +202,7 @@ class DraftTools:
         return opened_line(draft, args.subject)
 
     def _attachment(self, path: str) -> str:
-        real = mail_path(path, self._readable, "Mail attachments come from the readable folders")
+        real = given_path(path, self._readable, "Mail attachments come from the readable folders")
         if not os.path.isfile(real):
             raise ValueError(f"Mail attaches single files; {path} is a folder or missing.")
         return real

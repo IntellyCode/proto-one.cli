@@ -1,21 +1,7 @@
 from jarvis.config import JarvisConfig
-from jarvis.mac.mail import MAIL
-from jarvis.mac.safari import SAFARI
-from jarvis.mac.spotify import SPOTIFY
-from jarvis.mac.terminal import TERMINAL
+from jarvis.mac.apps import APPS
 
 EVENTKIT_FULL_ACCESS = 3
-
-AUTOMATION_APPS = {
-    "mail": MAIL.automation,
-    "music": ("Music",),
-    "spotify": SPOTIFY.automation,
-    "terminal": TERMINAL.automation,
-    "safari": SAFARI.automation,
-    "whatsapp": ("WhatsApp",),
-    "books": ("Books",),
-    "iwork": ("Pages", "Keynote", "Numbers"),
-}
 
 
 class MacPermissions:
@@ -25,7 +11,7 @@ class MacPermissions:
     read without a prompt: Accessibility for `automation.screen` and for the `ui.global_keys`
     transcribe key, Screen Recording for `automation.screen`, Calendars and Reminders for
     `automation.calendar`. `automation_apps` returns the apps whose Automation permission the
-    switched-on `automation` areas ask for at their first use; Microphone and Automation have
+    switched-on apps of `jarvis.mac.apps` ask for at their first use; Microphone and Automation have
     no prompt-free check.
     """
 
@@ -51,10 +37,10 @@ class MacPermissions:
         return granted
 
     def automation_apps(self) -> list[str]:
-        """Returns the apps the switched-on `automation` areas control, in switch order."""
+        """Returns the apps the switched-on `automation` areas control, in the order of `APPS`."""
         return [
-            app
-            for switch, apps in AUTOMATION_APPS.items()
-            if getattr(self._config.automation, switch)
-            for app in apps
+            name
+            for app in APPS
+            if getattr(self._config.automation, app.switch)
+            for name in app.automation
         ]

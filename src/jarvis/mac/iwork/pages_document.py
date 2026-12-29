@@ -1,9 +1,9 @@
 import json
 from typing import Any
 
-from jarvis.mac.iwork_app import IWorkApp
-from jarvis.mac.iwork_content import colour
-from jarvis.mac.iwork_documents import FIND, ID
+from jarvis.mac.iwork.iwork_app import IWorkApp
+from jarvis.mac.iwork.iwork_content import colour
+from jarvis.mac.iwork.iwork_documents import FIND, ID
 
 READ = (
     FIND
@@ -71,7 +71,7 @@ class PagesDocument:
 
     async def read(self, path: str, part: int) -> str:
         """Returns the body text of the document at `path`, one section or all."""
-        found = json.loads(await self._app.ask(READ, path))
+        found = json.loads(await self._app.run(READ, path))
         sections = found["sections"]
         if part:
             if part > len(sections):
@@ -94,15 +94,15 @@ class PagesDocument:
             fields = dict(args)
             if "color" in fields:
                 fields["color"] = colour(fields["color"])
-            length = await self._app.ask(FORMAT, path, op, json.dumps(fields))
+            length = await self._app.run(FORMAT, path, op, json.dumps(fields))
             return f"Pages {op} done; the body holds {length} characters."
-        document_id = await self._app.ask(ID, path)
+        document_id = await self._app.run(ID, path)
         if op in ("append", "replace"):
-            place = json.loads(await self._app.ask(LOCATE, path, op, json.dumps(args)))
+            place = json.loads(await self._app.run(LOCATE, path, op, json.dumps(args)))
             target, text = str(place["n"]), place["text"]
         elif op == "set_body":
             target, text = "body", args["text"]
         else:
             target, text = f"tag:{args['tag']}", args["text"]
-        length = await self._app.ask(WRITE, document_id, target, text)
+        length = await self._app.run(WRITE, document_id, target, text)
         return f"Pages {op} done; the body holds {length} characters."

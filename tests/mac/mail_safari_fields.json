@@ -1148,14 +1148,14 @@
    ],
    [
     "mail.header",
-    "",
-    "inbox",
+    "work",
+    "Archive",
     "7"
    ],
    [
     "mail.trash",
-    "",
-    "inbox",
+    "work",
+    "Archive",
     "7"
    ]
   ],
@@ -1347,8 +1347,8 @@
    ],
    [
     "mail.header",
-    "",
-    "inbox",
+    "work",
+    "Archive",
     "7"
    ]
   ],
@@ -1371,8 +1371,8 @@
    ],
    [
     "mail.headers",
-    "",
-    "inbox",
+    "work",
+    "Archive",
     "7"
    ],
    [
@@ -1391,7 +1391,7 @@
   "front": "back",
   "replies": [
    "messages 1-1 of 30\nid:7 work/Archive Sat 14 Nov 09:30 from Maya <maya@example.com>: Quarterly plan [unread] [flagged]",
-   "id:7 work/inbox Sat 14 Nov 09:30 from Maya <maya@example.com>: Quarterly plan"
+   "id:7 work/Archive Sat 14 Nov 09:30 from Maya <maya@example.com>: Quarterly plan"
   ]
  },
  "mail_list {\"account\": \"work\"}": {
@@ -5108,7 +5108,7 @@
   "front": "back",
   "replies": [
    "Opened https://shop.example.org/ as tab 7:2 of Jarvis's own Safari window.",
-   "ERROR Input validation error: 'safari' is not one of ['Mail', 'Notes', 'Safari']"
+   "ERROR `app`: input should be 'Mail', 'Notes' or 'Safari'."
   ]
  },
  "safari_open {}": {

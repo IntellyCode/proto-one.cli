@@ -1,4 +1,4 @@
-from jarvis.mac.music_tools import MusicTools
+from jarvis.mac.music.music_tools import MusicTools
 from jarvis.mac.now_playing import NowPlaying
 from tests.fakes.served import served
 

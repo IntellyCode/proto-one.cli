@@ -4,10 +4,10 @@ import os
 from collections.abc import Callable
 from datetime import datetime
 
+from jarvis.mac.checked_path import given_path
 from jarvis.mac.mail.mail_header import MailHeader
 from jarvis.mac.mail.mail_log import logged
 from jarvis.mac.mail.mail_messages import MailMessages
-from jarvis.mac.mail.mail_path import mail_path
 from jarvis.mac.mail.message_args import (
     SEARCH_DAYS,
     Filing,
@@ -26,10 +26,10 @@ from jarvis.tools import Act, SendApproval, Tool
 class MessageTools:
     """The Mail message tools.
 
-    Listing tools return one message per line, `id:<message id>` first. `mail_read`,
-    `mail_mark`, `mail_move` and `mail_copy` find a message by the account and mailbox the call
-    names, else where the last listing saw it, else in the unified inbox. `mail_read` heads the
-    body with the sender the last listing gave. `mail_redirect` sends in the owner's name after
+    Listing tools return one message per line, `id:<message id>` first. A tool that takes a
+    message id finds the message by the account and mailbox the call names, else where the last
+    listing saw it, else in the unified inbox. `mail_read` heads the body with the sender the
+    last listing gave. `mail_redirect` sends in the owner's name after
     its preview and code.
     """
 
@@ -228,7 +228,7 @@ class MessageTools:
         return "\n".join([range_line, *map(self._list_line, headers)])
 
     async def _thread(self, args: Message) -> str:
-        headers, skipped = await self._messages.thread(args.message_id, args.account, args.mailbox)
+        headers, skipped = await self._messages.thread(args.message_id, *self._locate(args))
         self._remember(headers)
         lines = list(map(self._line, headers))
         if skipped:
@@ -293,7 +293,7 @@ class MessageTools:
         return self._messages.places.get(args.message_id, ("", "inbox"))
 
     def _folder(self, path: str) -> str:
-        real = mail_path(path, self._writable, "Attachments are saved into the write folders")
+        real = given_path(path, self._writable, "Attachments are saved into the write folders")
         if not os.path.isdir(real):
             raise ValueError(f"{path} names no folder; attachments go into an existing folder.")
         return real
@@ -341,7 +341,7 @@ class MessageTools:
         return await self._approval.send("mail_redirect", {"confirm": args.confirm}, readback, run)
 
     async def _header(self, args: Message) -> MailHeader:
-        return await self._messages.header(args.message_id, args.account, args.mailbox)
+        return await self._messages.header(args.message_id, *self._locate(args))
 
     def _remember(self, headers: list[MailHeader]):
         for header in headers:

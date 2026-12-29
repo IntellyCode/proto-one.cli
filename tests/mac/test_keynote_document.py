@@ -1,7 +1,7 @@
 import json
 
-from jarvis.mac.iwork_documents import ID
-from jarvis.mac.keynote_document import ARRANGE, EDIT, READ, KeynoteDocument
+from jarvis.mac.iwork.iwork_documents import ID
+from jarvis.mac.iwork.keynote_document import ARRANGE, EDIT, READ, KeynoteDocument
 from tests.mac.iwork_fakes import FakeApp
 
 

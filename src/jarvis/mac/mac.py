@@ -1,30 +1,30 @@
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from jarvis.config.automation_config import AutomationConfig
 from jarvis.contracts.ports.clipboard_port import ClipboardPort
-from jarvis.mac.app import App
-from jarvis.mac.app_launcher import POLL_S, AppLauncher
-from jarvis.mac.apps import CALENDAR, MAIL, REMINDERS, SAFARI, SPOTIFY, TERMINAL
-from jarvis.mac.built_app import BuiltApp
+from jarvis.mac import chrome
+from jarvis.mac.app_launcher import AppLauncher
+from jarvis.mac.apps import APPS
 from jarvis.mac.caret_typer import CaretTyper
 from jarvis.mac.context import MacContext
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.mac_tools import MacTools
 from jarvis.mac.osa_runner import OsaRunner
-from jarvis.tools import SendApproval
+from jarvis.tools import SendApproval, Tool
+
+NOTES = {"Notes": "com.apple.Notes"}
+"""What `show_app` serves beside the apps Jarvis drives."""
 
 
 class Mac:
     """Jarvis's hands on the Mac: the apps as tools and the Chrome opener.
 
-    `tools` is the `MacTools` of every app switched on; `chrome` is the `ChromeOpener` when
-    `chrome` is on, else None. A declared app (`jarvis.mac.apps`) builds itself from one
-    `MacContext`; the other apps are built here. The sends of Mail, WhatsApp and Safari take a
+    Each app of `jarvis.mac.apps` switched on in `config` builds its tools from one
+    `MacContext`, in the order of `APPS`. The sends of Mail, WhatsApp and Safari take a
     `confirm` code through one `SendApproval`. With any driven app on, `show_app` brings the
-    window Jarvis worked in for an app forward.
+    window Jarvis worked in for an app forward. `chrome` is the `ChromeOpener` when `chrome`
+    is on, else None.
     """
 
     def __init__(
@@ -63,9 +63,6 @@ class Mac:
         runner = OsaRunner()
         launcher = AppLauncher(runner)
         keeper = FocusKeeper(runner)
-        sets: list[Any] = []
-        bundles: dict[str, str] = {}
-
         context = MacContext(
             runner=runner,
             launcher=launcher,
@@ -83,168 +80,30 @@ class Mac:
             safe=safe,
         )
 
-        def declared(app: App):
+        self._tools: list[Tool] = []
+        self._lines: list[str] = []
+        bundles: dict[str, str] = {}
+        for app in APPS:
             if getattr(config, app.switch):
                 bundles.update(app.windows)
-                sets.append(BuiltApp(app.look_line if safe else app.line, app.tools(context)))
-
-        declared(REMINDERS)
-        declared(CALENDAR)
-        declared(MAIL)
-        if config.music:
-            bundles["Music"] = "com.apple.Music"
-            from jarvis.mac.music_library import TIMEOUT_S, MusicLibrary
-            from jarvis.mac.music_tools import MusicTools
-            from jarvis.mac.player_remote import (
-                MUSIC_ACT,
-                MUSIC_ONLY,
-                SETTINGS_MUSIC,
-                STATE_MUSIC,
-                PlayerRemote,
-            )
-
-            player = PlayerRemote(
-                context.app("Music", "com.apple.Music"),
-                STATE_MUSIC,
-                SETTINGS_MUSIC,
-                MUSIC_ACT,
-                MUSIC_ONLY,
-            )
-            sets.append(
-                MusicTools(
-                    player,
-                    MusicLibrary(
-                        runner,
-                        launcher,
-                        keeper,
-                        TIMEOUT_S,
-                        queue_name,
-                        queue_file,
-                    ),
-                )
-            )
-        declared(SPOTIFY)
-        if config.whatsapp:
-            bundles["WhatsApp"] = "net.whatsapp.WhatsApp"
-            import AppKit
-            import ApplicationServices
-            import Quartz
-
-            from jarvis.mac.whatsapp_app import WhatsAppApp
-            from jarvis.mac.whatsapp_tools import WhatsAppTools
-
-            sets.append(
-                WhatsAppTools(
-                    WhatsAppApp(ApplicationServices, AppKit, Quartz, clipboard),
-                    keeper,
-                    approval,
-                    readable,
-                )
-            )
-        declared(SAFARI)
-        declared(TERMINAL)
-        if config.books:
-            bundles["Books"] = "com.apple.iBooksX"
-            import Foundation
-            import Quartz
-
-            from jarvis.mac.book_file import BookFile
-            from jarvis.mac.book_notes import ANNOTATION_DIR, BookNotes
-            from jarvis.mac.books_library import LIBRARY_DIR, BooksLibrary
-            from jarvis.mac.books_tools import BooksTools
-
-            sets.append(
-                BooksTools(
-                    BooksLibrary(LIBRARY_DIR),
-                    BookNotes(ANNOTATION_DIR),
-                    BookFile(Foundation),
-                    Quartz,
-                    readable,
-                )
-            )
-        if config.iwork:
-            bundles |= {
-                "Pages": "com.apple.iWork.Pages",
-                "Keynote": "com.apple.iWork.Keynote",
-                "Numbers": "com.apple.iWork.Numbers",
-            }
-            import Foundation
-
-            from jarvis.mac.iwork_app import IWorkApp
-            from jarvis.mac.iwork_content import IWorkContent
-            from jarvis.mac.iwork_documents import IWorkDocuments
-            from jarvis.mac.iwork_tools import IWorkTools
-            from jarvis.mac.keynote_document import KeynoteDocument
-            from jarvis.mac.numbers_document import NumbersDocument
-            from jarvis.mac.pages_document import PagesDocument
-
-            pages, keynote, numbers = (
-                IWorkApp(runner, launcher, name) for name in ("Pages", "Keynote", "Numbers")
-            )
-            sets.append(
-                IWorkTools(
-                    IWorkDocuments(
-                        {".pages": pages, ".key": keynote, ".numbers": numbers},
-                        keeper,
-                        Foundation,
-                    ),
-                    PagesDocument(pages),
-                    KeynoteDocument(keynote),
-                    NumbersDocument(numbers),
-                    IWorkContent(),
-                    owner_label,
-                    readable,
-                    writable,
-                )
-            )
-        self.chrome = None
-        if config.chrome:
-            import claude_agent_sdk
-
-            from jarvis.mac.chrome_bridge import ChromeBridge
-            from jarvis.mac.chrome_opener import BRIDGE_DIR, BUNDLE, READY_S, ChromeOpener
-
-            cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
-
-            self.chrome = ChromeOpener(
-                runner,
-                launcher,
-                keeper,
-                BUNDLE,
-                POLL_S,
-                READY_S,
-                sockets=BRIDGE_DIR,
-                bridge=ChromeBridge(cli, chrome_env),
-            )
-        if config.screen:
-            import Quartz
-
-            from jarvis.mac.screen_shot import ScreenShot
-            from jarvis.mac.screen_tools import ScreenTools
-            from jarvis.mac.window_finder import WindowFinder
-
-            sets.append(
-                ScreenTools(
-                    WindowFinder(keeper, Quartz),
-                    ScreenShot(runner, Quartz),
-                    typer,
-                    owner_label,
-                )
-            )
+                self._tools += app.tools(context)
+                self._lines.append(app.look_line if safe else app.line)
         if bundles or context.own_windows:
             from jarvis.mac.app_front import AppFront
-            from jarvis.mac.app_front_tools import AppFrontTools
+            from jarvis.mac.app_front_tools import LINE, AppFrontTools
 
-            bundles["Notes"] = "com.apple.Notes"
-            sets.append(AppFrontTools(AppFront(runner, bundles, context.own_windows)))
-        self.tools = MacTools(sets)
+            front = AppFront(runner, bundles | NOTES, context.own_windows)
+            self._tools += AppFrontTools(front).tools()
+            self._lines.append(LINE)
+        self.chrome = None
+        if config.chrome:
+            self.chrome = chrome.chrome_opener(runner, launcher, keeper, chrome_env)
+            self._lines.append(chrome.LINE)
+
+    def tools(self) -> list[Tool]:
+        """Returns a fresh list of the tools of every app switched on."""
+        return list(self._tools)
 
     def summary(self) -> list[str]:
-        """Returns the summary line of each tool set switched on, and Chrome's when it is set."""
-        lines = self.tools.summary()
-        if self.chrome is not None:
-            lines.append(
-                "- Chrome: his Chrome through the Claude in Chrome extension: tabs, "
-                "pages, clicks, forms."
-            )
-        return lines
+        """Returns the line of each app switched on, in order, as a `- ` bullet."""
+        return [f"- {line}" for line in self._lines]

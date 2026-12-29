@@ -1,8 +1,9 @@
 import pytest
 
 from jarvis.mac.access_error import AccessError
-from jarvis.mac.iwork_app import IWorkApp
+from jarvis.mac.iwork.iwork_app import IWorkApp
 from jarvis.mac.osa_error import OsaError
+from jarvis.mac.scripted_app import ScriptedApp
 
 
 class FakeRunner:
@@ -31,29 +32,35 @@ class FakeLauncher:
         return self._starts
 
 
-async def test_ask_passes_the_bundle_and_the_arguments_as_argv():
+def iwork(name: str, runner: FakeRunner, launcher: FakeLauncher) -> IWorkApp:
+    """Returns the iWork app `name` over the fakes, with a two-minute limit."""
+    bundle = f"com.apple.iWork.{name}"
+    return IWorkApp(ScriptedApp(name, bundle, runner, launcher, keeper=None))
+
+
+async def test_run_passes_the_bundle_and_the_arguments_as_argv():
     runner = FakeRunner("done")
-    app = IWorkApp(runner, FakeLauncher(), "Pages", 120.0)
-    assert await app.ask("SCRIPT", "/w/a.pages", "-x") == "done"
+    app = iwork("Pages", runner, FakeLauncher())
+    assert await app.run("SCRIPT", "/w/a.pages", "-x") == "done"
     assert runner.calls == [("SCRIPT", ("com.apple.iWork.Pages", "/w/a.pages", "-x"), 120.0)]
 
 
 async def test_a_refused_automation_names_the_grant():
-    app = IWorkApp(FakeRunner(OsaError("Not authorised (-1743)")), FakeLauncher(), "Numbers", 1.0)
+    app = iwork("Numbers", FakeRunner(OsaError("Not authorised (-1743)")), FakeLauncher())
     with pytest.raises(AccessError, match="Automation of Numbers"):
-        await app.ask("SCRIPT")
+        await app.run("SCRIPT")
 
 
 async def test_a_marked_error_answers_its_line():
     error = OsaError("execution error: Error: Error: JARVIS:No slide 9. (-2700)")
-    app = IWorkApp(FakeRunner(error), FakeLauncher(), "Keynote", 1.0)
+    app = iwork("Keynote", FakeRunner(error), FakeLauncher())
     with pytest.raises(ValueError, match=r"^No slide 9\.$"):
-        await app.ask("SCRIPT")
+        await app.run("SCRIPT")
 
 
 async def test_an_app_that_misses_its_start_answers_the_start_line():
     runner = FakeRunner()
-    app = IWorkApp(runner, FakeLauncher(starts=False), "Pages", 1.0)
+    app = iwork("Pages", runner, FakeLauncher(starts=False))
     with pytest.raises(AccessError, match="still starting"):
-        await app.ask("SCRIPT")
+        await app.run("SCRIPT")
     assert runner.calls == []

@@ -11,7 +11,7 @@ from loguru import logger
 from jarvis.mac.access_error import AccessError
 from jarvis.mac.osa_error import OsaError
 from jarvis.mac.osa_runner import OsaRunner
-from jarvis.mac.window_info import WindowInfo
+from jarvis.mac.screen.window_info import WindowInfo
 
 MAX_EDGE = 1568
 MAX_PIXELS = 1_150_000

@@ -1,7 +1,7 @@
 import pytest
 
-from jarvis.mac import whatsapp_app
-from jarvis.mac.whatsapp_app import WhatsAppApp, clean
+from jarvis.mac.whatsapp import whatsapp_app
+from jarvis.mac.whatsapp.whatsapp_app import WhatsAppApp, clean
 from jarvis.machine.macos.text_typer import AX_ACCESS
 from tests.mac.whatsapp_fakes import MARK, El, World
 

@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from jarvis.mac.whatsapp_tools import WhatsAppTools
+from jarvis.mac.whatsapp.whatsapp_tools import WhatsAppTools
 from jarvis.tools.reply import text
 from jarvis.tools.send_approval import SendApproval
 from tests.fakes.served import served

@@ -8,7 +8,7 @@ from pathlib import Path
 from loguru import logger
 
 from jarvis.mac.app_launcher import AppLauncher
-from jarvis.mac.chrome_bridge import ChromeBridge
+from jarvis.mac.chrome.chrome_bridge import ChromeBridge
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.osa_error import OsaError
 from jarvis.mac.osa_runner import OsaRunner

@@ -3,12 +3,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from jarvis.mac.book_file import BookFile
-from jarvis.mac.book_notes import BookNotes
-from jarvis.mac.book_record import BookRecord
-from jarvis.mac.books_library import BooksLibrary
-from jarvis.mac.epub_book import EpubBook
-from jarvis.mac.pdf_book import PdfBook
+from jarvis.mac.books.book_file import BookFile
+from jarvis.mac.books.book_notes import BookNotes
+from jarvis.mac.books.book_record import BookRecord
+from jarvis.mac.books.books_library import BooksLibrary
+from jarvis.mac.books.epub_book import EpubBook
+from jarvis.mac.books.pdf_book import PdfBook
+from jarvis.mac.checked_path import checked_path
 
 CLOSED = (
     "«{title}» is a store-bought book with Apple's FairPlay protection; its title, author, "
@@ -47,9 +48,7 @@ class BookAccess:
 
     async def allow(self, path: Callable[[], Path]):
         """Raises `ValueError` with the read rules' reason when the path `path()` is closed."""
-        reason = self._readable(str(await asyncio.to_thread(path)))
-        if reason is not None:
-            raise ValueError(reason)
+        checked_path(str(await asyncio.to_thread(path)), self._readable)
 
     async def record(self, asset_id: str) -> BookRecord:
         """Returns the book `asset_id`, raising `ValueError` for an unknown id."""

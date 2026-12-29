@@ -15,6 +15,7 @@ from jarvis.mac.mail.message_args import (
 )
 from jarvis.mac.mail.message_text import message_text
 from jarvis.mac.osa_error import OsaError
+from jarvis.mac.scripted_app import flag
 
 UNREAD = (
     LOCATE
@@ -281,7 +282,7 @@ class MailMessages:
             source: Adds the raw message.
             show: Opens the message in a Mail window that stays in front.
         """
-        args = (account, mailbox, str(message_id), _flag(headers), _flag(source), _flag(show))
+        args = (account, mailbox, str(message_id), flag(headers), flag(source), flag(show))
         if show:
             await self._app.start()
             listed = await self._app.run_loaded(BODY, *args)
@@ -306,7 +307,7 @@ class MailMessages:
         args = (
             wanted.query,
             str(wanted.n),
-            _flag(wanted.unread_only),
+            flag(wanted.unread_only),
             str(SEARCH_DAYS if wanted.days is None else wanted.days),
         )
         account, mailbox = wanted.account, wanted.mailbox
@@ -341,8 +342,8 @@ class MailMessages:
                 page.mailbox,
                 str(page.n),
                 str(page.offset),
-                _flag(page.unread_only),
-                _flag(page.flagged_only),
+                flag(page.unread_only),
+                flag(page.flagged_only),
             )
         )
         headers = [MailHeader.parse(item, page.account, page.mailbox) for item in listed["items"]]
@@ -392,10 +393,10 @@ class MailMessages:
             account,
             mailbox,
             str(states.message_id),
-            _flag(read),
-            _flag(flagged),
+            flag(read),
+            flag(flagged),
             "" if states.flag_color is None else str(FLAG_COLORS[states.flag_color]),
-            _flag(junk),
+            flag(junk),
             states.color or "",
         )
         changes = []
@@ -485,12 +486,6 @@ def _headers(listed: str, account: str, mailbox: str) -> list[MailHeader]:
     headers = [MailHeader.parse(item, account, mailbox) for item in json.loads(listed)]
     headers.sort(key=lambda header: header.received_ts, reverse=True)
     return headers
-
-
-def _flag(value: bool | None) -> str:
-    if value is None:
-        return ""
-    return "true" if value else "false"
 
 
 def _free(folder: str, name: str, taken: list[str]) -> str:

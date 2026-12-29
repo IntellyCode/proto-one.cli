@@ -1,8 +1,8 @@
 import json
 from typing import Any
 
-from jarvis.mac.iwork_app import IWorkApp
-from jarvis.mac.iwork_documents import FIND, ID
+from jarvis.mac.iwork.iwork_app import IWorkApp
+from jarvis.mac.iwork.iwork_documents import FIND, ID
 
 SLIDE = """function txt(f){try{const v=f();return v==null?"":String(v)}catch(e){return ""}}
 function slide(d,n){const k=d.slides.length;if(!(n>=1&&n<=k))throw new Error(
@@ -95,7 +95,7 @@ class KeynoteDocument:
 
     async def read(self, path: str, first: int, last: int) -> str:
         """Returns the layouts and the slides `first` to `last` of the deck at `path`."""
-        found = json.loads(await self._app.ask(READ, path))
+        found = json.loads(await self._app.run(READ, path))
         slides = found["slides"]
         chosen = slides[max(first, 1) - 1 : last or len(slides)]
         lines = [f"{len(slides)} slides. Layouts: {'; '.join(found['layouts'])}."]
@@ -113,10 +113,12 @@ class KeynoteDocument:
 
     async def edit(self, path: str, op: str, args: dict[str, Any]) -> str:
         """Runs one edit on the deck at `path` and returns a line naming it."""
-        reply = await self._app.ask(EDIT, path, op, json.dumps(args))
+        reply = await self._app.run(EDIT, path, op, json.dumps(args))
         if op == "move_slide":
-            document_id = await self._app.ask(ID, path)
-            total = await self._app.send(ARRANGE, document_id, str(args["n"]), str(args["to"]))
+            document_id = await self._app.run(ID, path)
+            total = await self._app.run_applescript(
+                ARRANGE, document_id, str(args["n"]), str(args["to"])
+            )
             return f"Keynote move_slide done; the deck holds {total} slides."
         if op == "play":
             _, total, playing = reply.split("\t")

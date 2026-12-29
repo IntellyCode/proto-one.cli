@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from jarvis.mac.iwork_content import EDIT, OUTLINE, PLACE, IWorkContent
+from jarvis.mac.iwork.iwork_content import EDIT, OUTLINE, PLACE, IWorkContent
 from tests.mac.iwork_fakes import FakeApp
 
 

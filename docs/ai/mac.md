@@ -24,7 +24,9 @@ async def _type(self, args: Type) -> str:
 
 Give it a row in `tests/scenarios/test_permissions.py`.
 
-**Add an app.** A folder `mac/<app>/` declares it in `__init__.py`, and `apps.py` lists it:
+**Add an app.** A folder `mac/<app>/` declares it in `__init__.py`; `apps.py` lists it in served
+order; `AutomationConfig` and `config/` take its switch. The tools, the prompt line, the macOS
+Automation permissions, `show_app`'s names and the stdio server follow from the declaration:
 
 ```python
 def _tools(context: MacContext) -> list[Tool]:  # import the folder's modules in here
@@ -34,33 +36,38 @@ TERMINAL = App(switch="terminal", line="Terminal: run a command, ...",
     look_line="Terminal: read a window, ...", tools=_tools, automation=("Terminal",))
 ```
 
-The adapter calls `ScriptedApp.ask(script, *args)`: it starts a closed app hidden, gives the
-front back, and answers the refusals. A script refuses by throwing `JARVIS:<sentence>`. Add the
-`automation.<app>` switch in `config/`, the `declared(APP)` call in `mac.py` where its tools stand
-in the served order, and for a permission check its row in `machine/macos/permissions.py`.
+`windows={name: bundle}` adds the app to `show_app`. The adapter calls
+`ScriptedApp.ask(script, *args)`: it starts a closed app hidden, gives the front back, and answers
+the refusals. A script refuses by throwing `JARVIS:<sentence>`.
 
-**Layout.** `calendar/`, `mail/`, `reminders/`, `safari/`, `spotify/` and `terminal/` are declared
-apps; Music, WhatsApp, iWork, Books, Chrome and the screen are tool sets with a `SUMMARY`, built in
-`mac.py`. Shared by apps, in `mac/`: `ScriptedApp`, `MacContext`, `Recurrence`, `Place`,
-`eventkit_records`, `EventStore`, `PlayerRemote` (Music and Spotify), `clip` (long text with its
-note), `checked_path` (a path against `Access`).
+**Layout.** One folder per app: `books/`, `calendar/`, `iwork/`, `mail/`, `music/`, `reminders/`,
+`safari/`, `screen/`, `spotify/`, `terminal/`, `whatsapp/`. `chrome/` holds `chrome_opener`: the
+CLI's browser extension drives Chrome, so it serves no Mac tool, and it stays in `mac/` because
+opening Chrome uses the launcher, the focus keeper and the runner. Shared, in `mac/`: `ScriptedApp`
+(and `flag`), `MacContext`, `Recurrence`, `Place`, `eventkit_records`, `EventStore`,
+`PlayerRemote` (Music and Spotify), `clip` and `page` (long text), `checked_path`, `given_path`,
+`real_path` (paths), `AppFrontTools` (`show_app`).
+
+**iWork.** `operations.py` is the one table of edit operations: name, apps, required fields and
+description line; each app's `op` choices and description follow its rows. `IWorkApp` runs one
+script per app at a time, and `open` and `create` hold the front in a `visit`.
 
 **Mail.** `MailApp` runs one script at a time over `ScriptedApp` and waits for a loading inbox.
 Each handled thing has its class, arguments and tools: messages, drafts, mailboxes, settings.
-`mail_read`, `mail_mark`, `mail_move` and `mail_copy` find a message by the mailbox the call names,
-else where the last listing saw it, else the unified inbox. `context.addresses` gives Calendar the
+Every tool that takes a message id finds the message by the mailbox the call names, else where the
+last listing saw it, else the unified inbox. `context.addresses` gives Calendar the
 owner's addresses. `ORDER` in `mail/__init__.py` is the served order.
 
 **Contract.** The typer and clipboard are the machine's ([machine](machine.md)); `mac/` names the
 `CaretTyper` it needs and imports no driver. `Mac` takes the owner's label, the time parser and formatter, the album queue's
 name and file, `readable`, `writable` (the two answers of `Access`), the Chrome environment and
 `safe` (`claude.permissions: safe`: the summary lines name what only looks, and `safari_open`
-refuses its reading-list and mail targets). `MacTools.tools()` returns every
-tool of every switched-on set in set order. A tool description
+refuses its reading-list and mail targets). `Mac.tools()` returns every
+tool of every switched-on app in `APPS` order, then `show_app`. A tool description
 is one sentence then `- ` bullets of operational facts. A path refusal and an adapter error answer their
 sentence with `is_error` (`Toolset`).
 Mail, WhatsApp and Safari sends return their full read-back first and run on the owner's yes.
-A Keynote slideshow belongs to the iWork set: `play start` records its deck, the other play
+A Keynote slideshow belongs to the iWork tools: `play start` records its deck, the other play
 actions and `play stop` act on that deck, and closing the deck stops it.
 
 **Example.** "Send Maya the draft": `mail_send` returns the read-back (account, recipients, text);
@@ -69,7 +76,7 @@ System 1 reads it aloud; the owner's "yes" runs the send (D-488, D-553 sends onl
 **Decisions in force.** D-286, D-308 full scripting coverage; D-292; D-301; D-478 behind
 ToolSearch; D-485 stdio server; D-486 Terminal; D-487 Safari upload; D-488 sends check in two
 steps; D-511 `show_app`; D-526; D-538; D-544 always-loaded tools (mute, chime, Safari); D-551 to
-D-553 Mail drafts, D-580.
+D-553 Mail drafts, D-580, D-586, D-588, D-590.
 
 **Mistakes made here.** A proposal covering a third of the scripting dictionaries Denis asked for
 in full (round 10): a coverage feature uses its source as the checklist. Seventeen verification
@@ -84,5 +91,6 @@ as its own repository.
 **Tests.** `tests/mac/`: `test_contract.py` walks every served tool, `test_scripted_app.py` the
 app behaviour, `test_eventkit_fields.py` what each Calendar and Reminders field writes to the
 store (`eventkit_fields.json`), `test_mail_safari_fields.py` what each Mail and Safari argument
-sends to the scripts and replies (`mail_safari_fields.json`). `script_fake.py` stands in at the scripting boundary,
+sends to the scripts and replies (`mail_safari_fields.json`), `test_app_fields.py` the same for
+Music, WhatsApp, iWork, Books, the screen and `show_app` (`app_fields.json`). `script_fake.py` stands in at the scripting boundary,
 `eventkit_fake.py` at EventKit's.

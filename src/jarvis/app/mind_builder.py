@@ -143,7 +143,7 @@ class MindBuilder:
                 parts.owner,
             ),
             parts.access,
-            parts.mac.tools.tools,
+            parts.mac.tools,
             lambda: parts.brain.responder.origin[0],
             config.listen.name,
             config.claude.tool_timeout_s,
@@ -193,7 +193,7 @@ class MindBuilder:
             listening=parts.listening,
             notices=parts.notices,
             extra=[
-                *parts.mac.tools.tools(),
+                *parts.mac.tools(),
                 *self_tools.tools,
                 *RecordTools(memory.turns, lambda: parts.brain.responder.origin).tools,
                 *LexiconTools(parts.lexicon).tools,

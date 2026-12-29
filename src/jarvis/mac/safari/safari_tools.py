@@ -3,13 +3,12 @@
 import asyncio
 import mimetypes
 import os
-import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from jarvis.mac.checked_path import checked_path
+from jarvis.mac.checked_path import checked_path, real_path
 from jarvis.mac.long_text import clip
 from jarvis.mac.safari.safari_app import SafariApp
 from jarvis.mac.safari.safari_args import (
@@ -33,6 +32,7 @@ from jarvis.tools import Act, SendApproval, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA
 
 TAB_CAP = 200
+TAKES = "Safari takes"
 RESULT_CAP = 20000
 CONTROLS = (
     "a,button,input,select,textarea,summary,[role=button],[role=link],[role=menuitem],"
@@ -295,7 +295,7 @@ class SafariTools:
         return "\n".join(f"{folder} | {title}: {url}" for folder, title, url in found)
 
     async def _save(self, ref: str, save_to: str) -> str:
-        path = _absolute(save_to)
+        path = real_path(save_to, TAKES)
         if Path(path).suffix.lower() != ".html":
             return f"{path} takes the ending .html."
         checked_path(path, self._writable)
@@ -331,7 +331,7 @@ class SafariTools:
         )
 
     async def _open_file(self, args: Open) -> str:
-        path = _absolute(args.path)
+        path = real_path(args.path, TAKES)
         if Path(path).suffix.lower() not in FILES:
             return f"Safari opens local files that end in {', '.join(FILES)}."
         checked_path(path, self._readable)
@@ -445,7 +445,7 @@ class SafariTools:
         return f"Submitted the form on {element['host']}."
 
     async def _upload(self, args: Upload) -> str:
-        path = checked_path(_absolute(args.path), self._readable)
+        path = checked_path(real_path(args.path, TAKES), self._readable)
         if not os.path.isfile(path):
             return f"{path} is no file."
         if os.path.getsize(path) > UPLOAD_CAP:
@@ -480,14 +480,6 @@ class SafariTools:
         tab = await self._app.tab(args.tab)
         answer = await self._app.page(tab.ref, args.code)
         return clip(answer, RESULT_CAP) or "The script ran; its value is empty."
-
-
-def _absolute(raw: str) -> str:
-    """Returns the real path of `raw`, an absolute path."""
-    path = os.path.expanduser(raw)
-    if not os.path.isabs(path):
-        raise ValueError(f"{raw} is relative; Safari takes absolute paths.")
-    return unicodedata.normalize("NFC", os.path.realpath(path))
 
 
 def _target(args: Element, selector: str) -> tuple[str, str, str, int]:

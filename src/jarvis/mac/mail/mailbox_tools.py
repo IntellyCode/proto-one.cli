@@ -3,9 +3,9 @@
 import os
 from collections.abc import Callable
 
+from jarvis.mac.checked_path import given_path
 from jarvis.mac.mail.mail_log import logged
 from jarvis.mac.mail.mail_mailboxes import MailMailboxes
-from jarvis.mac.mail.mail_path import mail_path
 from jarvis.mac.mail.mailbox_args import Check, Mailbox, MailboxOp
 from jarvis.mac.mail.names import names
 from jarvis.tools import Act, Tool
@@ -117,7 +117,7 @@ class MailboxTools:
         if missing:
             return f"{args.op} takes {', '.join(missing)}."
         if args.op == "import":
-            real = mail_path(
+            real = given_path(
                 args.path, self._readable, "Mailbox imports come from the readable folders"
             )
             if not os.path.exists(real):

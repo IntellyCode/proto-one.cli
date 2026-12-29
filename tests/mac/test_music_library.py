@@ -1,24 +1,28 @@
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from jarvis.mac.access_error import AccessError
-from jarvis.mac.music_library import (
+from jarvis.mac.music import BUNDLE, NAME
+from jarvis.mac.music.music_library import (
     ADD_TO_PLAYLIST,
     AIRPLAY_LIST,
     AIRPLAY_SELECT,
-    BUNDLE,
     EQ,
     PLAY_ALBUM,
     PLAY_PLAYLIST,
     PLAY_TRACK,
     PLAYLISTS,
+    RATE,
     SEARCH,
     TRACKS,
     MusicLibrary,
 )
 from jarvis.mac.osa_error import OsaError
+from jarvis.mac.scripted_app import ScriptedApp
 
 
 class FakeRunner:
@@ -80,14 +84,8 @@ def library(
     keeper: FakeKeeper | None = None,
 ) -> MusicLibrary:
     """Builds a `MusicLibrary` over the fakes with a sixty-second call limit."""
-    return MusicLibrary(
-        runner,
-        launcher or FakeLauncher(),
-        keeper or FakeKeeper(),
-        60.0,
-        "Jarvis queue",
-        queue_file,
-    )
+    app = ScriptedApp(NAME, BUNDLE, runner, launcher or FakeLauncher(), keeper or FakeKeeper())
+    return MusicLibrary(app, "Jarvis queue", queue_file)
 
 
 async def test_search_asks_for_track_names_and_parses_the_json(tmp_path):
@@ -167,3 +165,45 @@ async def test_automation_off_answers_the_grant_line(tmp_path):
     runner = FakeRunner(errors={PLAY_TRACK: OsaError("Not authorized (-1743)")})
     with pytest.raises(AccessError, match="Privacy & Security, Automation"):
         await library(runner, tmp_path / "queue.json").play_track("ABC")
+
+
+# Music with one playlist, Running, one AirPlay device, Kitchen, and one preset, Rock.
+MUSIC_STUB = """
+const named=n=>({name:()=>n,tracks:{whose:()=>()=>[]}});
+function Application(){const lists=()=>[named("Running")];
+lists.whose=q=>()=>[];
+const library={tracks:{whose:()=>()=>[]}};
+const eq=()=>[named("Rock")];eq.whose=()=>()=>[];
+return {sources:[{userPlaylists:lists}],playlists:lists,tracks:library.tracks,search:()=>[],
+libraryPlaylists:[library],airplayDevices:()=>[named("Kitchen")],eqPresets:eq,playerState:()=>"stopped"}}
+"""
+PLAYLISTS_ARE = "No playlist has that name; the playlists are Running."
+NO_TRACK = "No track has that id; music_search reads the ids of tracks."
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="runs the scripts under node")
+@pytest.mark.parametrize(
+    ("script", "args", "sentence"),
+    [
+        (PLAY_PLAYLIST, ["Gone", ""], PLAYLISTS_ARE),
+        (TRACKS, ["Gone", "20"], PLAYLISTS_ARE),
+        (PLAY_TRACK, ["t9"], NO_TRACK),
+        (RATE, ["", "", "", ""], NO_TRACK),
+        (
+            PLAY_ALBUM,
+            ["Gone", "", "Queue", "", ""],
+            "No album in the library has that name; music_search with kind albums lists the "
+            "albums.",
+        ),
+        (
+            AIRPLAY_SELECT,
+            ['["Attic"]'],
+            "No AirPlay device has that name; the devices are Kitchen.",
+        ),
+        (EQ, ["Jazz", ""], "No equalizer preset has that name; the presets are Rock."),
+    ],
+)
+def test_a_script_refuses_with_a_sentence_that_names_what_exists(script, args, sentence):
+    call = f"{MUSIC_STUB}{script}\nrun({json.dumps(args)})"
+    out = subprocess.run(["node", "-e", call], capture_output=True, text=True, check=False)
+    assert f"Error: JARVIS:{sentence}" in out.stderr

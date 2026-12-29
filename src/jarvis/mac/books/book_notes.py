@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from jarvis.mac.books_library import database, query_rows
+from jarvis.mac.books.books_library import database, query_rows
 
 ANNOTATION_DIR = (
     Path.home()

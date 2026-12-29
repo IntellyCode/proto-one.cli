@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.mac.epub_book import EpubBook
+from jarvis.mac.books.epub_book import EpubBook
 
 CONTAINER = (
     '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'

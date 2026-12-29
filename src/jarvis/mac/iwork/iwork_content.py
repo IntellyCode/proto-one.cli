@@ -2,8 +2,8 @@ import json
 import re
 from typing import Any
 
-from jarvis.mac.iwork_app import IWorkApp
-from jarvis.mac.iwork_documents import FIND
+from jarvis.mac.iwork.iwork_app import IWorkApp
+from jarvis.mac.iwork.iwork_documents import FIND
 
 ADDRESS = re.compile(r"([A-Za-z]+)([1-9][0-9]*)")
 HEX = re.compile(r"#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})")
@@ -143,12 +143,12 @@ class IWorkContent:
                 key: colour(value) if key.endswith("color") else value
                 for key, value in fields["props"].items()
             }
-        reply = await app.ask(EDIT, path, op, json.dumps(fields), app.name)
+        reply = await app.run(EDIT, path, op, json.dumps(fields), app.name)
         return f"{app.name} {op} done: {reply}."
 
     async def outline(self, app: IWorkApp, path: str) -> str:
         """Returns the tables and items of every place of the document at `path`."""
-        places = json.loads(await app.ask(OUTLINE, path, app.name))
+        places = json.loads(await app.run(OUTLINE, path, app.name))
         label = {"Keynote": "Slide", "Numbers": "Sheet"}.get(app.name, "Page")
         lines = []
         for number, place in enumerate(places, 1):

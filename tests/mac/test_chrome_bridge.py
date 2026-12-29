@@ -2,7 +2,7 @@ import stat
 import sys
 from pathlib import Path
 
-from jarvis.mac.chrome_bridge import ChromeBridge
+from jarvis.mac.chrome.chrome_bridge import ChromeBridge
 
 FAKE = Path(__file__).parent.parent / "fakes" / "fake_chrome_cli.py"
 

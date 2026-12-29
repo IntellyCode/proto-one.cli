@@ -2,7 +2,7 @@ import asyncio
 from typing import Any
 
 from jarvis.mac.focus_keeper import FocusKeeper
-from jarvis.mac.window_info import WindowInfo
+from jarvis.mac.screen.window_info import WindowInfo
 
 MIN_SIDE = 40
 

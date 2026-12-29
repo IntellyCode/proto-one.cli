@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from jarvis.mac.numbers_document import EDIT, READ, NumbersDocument
+from jarvis.mac.iwork.numbers_document import EDIT, READ, NumbersDocument
 from tests.mac.iwork_fakes import FakeApp
 
 

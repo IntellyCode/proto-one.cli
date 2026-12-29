@@ -11,8 +11,8 @@ from jarvis.mac.app_launcher import POLL_S
 from jarvis.mac.front_app import FrontApp
 from jarvis.mac.osa_runner import TIMEOUT_S
 from jarvis.mac.running_app import RunningApp
+from jarvis.mac.whatsapp import BUNDLE
 
-BUNDLE = "net.whatsapp.WhatsApp"
 WAIT_S = 5.0
 PAGE_LINES = 15
 DEPTH = 20

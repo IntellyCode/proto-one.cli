@@ -1,9 +1,9 @@
 import json
 from typing import Any
 
-from jarvis.mac.iwork_app import IWorkApp
-from jarvis.mac.iwork_content import PLACE, address, column_name, rows
-from jarvis.mac.iwork_documents import FIND
+from jarvis.mac.iwork.iwork_app import IWorkApp
+from jarvis.mac.iwork.iwork_content import PLACE, address, column_name, rows
+from jarvis.mac.iwork.iwork_documents import FIND
 
 READ = (
     FIND
@@ -50,7 +50,7 @@ class NumbersDocument:
 
     async def read(self, path: str, sheet: str, table: str, formulas: bool) -> str:
         """Returns the tables of the document at `path` as rows of formatted values."""
-        found = json.loads(await self._app.ask(READ, path, "1" if formulas else "0"))
+        found = json.loads(await self._app.run(READ, path, "1" if formulas else "0"))
         lines = []
         for page in found:
             if sheet and page["name"] != sheet:
@@ -76,5 +76,5 @@ class NumbersDocument:
         fields = dict(args)
         if "column" in fields:
             fields["column"] = address(f"{fields['column']}1")[0]
-        reply = await self._app.ask(EDIT, path, op, json.dumps(fields))
+        reply = await self._app.run(EDIT, path, op, json.dumps(fields))
         return f"Numbers {op} done: {reply}."

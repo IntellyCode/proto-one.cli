@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from jarvis.mac.book_notes import EPOCH, BookNotes
+from jarvis.mac.books.book_notes import EPOCH, BookNotes
 
 ROWS = [
     ("B1", 2, 0, "epubcfi(/6/20[chapter005]!/4/54/3,:406,:461)", "Truth first.", "Rule 8", 9, 200),
