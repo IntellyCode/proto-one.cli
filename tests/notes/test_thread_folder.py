@@ -116,7 +116,7 @@ def test_the_index_lists_open_summaries_and_closed_subheadings(folder):
     folder.create("closed", "cad-units", CAD)
     folder.create("open", "speak-tool", SPEAK)
     assert folder.index() == (
-        "## Open threads\n### speak-tool\nSpeak tool: spoken or held.\n\n"
+        "## Open threads: 1\n### speak-tool\nSpeak tool: spoken or held.\n\n"
         "The tool speaks or holds.\n\n"
         "## Closed threads\n- cad-units: CAD units: settled on millimetres."
     )

@@ -198,7 +198,7 @@ async def test_the_session_prompt_holds_the_thread_index_and_the_held_intentions
         )
     ).path.read_text()
     assert (
-        "## Open threads\n### speak-tool\nSpeak tool: spoken or held.\n\n"
+        "## Open threads: 1\n### speak-tool\nSpeak tool: spoken or held.\n\n"
         "The tool speaks or holds.\n\n## Closed threads\n- cad-units: CAD units: settled on "
         "millimetres.\n"
     ) in text

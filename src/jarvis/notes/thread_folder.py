@@ -100,9 +100,10 @@ class ThreadFolder:
     def index(self) -> str:
         """Returns the session index of the threads.
 
-        Open threads come first, each as `### <slug>`, its subheading, a blank line and its
-        summary. Closed threads follow under `## Closed threads`, one line each as
-        `- <slug>: <subheading>`. A group with no threads is left out.
+        Open threads come first under `## Open threads: <how many>`, each as `### <slug>`, its
+        subheading, a blank line and its summary. Closed threads follow under
+        `## Closed threads`, one line each as `- <slug>: <subheading>`. A group with no threads is
+        left out.
         """
         threads = self.threads()
         opened = [thread for thread in threads if thread.folder == "open"]
@@ -112,7 +113,7 @@ class ThreadFolder:
             blocks = [
                 f"### {thread.slug}\n{thread.subheading}\n\n{thread.summary}" for thread in opened
             ]
-            sections.append("## Open threads\n" + "\n\n".join(blocks))
+            sections.append(f"## Open threads: {len(opened)}\n" + "\n\n".join(blocks))
         if closed:
             lines = [f"- {thread.slug}: {thread.subheading}" for thread in closed]
             sections.append("## Closed threads\n" + "\n".join(lines))
