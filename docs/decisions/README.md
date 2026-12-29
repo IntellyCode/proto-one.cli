@@ -3,7 +3,7 @@
 The key decisions in force, one file per subject. Before changing a part, find its lines below and
 open that file; its first lines are the rules that hold there. Numbers never change, and code and
 dossiers cite them. A new entry goes at the end of its file and gets a line here. The next free
-number is **D-596**. Paths under `research/`, `plans/` and `.claude/` name the private record.
+number is **D-597**. Paths under `research/`, `plans/` and `.claude/` name the private record.
 
 ```
 ## D-NNN <the decision as a statement>
@@ -95,6 +95,7 @@ number is **D-596**. Paths under `research/`, `plans/` and `.claude/` name the p
 - D-545 The defaults and the owner's memory are two named sections of the prompt: [prompts.md](prompts.md) (amended by D-557)
 - D-548 A preset is a name; its files load directly: [prompts.md](prompts.md) (amended by D-545)
 - D-550 Conversation style: three kinds of turn, read from the words and learned: [prompts.md](prompts.md)
+- D-596 He speaks of remembering as people do, and of its mechanism when asked: [prompts.md](prompts.md)
 
 **Agents, Claude Code sessions, news**
 - D-451 The session bridge reaches the owner's Claude Code sessions: [agents.md](agents.md) (amended by D-527, D-541, D-572)

@@ -66,3 +66,12 @@ async def test_recall_without_essays_knows_threads_alone(tmp_path, tools):
     assert text_of(await handler(tools, "lunch")) == "No thread lunch."
     [recall] = tools.tools
     assert "essay" not in recall.description + str(recall.input_schema())
+
+
+async def test_recall_of_a_near_name_suggests_an_essay_when_the_essays_are_on(tmp_path, tools):
+    notes = Notes(tmp_path, tmp_path / "skills", 1000)
+    notes.essays.draft("lunch").save("L", "S.", True, "E.")
+
+    missed = text_of(await handler(ThreadTools(notes, essays=True), "lunchs"))
+
+    assert missed == "No thread or essay lunchs. Closest: lunch."

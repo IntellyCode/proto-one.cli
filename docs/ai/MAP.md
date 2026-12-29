@@ -38,7 +38,8 @@ The conversation:
 
 State:
 - [memory](memory.md) `MemoryStore`: SQLite (turns, summaries, notices, kv), the embedder thread.
-- [notes](notes.md) `Notes`: `MEMORY.md`, the threads and the skills Jarvis keeps. 0.9k.
+- [notes](notes.md) `Notes`: `MEMORY.md`, the threads, the essays and the skills Jarvis keeps. 0.9k.
+- [transcript](transcript.md) `ConversationReader`, `TranscriptLines`: the record as dated text.
 
 Claude and the outside:
 - [tools](tools.md) `Toolset`, `Access`: what a tool does (its act), how it is served, which paths

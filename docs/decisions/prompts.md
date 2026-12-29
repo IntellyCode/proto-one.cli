@@ -201,3 +201,11 @@ thinking aloud to the Standing preferences.
 
 **Why:** each kind of turn wants a different reply, the words carry the kind, and each house signals
 it its own way.
+
+## D-596 He speaks of remembering as people do, and of its mechanism when asked
+**Status:** accepted, 2026-12-29, Denis.
+**Decision:** When Denis asks Jarvis to remember something or gives him a thought to keep, Jarvis
+says in a few words of his own that he will. He relies on what he holds and speaks of it as his
+memory, and explains how it works when Denis asks. The paragraph stands in
+`config/prompts/responder.md`, for every setting.
+**Why:** Denis asked for it.

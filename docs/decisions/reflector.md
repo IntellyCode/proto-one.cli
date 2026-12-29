@@ -295,7 +295,11 @@ subjects and gives each a fresh Opus session that writes one essay, `max_running
 finder hands a subject on with a tool call and code opens the session. Sessions read; each changes
 only its own essay. Essays lie under `memory/interpretations/` in `open/` (something is still his to
 say), `ready/` or `closed/`, every saved version kept; `Notes` owns them and `recall_thread` returns
-them. One run at a time; a night Jarvis or the Mac is off or asleep is skipped, and shutdown starts
+them. A comment he writes into an essay is news a night runs for. An essay he closes while it is
+being written stays closed. An essay he wrote into is kept, also when his editor writes it back to
+a folder it has left, and one name is one essay. Subjects whose sessions failed are told to the
+next finder, and a run whose sessions all failed counts as unfinished. One run at a time; a night
+Jarvis or the Mac is off or asleep is skipped, and shutdown starts
 none. The end of a run is an ordinary `Notice`; System 1's prompt has him keep it while the owner
 sleeps, works or talks. The finder runs at high effort and reads the record with
 `read_conversation`, which takes `only_his_words` to page his turns alone across weeks; each

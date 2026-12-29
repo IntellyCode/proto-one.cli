@@ -1,4 +1,5 @@
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -341,3 +342,88 @@ async def test_the_finder_runs_at_high_effort_and_each_interpreter_at_medium(run
 
     finder, interpreter = (options["effort"] for options in gateway.opens)
     assert (finder, interpreter) == ("high", "medium")
+
+
+def comment(notes, name: str, ts: float):
+    """Writes a line of the owner's into the open essay `name`, saved at `ts`."""
+    path = notes.essays.root / "open" / f"{name}.md"
+    path.write_text(path.read_text() + "\nNo, only mail from people.\n")
+    os.utime(path, (ts, ts))
+
+
+async def test_a_night_whose_only_news_is_his_comment_runs_and_shows_it(
+    run, gateway, notes, memory, clock
+):
+    await say(memory, "T-1", NOW - 100, "Think about us.")
+    gateway.script("interpretation", hands_on())
+    await run.run(asked=False)
+    for name in ("mail", "lunch"):
+        notes.essays.draft(name).save(name, "In short.", True, "You want less.")
+    comment(notes, "mail", NOW + 100)
+    clock.now += 86_400
+    gateway.script("interpretation", hands_on())
+
+    outcome = await run.run(asked=False)
+
+    assert not outcome.skipped
+    heads = [
+        line for line in gateway.sessions[1].prompts[0].splitlines() if line.startswith("### ")
+    ]
+    assert heads[0].startswith("### lunch") and "by hand" not in heads[0]
+    assert heads[1].startswith("### mail") and "written into by hand since" in heads[1]
+    clock.now += 86_400
+    assert (await run.run(asked=False)).skipped
+
+
+async def test_an_essay_he_closes_while_it_is_rewritten_stays_closed(run, gateway, notes):
+    notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
+    release = asyncio.Event()
+    gateway.script("interpretation", hands_on("mail"))
+    gateway.script("interpretation", [Pause(release), *saves("Your mail, again")])
+
+    task = asyncio.create_task(run.run(asked=True))
+    await until(lambda: len(gateway.opens) == 2)
+    notes.essays.close("mail", "It does not matter.")
+    release.set()
+    outcome = await task
+
+    assert outcome.written == [] and outcome.failed == []
+    assert notes.essays.find("mail").folder == "closed"
+    [answer] = answers(gateway, "interpretation-mail")
+    assert "It does not matter." in answer and "End here" in answer
+
+
+async def test_a_run_whose_interpreters_all_fail_is_unfinished_and_tells_the_next_finder(
+    run, gateway, memory
+):
+    gateway.script("interpretation", hands_on("mail"))
+    gateway.script("interpretation", [Fail(RuntimeError("lost"))])
+
+    await run.run(asked=True)
+
+    assert await memory.kv.get(LAST_RUN) is None
+    gateway.script("interpretation", [Fail(RuntimeError("lost again"))])
+    await run.run(asked=True)
+    gateway.script("interpretation", hands_on())
+    await run.run(asked=True)
+    message = gateway.sessions[3].prompts[0]
+    assert "# Still untold" in message and "- mail: The mail." in message
+    gateway.script("interpretation", hands_on())
+    await run.run(asked=True)
+    assert "# Still untold" not in gateway.sessions[4].prompts[0]
+
+
+async def test_a_run_with_some_failed_interpreters_names_them_to_the_next_finder(
+    run, gateway, memory
+):
+    gateway.script("interpretation", hands_on("mail", "silence"))
+    gateway.script("interpretation", [Fail(RuntimeError("lost"))])
+    gateway.script("interpretation", saves("Your silence"))
+
+    await run.run(asked=True)
+
+    assert await memory.kv.get(LAST_RUN) == repr(NOW)
+    gateway.script("interpretation", hands_on())
+    await run.run(asked=True)
+    message = gateway.sessions[3].prompts[0]
+    assert "- mail: The mail." in message and "- silence:" not in message

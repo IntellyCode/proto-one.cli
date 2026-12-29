@@ -4,21 +4,19 @@ import math
 from pydantic import BaseModel
 
 from jarvis.memory.exchange_log import ExchangeLog
-from jarvis.memory.transcript_lines import TranscriptLines
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.time_sense import TimeSense
+from jarvis.transcript.transcript_lines import TranscriptLines
 
 PAGE_CHARS = 40_000
 READ_CLOSING_CHARS = 64
 SEARCH_CLOSING_CHARS = 160
 FIRST_BATCH = 64
-CUT_MARK = " [cut]"
+PAGE_CUT = " [cut]"
+"""Ends a row that a page holds in part."""
 START_MARGIN_S = 0.000001
 MICRO_STAMP = "%Y-%m-%d %H:%M:%S.%f"
-OWNER_ROW_FRAME = 22
-"""The characters of an owner row besides its label and text: the stamp in brackets, the colon
-and the space after the label, and the line break."""
 STAMP = "%Y-%m-%d %H:%M"
 
 
@@ -76,7 +74,6 @@ class ConversationReader:
         self._turns = turns
         self._exchanges = exchanges
         self._time = time
-        self._owner = owner
         self._transcript = TranscriptLines(owner, name, time)
 
     async def read(self, start: str, end: str | None = None, owner_only: bool = False) -> str:
@@ -132,7 +129,7 @@ class ConversationReader:
         ends at a whole turn can make the reading one page longer than the count.
         """
         count, chars, first, last = await self._turns.owner_words(since)
-        rendered = chars + count * (OWNER_ROW_FRAME + len(self._owner.label))
+        rendered = self._transcript.owner_size(count, chars)
         pages = math.ceil(rendered / (PAGE_CHARS - READ_CLOSING_CHARS))
         return OwnerExtent(
             turns=count,
@@ -207,7 +204,7 @@ def _size(rows: list[str]) -> int:
 
 
 def _cut(rows: list[str], room: int) -> list[str]:
-    """Returns the leading rows that fit `room` characters; a row cut short ends in `CUT_MARK`.
+    """Returns the leading rows that fit `room` characters; a row cut short ends in `PAGE_CUT`.
 
     Rows after a cut row are dropped; the cut row is the last one kept.
     """
@@ -216,8 +213,8 @@ def _cut(rows: list[str], room: int) -> list[str]:
         if _size([*kept, row]) <= room:
             kept.append(row)
             continue
-        cut = room - _size(kept) - 1 - len(CUT_MARK)
+        cut = room - _size(kept) - 1 - len(PAGE_CUT)
         if cut > 0:
-            kept.append(row[:cut] + CUT_MARK)
+            kept.append(row[:cut] + PAGE_CUT)
         break
     return kept

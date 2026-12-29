@@ -3,7 +3,7 @@
 **Owns.** `Reflector` (`reflector/reflector.py`): one background Sonnet query, no tools, effort
 medium, that reads the turns since `memory_pass.last_ts`, asks once, hands the reply to
 `Notes.apply` ([notes](notes.md)), holds its reminders through `Intentions.hold` and moves the
-position. `TranscriptLines` ([memory](memory.md)) renders the turns and exchange summaries as the reflector
+position. `TranscriptLines` ([transcript](transcript.md)) renders the turns and exchange summaries as the reflector
 reads them.
 The routing rules (what goes to memory, a thread, a skill or an intention) live in
 `config/prompts/reflector.md`.
@@ -50,4 +50,4 @@ passes them through.
 the repair). Whether the thread format holds for practical threads with few sections.
 
 **Tests.** `tests/reflector/test_reflector.py`; the transcript format is in
-`tests/memory/test_transcript_lines.py`. Prompt: `config/prompts/reflector.md`.
+`tests/transcript/test_transcript_lines.py`. Prompt: `config/prompts/reflector.md`.

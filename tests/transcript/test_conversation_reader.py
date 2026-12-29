@@ -1,10 +1,10 @@
 import datetime
 
 from jarvis.contracts import ExchangeSummary
-from jarvis.memory.conversation_reader import CUT_MARK, PAGE_CHARS, ConversationReader
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.turn_log import TurnLog
 from jarvis.personality.time_sense import TimeSense
+from jarvis.transcript.conversation_reader import PAGE_CHARS, PAGE_CUT, ConversationReader
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
 
@@ -176,7 +176,7 @@ async def test_an_oversized_row_is_cut_with_a_mark_and_reading_goes_on(
     rows = reader(database, time_sense)
     pages = await walk(rows, "2026-12-28")
     assert all(len(page) <= PAGE_CHARS for page in pages)
-    assert pages[0].count(CUT_MARK) == 1 and "after it" not in pages[0]
+    assert pages[0].count(PAGE_CUT) == 1 and "after it" not in pages[0]
     assert sum(page.count("after it") for page in pages) == 1
 
 

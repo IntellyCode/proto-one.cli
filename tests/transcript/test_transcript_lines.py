@@ -1,8 +1,8 @@
 import datetime
 
 from jarvis.contracts import ExchangeSummary
-from jarvis.memory.transcript_lines import TranscriptLines
 from jarvis.personality.time_sense import TimeSense
+from jarvis.transcript.transcript_lines import TranscriptLines
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
 

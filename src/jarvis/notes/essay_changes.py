@@ -29,3 +29,20 @@ def word_changes(before: str, after: str) -> str:
         parts.append(" ".join(old[i2 : i2 + CONTEXT]))
         lines.append(" ".join(part for part in parts if part))
     return "\n".join(lines)
+
+
+def closest(text: str, candidates: list[str]) -> str:
+    """Returns the candidate that shares the most words with `text`, the first of equals.
+
+    A candidate that holds the same words as `text` is passed over. Returns an empty string
+    when no other candidate is left.
+    """
+    words = text.split()
+    others = [candidate for candidate in candidates if candidate.split() != words]
+    return max(
+        others,
+        key=lambda other: difflib.SequenceMatcher(
+            None, other.split(), words, autojunk=False
+        ).ratio(),
+        default="",
+    )

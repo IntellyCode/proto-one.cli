@@ -10,8 +10,9 @@ class RunReport:
     """The `[Status]` lines that tell System 1 how a run ended.
 
     The first line says who started the run and when it ended. Lines follow for what went wrong
-    or why nothing came of it, and one for each essay written, with its title, its name, when it
-    was written, whether something is still the owner's to say and its summary.
+    or why nothing came of it, and one for each essay written, with whether it is new or
+    rewritten, its title, its name, when it was written, whether something is still the owner's to
+    say and its summary.
 
     Args:
         essays: The essays.
@@ -51,21 +52,25 @@ class RunReport:
         if outcome.skipped:
             lines.append("Nothing was said since the time before, so nothing was written.")
         lines += [
-            self._essay(essay)
+            self._essay(essay, "Rewritten" if name in outcome.rewritten else "New")
             for name in outcome.written
             if (essay := self._essays.find(name)) is not None
         ]
         if not lines:
-            lines.append("It found nothing to write an essay on.")
+            lines.append(
+                "The subjects it took up were closed meanwhile."
+                if outcome.subjects
+                else "It found nothing to write an essay on."
+            )
         return lines
 
-    def _essay(self, essay: Essay) -> str:
+    def _essay(self, essay: Essay, kind: str) -> str:
         waiting = (
             f"something is still {self._owner.label}'s to say"
             if essay.folder == "open"
             else "all is said"
         )
         return (
-            f"New essay '{essay.title}' (name {essay.name}, written "
+            f"{kind} essay '{essay.title}' (name {essay.name}, written "
             f"{essay.written:%Y-%m-%d %H:%M}, {waiting}): {' '.join(essay.summary.split())}"
         )

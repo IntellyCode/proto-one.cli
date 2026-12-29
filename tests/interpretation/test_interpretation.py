@@ -13,7 +13,7 @@ from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes.fake_sdk_session import Fail, Hold, Pause
 from tests.fakes.owner import owner
 from tests.fakes.served import served
-from tests.interpretation.samples import Clock, hands_on, saves, until
+from tests.interpretation.samples import RESULT, Clock, hands_on, saves, until
 
 ZONE = "Asia/Tokyo"
 """A zone apart from the machine's."""
@@ -310,3 +310,25 @@ async def test_the_prompt_section_holds_the_essays_as_they_stand(world, notes):
     section = world.interpretation.prompt_section()
     assert section.startswith("# What you think through on your own")
     assert "### mail (written" in section and "In short." in section
+
+
+async def test_the_report_tells_a_rewritten_essay_and_leaves_a_closed_one_out(
+    world, gateway, notes
+):
+    notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
+    release = asyncio.Event()
+    gateway.script("interpretation", hands_on("mail", "silence", "lunch"))
+    gateway.script("interpretation", saves("Your mail"))
+    gateway.script("interpretation", saves("Your silence"))
+    gateway.script("interpretation", [*saves("Your lunch")[:-1], Pause(release), RESULT])
+
+    await world.call("start_interpretation_run")
+    await until(lambda: notes.essays.find("lunch") is not None)
+    notes.essays.close("silence", "No matter.")
+    release.set()
+    await until(lambda: world.published)
+
+    [notice] = world.published
+    assert "Rewritten essay 'Your mail'" in notice.text
+    assert "New essay 'Your lunch'" in notice.text
+    assert "silence" not in notice.text

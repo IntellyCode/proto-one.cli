@@ -21,7 +21,7 @@ class ThreadTools:
     """The tool `recall_thread`, which returns one thread of the notes whole.
 
     With `essays` on it also returns the essay of that name. A name that matches nothing answers
-    with the closest thread names.
+    with the closest names of threads, and of essays when they are on.
 
     Args:
         notes: The threads and essays.
@@ -58,7 +58,10 @@ class ThreadTools:
         if found:
             return text("\n\n".join(found))
         missing = f"No thread{' or essay' if self._essays else ''} {name}."
-        close = difflib.get_close_matches(name, self._notes.thread_names(), n=3)
+        names = self._notes.thread_names()
+        if self._essays:
+            names = list(dict.fromkeys([*names, *self._notes.essays.names()]))
+        close = difflib.get_close_matches(name, names, n=3)
         if close:
             return text(f"{missing} Closest: {', '.join(close)}.")
         return text(missing)

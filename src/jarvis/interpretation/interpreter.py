@@ -14,7 +14,9 @@ class Interpreter:
 
     A session's message holds the subject, where to look, the thread index and the earlier essay
     of that name whole, with what the owner wrote into it. `written` names the essays saved, in
-    the order their sessions ended.
+    the order their sessions ended, and `rewritten` those of them that had an earlier essay.
+    `dropped` names the subjects with nothing saved because the owner closed their essay while
+    the session ran.
 
     Args:
         sessions: Opens the sessions.
@@ -35,6 +37,8 @@ class Interpreter:
         self._notes = notes
         self._owner = owner
         self.written: list[str] = []
+        self.rewritten: set[str] = set()
+        self.dropped: set[str] = set()
 
     async def interpret(self, subject: Subject):
         """Runs the session of `subject`, which saves the essay of that name.
@@ -44,9 +48,11 @@ class Interpreter:
         Raises:
             UsagePausedError: When Claude usage is spent.
             TimeoutError: When the session runs too long.
-            RuntimeError: When the session ends in an error result or without a save.
+            RuntimeError: When the session ends in an error result, or without a save while the
+                essay stayed as the owner left it.
         """
-        tools = EssayTools(self._notes.essays.draft(subject.name))
+        draft = self._notes.essays.draft(subject.name)
+        tools = EssayTools(draft)
         earlier = self._notes.essays.find(subject.name)
         sections = [
             f"# The subject\n{subject.name}: {subject.subject}",
@@ -65,8 +71,12 @@ class Interpreter:
         finally:
             if tools.saved:
                 self.written.append(subject.name)
+                if earlier is not None:
+                    self.rewritten.add(subject.name)
         if not tools.saved:
-            raise RuntimeError("The session ended with no essay saved")
+            if not draft.closed_meanwhile:
+                raise RuntimeError("The session ended with no essay saved")
+            self.dropped.add(subject.name)
 
     def _earlier(self, essay: Essay) -> list[str]:
         sections = [

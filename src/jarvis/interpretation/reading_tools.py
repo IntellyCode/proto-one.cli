@@ -1,7 +1,7 @@
 from pydantic import Field
 
-from jarvis.memory.conversation_reader import ConversationReader
 from jarvis.tools import Act, Args, Tool
+from jarvis.transcript.conversation_reader import ConversationReader
 
 TIMES = "Local time as YYYY-MM-DD HH:MM; a date alone means its whole day."
 

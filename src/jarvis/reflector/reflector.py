@@ -9,7 +9,6 @@ from jarvis.contracts import ExchangeSummary, TurnRecord
 from jarvis.intentions import Intentions
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
-from jarvis.memory.transcript_lines import TranscriptLines
 from jarvis.memory.turn_log import TurnLog
 from jarvis.notes import DUE_FORMAT, SYSTEM_SKILLS, Notes
 from jarvis.personality.core_character import CoreCharacter
@@ -19,6 +18,7 @@ from jarvis.personality.standing_sections import DEFAULTS_HEADING
 from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.usage_paused_error import UsagePausedError
+from jarvis.transcript.transcript_lines import TranscriptLines
 
 ROLE = "memory"
 JOB = "reflector"

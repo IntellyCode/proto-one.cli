@@ -1,4 +1,5 @@
 import datetime
+import difflib
 
 import pytest
 
@@ -200,3 +201,128 @@ def test_notes_exposes_the_essays_on_the_clock_it_was_given(tmp_path, clock):
     assert notes.essays.draft("lamp-flicker").save("Title", "Summary.", True, "Text.").done
     assert notes.essays.find("lamp-flicker").written == MOMENT
     assert (tmp_path / "memory" / "interpretations" / "open" / "lamp-flicker.md").is_file()
+
+
+def _write(essays: Essays, folder: str, name: str, text: str):
+    """Writes a file of essay `name` as the owner's editor does."""
+    path = essays.root / folder / f"{name}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _moved_and_written_back(essays: Essays, comment: str = "Only people.\n") -> str:
+    """Saves to `ready/`, then anew to `open/`, and writes the first text back with `comment`."""
+    _save(essays, "mail", essay="The first thought.", waits=False)
+    old = essays.find("mail").text
+    _save(essays, "mail", essay="The second thought.", waits=True)
+    _write(essays, "ready", "mail", old + comment)
+    return old
+
+
+def _every_file(essays: Essays) -> str:
+    return "".join(path.read_text(encoding="utf-8") for path in essays.root.rglob("*.md"))
+
+
+def test_a_copy_written_back_is_listed_once_and_shows_his_words_as_his(essays):
+    _moved_and_written_back(essays)
+
+    index = essays.index()
+    essay = essays.find("mail")
+
+    assert index.count("### mail (") == 1 and "written into by hand since" in index
+    assert essay.folder == "open" and "The second thought." in essay.text
+    assert essay.his_changes.endswith("[+ Only people. +]") and "[- " not in essay.his_changes
+
+
+def test_a_copy_written_back_without_new_words_is_no_change_of_his(essays):
+    _moved_and_written_back(essays, comment="")
+
+    assert essays.find("mail").his_changes == ""
+    assert "by hand" not in essays.index()
+
+
+@pytest.mark.parametrize("action", ["save", "close"])
+def test_a_save_and_a_close_keep_the_words_of_every_copy(essays, action):
+    _moved_and_written_back(essays)
+
+    if action == "save":
+        assert _save(essays, "mail", essay="The third thought.").done
+    else:
+        assert essays.close("mail", "Settled.").done
+
+    assert "Only people." in _every_file(essays)
+    assert len(list(essays.root.glob("[orc]*/mail.md"))) == 1
+
+
+def test_a_copy_written_back_after_closing_leaves_the_essay_closed(essays):
+    _save(essays, "mail")
+    old = essays.find("mail").text
+    essays.close("mail", "Settled.")
+    _write(essays, "open", "mail", old + "Only people.\n")
+
+    essay = essays.find("mail")
+
+    assert essay.folder == "closed" and "[+ Only people. +]" in essay.his_changes
+    assert "## Essays" not in essays.index()
+
+
+def test_a_copy_written_back_during_a_draft_is_named_with_his_words_alone(essays):
+    _save(essays, "mail", essay="The first thought.", waits=False)
+    old = essays.find("mail").text
+    draft = essays.draft("mail")
+    assert draft.save("Title", "Summary.", True, "The second thought.").done
+    _write(essays, "ready", "mail", old + "Only people.\n")
+
+    refused = draft.save("Title", "Summary.", True, "The third thought.")
+
+    assert refused.done is False and "[+ Only people. +]" in refused.sentence
+    assert "[- " not in refused.sentence
+
+
+def test_an_essay_closed_while_a_draft_is_open_stays_closed(essays):
+    _save(essays, "mail")
+    draft = essays.draft("mail")
+    essays.close("mail", "Not wanted.")
+
+    first = draft.save("Title", "Summary.", True, "A new text.")
+    second = draft.save("Title", "Summary.", True, "A new text.")
+
+    assert not first.done and not second.done and draft.closed_meanwhile
+    assert "Not wanted." in first.sentence and "End here" in first.sentence
+    assert essays.find("mail").folder == "closed"
+    assert "A new text." not in _every_file(essays)
+
+
+def test_an_essay_closed_after_a_save_takes_no_further_write_of_that_draft(essays):
+    draft = essays.draft("mail")
+    draft.save("Title", "Summary.", True, "The lamp is dim.")
+    essays.close("mail", "Not wanted.")
+
+    assert not draft.edit("dim", "dark").done
+    assert not draft.save("Title", "Summary.", True, "A new text.").done
+    assert essays.find("mail").folder == "closed"
+
+
+def test_the_index_computes_no_word_differences(essays, monkeypatch):
+    _moved_and_written_back(essays)
+
+    def compare(*args, **kwargs):
+        raise AssertionError("the index compared words")
+
+    monkeypatch.setattr(difflib, "SequenceMatcher", compare)
+
+    assert "written into by hand since" in essays.index()
+
+
+def test_an_essay_in_another_encoding_is_read_and_its_bytes_are_kept(essays):
+    _save(essays, "mail")
+    path = essays.root / "open" / "mail.md"
+    written = path.read_bytes() + "Caf\u00e9 only.\n".encode("latin-1")
+    path.write_bytes(written)
+
+    assert "written into by hand since" in essays.index()
+    assert "only." in essays.find("mail").his_changes
+    assert _save(essays, "mail", essay="A new text.").done
+
+    kept = (essays.root / "versions" / "mail").glob("*-owner*.md")
+    assert [version.read_bytes() for version in kept] == [written]

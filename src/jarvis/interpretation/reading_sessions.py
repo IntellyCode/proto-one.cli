@@ -6,12 +6,12 @@ from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PROJECT
 from jarvis.contracts.literals import Effort
 from jarvis.interpretation.reading_tools import ReadingTools
-from jarvis.memory.conversation_reader import ConversationReader
 from jarvis.notes import Notes
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
 from jarvis.tools import Access, Tool, Toolset
+from jarvis.transcript.conversation_reader import ConversationReader
 
 ROLE = "interpretation"
 SESSION_TIMEOUT_S = 3600.0

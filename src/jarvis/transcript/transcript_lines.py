@@ -23,6 +23,13 @@ class TranscriptLines:
         self._name = name
         self._time = time
 
+    def owner_size(self, turns: int, chars: int) -> int:
+        """Returns the characters the rows of `turns` owner turns take, each with its line break.
+
+        `chars` is the sum of the lengths of their texts.
+        """
+        return chars + turns * (len(f"[{self._stamp(0.0)}] {self._owner_row('')}") + 1)
+
     def lines(self, turns: list[TurnRecord], exchanges: list[ExchangeSummary]) -> list[str]:
         """Returns the rows of each turn, each turn led by the summaries stamped before it.
 
@@ -44,11 +51,14 @@ class TranscriptLines:
 
     def _rows(self, turn: TurnRecord) -> list[str]:
         if turn.speaker == "user":
-            return [f"{self._owner.label}: {turn.text}"]
+            return [self._owner_row(turn.text)]
         rows = self._reply_rows(turn)
         if turn.was_interrupted and not rows[-1].endswith(CUT_MARK):
             rows[-1] += CUT_MARK
         return rows
+
+    def _owner_row(self, text: str) -> str:
+        return f"{self._owner.label}: {text}"
 
     def _reply_rows(self, turn: TurnRecord) -> list[str]:
         if not turn.opener_text:
