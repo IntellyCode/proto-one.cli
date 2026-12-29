@@ -11,6 +11,7 @@ from jarvis.contracts import ExchangeSummary, Intention
 from jarvis.intentions.intention_store import IntentionStore
 from jarvis.notes import Notes
 from jarvis.notes.memory_folder import MemoryFolder
+from jarvis.personality.time_sense import TimeSense
 from jarvis.reflector.reflector import LAST_TS, Reflector
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.text_delta import TextDelta
@@ -32,10 +33,10 @@ SKILL = (
 REPLY = f"=== MEMORY.md\n{memory_file()}=== skills/supplier-emails/SKILL.md\n{SKILL}\n"
 
 
-def stamp(ts: float, day: bool = False) -> str:
-    """Returns the time stamp of a turn line at `ts`, with the date when `day` is set."""
-    moment = datetime.datetime.fromtimestamp(ts)
-    return f"[{moment.strftime('%Y-%m-%d %H:%M' if day else '%H:%M')}]"
+def stamp(ts: float) -> str:
+    """Returns the date and time stamp of a transcript line at `ts` in America/New_York."""
+    moment = datetime.datetime.fromtimestamp(ts, ZoneInfo("America/New_York"))
+    return f"[{moment.strftime('%Y-%m-%d %H:%M')}]"
 
 
 SPEAK = "Speak tool: spoken or held.\n\n## Summary\nThe speak tool.\n"
@@ -87,15 +88,15 @@ def capped(config) -> Notes:
     return Notes(config.paths.data_dir / "memory", config.owner_skills_dir, 6000)
 
 
-def new_york_time(text: str) -> float:
-    """Reads a `YYYY-MM-DD HH:MM` local time in the America/New_York zone."""
-    moment = datetime.datetime.fromisoformat(text)
-    return moment.replace(tzinfo=ZoneInfo("America/New_York")).timestamp()
+@pytest.fixture
+def new_york(memory) -> TimeSense:
+    """The time sense of the America/New_York zone, over the memory of the test."""
+    return TimeSense(memory.turns, memory.conversations, "America/New_York", owner())
 
 
 @pytest.fixture
 async def learner(
-    config, memory, gateway, prompts, folder, settings, character, plugin, defaults
+    config, memory, gateway, prompts, folder, settings, character, plugin, defaults, new_york
 ) -> Reflector:
     shutil.copy(REPO_CONFIG / "prompts" / "reflector.md", config.paths.config_dir / "prompts")
     await memory.conversations.open("C-1", 1_000.0)
@@ -122,7 +123,7 @@ async def learner(
         character,
         plugin,
         defaults,
-        new_york_time,
+        new_york,
     )
 
 
@@ -166,7 +167,7 @@ async def test_a_run_writes_the_memory_file_and_a_skill_entry_from_the_correctio
     assert "# The owner's skills\nwriting-style\n" in message
     assert "# The owner's skills named in the conversation\nnone" in message
     assert message.endswith(
-        f"{stamp(1_000.0, day=True)} Alex: Draft the Mouser email.\n"
+        f"{stamp(1_000.0)} Alex: Draft the Mouser email.\n"
         f"{stamp(1_002.0)} Jarvis [reply]: Dear Sir or Madam, ...\n"
         f"{stamp(1_004.0)} Alex: No, open with Ben's first name."
     )
@@ -186,7 +187,7 @@ async def test_the_next_run_reads_the_files_and_the_new_turns_alone(learner, gat
         "# Your skills\n=== skills/supplier-emails/SKILL.md\n---\nname: supplier-emails" in message
     )
     assert message.endswith(
-        f"# The conversation C-1 since the last pass\n{stamp(1_006.0, day=True)} Alex: Thanks."
+        f"# The conversation C-1 since the last pass\n{stamp(1_006.0)} Alex: Thanks."
     )
     assert await memory.kv.get(LAST_TS) == "1006.0"
 
@@ -211,7 +212,7 @@ async def test_a_reply_without_the_three_sections_writes_nothing(learner, gatewa
 
 
 async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_wait(
-    config, memory, gateway, prompts, settings, learner, character, plugin, defaults
+    config, memory, gateway, prompts, settings, learner, character, plugin, defaults, new_york
 ):
     guarded = Notes(config.paths.data_dir / "memory", config.owner_skills_dir, 500)
     guard = Reflector(
@@ -228,7 +229,7 @@ async def test_a_result_over_the_guard_is_refused_with_a_warning_and_its_turns_w
         character,
         plugin,
         defaults,
-        new_york_time,
+        new_york,
     )
     messages = []
     sink = logger.add(lambda message: messages.append(message.record), level="WARNING")
@@ -288,7 +289,7 @@ async def test_a_switched_off_pass_runs_never(
         character,
         plugin,
         defaults,
-        new_york_time,
+        new_york,
     )
     learner.start()
     await learner.close()
@@ -353,7 +354,17 @@ async def test_the_pass_edits_a_skill_it_owns(learner, gateway, folder, memory):
 
 
 async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
-    config, memory, gateway, prompts, folder, settings, learner, character, plugin, defaults
+    config,
+    memory,
+    gateway,
+    prompts,
+    folder,
+    settings,
+    learner,
+    character,
+    plugin,
+    defaults,
+    new_york,
 ):
     short = settings.model_copy(update={"shutdown_timeout_s": 0.1})
     cut = Reflector(
@@ -370,7 +381,7 @@ async def test_close_returns_at_the_timeout_and_the_next_start_catches_up(
         character,
         plugin,
         defaults,
-        new_york_time,
+        new_york,
     )
     gateway.script("memory", [Hold()])
     await cut.close()
@@ -484,16 +495,13 @@ async def test_each_turn_is_followed_by_the_exchange_summaries_stamped_before_th
     )
     gateway.script("memory", [TextDelta(text="NOTHING NEW"), RESULT])
     await learner.run()
-    day = datetime.datetime.fromtimestamp(1_000.0).strftime("%Y-%m-%d %H:%M")
-    clock = datetime.datetime.fromtimestamp(1_002.0).strftime("%H:%M")
-    later = datetime.datetime.fromtimestamp(1_004.0).strftime("%H:%M")
     prompt = gateway.sessions[0].prompts[0]
     assert "# The conversation C-1 since the last pass\n" in prompt
     assert prompt.endswith(
-        f"[{day}] Alex: Draft the Mouser email.\n"
-        f"[{clock}] Jarvis [reply]: Dear Sir or Madam, ...\n"
-        "(Jarvis's tools: searched the mail)\n"
-        f"[{later}] Alex: No, open with Ben's first name."
+        f"{stamp(1_000.0)} Alex: Draft the Mouser email.\n"
+        f"{stamp(1_002.0)} Jarvis [reply]: Dear Sir or Madam, ...\n"
+        f"{stamp(1_002.5)} (Jarvis's tools: searched the mail)\n"
+        f"{stamp(1_004.0)} Alex: No, open with Ben's first name."
     )
 
 

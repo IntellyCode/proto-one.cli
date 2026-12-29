@@ -116,6 +116,7 @@ def turn(
             "created_ts": t_start + 1.0,
             "text": text,
             "source": "owner" if speaker == "user" else "system1",
+            "was_interrupted": False,
             **fields,
         }
     )

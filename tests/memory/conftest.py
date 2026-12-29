@@ -6,8 +6,11 @@ from jarvis.config import JarvisConfig
 from jarvis.config.memory_config import MemoryConfig
 from jarvis.memory.conversation_store import ConversationStore
 from jarvis.memory.database import Database
+from jarvis.memory.turn_log import TurnLog
+from jarvis.personality.time_sense import TimeSense
 from tests.db_template import preopened
 from tests.fakes.fake_embedder import FakeEmbedder
+from tests.fakes.owner import owner
 from tests.memory.samples import version_1, version_2
 
 
@@ -42,6 +45,11 @@ async def conversations(database: Database) -> ConversationStore:
     await store.open("C-1", 1_000.0)
     await store.open("C-2", 2_000.0)
     return store
+
+
+@pytest.fixture
+def time_sense(database: Database, conversations: ConversationStore) -> TimeSense:
+    return TimeSense(TurnLog(database), conversations, None, owner())
 
 
 @pytest.fixture(scope="session")

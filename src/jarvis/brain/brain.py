@@ -140,7 +140,7 @@ class Brain:
             self.personality.core,
             BUNDLED_PLUGIN,
             default_preferences_path(config.paths.config_dir, config.personality.preset),
-            self.personality.time.parse,
+            self.personality.time,
         )
         self.responder = Responder(
             gateway,

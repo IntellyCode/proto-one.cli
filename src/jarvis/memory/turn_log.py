@@ -118,6 +118,42 @@ class TurnLog:
             {"ts": ts, "limit": limit},
         )
 
+    async def between(self, start: float, end: float, limit: int | None = None) -> list[TurnRecord]:
+        """Returns the turns on the record with `start` <= t_start < `end`, in start order.
+
+        `limit` caps the count of turns read; None reads every turn in the span.
+        """
+        return await self._select(
+            "t_start >= :start AND t_start < :end AND off_record = 0 ORDER BY t_start LIMIT :limit",
+            {"start": start, "end": end, "limit": -1 if limit is None else limit},
+        )
+
+    async def containing(
+        self, words: list[str], start: float, end: float, limit: int
+    ) -> list[TurnRecord]:
+        """Returns up to `limit` turns on the record whose text holds every word, newest first.
+
+        A word matches anywhere in the text, case folded, and the turns are those with
+        `start` <= t_start < `end`.
+        """
+        clause, parameters = words_clause("text", words)
+        return await self._select(
+            f"t_start >= :start AND t_start < :end AND off_record = 0 AND {clause} "
+            "ORDER BY t_start DESC LIMIT :limit",
+            {"start": start, "end": end, "limit": limit, **parameters},
+        )
+
+    async def count_containing(self, words: list[str], start: float, end: float) -> int:
+        """Returns how many turns on the record hold every word, in the span of `containing`."""
+        clause, parameters = words_clause("text", words)
+        return await self._database.run(
+            lambda connection: connection.execute(
+                "SELECT COUNT(*) FROM turns WHERE t_start >= :start AND t_start < :end "
+                f"AND off_record = 0 AND {clause}",
+                {"start": start, "end": end, **parameters},
+            ).fetchone()[0]
+        )
+
     async def last_user_turn(self) -> TurnRecord | None:
         """Returns the most recent turn spoken or typed by the user."""
         turns = await self._select("speaker = 'user' ORDER BY t_start DESC LIMIT 1", {})
@@ -147,6 +183,17 @@ class TurnLog:
 
     async def _select(self, where: str, parameters: dict) -> list[TurnRecord]:
         return await self._database.run(lambda connection: _turns(connection, where, parameters))
+
+
+def words_clause(column: str, words: list[str]) -> tuple[str, dict[str, str]]:
+    """Returns the SQL condition that `column` holds every one of `words`, and its parameters.
+
+    Both sides are case folded by the `casefold` function the connection registers, so the match
+    covers every alphabet; an empty `words` matches every row.
+    """
+    parameters = {f"word{index}": word.casefold() for index, word in enumerate(words)}
+    clauses = [f"instr(casefold({column}), :word{index}) > 0" for index in range(len(words))]
+    return " AND ".join(clauses) or "1", parameters
 
 
 def _spanned(connection: sqlite3.Connection, conversation_id: str) -> bool:

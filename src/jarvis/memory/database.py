@@ -63,10 +63,15 @@ class Database:
             return fn(self._connection)
 
 
+def _casefold(text: str) -> str:
+    return text.casefold()
+
+
 def _connect(path: Path, backups_dir: Path, config_dir: Path | None) -> sqlite3.Connection:
     if not path.exists():
         os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
     connection = sqlite3.connect(path)
+    connection.create_function("casefold", 1, _casefold, deterministic=True)
     try:
         connection.row_factory = sqlite3.Row
         Migrator(connection, path, backups_dir, config_dir).run()

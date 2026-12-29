@@ -11,6 +11,16 @@ worker thread that loads and runs EmbeddingGemma on MLX for the process; it impl
 `intentions` (owned by `intentions`), `notices`, `sdk_runs`, `kv`. Every column has a reader or
 records what happened in a turn.
 
+**Readers.** `TurnLog.between(start, end)` and `TurnLog.containing(words, start, end, limit)` read
+turns on the record, `ExchangeLog.between(start, end)` the summaries in a span; both leave out
+off-the-record turns. An exchange summary's `ref` is a turn id or an utterance id: an off-the-record
+turn is found by either, so its summaries are left out of `ExchangeLog.after` and `between`.
+`ConversationReader` (`memory/conversation_reader.py`) reads the record by local time:
+`read(start, end)` pages whole turns to 40,000 characters and ends with `Goes on at <time>.`;
+`search(words, start, end)` returns matching turns and summaries, newest first, one page.
+`TranscriptLines` (`memory/transcript_lines.py`) renders the rows both readers and the reflector
+read, each led by its local date and time.
+
 **Contract.** The `turns` table holds one row per turn. An assistant row carries `source`
 (`system1`, `interjection` or `agent_report`) and `opener_text` (the reflex opener's words as
 heard, NULL when no opener played); its `text` holds the whole heard reply, opener included. A turn
@@ -47,3 +57,4 @@ stored but one summary per exchange.
 its thread.
 
 **Tests.** `tests/memory/`; `version_19.py` builds a version-19 file with every kind of row.
+`test_conversation_reader.py` and `test_transcript_lines.py` cover the readers and the line format.

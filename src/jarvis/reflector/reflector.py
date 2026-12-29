@@ -1,6 +1,5 @@
 import asyncio
 import datetime
-from collections.abc import Callable
 from pathlib import Path
 
 from loguru import logger
@@ -10,13 +9,14 @@ from jarvis.contracts import ExchangeSummary, TurnRecord
 from jarvis.intentions import Intentions
 from jarvis.memory.exchange_log import ExchangeLog
 from jarvis.memory.kv_store import KvStore
+from jarvis.memory.transcript_lines import TranscriptLines
 from jarvis.memory.turn_log import TurnLog
 from jarvis.notes import DUE_FORMAT, SYSTEM_SKILLS, Notes
 from jarvis.personality.core_character import CoreCharacter
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.standing_sections import DEFAULTS_HEADING
-from jarvis.reflector.transcript_lines import TranscriptLines
+from jarvis.personality.time_sense import TimeSense
 from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.usage_paused_error import UsagePausedError
 
@@ -64,7 +64,7 @@ class Reflector:
         character: The character of the preset, the essay the message holds.
         plugin: The bundled plugin root that holds the `SYSTEM_SKILLS`.
         defaults: The shipped default preferences file, read into each message.
-        parse: Returns the epoch time of a local date-time in the configured zone.
+        time: The time sense, which reads the local date-times of the reply and stamps the lines.
     """
 
     def __init__(
@@ -82,7 +82,7 @@ class Reflector:
         character: CoreCharacter,
         plugin: Path,
         defaults: Path,
-        parse: Callable[[str], float],
+        time: TimeSense,
     ):
         self._gateway = gateway
         self._prompts = prompts
@@ -92,11 +92,11 @@ class Reflector:
         self._notes = notes
         self._intentions = intentions
         self._config = config
-        self._transcript = TranscriptLines(owner, name)
+        self._transcript = TranscriptLines(owner, name, time)
         self._character = character
         self._plugin = plugin
         self._defaults = defaults
-        self._parse = parse
+        self._time = time
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -145,12 +145,13 @@ class Reflector:
             return
         rows = await self._exchanges.after(int(await self._kv.get(EXCHANGE_CURSOR) or 0))
         said = [turn.text for turn in turns if turn.speaker == "user"]
-        reply = await self._ask(await self._message(turns, said, await self._kept_summaries(rows)))
+        exchanges = [summary for _, summary in rows]
+        reply = await self._ask(await self._message(turns, said, exchanges))
         applied = self._notes.apply(reply, said)
         if applied is None:
             return
         for reminder in applied.reminders:
-            await self._intentions.hold(reminder.text, self._parse(reminder.at), reminder.slug)
+            await self._intentions.hold(reminder.text, self._time.parse(reminder.at), reminder.slug)
         await self._kv.set(LAST_TS, repr(turns[-1].t_start))
         if rows:
             await self._kv.set(EXCHANGE_CURSOR, str(rows[-1][0]))
@@ -165,17 +166,6 @@ class Reflector:
             sum(applied.written.values()),
         )
         logger.debug("Reflector overrides={}", applied.overrides)
-
-    async def _kept_summaries(
-        self, rows: list[tuple[int, ExchangeSummary]]
-    ) -> list[ExchangeSummary]:
-        """Returns the summaries whose turn is not off the record, silent turns included."""
-        summaries = []
-        for _, summary in rows:
-            turn = await self._turns.get(summary.ref)
-            if turn is None or not turn.off_record:
-                summaries.append(summary)
-        return summaries
 
     def _system_prompt(self) -> Path:
         path = self._prompts.file("reflector")

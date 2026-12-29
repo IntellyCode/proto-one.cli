@@ -114,3 +114,42 @@ async def test_an_off_record_span_marks_every_turn_appended_to_its_conversation(
     await restarted.end_off_record("C-1")
     await log.append(turn("T-3", "C-1", 1_002.0, "on the record again"))
     assert (await log.get("T-3")).off_record is False
+
+
+async def test_between_returns_the_turns_on_the_record_from_start_up_to_end(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "early"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "inside"))
+    await log.append(turn("T-3", "C-1", 1_002.0, "secret", off_record=True))
+    await log.append(turn("T-4", "C-1", 1_003.0, "end"))
+    assert [t.turn_id for t in await log.between(1_000.5, 1_003.0)] == ["T-2"]
+    assert [t.turn_id for t in await log.between(1_000.0, 1_004.0)] == ["T-1", "T-2", "T-4"]
+
+
+async def test_containing_matches_every_word_anywhere_in_the_text_case_folded(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "The Mouser order arrived"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "Mouser sent a quote"))
+    await log.append(turn("T-3", "C-1", 1_002.0, "The order is late", speaker="assistant"))
+    await log.append(turn("T-4", "C-1", 1_003.0, "mouser order, secret", off_record=True))
+    found = await log.containing(["MOUSER", "order"], 0.0, 2_000.0, 10)
+    assert [t.turn_id for t in found] == ["T-1"]
+    assert [t.turn_id for t in await log.containing(["order"], 0.0, 2_000.0, 10)] == [
+        "T-3",
+        "T-1",
+    ]
+
+
+async def test_containing_returns_the_newest_matches_up_to_the_limit(log: TurnLog):
+    for i in range(4):
+        await log.append(turn(f"T-{i}", "C-1", 1_000.0 + i, f"invoice {i}"))
+    assert [t.turn_id for t in await log.containing(["invoice"], 0.0, 2_000.0, 2)] == [
+        "T-3",
+        "T-2",
+    ]
+
+
+async def test_containing_folds_greek_and_cyrillic_case(log: TurnLog):
+    await log.append(turn("T-1", "C-1", 1_000.0, "Πάμε στην ΑΘΉΝΑ αύριο"))
+    await log.append(turn("T-2", "C-1", 1_001.0, "Привет, как дела"))
+    assert [t.turn_id for t in await log.containing(["αθήνα"], 0.0, 2_000.0, 10)] == ["T-1"]
+    assert [t.turn_id for t in await log.containing(["ПРИВЕТ"], 0.0, 2_000.0, 10)] == ["T-2"]
+    assert await log.count_containing(["привет", "дела"], 0.0, 2_000.0) == 1
