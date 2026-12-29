@@ -350,6 +350,7 @@ class FakeResponder:
         self.injected: list[list[str]] = []
         self.ends = 0
         self.expected = 0
+        self.holds: list[bool] = []
         self.drafts_dropped = 0
         self.failing = False
         self.conversations: list[str] = []
@@ -420,6 +421,10 @@ class FakeResponder:
         news, self._news = self._news, []
         if news:
             await self.notices.told(news)
+
+    def hold(self, held: bool):
+        """Records the hold of the reply's tool calls."""
+        self.holds.append(held)
 
     def expect_more(self):
         """Records that the owner speaks again during a draft."""

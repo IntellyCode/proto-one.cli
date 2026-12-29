@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from jarvis.contracts import SpeechStarted
 from tests.rig.claude_code import ClaudeCodeSession
 from tests.rig.mouth import Mouth
 from tests.rig.steps import say, silent, use, wait
@@ -146,6 +147,54 @@ async def test_a_cough_as_a_tool_finishes_lets_the_reply_go_on(rig):
         done.set()
         await j.until(lambda: "The window is open." in j.heard)
         assert len(j.claude.asked()) == 1
+
+
+async def test_words_before_a_tool_call_held_at_the_gate_stop_it_and_are_answered(rig):
+    gate = asyncio.Event()
+    rig.mac.rule("do script", "7")
+    rig.claude.mind = lambda query: (
+        [say("Noted.")]
+        if "never mind" in query.prompt
+        else [
+            say("Opening."),
+            wait(gate),
+            use("terminal_run", folder=str(rig.config.paths.wiki_dir)),
+            say("The window is open."),
+        ]
+    )
+    async with rig.run() as j:
+        j.say("open a terminal there.")
+        await j.until(lambda: entered(rig, "answer_speaking"))
+        await j.quiet()
+        since = len(rig.events)
+        j.room.cough(0.6)
+        j.say("never mind the window.")
+        await j.until(lambda: any(isinstance(e, SpeechStarted) for e in rig.events[since:]))
+        gate.set()
+        await j.until(lambda: "Noted." in j.heard)
+        assert rig.mac.ran("do script") == []
+        assert "The window is open." not in j.heard
+
+
+async def test_a_cough_before_a_tool_call_held_at_the_gate_lets_it_run_once(rig):
+    gate = asyncio.Event()
+    rig.mac.rule("do script", "7")
+    rig.claude.mind = lambda query: [
+        say("Opening."),
+        wait(gate),
+        use("terminal_run", folder=str(rig.config.paths.wiki_dir)),
+        say("The window is open."),
+    ]
+    async with rig.run() as j:
+        j.say("open a terminal there.")
+        await j.until(lambda: entered(rig, "answer_speaking"))
+        await j.quiet()
+        since = len(rig.events)
+        j.room.cough(0.4)
+        await j.until(lambda: any(isinstance(e, SpeechStarted) for e in rig.events[since:]))
+        gate.set()
+        await j.until(lambda: "The window is open." in j.heard)
+        assert len(rig.mac.ran("do script")) == 1
 
 
 async def test_the_stop_key_while_a_tool_runs_lets_it_finish_and_says_nothing_more(rig):

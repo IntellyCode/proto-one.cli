@@ -25,6 +25,13 @@ class ResponderPort(Protocol):
         """
         ...
 
+    def hold(self, held: bool) -> None:
+        """While `held`, a tool call of the running reply waits, and it runs once the hold ends.
+
+        A sound of the owner's holds the reply's tool calls with its sound. Returns at once.
+        """
+        ...
+
     def expect_more(self) -> None:
         """Prepares for the next draft: the owner speaks again during a draft.
 

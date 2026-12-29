@@ -61,7 +61,9 @@ controller holds speech output (`hold(True)`): a silent reply and a gap ahead of
 stay silent, and `is_playing()` reads False. Words take the floor at their first partial; a wordless
 sound is abandoned and the reply sounds. A sound that reaches `turns.silent_close_s` with no words
 counts as wordless, and the owner's mute clears the guard. A written reply shows as it comes, and
-words stop it. The speech input's utterance stays open throughout, from the pre-roll on.
+words stop it. The speech input's utterance stays open throughout, from the pre-roll on. The same
+hold reaches the responder (`ResponderPort.hold`, D-581): a tool call of the reply that has not
+started waits while the sound is held, words deny it, and a wordless sound lets it run.
 
 **A typed line ends his turn (D-579).** It stops a reply. With words said in the open utterance and
 a pause, one query holds them and the line. While he is saying words the line waits, and the next

@@ -155,7 +155,7 @@ class TurnController:
                     await self._handle(event, self._now())
                     self._hold_reply()
         finally:
-            self._speech_out.hold(False)
+            self._hold(False)
             if ticker is not None:
                 ticker.cancel()
             keeper.cancel()
@@ -208,7 +208,7 @@ class TurnController:
     async def _on_speech_started(self, onset_ts: float, now: float):
         speaking = self._machine.state in SPEAKING
         if speaking:
-            self._speech_out.hold(True)
+            self._hold(True)
         if self._guard.pending or (speaking and not self._speech_out.is_playing()):
             self._guard.started(onset_ts)
         elif not speaking:
@@ -288,8 +288,13 @@ class TurnController:
             self._stopped(offset_ts)
 
     def _hold_reply(self):
-        """Holds the reply's sound while a sound of his awaits its verdict."""
-        self._speech_out.hold(self._guard.pending and self._machine.state in SPEAKING)
+        """Holds the reply's sound and next tool call while a sound of his awaits its verdict."""
+        self._hold(self._guard.pending and self._machine.state in SPEAKING)
+
+    def _hold(self, held: bool):
+        """Holds the speech output and the responder's tool calls, or releases both."""
+        self._speech_out.hold(held)
+        self._responder.hold(held)
 
     async def _barge_in(
         self, source: Literal["key", "voice"], now: float, onset_ts: float | None = None

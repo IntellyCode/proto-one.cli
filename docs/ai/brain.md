@@ -18,6 +18,10 @@ to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, 
 sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
 `dropped`. `<|nothing|>` alone means stay silent.
 
+**Holds (D-581).** `Responder.hold` makes a tool call of the running reply wait at the gate while a
+sound of his holds the reply: a call that has not started is denied when words follow and runs when
+the sound proves wordless; a call already running finishes.
+
 **One query path (D-575).** Every query is a `Generation` run by a task of the responder. Its
 reply ends with `ended` or `stop`, each naming its `reply_id` (one whose audio played whole also
 ends when the next is asked), and then its told notices, his words and the words said aloud

@@ -129,6 +129,8 @@ class Responder:
         )
         self._draft: Generation | None = None
         self._reply: Generation | None = None
+        self._free = asyncio.Event()
+        self._free.set()
         self._running: Generation | None = None
         self._rewinding: asyncio.Task[None] | None = None
         self._unsent: list[Line] = []
@@ -212,6 +214,7 @@ class Responder:
         the closed session's point. Each step runs for the parts that started. The live session's
         transcript stays until `delete_transcripts()`.
         """
+        self._free.set()
         draft, self._draft = self._draft, None
         if draft is not None:
             draft.decide(False)
@@ -309,6 +312,13 @@ class Responder:
         )
         self._start(draft, "voice")
         return draft
+
+    def hold(self, held: bool):
+        """Holds the tool calls of the running reply while `held`, and releases them when not."""
+        if held:
+            self._free.clear()
+        else:
+            self._free.set()
 
     def expect_more(self):
         """Prepares the rewind of the draft: the owner speaks again."""
@@ -780,9 +790,13 @@ class Responder:
             generation.tool_events.append(event)
 
     async def _cleared(self) -> bool:
-        """Returns whether a tool call of the running query may run: committed and not cut."""
+        """Returns whether a tool call may run: no hold, a committed turn and an uncut reply."""
         generation = self._running
-        return generation is None or (await generation.cleared() and not generation.cut)
+        if generation is None:
+            return True
+        committed = await generation.cleared()
+        await self._free.wait()
+        return committed and not generation.cut
 
     def _received(self):
         """Publishes `TurnReceived` for the utterance of the running reply."""

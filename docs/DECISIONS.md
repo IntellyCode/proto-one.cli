@@ -1960,3 +1960,23 @@ served tools that change and send.
 **Assumptions:** The classifier judges the same names as the `JUDGED` lists did (measured: 24 names
 under `auto`, equal before and after). The CLI excludes `Read`-denied files from `Grep` and `Glob`
 walks (read from the 2.1.319 binary, unmeasured live).
+
+## D-581 A sound holds the reply's next tool call
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-579.
+
+**Decision:** The sound that holds a reply's sound also holds the reply's next tool call.
+`TurnController._hold` calls `Responder.hold` beside `SpeechOutputPort.hold`, at the same points.
+A tool call of the running reply waits in `Responder._cleared` until the hold ends and the turn
+commits; then it runs when the reply is not cut, and words that stop the reply deny it. A tool call
+already running finishes and keeps its result. `speak` and `ToolSearch` pass at once. Every release
+of the speech output releases the hold: the verdict, mute, a stop, a silent close, the end of the
+controller's run and `Responder.close()`.
+
+**Replaces:** in D-579, "In that time, about 0.7 s, System 1 may still start a new tool."
+
+**Why:** A tool call started during the sound acted before his words reached the reply, and the
+stop came too late to undo it.
+
+**Assumptions:** The guard's verdict ends a wordless sound within `turns.silent_close_s`, and the
+first words of a sound arrive within `audio.stt_chunk_s`. Both are unmeasured on his microphone.
