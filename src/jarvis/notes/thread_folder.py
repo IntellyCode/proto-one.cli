@@ -46,7 +46,7 @@ class Thread(BaseModel):
         The body runs to the next `## ` heading line or the end of the text. Only heading lines
         match, so a `## <heading>` inside another section's text is not a section.
         """
-        return _section(self.text, heading)
+        return section_body(self.text, heading)
 
 
 class ThreadFolder:
@@ -93,7 +93,7 @@ class ThreadFolder:
             return "The thread's first line is empty; it must be a subheading."
         if first.startswith("#"):
             return "The thread's first line starts with #; it must be a plain subheading."
-        if not _section(text, SUMMARY):
+        if not section_body(text, SUMMARY):
             return "The thread has no text under ## Summary."
         return None
 
@@ -259,7 +259,7 @@ class ThreadFolder:
             raise ValueError(reason)
 
 
-def _section(text: str, heading: str) -> str | None:
+def section_body(text: str, heading: str) -> str | None:
     match = re.search(
         rf"^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
     )
