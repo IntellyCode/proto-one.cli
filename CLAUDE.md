@@ -124,7 +124,13 @@ the principle wins.
    as "Denis says X, Y happens" with a repro.
 7. **Close.** The orchestrator runs the full suite and Jarvis in text mode on a scratch data copy,
    every write path (the skills folder included) pointed at scratch, with each feature loading and
-   working; then Denis tests by hand.
+   working; then Denis tests by hand, on a copy of his data in the branch's worktree. The
+   orchestrator copies there his `data/` (without `backups`, `logs`, `run`, audio dumps and training
+   data), his `config/local.yaml` with `paths.models_dir` on the main checkout's `models/`, and his
+   skills folder with `skills.owner_plugin_dir` on the copy; Denis runs `uv run jarvis` in the
+   worktree. When it works, the branch merges into `dev` and he goes back to his own data; what
+   the test added may be lost. After about a week on `dev`, his data is backed up and `dev`
+   merges into `main`.
 8. **Data backups.** `data/backups/` holds two slots and only two: `main/`, taken before Denis
    first tests `dev` after a merge, and `dev/`, the latest state before a new `dev` feature reaches
    his data. A new backup replaces its slot. Each copies `data/` apart from `backups`, `logs` and
