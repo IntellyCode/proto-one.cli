@@ -1906,3 +1906,29 @@ that entry and a record replaces its words, so a typed reply takes the way of a 
 the `write` callback to the terminal leaves. `TurnWithdrawn.dropped` tells dropped words, which
 leave the screen, from words he goes on from, which stay; `UserTextSubmitted.utterance_id` names
 a typed line on the screen and in its record.
+
+## D-579 A sound holds a reply, a word takes the floor, and a typed line ends his turn
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-570, D-575, D-577 and
+D-578.
+
+**Decision:** Whatever a reply is while nothing of it plays (committed and silent, about the
+notices, in a gap, being written), a sound of the owner's holds its sound, the first word stops it,
+and a sound without words lets it go on. A typed line stops a reply and ends his turn: with words
+said it is answered with them, at once in a pause and at the next pause while he speaks; with none
+it is answered at once, and the sound goes on to the guard. A sound under way counts as wordless
+once it has run `audio.stt_chunk_s`. `ended` and `stop` name the reply; a reply whose audio played
+whole ends when the next is asked. `ResponderPort.failure_line(error)` gives and records the usage
+or connection line. A voice that fails after words sounded keeps them, recorded with the cut mark,
+and the next message says them.
+
+**Replaces:** in D-570, speech before the first sound of a commit, and speech before the first sound
+of news, taking the floor at its onset; in D-577, the usage line said by the responder's own copy of
+the rule, and a reply the voice failed on midway reading as `(nothing)`; in D-578, a typed line
+waiting for the spoken turn's commit.
+
+**Why:** A cough between the commit and the first sound cost him the answer; a line typed after a
+cough, after words for someone else or during a thinking draft waited up to `silent_close_s`.
+
+**Assumptions:** The first partial of a sentence arrives within `audio.stt_chunk_s` of its onset. A
+tool of the reply may start between the first sound and the first word.

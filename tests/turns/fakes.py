@@ -16,6 +16,7 @@ from jarvis.contracts import (
     TurnRecord,
     Word,
 )
+from jarvis.sdk.usage_paused_error import UsagePausedError
 from jarvis.turns.notices import Notices
 
 WORD_S = 0.1
@@ -381,8 +382,10 @@ class FakeResponder:
         self.started.append(reply)
         return reply
 
-    def connection_line(self) -> str:
-        """Returns the connection-trouble line."""
+    def failure_line(self, error: Exception) -> str:
+        """Returns the line of a failed query: the usage error itself, or the connection line."""
+        if isinstance(error, UsagePausedError):
+            return str(error)
         return "The connection dropped."
 
     def answer(
@@ -406,7 +409,7 @@ class FakeResponder:
             reply = self.reply
         return self._stream(reply)
 
-    async def ended(self, played_ids: list[str]):
+    async def ended(self, reply_id: str, played_ids: list[str]):
         """Records the lines that played in full and tells the notices of a reply without error."""
         self.ends += 1
         self.lines.extend(played_ids)
@@ -426,7 +429,7 @@ class FakeResponder:
         """Records the dropped draft."""
         self.drafts_dropped += 1
 
-    async def stop(self, cut: PlaybackCut | None = None):
+    async def stop(self, reply_id: str = "", cut: PlaybackCut | None = None):
         """Counts the stop, records the cut and ends the running stream."""
         self.stops += 1
         self.cuts.append(cut)

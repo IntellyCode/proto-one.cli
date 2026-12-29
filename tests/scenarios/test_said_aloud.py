@@ -195,3 +195,32 @@ async def test_the_last_reply_is_known_once_after_a_handover(rig, when):
         j.say("thank you.", after=0.4)
         await j.until(lambda: j.claude.asked("thank you"))
         assert known(j.claude.asked("thank you")[-1]).count(f"{LINE}: {last}") == 1
+
+
+async def test_a_voice_that_fails_midway_keeps_the_words_heard(rig, monkeypatch):
+    spoken = Mouth.synthesize
+
+    def broken(mouth, text, stop):
+        if "Second" in text:
+            raise RuntimeError("no voice")
+        yield from spoken(mouth, text, stop)
+
+    monkeypatch.setattr(Mouth, "synthesize", broken)
+    gate = asyncio.Event()
+    rig.claude.mind = lambda query: (
+        [say("Yes.")]
+        if "next" in query.prompt
+        else [say("First part here."), wait(gate), say("Second part.")]
+    )
+    async with rig.run() as j:
+        j.say("tell me two things.")
+        await j.until(lambda: "First part here." in j.heard)
+        await j.quiet()
+        gate.set()
+        await j.turns_reach(2)
+        told = j.records()[1]
+        assert told["text"] == "First part here.…"
+        assert told["was_interrupted"]
+        await j.silence(1.0)
+        query = await next_query(j)
+        assert "Second part." not in query.spoken()

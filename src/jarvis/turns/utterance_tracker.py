@@ -27,8 +27,8 @@ class UtteranceTracker:
     responder as a draft when its words differ from the draft's. The turn commits once a sentence
     or a tool call waits in the draft and the silence reaches `commit_silence_s`, or at
     `silent_close_s`: `advance` then returns the final transcript and its draft. A `<|nothing|>`
-    draft keeps it open. `drop` abandons the utterance and its draft. `unsure_confidence` is the
-    word confidence below which a word is unsure.
+    draft keeps it open. `take` ends the paused turn at once. `drop` abandons the utterance and
+    its draft. `unsure_confidence` is the word confidence below which a word is unsure.
     """
 
     def __init__(
@@ -55,7 +55,32 @@ class UtteranceTracker:
         self._final: FinalTranscript | None = None
         self._draft: Generation | None = None
         self._sent: list[str] = []
+        self._heard = False
         self._transcript: asyncio.Task[FinalTranscript] | None = None
+
+    @property
+    def start_ts(self) -> float:
+        """When the utterance began."""
+        return self._start_ts
+
+    @property
+    def stop_ts(self) -> float | None:
+        """The VAD stop the utterance rests at, None while he speaks."""
+        return self._vad_stop_ts
+
+    @property
+    def words(self) -> bool:
+        """Whether the utterance holds words so far."""
+        return self._heard or self._final is not None
+
+    def hear(self, text: str):
+        """Notes a partial transcript of the utterance."""
+        self._heard = self._heard or bool(text.strip())
+
+    def take(self) -> FinalTranscript | None:
+        """Returns the transcript of the paused turn, which commits now, or None without words."""
+        final, self._final, self._draft = self._final, None, None
+        return final
 
     def begin(self, start_ts: float):
         """Starts a new utterance at `start_ts`."""
@@ -64,6 +89,7 @@ class UtteranceTracker:
         self._final = None
         self._draft = None
         self._sent = []
+        self._heard = False
         self._transcript = None
 
     def speech_started(self, onset_ts: float, now: float):
@@ -104,8 +130,11 @@ class UtteranceTracker:
         task.add_done_callback(lambda done: done.cancelled() or done.exception())
         return task
 
-    async def open_pause(self, now: float):
-        """Opens a pause and starts the reply once `start_silence_s` follows the VAD stop."""
+    async def open_pause(self, now: float, draft: bool = True):
+        """Opens a pause `start_silence_s` after the VAD stop and reads the transcript.
+
+        With `draft`, System 1 starts on it.
+        """
         stop = self._vad_stop_ts
         if self._machine.state != "user_speaking" or stop is None:
             return
@@ -127,7 +156,8 @@ class UtteranceTracker:
         if not final.text.strip():
             return
         self._final = final
-        self._send(final)
+        if draft:
+            self._send(final)
 
     def _send(self, final: FinalTranscript) -> bool:
         """Sends `final` as the draft when its words differ from the one sent.

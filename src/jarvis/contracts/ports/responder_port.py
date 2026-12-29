@@ -56,12 +56,15 @@ class ResponderPort(Protocol):
         """
         ...
 
-    async def ended(self, played_ids: list[str]) -> None:
-        """Ends the reply whose speech ran to its end; `played_ids` are the lines that played."""
+    async def ended(self, reply_id: str, played_ids: list[str]) -> None:
+        """Ends the reply `reply_id`, whose speech ran to its end.
+
+        `played_ids` are the lines that played.
+        """
         ...
 
-    async def stop(self, cut: PlaybackCut | None = None) -> None:
-        """Stops the open draft and reply at a barge-in and returns at once.
+    async def stop(self, reply_id: str = "", cut: PlaybackCut | None = None) -> None:
+        """Stops the open draft and the reply `reply_id` at a barge-in and returns at once.
 
         `cut` is where playback stopped, None when nothing played. A reply's tool calls are denied
         from then on and an executing one finishes. A reply with a sound or a finished action is
@@ -76,6 +79,9 @@ class ResponderPort(Protocol):
         """Whether a query failed and none has completed since."""
         ...
 
-    def connection_line(self) -> str:
-        """Returns the line spoken when Claude cannot be reached."""
+    def failure_line(self, error: Exception) -> str:
+        """Returns the line said for the failed query `error`, usage or connection.
+
+        The line counts as said.
+        """
         ...

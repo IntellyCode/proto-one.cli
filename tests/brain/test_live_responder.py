@@ -176,7 +176,7 @@ async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_p
             "C-1", "U-reply", voice_turn(looked), [Line(text=looked)]
         )
     ]
-    await brain.responder.ended([])
+    await brain.responder.ended("U-reply", [])
     await asyncio.sleep(0.5)
     watcher.cancel()
     print(f"{model}: order {ORDER}; units {units!r}")
@@ -230,7 +230,7 @@ async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path:
             "C-1", "U-reply", voice_turn(sums), [Line(text=sums)], second
         )
     ]
-    await responder.ended([])
+    await responder.ended("U-reply", [])
     kept = transcript(brain)
     print(f"ahead={ahead} second draft ready after {took:.2f} s: {units!r}")
     assert kept.count("lighthouse keeper named Pineapple") == 1

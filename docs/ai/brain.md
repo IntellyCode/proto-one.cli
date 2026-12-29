@@ -13,13 +13,14 @@ the handover (`ConversationSummarizer`), the per-exchange tool summary (`Exchang
 **Contract.** His words arrive as `Line(text, typed, unsure)`: `listen` takes the whole utterance
 and returns the draft `Generation`, `answer` releases that draft or sends the turn's lines, or the
 waiting notices, and `unsure` becomes the `[Hearing]` line. `ResponderPort` (`listen`,
-`expect_more`, `drop_draft`, `answer`, `ended`, `stop`, `failing`, `connection_line`)
+`expect_more`, `drop_draft`, `answer`, `ended`, `stop`, `failing`, `failure_line`)
 to `turns`. Text outside `speak` is silent; each `speak` call is one paragraph, spoken sentence by
 sentence as its JSON streams in, its line id `S<n>` reported back as `queued`, `played` or
 `dropped`. `<|nothing|>` alone means stay silent.
 
 **One query path (D-575).** Every query is a `Generation` run by a task of the responder. Its
-reply ends with `ended` or `stop`, and then its told notices, his words and the words said aloud
+reply ends with `ended` or `stop`, each naming its `reply_id` (one whose audio played whole also
+ends when the next is asked), and then its told notices, his words and the words said aloud
 join `Conversation`'s lines. A reply stopped before any sound or finished action is withdrawn: the
 session returns to the point before its query, and the next query carries what it carried.
 `Anchor` holds that point and the waiting fork; `Conversation._rewind` is the one method that
@@ -28,8 +29,8 @@ opens the fork early; `drop_draft` takes his words back.
 
 **What he heard (D-577).** The session reads its `speak` calls as heard. A cut reply, a speak
 line kept for a later action and a reply the voice failed on put `[Said aloud]: <heard>` (or
-`(nothing)`) at the head of the next message. A usage or connection line joins `Conversation`'s
-lines and reaches System 1 in the next session prompt. `TurnContext.previous_line` feeds the
+`(nothing)`) at the head of the next message. A usage or connection line (`failure_line`) joins
+`Conversation`'s lines and reaches System 1 in the next session prompt. `TurnContext.previous_line` feeds the
 reflex opener from the turn log.
 
 **Example.** The owner says "what's on my calendar". At the pause `Responder.listen` sends the

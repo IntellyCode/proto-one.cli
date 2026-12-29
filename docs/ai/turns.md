@@ -14,9 +14,11 @@ and `ReplyTask` (Jarvis's answer, from the call of System 1 to its record). Besi
 transcript, typed lines, or nothing (the turn about the notices). Construction calls
 `Responder.answer`, so from the commit on his words belong to a reply that a stop can end. Its
 `reply_id` is the `utterance_id` of every clause (`ClauseStarted`, `PlaybackChanged`), of the tool
-events (`reply_id`) and of the assistant row. It speaks the sentences while the user turns are
-written (a failed write is logged), says the usage or connection line, writes the assistant row and
-puts turns answered `<|nothing|>` off the record. The row's `source` is `system1`, `interjection`
+events (`reply_id`) and of the assistant row, and names the reply to `ended` and `stop`. It speaks
+the sentences while the user turns are written (a failed write is logged), says
+`Responder.failure_line`, writes the assistant row on the channel the reply was made for and puts
+turns answered `<|nothing|>` off the record. A voice that fails after words sounded stops System 1
+at the cut. The row's `source` is `system1`, `interjection`
 or `agent_report`; its `text` is the whole heard reply; `opener_text` is the opener as heard.
 The controller holds the current one in `_reply`.
 
@@ -35,10 +37,10 @@ His voice:
 | he speaks (`user_speaking`) | - | - | paused | - |
 | a draft waits (`user_paused`) | speaking, `expect_more` | speaking, `expect_more` | paused, `expect_more` | speaking, `expect_more` |
 | draft of nothing (`user_thinking`) | speaking, `expect_more` | speaking, `expect_more` | thinking, `expect_more` | speaking, `expect_more` |
-| reply without sound | floor (resume) | floor | paused: his turn goes on | floor |
-| reply plays | backchannel guard | guard | guard | floor, cut noted |
+| reply without sound | guard, sound held | floor | guard drops it | guard, sound held |
+| reply plays | guard | guard | guard | floor, cut noted |
 | gap in a reply | guard, sound held | floor, cut noted | guard drops it | guard, sound held |
-| news without sound | floor | floor | paused | floor |
+| news without sound | guard, sound held | floor | guard drops it | guard, sound held |
 | news plays | guard | guard | guard | floor, cut noted |
 
 Keyboard and time:
@@ -46,25 +48,27 @@ Keyboard and time:
 | State \ event | typed line | stop key | time passes | news at a tick |
 |---|---|---|---|---|
 | `idle` | answered | `Responder.stop` | - | turn about it |
-| he speaks | waits for the spoken turn | `Responder.stop` | - | waits |
-| a draft waits | waits for the spoken turn | draft dropped, idle | commit, answered | waits |
-| draft of nothing | waits for the spoken turn | draft dropped, idle | silent close: commit, answered, idle | waits |
+| he speaks | waits for his pause | `Responder.stop` | - | waits |
+| a draft waits | words and line answered | draft dropped, idle | commit, answered | waits |
+| draft of nothing | words and line answered | draft dropped, idle | silent close: commit, answered, idle | waits |
 | reply without sound | stopped, line answered | stopped, idle | reply ends, idle | waits |
 | reply plays or gaps | stopped, line answered | stopped, idle | reply ends, idle | waits |
 | news without sound | stopped, line answered | stopped, idle, news put off | ends, idle | waits |
 | news plays | stopped, line answered | stopped, idle | ends, idle | waits |
 
-**Typed lines.** A line that waits joins his spoken turn: the commit sends one query of his words
-and the lines, in that order, in place of the draft, and the reply is spoken. A turn that ends
-with no commit leaves the lines to be answered at the next idle tick. A line typed during a sound
-of his that awaits its verdict stops the reply and waits for the verdict.
+**A sound holds, a word takes the floor (D-579).** While the guard runs in a speaking state the
+controller holds speech output (`hold(True)`): a silent reply and a gap ahead of the next clause
+stay silent, and `is_playing()` reads False. Words take the floor at their first partial; a wordless
+sound is abandoned and the reply sounds. A sound that reaches `turns.silent_close_s` with no words
+counts as wordless, and the owner's mute clears the guard. A written reply shows as it comes, and
+words stop it. The speech input's utterance stays open throughout, from the pre-roll on.
 
-**A reply waits while he speaks.** While the guard runs in a speaking state, the controller holds
-speech output (`hold(True)`): a silent reply and a gap ahead of the next clause stay silent, and
-`is_playing()` reads False. Words take the floor at their first partial; a wordless sound is
-abandoned and the reply sounds. A sound that reaches `turns.silent_close_s` with no words counts
-as wordless, and the owner's mute clears the guard. This covers the reply of a typed line and of a
-tool commit; a voice commit with speech waiting and the news take the floor at the speech start.
+**A typed line ends his turn (D-579).** It stops a reply. With words said in the open utterance and
+a pause, one query holds them and the line. While he is saying words the line waits, and the next
+pause (`start_silence_s`) commits both, with no draft. Where the open sound holds no words the line
+is answered at once and the sound goes to the guard; a sound under way counts as wordless once it
+has run `audio.stt_chunk_s`, one transcription chunk. `TurnController.idle` (a reload, a shutdown)
+is false while a line waits.
 
 **News (D-572).** `Notices` alone knows whether a notice was told, and when Jarvis raises news by
 himself: `due` and `postpone` (`turns.notices.RETRY_S`, 60 s, assumed). A notice is told when its
@@ -80,9 +84,6 @@ commits once a sentence or a tool call waits and the silence reaches `turns.comm
 After the commit, new words stop the reply at its next step boundary: completed actions stay,
 unheard speech leaves.
 
-**The resume window.** A voice commit whose draft has speech waiting is `ReplyTask.unanswered`
-until its first audio. Speech starting then takes the committed turn back.
-
 **Example.** "Book the lab... for Thursday." The pause sends "Book the lab" as a draft; "for
 Thursday" arrives and the whole utterance goes again; 1.0 s of silence commits; the reminder tool
 runs; "no, Friday" over the confirmation stops it, the completed call stays in the session, and
@@ -92,7 +93,8 @@ runs; "no, Friday" over the confirmation stops it, the completed call stays in t
 Jarvis stops him; D-501 the sentence count belongs to the floor; D-533 conversation lifetime;
 D-540 drafts (amended by D-563); D-556 the final pass leads at a pause; D-560 the reflex plays
 first at the commit; D-563, D-569, D-570 the one rule; D-573 one rewind; D-574 a draft is the whole
-utterance; D-575 one query path; D-576 one reply task.
+utterance; D-575 one query path; D-576 one reply task; D-579 a sound
+holds, a word takes the floor, and a typed line ends his turn.
 
 **Mistakes made here.** Muting on any silent reply (round 7): silence in passing is normal; mute
 is the model's act. Held-line notices, `repeat` and the quiet-room check (D-558 parts) were built

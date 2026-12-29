@@ -72,7 +72,8 @@ class Responder:
     about the waiting notices, and streams the answer sentences. Every query runs as a task of
     its own, so a listener that goes away leaves it running. Each reply ends with `ended()` or
     `stop()`; the session and the conversation's lines then hold what happened: his words, the
-    completed actions, the speech he heard and the notices that reached him. A reply stopped
+    completed actions, the speech he heard and the notices that reached him. A reply is named by
+    its `reply_id`, and one whose audio played whole ends when the next is asked. A reply stopped
     before any sound or finished action leaves the session, and what it carried goes with the next
     query. `drop_draft()` takes his words back.
 
@@ -267,12 +268,18 @@ class Responder:
         """Sets the answered turn of the open conversation to `turn_id`."""
         self._origin = (self._origin[0], turn_id)
 
-    def connection_line(self) -> str:
-        """Returns the next connection-trouble line and records it as said."""
-        lines = self._config.connection_line
-        self._line_index += 1
-        line = lines[(self._line_index - 1) % len(lines)].format(owner=self._owner.label)
-        self._trouble = True
+    def failure_line(self, error: Exception) -> str:
+        """Returns the line said for the failed query `error` and records it as said.
+
+        Spent usage says `error` itself; connection trouble says the next connection line.
+        """
+        if isinstance(error, UsagePausedError):
+            line = str(error)
+        else:
+            lines = self._config.connection_line
+            self._line_index += 1
+            line = lines[(self._line_index - 1) % len(lines)].format(owner=self._owner.label)
+            self._trouble = True
         self._conversation.carry(_said_aloud(line))
         return line
 
@@ -352,9 +359,11 @@ class Responder:
             and draft.conversation_id in (None, conversation_id)
         ):
             self._draft = None
+            self._end_played()
             self._release(draft, turn, reply_id)
             return self._read(draft)
         self.drop_draft()
+        self._end_played()
         generation = Generation(
             Exchange(self._bus, always=turn is not None), conversation_id, list(lines or [])
         )
@@ -367,23 +376,21 @@ class Responder:
             self._start(generation, turn.channel, turn)
         return self._read(generation)
 
-    async def ended(self, played_ids: list[str]):
-        """Ends the reply whose speech ran to its end; `played_ids` are the lines that played.
+    async def ended(self, reply_id: str, played_ids: list[str]):
+        """Ends the reply `reply_id`, whose speech ran to its end.
 
-        Its notices are told when it was heard or its query succeeded.
+        `played_ids` are the lines that played. Its notices are told when it was heard or its
+        query succeeded.
         """
         self._ledger.played(played_ids)
-        reply, self._reply = self._reply, None
-        if reply is None:
+        reply = self._reply
+        if reply is None or reply.reply_id != reply_id:
             return
-        said = "".join(unit for unit in reply.units if NOTHING not in unit)
-        told = bool(played_ids) or not reply.failed
-        heard = "" if said.strip() and not played_ids else None
-        await self._tell(self._stand(reply, told=told, said=said, heard=heard))
-        self._conversation.carry(_said_aloud(reply.usage_line))
+        self._reply = None
+        await self._tell(self._stand_played(reply, heard_any=bool(played_ids)))
 
-    async def stop(self, cut: PlaybackCut | None = None):
-        """Stops the open draft and reply at a barge-in and returns at once.
+    async def stop(self, reply_id: str = "", cut: PlaybackCut | None = None):
+        """Stops the open draft and the reply `reply_id` at a barge-in and returns at once.
 
         `cut` is where playback stopped, None when nothing played. A draft is interrupted and
         stays the draft. A reply's later tool calls are denied; an executing one finishes, and
@@ -396,13 +403,28 @@ class Responder:
             self._ledger.drop([line.id for line in self._lines(draft) if line.status == "queued"])
             draft.supersede()
             self._then(self._halt(draft))
-        if self._reply is not None:
+        if self._reply is not None and self._reply.reply_id == reply_id:
             self._stop_reply(self._reply, cut)
 
     async def stopped(self):
         """Waits for the rewinds in progress."""
         if self._rewinding is not None:
             await asyncio.wait([self._rewinding])
+
+    def _stand_played(self, reply: Generation, heard_any: bool) -> list[Notice]:
+        """Adds the lines of `reply`, which played to its end, and returns the notices it told."""
+        said = "".join(unit for unit in reply.units if NOTHING not in unit)
+        heard = "" if said.strip() and not heard_any else None
+        return self._stand(reply, told=heard_any or not reply.failed, said=said, heard=heard)
+
+    def _end_played(self):
+        """Ends the open reply ahead of the next: its audio has all played."""
+        reply, self._reply = self._reply, None
+        if reply is None:
+            return
+        lines = [line.id for line in self._lines(reply)]
+        self._ledger.played(lines)
+        self._then(self._tell(self._stand_played(reply, heard_any=bool(lines))))
 
     def _release(self, draft: Generation, turn: TurnRecord, reply_id: str):
         """Commits `draft` as the reply to `turn`."""
@@ -478,9 +500,6 @@ class Responder:
                 logger.opt(exception=error).error("Query failed: gen={}", generation.gen)
                 return
             logger.warning("Query failed (role responder): {}", error)
-            quiet = generation.unprompted and self._failing
-            if isinstance(error, UsagePausedError) and not generation.units and not quiet:
-                generation.usage_line = str(error)
             self._failing = True
             if session is not None:
                 await self._conversation.drop(session)

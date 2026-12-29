@@ -78,7 +78,7 @@ class AppLifecycle:
         self._reload_watch = asyncio.create_task(
             ReloadWatch(
                 parts.trigger.wait,
-                lambda: parts.controller.view.state == "idle",
+                lambda: parts.controller.idle,
                 reload_check.check,
                 parts.ui.show_system,
                 parts.trigger.clear,
@@ -86,7 +86,7 @@ class AppLifecycle:
             name="reload",
         )
         self._shutdown_watch = asyncio.create_task(
-            parts.shutdown_trigger.run(lambda: parts.controller.view.state == "idle"),
+            parts.shutdown_trigger.run(lambda: parts.controller.idle),
             name="shut_down",
         )
         parts.startup.register("embedder", parts.embedder.load_async, parts.embedder.close)

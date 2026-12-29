@@ -587,3 +587,24 @@ async def test_a_typed_line_over_news_without_sound_carries_it_once(rig, builder
         await j.until(lambda: j.claude.asked(word))
         await j.silence(1.5)
         assert kept(j.claude.asked(word)[-1]) == 1
+
+
+async def test_spoken_news_a_typed_line_cuts_is_recorded_as_spoken(rig, builder):
+    long = "One two three " + " ".join(f"step{i}" for i in range(40)) + "."
+
+    def answer(query):
+        if "what day" in query.prompt.rsplit("\n", 1)[-1]:
+            yield say("Friday it is.")
+        else:
+            yield from mind(long)(query)
+
+    rig.claude.mind = answer
+    async with rig.run() as j:
+        await watching(j)
+        builder.finish(REPORT)
+        await j.until(lambda: "step3" in j.room.heard)
+        j.type("what day is it")
+        await j.until(lambda: "Friday it is." in j.screen)
+        await j.turns_reach(5)
+        row = next(row for row in j.records() if row["text"].startswith("One two"))
+        assert row["channel"] == "voice"

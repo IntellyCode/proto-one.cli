@@ -52,7 +52,6 @@ class ReplyTask:
         draft: The draft of his utterance, which this reply commits.
         last_word_end: When his last spoken word ended, from which the latency is measured.
         source: The `source` of the assistant turn.
-        resumable: Whether speech of his before the first sound takes the committed turn back.
     """
 
     def __init__(
@@ -70,22 +69,18 @@ class ReplyTask:
         draft: "Generation | None" = None,
         last_word_end: float | None = None,
         source: TurnSource = "system1",
-        resumable: bool = False,
     ):
         self.reply_id = new_id("U")
         self._speech_out = speech_out
         self._responder = responder
         self._recorder = recorder
         self._notices = notices
-        self._typed = typed
         self._now = now
         self._done = done
         self._turns = list(turns)
         self._last_word_end = last_word_end
         self._source = source
-        self._resumable = resumable
         self._started_ts = now()
-        self._sounded = False
         self._dropped = False
         self._stopped = False
         self._failed = False
@@ -98,23 +93,10 @@ class ReplyTask:
         self._answered = (spoken or self._turns or [None])[-1]
         if self._answered is not None:
             typed.on = self._answered.channel == "text"
+        self._channel = "text" if typed.on else None
         self._units = responder.answer(
             conversation_id, self.reply_id, self._answered, list(lines) or None, draft
         )
-
-    @property
-    def sounded(self) -> bool:
-        """Whether the reply has played its first audio."""
-        return self._sounded or self._speech_out.audio_started()
-
-    @property
-    def unanswered(self) -> bool:
-        """Whether his speech now takes the committed turn back."""
-        return self._resumable and not self.sounded
-
-    def observe(self):
-        """Keeps what `sounded` reads now, past the end of the utterance that played."""
-        self._sounded = self.sounded
 
     async def run(self):
         """Speaks the reply to its end and writes its turns."""
@@ -124,7 +106,8 @@ class ReplyTask:
             if results is None:
                 return
             if not self._stopped:
-                await self._responder.ended([i for r in results for i in r.played_ids])
+                played = [i for r in results for i in r.played_ids]
+                await self._responder.ended(self.reply_id, played)
             if not self._dropped:
                 await self._say_failure(results)
             await writing
@@ -152,21 +135,28 @@ class ReplyTask:
             return
         self._stopped = True
         try:
-            await self._responder.stop(cut)
+            await self._responder.stop(self.reply_id, cut)
         except Exception as error:
             logger.warning("Responder stop failed: {}", error)
 
     async def _speak(self) -> list[SpokenResult] | None:
-        """Speaks the sentences; returns None when a turn about the notices could not sound."""
+        """Speaks the sentences; returns None when a turn about the notices could not sound.
+
+        A voice that fails after words sounded stops System 1 at the cut, as a barge-in does.
+        """
         try:
-            return [await self._speech_out.say(self._clauses(), self.reply_id)]
+            result = await self._speech_out.say(self._clauses(), self.reply_id)
+            if result.failed:
+                self._failed = self._stopped = True
+                await self._responder.stop(self.reply_id, result.cut)
+            return [result]
         except Exception:
             logger.exception("Speaking reply {} failed", self.reply_id)
             self._failed = True
             if self._turns:
                 return []
             if not self._stopped:
-                await self._responder.stop()
+                await self._responder.stop(self.reply_id)
             self._notices.postpone(self._now())
             return None
 
@@ -208,10 +198,9 @@ class ReplyTask:
             return
         if not self._turns and (self._quiet or self._texts):
             return
-        paused = isinstance(self._trouble, UsagePausedError)
-        if paused and any(result.text_spoken for result in results):
+        if isinstance(self._trouble, UsagePausedError) and any(r.text_spoken for r in results):
             return
-        line = str(self._trouble) if paused else self._responder.connection_line()
+        line = self._responder.failure_line(self._trouble)
         if not self._turns:
             self._texts.append(line)
         results.append(await self._speech_out.say(_one(line), self.reply_id))
@@ -227,16 +216,17 @@ class ReplyTask:
         text = "".join(self._texts)
         spoken = any(result.text_spoken for result in results)
         if not self._turns:
-            if spoken and not self._failed:
+            if spoken:
                 await self._recorder.reply(
                     results,
                     self._started_ts,
                     None,
                     end_of_turn_mode="proactive",
+                    failed=self._failed,
                     source=self._source,
                     bridge_source=None,
                     raw_text=text or None,
-                    channel="text" if self._typed.on else None,
+                    channel=self._channel,
                     utterance_id=self.reply_id,
                 )
             return
@@ -254,7 +244,7 @@ class ReplyTask:
             bridge_source="none",
             raw_text=text or None,
             addressee_id=answered.person_id,
-            channel="text" if answered.channel == "text" else None,
+            channel=self._channel,
             utterance_id=self.reply_id,
         )
 

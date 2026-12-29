@@ -9,6 +9,9 @@ reflex phrases at startup); `utterance_cut` names the `speak` call a cut fell in
 paces the speak tool; `Cues` (on and off sounds); `WindowedPass`; `TextSpeechOutput` (text mode);
 `SpeechRouter` (the one show-or-speak switch, D-098).
 
+A voice that fails after words sounded ends `say` with a result that carries the cut and `failed`;
+before the first word the error propagates.
+
 **Contract.** `SpeechOutputPort`: `say`, `keep`, `stop`, `hold` (no clause starts while held;
 `is_playing` then reads the sounding clause alone), `is_playing`, `speaking`,
 `audio_started`, `unplayed_s`. `speaking()` is

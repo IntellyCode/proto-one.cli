@@ -147,8 +147,9 @@ class SpeechOutput:
 
         Returns once every clause has played or `stop()` has cut the utterance. After a stop
         the remaining clauses are consumed and discarded in the background. An error of the
-        engine or of the clause feed, or a cancel of this call, stops the audio, ends the utterance
-        and propagates.
+        engine or of the clause feed stops the audio; after words sounded the result carries the
+        cut and `failed`, and before that the error propagates. A cancel of this call stops the
+        audio, ends the utterance and propagates.
 
         Args:
             clauses: The clauses of one turn, in spoken order.
@@ -374,6 +375,7 @@ class SpeechOutput:
         texts = self._texts[utterance_id]
         states: dict[str, ClauseState] = {}
         first_audio_ts = None
+        failed = False
         while not stop.is_set():
             self._dispatch(utterance_id, stop)
             states = self._player.states()
@@ -383,11 +385,20 @@ class SpeechOutput:
             ):
                 first_audio_ts = time.time()
                 self._sounded.add(utterance_id)
-            if feed is not None and feed.done():
-                feed.result()
-            for job in self._jobs[utterance_id]:
-                if job.done():
-                    job.result()
+            try:
+                if feed is not None and feed.done():
+                    feed.result()
+                for job in self._jobs[utterance_id]:
+                    if job.done():
+                        job.result()
+            except Exception:
+                self.stop()
+                heard = self._cuts.get(utterance_id)
+                if heard is None or not heard.spoken_prefix:
+                    raise
+                logger.exception("The voice failed midway: utterance={}", utterance_id)
+                failed = True
+                break
             fed = feed is None or feed.done()
             if (
                 fed
@@ -416,6 +427,7 @@ class SpeechOutput:
             was_stopped=stop.is_set(),
             cut=cut,
             played_ids=self._played_ids(utterance_id, played),
+            failed=failed,
         )
 
     def _played_ids(self, utterance_id: str, played: list[str]) -> list[str]:

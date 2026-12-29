@@ -253,7 +253,7 @@ async def test_question_starts_the_reply_at_the_pause_and_commits_when_it_is_rea
     assert assistant.latency_to_first_audio_ms == pytest.approx(1030, abs=1)
 
 
-async def test_a_resume_while_the_reply_thinks_stops_it(make):
+async def test_a_word_while_the_reply_thinks_stops_it(make):
     rig = await make()
     rig.responder.delay_s = 1.6
     await rig.commit()
@@ -261,6 +261,9 @@ async def test_a_resume_while_the_reply_thinks_stops_it(make):
     assert rig.speech_out.speaking()
     assert not rig.speech_out.audio_started()
     rig.start_speech()
+    await rig.time.advance(0.05)
+    assert (rig.controller.state, rig.speech_out.held) == ("answer_speaking", True)
+    rig.partial("wait", rig.time.now())
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
     assert rig.responder.stops == 1
@@ -433,7 +436,7 @@ async def test_a_session_report_rides_once_with_the_owner_s_turn(make):
     assert rig.responder.injected == []
 
 
-async def test_speech_before_an_interjection_plays_drops_it_and_leaves_its_news(make):
+async def test_a_word_before_an_interjection_plays_drops_it_and_leaves_its_news(make):
     rig = await make()
     rig.responder.inject_reply = "The plan is on page four."
     rig.responder.delay_s = 0.5
@@ -442,7 +445,9 @@ async def test_speech_before_an_interjection_plays_drops_it_and_leaves_its_news(
     await rig.time.advance(0.2)
     assert rig.controller.state == "interjecting"
     rig.start_speech()
-    await rig.time.advance(0.1)
+    await rig.time.advance(0.05)
+    rig.partial("wait", rig.time.now())
+    await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
     assert rig.responder.cuts == [None]
     assert rig.of(QueueNoted) == []
@@ -450,7 +455,7 @@ async def test_speech_before_an_interjection_plays_drops_it_and_leaves_its_news(
     assert [n.key for n in rig.notices.waiting(rig.time.now())] == [SESSION_REF]
 
 
-async def test_a_cough_over_an_interjection_leaves_it_to_be_told_once_the_room_is_quiet(make):
+async def test_a_cough_over_a_silent_interjection_lets_it_sound(make):
     rig = await make()
     rig.responder.inject_reply = "The plan is on page four."
     rig.responder.delay_s = 0.5
@@ -474,10 +479,9 @@ async def test_a_cough_over_an_interjection_leaves_it_to_be_told_once_the_room_i
         mean_confidence=None,
     )
     rig.publish(SpeechStopped(ts=now, utterance_id="U-2", offset_ts=now))
-    rig.responder.delay_s = 0.0
-    for _ in range(60):
+    for _ in range(10):
         await rig.time.advance(1.0)
-    assert rig.responder.injected == [[SESSION_LINE], [SESSION_LINE]]
+    assert rig.responder.injected == [[SESSION_LINE]]
     said = [text for text in rig.speech_out.said if "page four" in text]
     assert said == ["The plan is on page four."]
     assert told(rig) == [SESSION_REF]
@@ -809,7 +813,7 @@ async def test_a_pause_with_no_words_starts_nothing_and_drops_at_the_silent_clos
     assert rig.turns.records == []
 
 
-async def test_speech_after_a_words_commit_and_before_its_first_audio_resumes_the_turn(make):
+async def test_words_after_a_commit_and_before_its_first_audio_take_the_floor(make):
     rig = await make()
     rig.speech_out.lead_s = 0.3
     await rig.speak()
@@ -817,6 +821,9 @@ async def test_speech_after_a_words_commit_and_before_its_first_audio_resumes_th
     await rig.time.advance(0.1)
     assert not rig.speech_out.audio_started()
     rig.start_speech()
+    await rig.time.advance(0.05)
+    assert rig.speech_out.held
+    rig.partial("and", rig.time.now())
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
     assert rig.responder.stops == 1
@@ -842,11 +849,9 @@ async def test_a_typed_line_while_paused_is_answered_with_the_spoken_turn(make):
     await rig.speak()
     await rig.time.advance(0.5)
     rig.publish(UserTextSubmitted(ts=rig.time.now(), text="and the weather too"))
-    await rig.time.advance(0.2)
-    assert rig.controller.state == "user_paused"
+    await rig.time.advance(0.05)
+    assert rig.controller.state == "answer_speaking"
     assert rig.responder.stops == 0
-    rig.responder.started[-1].mark_ready("words")
-    await advance_until(rig, lambda: rig.responder.calls, limit_s=8.0)
     await rig.time.advance(3.0)
     assert len(rig.responder.calls) == 1
     assert [line.text for line in rig.responder.asked[-1]] == [QUESTION, "and the weather too"]

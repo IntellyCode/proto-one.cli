@@ -23,8 +23,7 @@ class Generation:
     words the query answers and `earlier` his committed words the session has yet to hold. `news`
     and `caught_up` (the catch-up lines) are the rest of what the query carries, and `session` is
     where it went, None until it is sent; `mark` is the speech ledger's mark ahead of its `speak`
-    calls. `reply_id` names the reply on its tool events, empty while it is a draft. `usage_line`
-    is the line said for a query refused while usage is spent, empty when none is said.
+    calls. `reply_id` names the reply, empty while it is a draft.
 
     The answer's sentences go into `queue`, closed by `END`, and into `units`. `outcome` names what
     the query does, None until it shows: `words`, `nothing` (`<|nothing|>`), `tool`, or `ended`.
@@ -64,7 +63,6 @@ class Generation:
         self.opened = False
         self.acted = False
         self.failed = False
-        self.usage_line = ""
         self.cut = False
         self.committed = False
         self.decided = asyncio.Event()

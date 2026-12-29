@@ -238,14 +238,13 @@ the half-duplex path above holds (D-469). Barge-in sources:
 - **Key**: an empty Enter in the terminal publishes `StopRequested(source="key")`; the global interrupt key, a Carbon hot key registered by the hot-key helper (2.1.1), publishes `StopRequested(source="hotkey")`.
 - **Voice**: `VoiceBargeIn` while a reply speaks stops playback and opens the owner's utterance at the voice's onset.
 
-Speech that starts while Jarvis holds the floor and nothing plays (between two spoken utterances,
-say, or while System 1 thinks) goes to `BackchannelGuard` (`turns/backchannel_guard.py`), which
-keeps its timing and its latest partial text. Speech that stops within `turns.backchannel_ms` (800)
-is complete once `backchannel_settle_ms` (500) have passed since the stop. Complete words take the
-floor, as a voice barge-in does. A complete sound without words leaves the turn with Jarvis. Speech
-that runs past `backchannel_ms` is a voice barge-in, or the start of an utterance once the reply has
-ended. While the guard runs, the controller holds speech output (`hold`), so a silent reply starts
-to sound after the verdict; a wordless sound that reaches `silent_close_s` counts as complete.
+A sound holds a reply and a word takes the floor. Speech that starts while a reply is under way and
+nothing plays (silent ahead of its first sample, in a gap, being written on the screen, or about the
+notices) goes to `BackchannelGuard` (`turns/backchannel_guard.py`), which keeps its timing and its
+latest partial text, and the controller holds speech output (`hold`). The first partial with a word
+takes the floor and stops the reply. A sound that stops without words, or reaches `silent_close_s`
+without any, leaves the turn with Jarvis, and the reply sounds. Once the reply has ended, speech that
+runs past `turns.backchannel_ms` (800) starts an utterance.
 
 On a confirmed barge-in the controller stops the current `ReplyTask`, with a 100 ms target:
 
@@ -357,7 +356,7 @@ suffix (`_ms`, `_s`).
 | `lexicon_alias.py` | `LexiconAlias` | `alias_id`, `term_id`, `person_id: str = "owner"`, `alias: str`, `state: AliasState`, `confidence: float`, `evidence: list[dict]` (each `{turn_id, conversation_id, raw_span, signal, confidence}`), `n_conversations: int`, `hits: int`, `undone: int`, `created_ts`, `accepted_ts`, `retired_ts`, `retired_reason: str \| None` |
 | `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`) |
 | `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
-| `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None` |
+| `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None`, `failed: bool = False` (the voice broke off after words sounded) |
 | `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `unsealed: bool = False` (true when the cut clause still waited for its final marker); `words_heard(fraction, total, unsealed)` gives the sealed share as `round(fraction * total)` words and the unsealed share as the floor of `fraction * total`, at most `total - 1` |
 | `intention.py` | `Intention` | `intention_id`, `kind: Literal["say", "check", "night"] = "say"`, `text`, `trigger: Literal["clock", "cue", "both", "night"]`, `due_ts: float \| None`, `cue: str \| None`, the status, `created_ts`, `done_ts`, `turn_id` and `task_id` (the worker task that answers a night question) |
 | `sdk_run_record.py` | `SdkRunRecord` | `run_id`, `role: Role`, `model: str`, `effort: Effort`, `job_id: str`, `started_ts`, `finished_ts`, `num_turns: int`, `cost_usd: float \| None`, `stop_reason: str \| None`, `is_error: bool` |
@@ -425,11 +424,11 @@ class ResponderPort(Protocol):
     def answer(self, conversation_id: str, reply_id: str, turn: TurnRecord | None = None,
                lines: list[Line] | None = None,
                draft: Generation | None = None) -> AsyncIterator[AnswerUnit]: ...  # no turn: the notices
-    async def ended(self, played_ids: list[str]) -> None: ...            # the speech ran to its end
-    async def stop(self, cut: PlaybackCut | None = None) -> None: ...    # a barge-in
+    async def ended(self, reply_id: str, played_ids: list[str]) -> None: ...     # the speech ran to its end
+    async def stop(self, reply_id: str = "", cut: PlaybackCut | None = None) -> None: ...  # a barge-in
     @property
     def failing(self) -> bool: ...
-    def connection_line(self) -> str: ...
+    def failure_line(self, error: Exception) -> str: ...  # the usage or connection line, counted as said
 
 
 class TaskPort(Protocol):
@@ -814,11 +813,9 @@ that reply is `<|nothing|>` or a tool call, the utterance staying open. `user_pa
 `user_thinking` -> `user_speaking` on `SpeechStarted`; the generation runs on. `user_thinking` ->
 commit once a speech sentence waits or the silence reaches `silent_close_s`; a pause whose
 transcript holds no words drops the utterance there. Commit -> `answer_speaking` -> `idle` at the
-end of the reply. Speech in a speaking state while nothing plays takes the floor at its first
-partial with a word; the backchannel guard drops wordless sounds (2.5). After a commit on a
-speech sentence, a `SpeechStarted` before the answer's first audio is a resume: the controller
-stops the reply (`Responder.stop`, D-570), and enters
-`user_speaking`. Any speaking state -> `user_speaking` (voice) or `idle` (key) on barge-in, the reply stopped in both; the key stops System 1's reply in every state. `idle` -> `interjecting` on a waiting notice -> `idle`. Every change
+end of the reply. Speech in a speaking state while nothing plays holds the reply's sound and takes
+the floor at its first partial with a word; the backchannel guard drops wordless sounds (2.5).
+Any speaking state -> `user_speaking` (voice) or `idle` (key) on barge-in, the reply stopped in both; the key stops System 1's reply in every state. `idle` -> `interjecting` on a waiting notice -> `idle`. Every change
 publishes `TurnStateChanged`.
 
 #### 3.7.5 Commit sequence
@@ -837,18 +834,20 @@ makes a `ReplyTask` (`turns/reply_task.py`):
    the same query, which takes the place of the draft.
 2. it reads each `AnswerUnit` with `ReplyReader` into a `SpokenClause` and passes the stream to
    `speech_out.say(..., reply_id)`.
-3. after a failed query it says the usage line (when nothing was spoken) or the next connection
-   line under the same `reply_id`. A turn about the notices says it while the query before
+3. after a failed query it says `Responder.failure_line` (the usage line when nothing was spoken,
+   or the next connection line) under the same `reply_id`. A turn about the notices says it while the query before
    succeeded and no sentence came.
 4. it writes the assistant `TurnRecord`: the words heard in `text`, the sentences in `raw_text`,
    `utterance_id` the `reply_id`, `latency_to_first_audio_ms` from the last word end to the first
    audio, `addressee_id` the person answered. A reply of `<|nothing|>` writes no assistant turn and
    puts the answered turn off the record. A reply whose stream raises is logged at ERROR and
-   recorded as interrupted with what it spoke.
+   recorded as interrupted with what it spoke. A voice that fails after words sounded
+   (`SpokenResult.failed`) stops System 1 at the cut, and the turn keeps the words heard.
 
-A typed line stops the reply that runs and reaches a new `ReplyTask`; a line typed while the owner
-speaks or pauses joins his spoken turn. Each line is one user turn, and the lines of one reply go
-in one query. A typed line is written `channel="text"` with `end_of_turn_mode="text"`, and its reply is recorded on
+A typed line ends the owner's turn. It stops the reply that runs, and is answered with the words
+of his turn: at once in a pause, at his next pause while he is saying them, and alone when the open
+sound holds none (a sound under way counts as wordless once it has run `audio.stt_chunk_s`). Each
+line is one user turn, and the lines of one reply go in one query. A typed line is written `channel="text"` with `end_of_turn_mode="text"`, and its reply is recorded on
 the text channel with the words shown. Every reply ends by returning the controller to `idle`.
 
 Typed mode. `TypedMode` is one shared flag, `on`. `ReplyTask` sets it to voice when any turn it
@@ -1213,8 +1212,9 @@ call starts a draft that replaces the draft before it: its sentences wait in its
 stream, then the rest as they arrive, so the first complete sentence plays as the turn's first
 sound.
 
-A reply ends with `ended(played_ids)`, once its speech ran to its end, or `stop(cut)`, at a
-barge-in (voice, the key, a typed line). Then its lines join the conversation's lines in
+A reply ends with `ended(reply_id, played_ids)`, once its speech ran to its end, or
+`stop(reply_id, cut)`, at a barge-in (voice, the key, a typed line); a reply whose audio played
+whole also ends when the next is asked. Then its lines join the conversation's lines in
 this order: the notices it told, the owner's words, and the words said aloud. A notice is told
 when its reply ran to its end or was stopped after its first sound (D-575).
 
@@ -1251,7 +1251,7 @@ Every reply passes through `ReplyReader`; code keeps every line System 1 writes.
 meets a usage pause ends the reply with the gate's refusal line when nothing has been spoken. A
 query that meets a connection, timeout or API failure is logged at WARNING, discards the session
 and raises `ConnectionTroubleError`; `ReplyTask` speaks the next `responder.connection_line`
-variant, records the user turn and records the assistant turn as failed with the line as its
+variant (`Responder.failure_line`), records the user turn and records the assistant turn as failed with the line as its
 speech, and the controller returns to `idle`. `connection_trouble` is true from a spoken
 connection line until the next completed query. Startup catches a connection failure in the
 responder, and the next turn opens a fresh session. Background passes log a connection failure

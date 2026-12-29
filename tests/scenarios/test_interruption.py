@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from tests.rig.claude_code import ClaudeCodeSession
+from tests.rig.mouth import Mouth
 from tests.rig.steps import say, silent, use, wait
 
 STORY = "Once upon a time " + " ".join(f"step{i}" for i in range(60)) + "."
@@ -275,3 +276,54 @@ async def test_a_typed_reply_or_news_cut_off_keeps_the_heard_sentence(rig, kind,
         assert FIRST in spoken
         if kind == "news":
             assert SECOND not in spoken
+
+
+def entered(rig, state: str) -> bool:
+    return any(getattr(e, "new", None) == state for e in rig.events)
+
+
+async def test_a_cough_between_the_commit_and_the_first_sound_lets_the_reply_sound(
+    rig, monkeypatch
+):
+    spoken = Mouth.synthesize
+
+    def slow(mouth, text, stop):
+        stop.wait(0.4)
+        yield from spoken(mouth, text, stop)
+
+    monkeypatch.setattr(Mouth, "synthesize", slow)
+    rig.claude.mind = lambda query: [say("Friday it is.")]
+    async with rig.run() as j:
+        j.say("what day is it?")
+        await j.until(lambda: entered(rig, "answer_speaking"))
+        j.room.cough(0.2)
+        await j.until(lambda: "Friday it is." in j.heard, 14)
+        assert len(j.claude.asked()) == 1
+
+
+async def test_a_cough_over_written_news_lets_it_be_written_once(rig):
+    builder = ClaudeCodeSession(rig.config.sessions.registry_dir, rig.config.sessions.projects_dir)
+    gate = asyncio.Event()
+
+    def answer(query):
+        if "watch the builder" in query.prompt:
+            yield use("watch_session", session_id="builder", until="idle")
+            yield say("Watching.")
+        else:
+            yield say("The build is done.")
+            yield wait(gate)
+            yield say("Two tests failed.")
+
+    rig.claude.mind = answer
+    async with rig.run() as j:
+        j.type("watch the builder")
+        await j.until(lambda: "Watching." in j.screen)
+        await j.silence(0.3)
+        builder.finish("All ninety tests pass.")
+        await j.until(lambda: any("build is done" in str(r[2]) for r in j.claude.results))
+        await j.silence(0.2)
+        j.room.cough(0.2)
+        await j.silence(0.3)
+        gate.set()
+        await j.until(lambda: "Two tests failed." in j.screen, 12)
+        assert len(j.claude.asked("ninety tests")) == 1
