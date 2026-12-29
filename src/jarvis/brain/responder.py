@@ -321,6 +321,7 @@ class Responder:
     def answer(
         self,
         conversation_id: str,
+        reply_id: str,
         turn: TurnRecord | None = None,
         lines: list[Line] | None = None,
         draft: Generation | None = None,
@@ -329,16 +330,16 @@ class Responder:
 
         Args:
             conversation_id: The conversation the reply belongs to.
-            turn: The stored turn the reply answers; None for the turn about the notices.
+            reply_id: The id of the reply, carried by its tool events.
+            turn: The turn the reply answers; None for the turn about the notices.
             lines: The owner's words of the turn, oldest first.
             draft: The draft of the turn's utterance, released while it is the open one.
 
         Returns:
-            The sentences as System 1 writes them. A `<|nothing|>` reply to the notices yields
-            nothing, and a failed one yields its usage or connection line while `failing` was
-            false. With no notice waiting, nothing is sent.
+            The sentences as System 1 writes them; a failed query raises after them. A
+            `<|nothing|>` reply to the notices yields nothing. With no notice waiting, nothing
+            is sent.
         """
-        quiet = self._failing
         if (
             turn is not None
             and draft is not None
@@ -346,19 +347,20 @@ class Responder:
             and draft.conversation_id in (None, conversation_id)
         ):
             self._draft = None
-            self._release(draft, turn)
-            return self._read(draft, quiet)
+            self._release(draft, turn, reply_id)
+            return self._read(draft)
         self.drop_draft()
         generation = Generation(
             Exchange(self._bus, always=turn is not None), conversation_id, list(lines or [])
         )
+        generation.reply_id = reply_id
         self._reply = generation
         if turn is None:
             self._start(generation, None)
         else:
             generation.exchange.bind(conversation_id, turn.turn_id)
             self._start(generation, turn.channel, turn)
-        return self._read(generation, quiet)
+        return self._read(generation)
 
     async def ended(self, played_ids: list[str]):
         """Ends the reply whose speech ran to its end; `played_ids` are the lines that played.
@@ -395,19 +397,20 @@ class Responder:
         if self._rewinding is not None:
             await asyncio.wait([self._rewinding])
 
-    def _release(self, draft: Generation, turn: TurnRecord):
+    def _release(self, draft: Generation, turn: TurnRecord, reply_id: str):
         """Commits `draft` as the reply to `turn`."""
         logger.debug(
             "Draft released: gen={} utt={} turn={}", draft.gen, turn.utterance_id, turn.turn_id
         )
         self._conversation.expect(False)
         draft.decide(True)
+        draft.reply_id = reply_id
         self._reply = draft
         self._origin = (turn.conversation_id, turn.turn_id)
         draft.exchange.bind(turn.conversation_id, turn.utterance_id)
         events, draft.tool_events = draft.tool_events, []
         for event in events:
-            self._bus.publish(event)
+            self._bus.publish(event.model_copy(update={"reply_id": reply_id}))
         if draft.cut:
             self._stop_reply(draft, None)
 
@@ -530,16 +533,11 @@ class Responder:
         if result is not None:
             self._trouble = self._failing = False
 
-    async def _read(self, generation: Generation, quiet: bool) -> AsyncIterator[AnswerUnit]:
-        """Yields the queued sentences of `generation`; `quiet` silences a failed notices turn."""
+    async def _read(self, generation: Generation) -> AsyncIterator[AnswerUnit]:
+        """Yields the queued sentences of `generation`."""
         while (item := await generation.queue.get()) is not END:
             if isinstance(item, BaseException):
-                if not (generation.unprompted and isinstance(item, FAILURES)):
-                    raise item
-                if not quiet and all(NOTHING in unit for unit in generation.units):
-                    paused = isinstance(item, UsagePausedError)
-                    yield AnswerUnit(text=str(item) if paused else self.connection_line())
-                return
+                raise item
             if not (generation.unprompted and NOTHING in item.text):
                 yield item
 
@@ -716,6 +714,7 @@ class Responder:
         self._tool_event(
             ToolCalled(
                 ts=time.time(),
+                reply_id=self._reply_id(),
                 call_id=call.id,
                 name=call.name.removeprefix(JARVIS_PREFIX),
                 args=json.dumps(call.input, ensure_ascii=False),
@@ -726,20 +725,26 @@ class Responder:
         self._tool_event(
             ToolAnswered(
                 ts=time.time(),
+                reply_id=self._reply_id(),
                 call_id=outcome.tool_use_id,
                 result=" ".join(outcome.text.split()),
                 failed=outcome.is_error,
             )
         )
 
+    def _reply_id(self) -> str:
+        return "" if self._running is None else self._running.reply_id
+
     def _tool_event(self, event: ToolCalled | ToolAnswered):
         """Publishes a tool event as its reply commits.
 
-        The event publishes at once when no reply runs or the running reply has committed. It is
-        held while the running reply is undecided and dropped once that reply is superseded.
+        The event publishes at once when the running reply has committed. It is held while that
+        reply is undecided and dropped once it is superseded.
         """
         generation = self._running
-        if generation is None or generation.committed:
+        if generation is None:
+            return
+        if generation.committed:
             self._bus.publish(event)
         elif not generation.decided.is_set():
             generation.tool_events.append(event)

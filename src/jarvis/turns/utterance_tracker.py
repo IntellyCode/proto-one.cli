@@ -13,9 +13,7 @@ from jarvis.contracts import (
     TurnProvisional,
     TurnWithdrawn,
 )
-from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.final_words import line_of, normalised
-from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 
 if TYPE_CHECKING:
@@ -23,22 +21,20 @@ if TYPE_CHECKING:
 
 
 class UtteranceTracker:
-    """The user's utterance, from its start to the commit of the reply System 1 builds on it.
+    """The owner's utterance, from its start to the commit of the reply System 1 builds on it.
 
     At each pause, `start_silence_s` after the VAD stop, the whole utterance goes to the
     responder as a draft when its words differ from the draft's. The turn commits once a sentence
     or a tool call waits in the draft and the silence reaches `commit_silence_s`, or at
-    `silent_close_s`; a `<|nothing|>` draft keeps it open. `drop` abandons the utterance
-    and its draft.
-    `unsure_confidence` is the word confidence below which a word is unsure.
+    `silent_close_s`: `advance` then returns the final transcript and its draft. A `<|nothing|>`
+    draft keeps it open. `drop` abandons the utterance and its draft. `unsure_confidence` is the
+    word confidence below which a word is unsure.
     """
 
     def __init__(
         self,
         config: TurnsConfig,
         machine: TurnStateMachine,
-        recorder: TurnRecorder,
-        commits: CommitSequence,
         responder: ResponderPort,
         unsure_confidence: float,
         speech_in: SpeechInputPort | None,
@@ -51,8 +47,6 @@ class UtteranceTracker:
         self._silent_close_s = config.silent_close_s
         self._commit_silence_s = config.commit_silence_s
         self._machine = machine
-        self._recorder = recorder
-        self._commits = commits
         self._responder = responder
         self._unsure = unsure_confidence
         self._speech_in = speech_in
@@ -72,7 +66,7 @@ class UtteranceTracker:
         self._sent = []
         self._transcript = None
 
-    async def speech_started(self, onset_ts: float, now: float):
+    def speech_started(self, onset_ts: float, now: float):
         """Enters `user_speaking` on a speech start at `onset_ts` outside the speaking states.
 
         From `idle` a new utterance begins; from a paused state the pause ends and the utterance
@@ -83,7 +77,6 @@ class UtteranceTracker:
             self._responder.expect_more()
             self._withdrawn()
             logger.debug("Pause resumed: at={:.2f} start_ts={:.2f}", now, self._start_ts)
-            await self._recorder.conversation(now)
         elif state == "idle":
             self.begin(onset_ts)
         self._vad_stop_ts = None
@@ -175,8 +168,10 @@ class UtteranceTracker:
         if self._final is not None:
             self._bus.publish(TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id))
 
-    async def advance(self, now: float):
-        """Commits the paused turn once its draft has speech waiting or reached a tool call.
+    def advance(self, now: float) -> "tuple[FinalTranscript, Generation] | None":
+        """Returns the final transcript and draft of the paused turn once it commits, else None.
+
+        The turn commits once its draft has speech waiting or reached a tool call.
 
         A draft of `<|nothing|>` keeps the utterance open in `user_thinking`; the silence reaching
         `silent_close_s` commits it or, with no draft sent, drops it.
@@ -195,13 +190,13 @@ class UtteranceTracker:
                 self._speech_in.abandon()
                 self._responder.drop_draft()
                 self._machine.enter("idle", now)
-            return
+            return None
         if self._send(self._final):
-            return
+            return None
         waiting = reply.speech_waiting
         if not silent and not waiting:
             if reply.outcome is None:
-                return
+                return None
             if reply.outcome == "nothing":
                 if self._machine.state == "user_paused":
                     logger.debug(
@@ -212,9 +207,9 @@ class UtteranceTracker:
                         self._start_silence_s,
                     )
                     self._machine.enter("user_thinking", now)
-                return
+                return None
         if silence_s < self._commit_silence_s:
-            return
+            return None
         logger.debug(
             "Pause commit: utt={} outcome={} waiting={} silence_s={:.2f} silent_close_s={}",
             self._final.utterance_id,
@@ -225,6 +220,4 @@ class UtteranceTracker:
         )
         final = self._final
         self._final, self._draft = None, None
-        await self._commits.commit("confident", now, self._vad_stop_ts, final, reply)
-        if not waiting:
-            self._machine.unanswered = False
+        return final, reply

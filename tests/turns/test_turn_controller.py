@@ -586,9 +586,8 @@ async def test_typed_text_turn_runs_in_text_mode(make):
 async def thinking_rig(make) -> Rig:
     rig = await make()
     rig.responder.delay_s = 6.0
-    rig.responder.start_outcome = "words"
+    rig.responder.start_outcome = "tool"
     await rig.commit()
-    rig.controller._machine.unanswered = False
     await rig.time.advance(2.0)
     assert rig.controller.state == "answer_speaking"
     assert not rig.speech_out.is_playing()
@@ -966,3 +965,36 @@ async def test_interrupt_key_stops_the_mind(make):
     await rig.time.advance(0.2)
     assert rig.responder.stops == 4
     assert rig.responder.injected == []
+
+
+async def test_a_voice_commit_hands_its_draft_to_the_responder(make):
+    rig = await make()
+    await rig.commit()
+    await rig.time.advance(3.0)
+    assert rig.responder.drafts == [rig.responder.started[-1]]
+    assert rig.turns.records[-1].channel == "voice"
+
+
+async def test_a_voice_commit_leaves_held_speech_for_the_idle_reply(make):
+    rig = await make()
+    rig.controller._held.hold_text("and the weather")
+    rig.responder.start_outcome = None
+    await rig.speak()
+    await rig.time.advance(0.5)
+    rig.responder.started[-1].mark_ready("words")
+    await advance_until(rig, lambda: len(rig.responder.calls) == 2, limit_s=8.0)
+    assert [call.text for call in rig.responder.calls] == [QUESTION, "and the weather"]
+
+
+async def test_a_failed_write_of_held_speech_keeps_it_held(make):
+    rig = await make()
+    rig.muted = True
+
+    async def broken(record):
+        raise RuntimeError("disk full")
+
+    rig.turns.append = broken
+    rig.controller._held.hold_text("and the weather")
+    await rig.time.advance(0.5)
+    assert rig.controller._held.take() == ["and the weather"]
+    assert rig.responder.calls == []

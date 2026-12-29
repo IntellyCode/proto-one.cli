@@ -13,18 +13,19 @@
 3. **Draft** (`brain`, D-563). Every submission is a draft of the whole utterance, sent on a fork rewound to the anchor. The reflex judges
    the same utterance and may inject its opener as a queued `speak` call. A draft's tool calls
    other than `speak` and `ToolSearch` wait at `CommitGateHook`.
-4. **Commit** (`turns/commit_sequence.py`). Once a sentence or a tool call waits and the silence
-   reaches `turns.commit_silence_s`, the turn commits: `answer_speaking`, `SpeechInput.close`,
-   `Responder.answer()` releases the draft (the gate opens its tool calls), `TurnRecorder` writes the
-   user turn. The reflex clip plays first.
+4. **Commit** (`turns/turn_controller.py`). Once a sentence or a tool call waits and the silence
+   reaches `turns.commit_silence_s`, the turn commits: `answer_speaking`, `SpeechInput.close`, and a
+   `ReplyTask` whose `Responder.answer()` releases the draft (the gate opens its tool calls); the
+   user turn is written while the reply sounds. The reflex clip plays first.
 5. **System 1** streams: `speak` calls become units with speech ids; tools run; `ToolCalled` and
    `ToolAnswered` go to the UI; `ExchangeRecorded` goes out when the reply is over. A reply of
    `<|nothing|>` holds the utterance open in `user_thinking` and writes no assistant turn.
-6. **Speech.** `SpokenReply` reads each unit with `ReplyReader` into a `SpokenClause` for
-   `SpeechOutput`; the player publishes `PlaybackChanged` where samples reach the device.
-7. **Record.** `CommitSequence` writes the assistant turn through `TurnRecorder.reply`: one row
-   with `source` and `opener_text` (the words spoken, latency to first audio); `TurnRecorded` goes
-   out. `Responder.ended` adds the reply's lines to the conversation.
+6. **Speech.** `ReplyTask` reads each unit with `ReplyReader` into a `SpokenClause` for
+   `SpeechOutput`, under its `reply_id`; the player publishes `PlaybackChanged` where samples reach
+   the device. A failed query adds the usage or connection line.
+7. **Record.** `ReplyTask` writes the assistant turn through `TurnRecorder.reply`: one row with
+   `utterance_id` (the `reply_id`), `source` and `opener_text` (the words spoken, latency to first
+   audio); `TurnRecorded` goes out. `Responder.ended` adds the reply's lines to the conversation.
 8. **Stop** (D-569, D-570). New words over a committed reply (voice barge-in, the key, addressed
    typed text) stop playback at once; `Responder.stop(cut)` marks what played, closes the reply's
    tool gate, lets an executing call answer (at most `turns.step_wait_s`), interrupts, and resumes

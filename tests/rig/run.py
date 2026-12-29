@@ -148,7 +148,8 @@ class Run:
         connection.row_factory = sqlite3.Row
         try:
             rows = connection.execute(
-                "select speaker, channel, text, was_interrupted, off_record, conversation_id "
+                "select speaker, channel, text, was_interrupted, off_record, conversation_id, "
+                "utterance_id "
                 "from turns order by rowid"
             ).fetchall()
             return [dict(row) for row in rows]

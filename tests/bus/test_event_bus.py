@@ -99,7 +99,9 @@ async def test_each_event_but_vad_frames_is_logged_once_at_debug_without_bodies(
     sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
     try:
         bus = EventBus(asyncio.get_running_loop())
-        call = ToolCalled(ts=1.0, call_id="call-7", name="mail_send", args='{"body": "secret"}')
+        call = ToolCalled(
+            ts=1.0, reply_id="U-1", call_id="call-7", name="mail_send", args='{"body": "secret"}'
+        )
         bus.publish(call)
         bus.publish(VadFrame(ts=2.0, prob=0.1, rms=0.2, muted=False))
     finally:

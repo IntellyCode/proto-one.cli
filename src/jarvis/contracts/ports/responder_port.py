@@ -42,16 +42,17 @@ class ResponderPort(Protocol):
     def answer(
         self,
         conversation_id: str,
+        reply_id: str,
         turn: TurnRecord | None = None,
         lines: list[Line] | None = None,
         draft: "Generation | None" = None,
     ) -> AsyncIterator[AnswerUnit]:
         """Starts a reply in `conversation_id` and streams it as answer sentences.
 
-        `turn` is the stored turn it answers and `lines` the owner's words of that turn, oldest
-        first; `draft` is the draft of its utterance, released while it is the open one. With no
-        `turn` the reply is the one Jarvis starts about the waiting notices. The query runs on
-        when the listener goes away.
+        `reply_id` names the reply on its tool events. `turn` is the turn it answers and `lines`
+        the owner's words of that turn, oldest first; `draft` is the draft of its utterance,
+        released while it is the open one. With no `turn` the reply is the one Jarvis starts about
+        the waiting notices. The query runs on when the listener goes away.
         """
         ...
 

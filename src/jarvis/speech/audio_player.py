@@ -124,8 +124,12 @@ class AudioPlayer:
             self._open.discard(utterance_id)
 
     def label(self, clause_id: str, text: str):
-        """Records the text of a clause for its `ClauseStarted` event."""
+        """Records the text of a new clause for its `ClauseStarted` event.
+
+        A clause of an utterance spoken again takes its id afresh, ahead of its first samples.
+        """
         with self._lock:
+            self._progress.pop(clause_id, None)
             self._texts[clause_id] = text
             if len(self._texts) > PROGRESS_KEPT:
                 del self._texts[next(iter(self._texts))]

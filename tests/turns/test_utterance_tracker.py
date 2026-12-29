@@ -17,36 +17,6 @@ TURNS = JarvisConfig.load(Path(__file__).parents[2] / "config" / "jarvis.yaml").
 NOW = 1_000_000.0
 
 
-class Recorder:
-    """Turn recorder that records each time the conversation was touched."""
-
-    def __init__(self):
-        self.touched: list[float] = []
-
-    async def conversation(self, now: float) -> str:
-        """Records `now`."""
-        self.touched.append(now)
-        return "C-1"
-
-
-class Commits:
-    """Commit sequence recording each commit."""
-
-    def __init__(self):
-        self.commits: list[tuple[str, float, float | None, str]] = []
-
-    async def commit(
-        self,
-        mode: str,
-        now: float,
-        speech_end_ts: float | None,
-        final: FinalTranscript,
-        draft: FakeReply,
-    ):
-        """Records the commit."""
-        self.commits.append((mode, now, speech_end_ts, final.text))
-
-
 class Responder:
     """Responder recording each line it hears and the reply it returns for it."""
 
@@ -95,19 +65,17 @@ def grown(earlier: FinalTranscript, extra: str, end: float) -> FinalTranscript:
     )
 
 
-Parts = tuple[UtteranceTracker, TurnStateMachine, Recorder, Commits, Responder, FakeSpeechInput]
+Parts = tuple[UtteranceTracker, TurnStateMachine, Responder, FakeSpeechInput]
 BUS = RecordingBus()
 
 
 def tracker() -> Parts:
     machine = TurnStateMachine(RecordingBus())
-    recorder, commits, responder = Recorder(), Commits(), Responder()
+    responder = Responder()
     speech_in = FakeSpeechInput()
     utterance = UtteranceTracker(
         TURNS,
         machine,
-        recorder,
-        commits,
         responder,
         0.5,
         speech_in,
@@ -115,21 +83,21 @@ def tracker() -> Parts:
         now=lambda: NOW,
     )
     BUS.events.clear()
-    return utterance, machine, recorder, commits, responder, speech_in
+    return utterance, machine, responder, speech_in
 
 
 async def paused(text: str = "what is the plan") -> Parts:
-    utterance, machine, recorder, commits, responder, speech_in = tracker()
-    await utterance.speech_started(NOW, NOW)
+    utterance, machine, responder, speech_in = tracker()
+    utterance.speech_started(NOW, NOW)
     utterance.stopped(NOW + 1.0)
     speech_in.final = final(text, NOW + 1.0)
     await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
-    return utterance, machine, recorder, commits, responder, speech_in
+    return utterance, machine, responder, speech_in
 
 
 async def test_the_pause_opens_after_the_start_silence_and_starts_the_reply_on_the_transcript():
-    utterance, machine, _, _, responder, speech_in = tracker()
-    await utterance.speech_started(NOW, NOW)
+    utterance, machine, responder, speech_in = tracker()
+    utterance.speech_started(NOW, NOW)
     utterance.stopped(NOW + 1.0)
     speech_in.final = final("what is the plan", NOW + 1.0)
     await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s - 0.05)
@@ -140,69 +108,54 @@ async def test_the_pause_opens_after_the_start_silence_and_starts_the_reply_on_t
 
 
 async def test_a_ready_reply_commits_on_the_transcript_it_started_on():
-    utterance, machine, recorder, commits, responder, _ = await paused()
-    machine.unanswered = True
-    now = NOW + 2.0
-    await utterance.advance(now)
-    assert commits.commits == []
-    responder.started[-1][2].mark_ready("words")
-    await utterance.advance(now)
-    assert commits.commits == [("confident", now, NOW + 1.0, "what is the plan")]
-    assert machine.unanswered
+    utterance, _, responder, _ = await paused()
+    draft = responder.started[-1][2]
+    assert utterance.advance(NOW + 2.0) is None
+    draft.mark_ready("words")
+    committed, reply = utterance.advance(NOW + 2.0)
+    assert (committed.text, committed.t_end, reply) == ("what is the plan", NOW + 1.0, draft)
 
 
 async def test_a_waiting_reply_commits_once_the_silence_reaches_the_commit_floor():
-    utterance, machine, recorder, commits, responder, _ = await paused()
+    utterance, _, responder, _ = await paused()
     responder.started[-1][2].mark_ready("words")
-    await utterance.advance(NOW + 1.0 + TURNS.commit_silence_s - 0.5)
-    assert commits.commits == []
-    await utterance.advance(NOW + 1.0 + TURNS.commit_silence_s)
-    assert len(commits.commits) == 1
+    assert utterance.advance(NOW + 1.0 + TURNS.commit_silence_s - 0.5) is None
+    assert utterance.advance(NOW + 1.0 + TURNS.commit_silence_s)
 
 
 async def test_speech_inside_the_commit_floor_resumes_the_pause_without_a_commit():
-    utterance, machine, recorder, commits, responder, _ = await paused()
+    utterance, machine, responder, _ = await paused()
     responder.started[-1][2].mark_ready("words")
-    await utterance.advance(NOW + 1.7)
-    await utterance.speech_started(NOW + 1.7, NOW + 1.7)
-    assert commits.commits == []
+    assert utterance.advance(NOW + 1.7) is None
+    utterance.speech_started(NOW + 1.7, NOW + 1.7)
     assert machine.state == "user_speaking"
-    assert recorder.touched == [NOW + 1.7]
 
 
 async def test_a_reply_that_reaches_a_tool_call_commits_the_turn():
-    utterance, machine, recorder, commits, responder, _ = await paused()
-    machine.unanswered = True
+    utterance, machine, responder, _ = await paused()
     responder.started[-1][2].mark_ready("tool")
-    await utterance.advance(NOW + 2.0)
-    assert len(commits.commits) == 1
+    assert utterance.advance(NOW + 2.0)
     assert machine.state != "user_thinking"
-    assert not machine.unanswered
 
 
 async def test_a_reply_of_nothing_holds_the_utterance_open_until_the_silent_close():
-    utterance, machine, recorder, commits, responder, _ = await paused()
-    machine.unanswered = True
+    utterance, machine, responder, _ = await paused()
     responder.started[-1][2].mark_ready("nothing")
-    await utterance.advance(NOW + 1.5)
+    assert utterance.advance(NOW + 1.5) is None
     assert machine.state == "user_thinking"
-    assert commits.commits == []
-    await utterance.advance(NOW + 1.0 + TURNS.silent_close_s)
-    assert len(commits.commits) == 1
-    assert not machine.unanswered
+    assert utterance.advance(NOW + 1.0 + TURNS.silent_close_s)
 
 
 async def test_speech_in_a_pause_ends_the_pause_and_the_generation_runs_on():
-    utterance, machine, recorder, commits, responder, _ = await paused()
-    await utterance.speech_started(NOW + 1.6, NOW + 1.6)
+    utterance, machine, responder, _ = await paused()
+    utterance.speech_started(NOW + 1.6, NOW + 1.6)
     assert machine.state == "user_speaking"
-    assert recorder.touched == [NOW + 1.6]
     assert len(BUS.of(TurnWithdrawn)) == 1
 
 
 async def test_a_second_pause_sends_the_whole_utterance():
-    utterance, machine, _, _, responder, speech_in = await paused("start the report")
-    await utterance.speech_started(NOW + 1.6, NOW + 1.6)
+    utterance, machine, responder, speech_in = await paused("start the report")
+    utterance.speech_started(NOW + 1.6, NOW + 1.6)
     speech_in.final = grown(speech_in.final, "and also the budget", NOW + 3.0)
     utterance.stopped(NOW + 3.0)
     await utterance.open_pause(NOW + 3.0 + TURNS.start_silence_s)
@@ -213,8 +166,8 @@ async def test_a_second_pause_sends_the_whole_utterance():
 
 
 async def test_a_pause_with_no_new_words_sends_no_draft():
-    utterance, _, _, _, responder, speech_in = await paused("start the report")
-    await utterance.speech_started(NOW + 1.6, NOW + 1.6)
+    utterance, _, responder, speech_in = await paused("start the report")
+    utterance.speech_started(NOW + 1.6, NOW + 1.6)
     speech_in.final = speech_in.final.model_copy(update={"t_end": NOW + 3.0})
     utterance.stopped(NOW + 3.0)
     await utterance.open_pause(NOW + 3.0 + TURNS.start_silence_s)
@@ -222,24 +175,23 @@ async def test_a_pause_with_no_new_words_sends_no_draft():
 
 
 async def test_drop_withdraws_the_provisional_turn():
-    utterance, _, _, _, _, _ = await paused("start the report")
+    utterance, _, _, _ = await paused("start the report")
     utterance.drop()
     (withdrawn,) = BUS.of(TurnWithdrawn)
     assert withdrawn.utterance_id == "U-1"
 
 
 async def test_a_pause_with_no_words_starts_nothing_and_drops_at_the_silent_close():
-    utterance, machine, _, commits, responder, speech_in = await paused("")
+    utterance, machine, responder, speech_in = await paused("")
     assert responder.started == []
-    await utterance.advance(NOW + 1.0 + TURNS.silent_close_s)
+    utterance.advance(NOW + 1.0 + TURNS.silent_close_s)
     assert machine.state == "idle"
     assert speech_in.abandons == 1
-    assert commits.commits == []
 
 
 async def test_the_transcript_starts_at_the_stop_and_the_pause_takes_it():
-    utterance, _, _, _, responder, speech_in = tracker()
-    await utterance.speech_started(NOW, NOW)
+    utterance, _, responder, speech_in = tracker()
+    utterance.speech_started(NOW, NOW)
     speech_in.final = final("what is the plan", NOW + 1.0)
     utterance.stopped(NOW + 1.0)
     await asyncio.sleep(0)
@@ -253,13 +205,13 @@ async def test_the_transcript_starts_at_the_stop_and_the_pause_takes_it():
 
 
 async def test_a_resume_before_the_start_silence_discards_the_transcript():
-    utterance, machine, _, _, responder, speech_in = tracker()
-    await utterance.speech_started(NOW, NOW)
+    utterance, machine, responder, speech_in = tracker()
+    utterance.speech_started(NOW, NOW)
     speech_in.final = final("what is", NOW + 1.0)
     utterance.stopped(NOW + 1.0)
     utterance.start_transcript(NOW + 1.0)
     await asyncio.sleep(0)
-    await utterance.speech_started(NOW + 1.2, NOW + 1.2)
+    utterance.speech_started(NOW + 1.2, NOW + 1.2)
     await utterance.open_pause(NOW + 1.0 + TURNS.start_silence_s)
     assert machine.state == "user_speaking"
     assert responder.started == []
@@ -270,8 +222,8 @@ async def test_a_resume_before_the_start_silence_discards_the_transcript():
 
 
 async def test_a_failed_transcript_task_falls_back_to_a_fresh_read():
-    utterance, _, _, _, responder, speech_in = tracker()
-    await utterance.speech_started(NOW, NOW)
+    utterance, _, responder, speech_in = tracker()
+    utterance.speech_started(NOW, NOW)
     reads = iter([RuntimeError("batch pass failed"), final("what is the plan", NOW + 1.0)])
 
     async def transcript() -> FinalTranscript:
@@ -288,10 +240,10 @@ async def test_a_failed_transcript_task_falls_back_to_a_fresh_read():
 
 
 async def test_the_reply_start_announces_the_provisional_turn_and_a_resume_withdraws_it():
-    utterance, _, _, _, _, _ = await paused("what is the plan")
+    utterance, _, _, _ = await paused("what is the plan")
     (provisional,) = BUS.of(TurnProvisional)
     assert provisional.text == "what is the plan"
-    await utterance.speech_started(NOW + 3.0, NOW + 3.0)
+    utterance.speech_started(NOW + 3.0, NOW + 3.0)
     (withdrawn,) = BUS.of(TurnWithdrawn)
     assert withdrawn.utterance_id == provisional.utterance_id
 
@@ -312,8 +264,8 @@ def shifted(earlier: FinalTranscript, seconds: float, respelled: dict[str, str])
 
 
 async def test_re_transcribed_words_that_moved_in_time_count_as_the_words_sent():
-    utterance, _, _, _, responder, speech_in = await paused("what did Jilbo write about night")
-    await utterance.speech_started(NOW + 1.6, NOW + 1.6)
+    utterance, _, responder, speech_in = await paused("what did Jilbo write about night")
+    utterance.speech_started(NOW + 1.6, NOW + 1.6)
     again = shifted(speech_in.final, 3.0, {"Jilbo": "Gilboa", "night": "Knightian"})
     speech_in.final = grown(again, "uncertainty and risk", NOW + 6.0)
     utterance.stopped(NOW + 6.0)
@@ -325,12 +277,11 @@ async def test_re_transcribed_words_that_moved_in_time_count_as_the_words_sent()
 
 
 async def test_words_the_draft_missed_go_out_before_the_commit():
-    utterance, machine, _, commits, responder, speech_in = await paused("start the report")
+    utterance, _, responder, _ = await paused("start the report")
     responder.started[-1][2].mark_ready("words")
     utterance._final = grown(utterance._final, "and the budget", NOW + 2.0)
-    await utterance.advance(NOW + 1.5)
+    assert utterance.advance(NOW + 1.5) is None
     assert [text for text, _, _ in responder.started] == [
         "start the report",
         "start the report and the budget",
     ]
-    assert commits.commits == []

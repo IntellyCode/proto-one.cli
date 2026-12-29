@@ -23,10 +23,10 @@ CUT_MARK = "…"
 
 
 class TurnRecorder:
-    """Writes the user and assistant turns.
+    """Builds and writes the user and assistant turns.
 
-    Each turn touches the conversation clock, is appended to the turn log, joins the last two
-    turns and is published as `TurnRecorded`. Time comes from `now`.
+    Each written turn is appended to the turn log and published as `TurnRecorded`. An assistant
+    turn touches the conversation clock. Time comes from `now`.
     """
 
     def __init__(
@@ -48,75 +48,67 @@ class TurnRecorder:
         for turn in turns:
             await self._turns.set_off_record(turn.turn_id)
 
-    async def conversation(self, now: float) -> str:
-        """Returns the id of the conversation a turn at `now` belongs to, touching the clock."""
-        return await self._clock.touch(now)
-
-    async def voice_user(
-        self, turn_id: str, mode: EndOfTurnMode | None, final: FinalTranscript
+    def user(
+        self,
+        conversation_id: str,
+        words: FinalTranscript | str,
+        now: float,
+        turn_id: str | None = None,
+        mode: EndOfTurnMode | None = None,
     ) -> TurnRecord:
-        """Writes and returns the owner's user turn `turn_id` of the speech of `final`.
+        """Returns the owner's user turn of `words`, for `write` to store.
 
-        `mode` is the end of turn that committed the speech, None for speech held during a reply.
+        Args:
+            conversation_id: The conversation the turn belongs to.
+            words: The transcript of his speech, or the line he typed.
+            now: When the turn is made, and for a typed line when it was said.
+            turn_id: The id of the turn, a new one when None.
+            mode: The end of turn that committed his speech, None for speech held during a reply.
         """
-        record = await self.voice_preview(turn_id, mode, final)
-        await self._append(record)
-        return record
-
-    async def voice_preview(
-        self, turn_id: str, mode: EndOfTurnMode | None, final: FinalTranscript
-    ) -> TurnRecord:
-        """Returns user turn `turn_id` as `voice_user` writes it, with no write."""
+        turn = {
+            "turn_id": turn_id or new_id("T"),
+            "conversation_id": conversation_id,
+            "speaker": "user",
+            "source": "owner",
+            "created_ts": now,
+            "person_id": OWNER,
+        }
+        if isinstance(words, str):
+            return TurnRecord(
+                **turn,
+                channel="text",
+                t_start=now,
+                t_end=now,
+                text=words,
+                end_of_turn_mode="text",
+            )
         return TurnRecord(
-            turn_id=turn_id,
-            conversation_id=await self._clock.touch(self._now()),
-            speaker="user",
-            source="owner",
+            **turn,
             channel="voice",
-            t_start=final.t_start,
-            t_end=final.t_end,
-            text=final.text,
-            interrupted_at_fraction=None,
-            latency_to_first_audio_ms=None,
-            stt_mean_confidence=final.mean_confidence,
+            t_start=words.t_start,
+            t_end=words.t_end,
+            text=words.text,
+            stt_mean_confidence=words.mean_confidence,
             end_of_turn_mode=mode,
-            bridge_source=None,
-            bridge_text=None,
-            task_id=None,
-            **self._affect(),
-            created_ts=self._now(),
-            utterance_id=final.utterance_id,
-            raw_text=final.raw_text,
-            corrections=final.corrections,
-            person_id=OWNER,
-            off_record=False,
+            utterance_id=words.utterance_id,
+            raw_text=words.raw_text,
+            corrections=words.corrections,
         )
 
-    async def text_user(self, text: str, now: float) -> TurnRecord:
-        """Writes and returns the owner's user turn of `text` typed at `now`."""
-        record = TurnRecord(
-            turn_id=new_id("T"),
-            conversation_id=await self._clock.touch(now),
-            speaker="user",
-            source="owner",
-            channel="text",
-            t_start=now,
-            t_end=now,
-            text=text,
-            interrupted_at_fraction=None,
-            latency_to_first_audio_ms=None,
-            stt_mean_confidence=None,
-            end_of_turn_mode="text",
-            bridge_source=None,
-            bridge_text=None,
-            task_id=None,
-            **self._affect(),
-            created_ts=now,
-            person_id=OWNER,
-            off_record=False,
+    async def write(self, record: TurnRecord):
+        """Stores `record` and publishes it."""
+        await self._turns.append(record)
+        logger.debug(
+            "Turn recorded: turn={} conv={} speaker={} person_id={} addressee_id={} "
+            "latency_to_first_audio_ms={}",
+            record.turn_id,
+            record.conversation_id,
+            record.speaker,
+            record.person_id,
+            record.addressee_id,
+            record.latency_to_first_audio_ms,
         )
-        await self._append(record)
-        return record
+        self._bus.publish(TurnRecorded(ts=self._now(), record=record))
 
     async def reply(
         self,
@@ -169,35 +161,13 @@ class TurnRecorder:
             interrupted_clause_index=cut.clause_index if cut is not None else None,
             interrupted_clause_text=cut.clause_text if cut is not None else None,
             latency_to_first_audio_ms=latency_ms,
-            stt_mean_confidence=None,
             end_of_turn_mode=end_of_turn_mode or mode,
-            user_valence=None,
-            user_arousal=None,
-            affect_conf=None,
             created_ts=now,
-            off_record=False,
             opener_text=opener_text,
             **fields,
         )
-        await self._append(record)
+        await self.write(record)
         return record
-
-    def _affect(self) -> dict[str, float | None]:
-        return {"user_valence": None, "user_arousal": None, "affect_conf": None}
-
-    async def _append(self, record: TurnRecord):
-        await self._turns.append(record)
-        logger.debug(
-            "Turn recorded: turn={} conv={} speaker={} person_id={} addressee_id={} "
-            "latency_to_first_audio_ms={}",
-            record.turn_id,
-            record.conversation_id,
-            record.speaker,
-            record.person_id,
-            record.addressee_id,
-            record.latency_to_first_audio_ms,
-        )
-        self._bus.publish(TurnRecorded(ts=self._now(), record=record))
 
 
 def _marked(result: SpokenResult) -> str:

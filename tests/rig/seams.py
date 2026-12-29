@@ -14,13 +14,15 @@ import jarvis.mac
 from jarvis.app import core_builder, mind_builder, reload_preflight
 from jarvis.audio import speech_input
 from jarvis.brain.context_assembler import ContextAssembler
+from jarvis.bus import EventBus
 from jarvis.intentions import intentions
 from jarvis.intentions.intention_clock import IntentionClock
 from jarvis.lexicon.ordinary_words import VOCABULARY
 from jarvis.mac import event_store, osa_runner
+from jarvis.memory.turn_log import TurnLog
 from jarvis.sdk import claude_gateway, usage_gate
 from jarvis.speech import speech_output, windowed_pass
-from jarvis.turns import interjection
+from jarvis.turns import notices
 from tests.rig.ears import Ears
 from tests.rig.fake_client import FakeClient
 from tests.rig.mouth import Mouth
@@ -41,10 +43,12 @@ for module in pkgutil.walk_packages(jarvis.mac.__path__, "jarvis.mac."):
     importlib.import_module(module.name)
 
 
-def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list):
+def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list, events: list):
     """Puts the stand-ins in place of Claude, the speech models, the embedder and the Mac.
 
-    `gates` receives the listening gate of each run, which holds the owner's mute switch.
+    `gates` receives the listening gate of each run, which holds the owner's mute switch, and
+    `events` every event Jarvis publishes. `faults["user_write"]` is awaited ahead of each user
+    turn's database write, to hold it or to fail it.
     """
     for_turn, listening = ContextAssembler.for_turn, mind_builder.Listening
 
@@ -59,6 +63,20 @@ def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list):
     monkeypatch.setattr(ContextAssembler, "for_turn", held_back)
     monkeypatch.setattr(mind_builder, "Listening", gate)
 
+    publish, append = EventBus.publish, TurnLog.append
+
+    def seen(bus, event):
+        events.append(event)
+        publish(bus, event)
+
+    async def written(log, record):
+        if record.speaker == "user" and (fault := faults.get("user_write")):
+            await fault()
+        await append(log, record)
+
+    monkeypatch.setattr(EventBus, "publish", seen)
+    monkeypatch.setattr(TurnLog, "append", written)
+
     async def run(_runner, *command, timeout_s=None):
         return await mac.run(*command)
 
@@ -67,7 +85,7 @@ def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list):
     )
     monkeypatch.setattr(core_builder, "Embedder", Vectors)
     monkeypatch.setattr(reload_preflight, "IMPORT_CHECK", "pass")
-    monkeypatch.setattr(interjection, "RETRY_S", RETRY_S, raising=False)
+    monkeypatch.setattr(notices, "RETRY_S", RETRY_S)
     monkeypatch.setattr(usage_gate, "POLL_S", TICK_S)
     monkeypatch.setattr(
         intentions,

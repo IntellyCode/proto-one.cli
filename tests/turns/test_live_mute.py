@@ -89,7 +89,7 @@ async def collect(responder: Responder, turn_record) -> str:
         [
             unit.text
             async for unit in responder.answer(
-                turn_record.conversation_id, turn_record, [Line(text=turn_record.text)]
+                turn_record.conversation_id, "U-reply", turn_record, [Line(text=turn_record.text)]
             )
         ]
     )
@@ -129,7 +129,8 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
     try:
         await asyncio.wait_for(brain.responder.start(), 60)
         final = transcript(scenario, time.time() - 10, f"U-{scenario.number}")
-        turn_record = await recorder.voice_user(f"T-{scenario.number}", "confident", final)
+        turn_record = recorder.user("C-1", final, time.time(), f"T-{scenario.number}", "confident")
+        await recorder.write(turn_record)
         answer = await asyncio.wait_for(collect(brain.responder, turn_record), 60)
         return answer, listening.reasons
     finally:

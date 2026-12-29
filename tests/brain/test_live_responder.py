@@ -71,7 +71,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     started = time.monotonic()
     timeline = [
         (time.monotonic() - started, event.text)
-        async for event in brain.responder.answer("C-1", hard, [Line(text=hard.text)])
+        async for event in brain.responder.answer("C-1", "U-reply", hard, [Line(text=hard.text)])
         if isinstance(event, AnswerUnit)
     ]
     result = brain.responder.last_result
@@ -172,7 +172,9 @@ async def test_the_tool_events_follow_the_call_the_result_and_the_exchange(tmp_p
     looked = "Look up the key alpha with the slow_lookup tool."
     units = [
         unit.text
-        async for unit in brain.responder.answer("C-1", voice_turn(looked), [Line(text=looked)])
+        async for unit in brain.responder.answer(
+            "C-1", "U-reply", voice_turn(looked), [Line(text=looked)]
+        )
     ]
     await brain.responder.ended([])
     await asyncio.sleep(0.5)
@@ -224,7 +226,9 @@ async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path:
     sums = "What is two plus two?"
     units = [
         unit.text
-        async for unit in responder.answer("C-1", voice_turn(sums), [Line(text=sums)], second)
+        async for unit in responder.answer(
+            "C-1", "U-reply", voice_turn(sums), [Line(text=sums)], second
+        )
     ]
     await responder.ended([])
     kept = transcript(brain)
@@ -240,7 +244,10 @@ async def test_unheard_drafts_and_dropped_words_leave_the_real_session(tmp_path:
     await responder.stopped()
     last = voice_turn("What did I ask you to compute?")
     answer = "".join(
-        [unit.text async for unit in responder.answer("C-1", last, [Line(text=last.text)])]
+        [
+            unit.text
+            async for unit in responder.answer("C-1", "U-reply", last, [Line(text=last.text)])
+        ]
     )
     print(f"after the drop: {answer!r}")
     assert "marmalade" not in transcript(brain)

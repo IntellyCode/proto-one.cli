@@ -357,8 +357,10 @@ def rows(app) -> str:
 
 async def test_a_failed_tool_answer_turns_the_one_row_into_a_cross():
     async with running(first="transcript") as (bus, app, pilot, _):
-        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
-        bus.publish(ToolAnswered(ts=TS, call_id="k1", result="disk full", failed=True))
+        bus.publish(ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args="{}"))
+        bus.publish(
+            ToolAnswered(ts=TS, reply_id="U-1", call_id="k1", result="disk full", failed=True)
+        )
         await settle(pilot)
         assert rows(app).count("note") == 1
         assert "✕ note" in rows(app)
@@ -370,11 +372,13 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
         assert str(app.query_one("#caret", Static).render()) == "❯"
         assert app.focused is app.query_one(MessageBox)
         await pilot.press(*"hi", "enter")
-        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args='{"text": "milk"}'))
+        bus.publish(
+            ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args='{"text": "milk"}')
+        )
         await settle(pilot)
         assert app.transcript.printed == ["You: hi", "Jarvis:", '▸ note({"text": "milk"})']
         assert "● note" in rows(app) and "✓" not in rows(app)
-        bus.publish(ToolAnswered(ts=TS, call_id="k1", result="saved", failed=False))
+        bus.publish(ToolAnswered(ts=TS, reply_id="U-1", call_id="k1", result="saved", failed=False))
         bus.publish(
             ExchangeRecorded(
                 ts=TS,
@@ -425,10 +429,18 @@ async def test_a_generation_that_starts_with_a_tool_call_fills_its_own_jarvis_bl
         bus.publish(spoken("assistant", "One minute, the meat.", "t1"))
         await settle(pilot)
         bus.publish(MindActivity(ts=TS, generating=True, tool=False))
-        bus.publish(ToolCalled(ts=TS, call_id="k1", name="drop_intention", args="{}"))
-        bus.publish(ToolAnswered(ts=TS, call_id="k1", result="dropped", failed=False))
-        bus.publish(ToolCalled(ts=TS, call_id="k2", name="drop_intention", args="{}"))
-        bus.publish(ToolAnswered(ts=TS, call_id="k2", result="dropped", failed=False))
+        bus.publish(
+            ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="drop_intention", args="{}")
+        )
+        bus.publish(
+            ToolAnswered(ts=TS, reply_id="U-1", call_id="k1", result="dropped", failed=False)
+        )
+        bus.publish(
+            ToolCalled(ts=TS, reply_id="U-1", call_id="k2", name="drop_intention", args="{}")
+        )
+        bus.publish(
+            ToolAnswered(ts=TS, reply_id="U-1", call_id="k2", result="dropped", failed=False)
+        )
         bus.publish(spoken("assistant", "Denis, take the meat off the stove.", "t2"))
         await settle(pilot)
         assert app.transcript.printed == [
@@ -444,7 +456,7 @@ async def test_a_generation_whose_text_comes_first_keeps_its_rows_under_that_tur
     async with running(first="transcript") as (bus, app, pilot, _):
         bus.publish(MindActivity(ts=TS, generating=True, tool=False))
         bus.publish(spoken("assistant", "Hi.", "t1"))
-        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        bus.publish(ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args="{}"))
         await settle(pilot)
         assert app.transcript.printed == ["Jarvis: Hi.", "▸ note({})"]
 
@@ -454,7 +466,7 @@ async def test_a_pending_jarvis_block_fills_under_the_owner_turn_that_precedes_i
         bus.publish(spoken("user", "Remind me.", "t0"))
         await settle(pilot)
         bus.publish(MindActivity(ts=TS, generating=True, tool=False))
-        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        bus.publish(ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args="{}"))
         bus.publish(spoken("assistant", "Done.", "t1"))
         await settle(pilot)
         assert app.transcript.printed[1:] == ["Jarvis:", "▸ note({})", "Done."]
@@ -487,7 +499,7 @@ async def test_speech_before_a_tool_call_keeps_its_jarvis_label_and_the_tool_row
         bus.publish(MindActivity(ts=TS, generating=True, tool=False))
         bus.publish(clause("U-9", 0, "Checking."))
         await settle(pilot)
-        bus.publish(ToolCalled(ts=TS, call_id="k1", name="note", args="{}"))
+        bus.publish(ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args="{}"))
         await settle(pilot)
         await pilot.pause(0.3)
         assert app.transcript.printed == [

@@ -2,7 +2,7 @@
 
 What the owner said becomes, in the background, lasting text System 1 reads at its next session.
 
-1. **Turns.** `CommitSequence` writes each committed user and assistant turn to `TurnLog`
+1. **Turns.** `ReplyTask` writes each committed user and assistant turn to `TurnLog`
    (spoken words only; rewound drafts never enter). `ExchangeSummarizer` writes one Haiku summary
    of an exchange's tool calls to `exchange_summaries` once the exchange is fixed.
 2. **The reflector runs** (`reflector/reflector.py`) at a normal start, at each handover and at

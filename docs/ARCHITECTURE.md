@@ -65,7 +65,7 @@ flowchart LR
   RS -- Agent --> SUB[Claude Code subagents]
   RS -. handover summary .-> CS[ConversationSummarizer<br/>Sonnet]
   SE[Sessions bridge] -- Notice --> TC
-  RS -- answer sentences --> VO[SpokenReply] --> SO[SpeechOutput<br/>Pocket TTS]
+  RS -- answer sentences --> VO[ReplyTask] --> SO[SpeechOutput<br/>Pocket TTS]
   SO -- PlaybackChanged --> BUS
   TC --> TL[TurnLog<br/>data/jarvis.db]
   BUS --> UI[TerminalUI<br/>brain and transcript views, or line UI]
@@ -79,9 +79,9 @@ flowchart LR
    to Parakeet for partial transcripts.
 2. After `turns.start_silence_s` of silence the controller enters `user_paused` and sends System 1
    the whole utterance as one draft line (`Responder.listen`, 3.8.3).
-3. On commit `CommitSequence.voice` closes the utterance on the whole transcript and starts
-   `Responder.answer(conversation_id, turn, lines, draft)`, which releases the draft.
-   `TurnRecorder` writes the user turn.
+3. On commit `TurnController` closes the utterance on the whole transcript and makes a
+   `ReplyTask`, whose `Responder.answer(conversation_id, reply_id, turn, lines, draft)` releases
+   the draft. `TurnRecorder` writes the user turn while the reply sounds.
 4. System 1 receives the turn as paradigm lines: the `[Context]` and `[Hearing]` lines and the
    owner's speech line. It replies `<|nothing|>` when the speech is meant for someone else, calls
    a tool when the turn needs an action, and answers in words on every other turn.
@@ -246,17 +246,16 @@ floor, as a voice barge-in does. A complete sound without words leaves the turn 
 that runs past `backchannel_ms` is a voice barge-in, or the start of an utterance once the reply has
 ended.
 
-On a confirmed barge-in `TurnController.barge_in()` runs through `Interruption.barge_in`
-(`turns/interruption.py`), with a 100 ms target:
+On a confirmed barge-in the controller stops the current `ReplyTask`, with a 100 ms target:
 
-1. A voice barge-in closes the resume window and opens the new utterance.
-2. `ReplyRunner.stop()` drops the current reply: `SpeechOutput.stop()` clears the player, sets the
-   TTS stop event, and returns a `PlaybackCut` (measured stop-to-silence 16 ms, generator end
-   54 ms); `Responder.stop(cut)` closes the reply's tool gate and returns; a responder task lets the
+1. A voice barge-in opens the new utterance.
+2. `ReplyTask.stop()`: `SpeechOutput.stop()` clears the player, sets the TTS stop event, and
+   returns a `PlaybackCut` (measured stop-to-silence 16 ms, generator end 54 ms);
+   `Responder.stop(cut)` closes the reply's tool gate and returns; a responder task lets the
    executing tool call answer, interrupts System 1's query, drains its stream (measured 9.5 ms on
    Haiku) and rewinds the session to what happened (D-570), while the turn controller goes on.
 3. The controller enters `user_speaking` for a voice barge-in and `idle` for a key barge-in.
-4. The cut reply's `CommitSequence` writes the assistant `TurnRecord` with the clipped spoken text,
+4. The cut reply's `ReplyTask` writes the assistant `TurnRecord` with the clipped spoken text,
    `was_interrupted=True` and `interrupted_at_fraction`. The next turn's context carries a
    `[note]` line quoting what the owner heard.
 
@@ -377,8 +376,8 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `turn_state_changed.py` | `TurnStateChanged` | `old: TurnState`, `new: TurnState` | TurnStateMachine -> JarvisTui |
 | `turn_recorded.py` | `TurnRecorded` | `record: TurnRecord` | TurnRecorder -> JarvisTui, LineUI, MaintenanceRunner, TurnSignalDetector, ReflectionLoop |
 | `exchange_recorded.py` | `ExchangeRecorded` | `conversation_id`, `turn_id`, `lines: list[str]` | Exchange |
-| `tool_called.py` | `ToolCalled` | `call_id`, `name`, `args` | Responder -> JarvisTui |
-| `tool_answered.py` | `ToolAnswered` | `call_id`, `result`, `failed` | Responder -> JarvisTui |
+| `tool_called.py` | `ToolCalled` | `reply_id`, `call_id`, `name`, `args` | Responder -> JarvisTui |
+| `tool_answered.py` | `ToolAnswered` | `reply_id`, `call_id`, `result`, `failed` | Responder -> JarvisTui |
 | `user_text_submitted.py` | `UserTextSubmitted` | `text` | JarvisTui, LineUI -> TurnController |
 | `stop_requested.py` | `StopRequested` | `source: Literal["key"]` | JarvisTui, LineUI -> TurnController |
 | `listening_changed.py` | `ListeningChanged` | `muted: bool`, `reason: ListenReason` (`idle`, `said_for_else`, `owner`, `name`) | Listening -> JarvisTui |
@@ -423,7 +422,7 @@ class ResponderPort(Protocol):
     def listen(self, line: Line, utterance_id: str, audio_end_ts: float) -> Generation: ...  # the draft of the utterance
     def expect_more(self) -> None: ...
     def drop_draft(self) -> None: ...
-    def answer(self, conversation_id: str, turn: TurnRecord | None = None,
+    def answer(self, conversation_id: str, reply_id: str, turn: TurnRecord | None = None,
                lines: list[Line] | None = None,
                draft: Generation | None = None) -> AsyncIterator[AnswerUnit]: ...  # no turn: the notices
     async def ended(self, played_ids: list[str]) -> None: ...            # the speech ran to its end
@@ -750,9 +749,9 @@ samples, at most 0.95 until its final marker arrives (D-314).
 
 #### 3.5.1 Spoken units
 
-`SpokenReply` yields one `SpokenClause` per complete answer sentence. The first
+`ReplyTask` yields one `SpokenClause` per complete answer sentence. The first
 clause of a reply carries the latency; every later clause forms while the previous one plays.
-`Interjection` speaks the answer to the waiting notices the same way. `SpeechOutput` synthesises each clause as
+The turn about the waiting notices speaks the same way. `SpeechOutput` synthesises each clause as
 one job on the tts thread; `AudioPlayer` switches at clause boundaries. Pocket TTS itself splits text over 50 tokens at sentence ends and commas, which
 bounds the synthesis chunk of a long clause.
 
@@ -797,14 +796,14 @@ class TurnController:                  # turn_controller.py; composes the classe
 The baseline's `FusionInputs`, `FusionVerdict` and `FaceSummary` are pydantic models in `turns/`,
 one per file.
 
-`TurnController` (253 lines) wires one class per concern, each in its own file:
-`TurnStateMachine` (state and `TurnStateChanged`), `UtteranceTracker` (speech onsets, the pause,
-the reply started at it and the commit),
-`CommitSequence` (the reply to a committed or typed turn, 3.7.5), `ReplyRunner` (the one current
-reply, its cut and `cut_at_word`), `TurnRecorder` (one row per user turn and one assistant row per
-reply, with `source` and `opener_text`), `Interruption` (resume and barge-in), `BackchannelGuard`, `HalfDuplex` (mute and barge-in
-mode), `Interjection` (the turn Jarvis starts) and `Notices` (the news System 1 has yet to hear). `run()` subscribes to `VadFrame`, `SpeechStarted`, `SpeechStopped`,
-`PartialTranscript`, `UserTextSubmitted`, `StopRequested`, `WorkerEvent` and `PresenceRollup`.
+`TurnController` wires one class per concern, each in its own file: `TurnStateMachine` (state and
+`TurnStateChanged`), `UtteranceTracker` (speech onsets, the pause, the draft started at it and the
+commit), `ReplyTask` (one reply of any origin, from the call of System 1 to its record),
+`TurnRecorder` (one row per user turn and one per reply), `BackchannelGuard`, `HalfDuplex` (mute
+and barge-in mode), `QueuedSpeech` (the words held for the next reply) and `Notices` (the news
+System 1 has yet to hear, and when Jarvis raises it). `run()` subscribes to `SpeechStarted`,
+`SpeechStopped`, `VoiceBargeIn`, `PartialTranscript`, `UserTextSubmitted` and `StopRequested`.
+The table of each state against each event is in `docs/ai/turns.md`.
 
 #### 3.7.1 States
 
@@ -825,52 +824,34 @@ publishes `TurnStateChanged`.
 
 #### 3.7.5 Commit sequence
 
-`UtteranceTracker` feeds System 1 while the speaker pauses: at each pause that adds words it
+`UtteranceTracker` feeds System 1 while the speaker pauses: at each pause that changes a word it
 calls `Responder.listen(line, utterance_id, audio_end_ts)` with the whole utterance. A reply that
-reaches a tool call commits the turn, and the commit lets the held call run.
-`CommitSequence.commit(mode, now, speech_end_ts, final)` enters `answer_speaking` and starts
-`voice()` on `final` as the current reply through `ReplyRunner`. `voice()`
-(`turns/commit_sequence.py`):
+reaches a tool call commits the turn, and the commit lets the held call run. `advance(now)` returns
+the transcript and draft of a turn that commits.
 
-1. closes the speech input's utterance on the whole transcript and starts the reply from the
-   responder's `mind(turn, lines, speech_end_ts)`. The draft that carries the turn's utterance is
-   released and streams its waiting sentences from the first one; every other turn assembles its
-   context through `ContextAssembler.for_turn`. Held items stay in the hold for the idle reply.
-2. writes the owner's user `TurnRecord` (text, raw text, corrections, span, mean confidence,
-   mode, utterance id) and publishes it. A transcript with an empty text records no turn.
-3. streams the responder's `AnswerUnit`s into `SpokenReply`, which reads each unit with
-   `ReplyReader` into a `SpokenClause` and passes it to `speech_out.say(...)` while the reply is
-   current; the mind answers each run as it was read. The reply's end marks the turn answered.
-4. writes the assistant `TurnRecord`: the words of every utterance the reply spoke, its audio
-   counted in the span and in `latency_to_first_audio_ms` (from the last word end to the first
-   audio), the mind's sentences in `raw_text`; `addressee_id` is the person of the run the reply
-   answers; `injected_ids` come from the responder. A reply of `<|nothing|>`
-   speaks nothing and writes no assistant turn.
+The controller enters `answer_speaking`, closes the speech input's utterance on the transcript and
+makes a `ReplyTask` (`turns/reply_task.py`):
 
-A steer from System 2 reaches `SpokenReply.steer` (3.24): the units that wait are dropped, the
-clause that plays finishes, the audio stops at the clause boundary, and the steered reply speaks
-as the next utterance of the same reply. The reply runs to its end, and the assistant turn records
-`end_of_turn_mode="repair"` when a steered utterance spoke. `SpokenReply` holds its segment of
-speech as one named state (`waiting` between utterances, `speaking` once `speak` starts one,
-`ending` once its cut is read); a steer in progress and a cut that waits unread each hold across
-segments. The units that wait leave through `drop_answer_units` (`turns/answer_queue.py`), the
-one drain both halves of the reply share. `SpokenReply.resolve(resolved, turn_id)` reports the
-fate of every thought a steer delivered (`voiced` with the turn id when its segment spoke,
-`declined` when it ended with `<|nothing|>`, None when the reply stopped first), for the commit
-sequence and the interjection alike.
+1. it calls `Responder.answer`, which releases the draft, and then writes the owner's user
+   `TurnRecord` (text, raw text, corrections, span, mean confidence, mode, utterance id); a failed
+   write is logged and the reply sounds. Held items stay in the hold for the idle reply.
+2. it reads each `AnswerUnit` with `ReplyReader` into a `SpokenClause` and passes the stream to
+   `speech_out.say(..., reply_id)`.
+3. after a failed query it says the usage line (when nothing was spoken) or the next connection
+   line under the same `reply_id`. A turn about the notices says it while the query before
+   succeeded and no sentence came.
+4. it writes the assistant `TurnRecord`: the words heard in `text`, the sentences in `raw_text`,
+   `utterance_id` the `reply_id`, `latency_to_first_audio_ms` from the last word end to the first
+   audio, `addressee_id` the person answered. A reply of `<|nothing|>` writes no assistant turn and
+   puts the answered turn off the record. A reply whose stream raises is logged at ERROR and
+   recorded as interrupted with what it spoke.
 
-A reply whose stream raises is logged at ERROR and recorded as failed, interrupted, with what it
-spoke (`TurnRecorder.reply(..., failed=True)`); a turn that spoke nothing stays silent. A turn Jarvis
-starts that raises is logged the same way (`turns/interjection.py`). Every reply and
-delivery ends by returning the controller to `idle`.
+Typed lines and held speech reach a `ReplyTask` the same way, one user turn each and one query. A
+typed line is written `channel="text"` with `end_of_turn_mode="text"`, and its reply is recorded on
+the text channel with the words shown. Every reply ends by returning the controller to `idle`.
 
-`submit_text()` writes a `channel="text"` user turn with `end_of_turn_mode="text"`, then runs
-`CommitSequence.text()` as the reply: the same pipeline as `voice()` on a `Line` marked typed. The assistant turn is recorded
-on the text channel with the words shown.
-
-Typed mode. `TypedMode` is one shared flag, `on`. `CommitSequence.text()` sets it when a typed
-line arrives and `CommitSequence.voice()` clears it when a spoken turn commits; it is off at
-startup. `SpeechRouter.say` (`speech/speech_router.py`, an implementation of `SpeechOutputPort`)
+Typed mode. `TypedMode` is one shared flag, `on`. `ReplyTask` sets it to the channel of the turn it
+answers; it is off at startup. `SpeechRouter.say` (`speech/speech_router.py`, an implementation of `SpeechOutputPort`)
 is the one show-or-speak switch: while `on`, the clauses of answers, task results and thoughts go
 to `TextSpeechOutput`, which shows each clause in the live area as it arrives and writes the whole
 reply to the transcript as one entry through `ui.write`; a spoken turn sends its clauses to
@@ -1184,7 +1165,7 @@ Queries run one at a time under an `asyncio.Lock`.
    names a voice, `correct_speaker` when a person corrects an attribution, and the rest); an
    answer; or `<|nothing|>` with a `mute` call when the speech belongs elsewhere. A passing
    remark to someone else gets `<|nothing|>` alone. `mute` is the only way Jarvis mutes itself.
-3. `answer` yields complete `AnswerUnit`s; `SpokenReply` reads each one with `ReplyReader`
+3. `answer` yields complete `AnswerUnit`s; `ReplyTask` reads each one with `ReplyReader`
    and yields a `SpokenClause`.
 4. The reply's lines join the conversation's lines when it is over (3.8.3). The assistant turn
    keeps the spoken words in `text` and the reply's units in `raw_text`.
@@ -1269,7 +1250,7 @@ tool or an answer through `agent_answer`. `MindActivity.agents` carries the runn
 Every reply passes through `ReplyReader`; code keeps every line System 1 writes. A query that
 meets a usage pause ends the reply with the gate's refusal line when nothing has been spoken. A
 query that meets a connection, timeout or API failure is logged at WARNING, discards the session
-and raises `ConnectionTroubleError`; `CommitSequence` speaks the next `responder.connection_line`
+and raises `ConnectionTroubleError`; `ReplyTask` speaks the next `responder.connection_line`
 variant, records the user turn and records the assistant turn as failed with the line as its
 speech, and the controller returns to `idle`. `connection_trouble` is true from a spoken
 connection line until the next completed query. Startup catches a connection failure in the
@@ -3156,7 +3137,7 @@ their RSS is `[unmeasured]`.
 | Identity bands on family voices and short segments (embedding accuracy falls below 3 s) | the identity pass's refit and the corrections people make |
 | Size and first-token time of the core tier at 25000 tokens on `data/jarvis.db` (E7) | `memory.core_budget_tokens` |
 | Largest per-turn tier-2 count on the logged turns | `memory.recall_guard_items` |
-| Clause-level silences in 20 real turns, and a steer cutting a playing utterance at the clause boundary (E10) | the steer cut rule of `SpokenReply` |
+| Clause-level silences in 20 real turns, and a steer cutting a playing utterance at the clause boundary (E10) | the steer cut rule |
 | Cover of the committed words by the reply started at the pause on live turns | the cover rule of `Responder._adopts` (`brain/responder.py`) |
 
 Round-3 risks. A reply started at the pause plays on a room that was talking among itself when

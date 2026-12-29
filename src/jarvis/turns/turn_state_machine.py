@@ -9,15 +9,12 @@ PAUSED = ("user_paused", "user_thinking")
 class TurnStateMachine:
     """The current turn state and its transitions.
 
-    Each change publishes `TurnStateChanged`. `unanswered` is true from a voice commit until its
-    answer begins or the user takes the turn back; speech starting meanwhile resumes the committed
-    turn.
+    Each change publishes `TurnStateChanged`.
     """
 
     def __init__(self, bus: EventBus):
         self._bus = bus
         self._state: TurnState = "idle"
-        self.unanswered = False
 
     @property
     def state(self) -> TurnState:

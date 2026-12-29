@@ -3,7 +3,8 @@
 **Owns.** `SpeechOutput`: TTS (Pocket TTS by default, Qwen3-TTS by `tts.engine`) on one `tts`
 thread, one engine call per group of queued clauses (the first clause alone, then the rest of the
 paragraph), a pause of `speech.paragraph_pause_s` between paragraphs; `AudioPlayer` (one clip queue,
-`PlaybackChanged` edges, `ClauseState` per clause); `keep` renders a text once into a clip (the
+`PlaybackChanged` edges, `ClauseState` per clause; `label` starts a clause id afresh, so a reply's
+failure line speaks under its id); `keep` renders a text once into a clip (the
 reflex phrases at startup); `utterance_cut` names the `speak` call a cut fell in; `unplayed_s`
 paces the speak tool; `Cues` (on and off sounds); `WindowedPass`; `TextSpeechOutput` (text mode);
 `SpeechRouter` (the one show-or-speak switch, D-098).

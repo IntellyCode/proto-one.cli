@@ -484,7 +484,7 @@ async def test_a_connection_failure_mid_answer_keeps_the_spoken_sentence(respond
     "error",
     [CLIConnectionError("connection dropped"), ProcessError("process failed")],
 )
-async def test_inject_speaks_the_connection_line_when_the_open_fails(
+async def test_a_notices_turn_reports_the_connection_when_the_open_fails(
     responder, gateway, notices, error
 ):
     async def unreachable(*args, **kwargs):
@@ -492,9 +492,11 @@ async def test_inject_speaks_the_connection_line_when_the_open_fails(
 
     gateway.open = unreachable
     notices.add(*TASK)
-    [line] = await collect_mind(responder.answer("C-1"))
+    with pytest.raises(ConnectionTroubleError):
+        await collect_mind(responder.answer("C-1", "U-reply"))
+    line = responder.connection_line()
     assert line == "I'm having trouble reaching Claude, Alex. I'll try again in a moment."
-    assert responder.connection_trouble
+    assert responder.failing
 
 
 TASK = ("K-1", "[Status]: the Ellsberg page changed.")
@@ -504,7 +506,9 @@ async def test_inject_tells_alex_through_the_same_session(responder, gateway, no
     gateway.script("responder", reply("By the way, ", "the page changed."))
     await responder.start()
     notices.add(*TASK)
-    assert await collect_mind(responder.answer("C-1")) == ["By the way, the page changed."]
+    assert await collect_mind(responder.answer("C-1", "U-reply")) == [
+        "By the way, the page changed."
+    ]
     await responder.ended([])
     assert notices.told_keys_so_far == ["K-1"]
     assert gateway.sessions[0].prompts == ["[Status]: the Ellsberg page changed."]
@@ -572,7 +576,7 @@ async def mind_of(responder, turn):
     if draft is not None and draft.utterance_id != turn.utterance_id:
         draft = None
     try:
-        async for unit in responder.answer(turn.conversation_id, turn, [line], draft):
+        async for unit in responder.answer(turn.conversation_id, "U-reply", turn, [line], draft):
             yield unit
     except Exception:
         await responder.ended([])
@@ -583,7 +587,7 @@ async def mind_of(responder, turn):
 async def heard_nothing_yet(responder, turn) -> list[str]:
     """The sentences of the reply to `turn`, which stays open with no sound played."""
     line = Line(text=turn.text)
-    return await collect_mind(responder.answer(turn.conversation_id, turn, [line]))
+    return await collect_mind(responder.answer(turn.conversation_id, "U-reply", turn, [line]))
 
 
 def listen(responder, text: str = "How are", audio_end_ts: float = 10.0):
@@ -1102,7 +1106,7 @@ async def test_an_agent_report_reaches_the_session_after_a_fork_switch(
     await until(lambda: again.task.done())
     await collect_mind(mind_of(responder, user_turn("T-1", "How are you", "U-1")))
     notices.add(*AGENT_REPORT, kind="agent")
-    assert await collect_mind(responder.answer("C-1")) == []
+    assert await collect_mind(responder.answer("C-1", "U-reply")) == []
     assert gateway.sessions[1].prompts[-1].endswith("[Agent tea]: finished: Three PDFs.")
 
 
@@ -1348,7 +1352,7 @@ async def test_a_tool_call_of_an_injection_reply_runs_at_once(responder, gateway
     gateway.script("responder", [*speak("Done. "), Hold()])
     await responder.start()
     notices.add("S-1", "[Status]: Done.")
-    stream = responder.answer("C-1")
+    stream = responder.answer("C-1", "U-reply")
     await anext(stream)
     assert responder._running is not None and responder._running.committed
     assert await asyncio.wait_for(responder._cleared(), 1.0) is True

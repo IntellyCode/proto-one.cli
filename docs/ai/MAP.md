@@ -25,7 +25,7 @@ Hearing and speaking (local models, realtime):
 - [reflex](reflex.md) `Reflex`: the first sound of a reply (EmbeddingGemma + two MLP heads). 0.4k.
 
 The conversation:
-- [turns](turns.md) `TurnController`: pause, draft, commit, barge-in, stop, notices. 2.8k.
+- [turns](turns.md) `TurnController`: pause, draft, commit, barge-in, stop, notices. 1.5k.
 - [brain](brain.md) `Brain`: System 1's session, the speak tool, context assembly, summaries,
   Jarvis's own tools. 4.7k.
 - [reflector](reflector.md) `Reflector`: the memory pass. One background Sonnet query folds the

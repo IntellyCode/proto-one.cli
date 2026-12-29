@@ -1,7 +1,8 @@
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal
 
 from loguru import logger
 
@@ -11,7 +12,7 @@ from jarvis.config.audio_config import AudioConfig
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     Event,
-    Notice,
+    FinalTranscript,
     PartialTranscript,
     QueueNoted,
     ResponderPort,
@@ -28,30 +29,32 @@ from jarvis.contracts import (
 )
 from jarvis.contracts.events.queue_noted import QueueNoteKind
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
+from jarvis.ids import new_id
 from jarvis.memory.turn_log import TurnLog
 from jarvis.turns.backchannel_guard import BackchannelGuard
-from jarvis.turns.commit_sequence import CommitSequence
 from jarvis.turns.conversation_clock import ConversationClock
+from jarvis.turns.final_words import line_of
 from jarvis.turns.half_duplex import HalfDuplex
-from jarvis.turns.interjection import Interjection
-from jarvis.turns.interruption import Interruption
 from jarvis.turns.notices import Notices
-from jarvis.turns.queued_speech import QueuedSpeech
-from jarvis.turns.reply_runner import ReplyRunner
+from jarvis.turns.queued_speech import QueuedItem, QueuedSpeech
+from jarvis.turns.reply_task import ReplyTask
 from jarvis.turns.turn_recorder import TurnRecorder
 from jarvis.turns.turn_state_machine import PAUSED, TurnStateMachine
 from jarvis.turns.utterance_tracker import UtteranceTracker
 
+if TYPE_CHECKING:
+    from jarvis.brain.generation import Generation
+
 
 class TurnController:
-    """The turn state machine: who holds the floor, each reply's start and Jarvis's own turns.
+    """Who holds the floor: the owner, a draft of his words or a reply of Jarvis's.
 
-    `run` follows the bus and ticks every `tick_ms`; the controller alone calls the speech
-    output's `say()` and `stop()`. At each pause the owner's utterance goes to the responder as a
-    draft, and a reply commits it. Speech or a typed line heard during a reply is held for the
-    next one, unless it is addressed to Jarvis or takes the floor, which stops the reply. Waiting
-    `notices` get a turn of Jarvis's own on an idle tick. `typed` is the typed-mode flag, `muted`
-    reads the microphone gate, `now` the clock and `sleep` the waits.
+    `run` follows the bus and ticks every `tick_ms`; the controller alone starts and stops
+    replies, one `ReplyTask` at a time. At each pause the owner's utterance goes to the responder
+    as a draft, and a reply commits it. Speech or a typed line heard during a reply is held for
+    the next one, unless it is addressed to Jarvis or takes the floor, which stops the reply.
+    Waiting `notices` get a reply of Jarvis's own on an idle tick. `typed` is the typed-mode flag,
+    `muted` reads the microphone gate, `now` the clock and `sleep` the waits.
     """
 
     def __init__(
@@ -74,57 +77,45 @@ class TurnController:
         self._tick_s = config.tick_ms / 1000
         self._start_silence_s = config.start_silence_s
         self._transcript_lead_s = config.transcript_lead_s
+        self._unsure = audio_config.unsure_confidence
         self._gate = gate
         self._muted = muted
-        self._held = QueuedSpeech()
         self._bus = bus
-        self._audio = audio_config
         self._speech_in = speech_in
         self._speech_out = speech_out
-        self._speaking_stop_ts: float | None = None
-        self._guard = BackchannelGuard(config)
-        self._now = now
-        self._sleep = sleep
         self._responder = responder
         self._notices = notices
+        self._clock = clock
+        self._now = now
+        self._sleep = sleep
         self._tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
-        channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
+        self._held = QueuedSpeech()
+        self._deferred = QueuedSpeech()
+        self._guard = BackchannelGuard(config)
         self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
-        self._sounded = False
         self._machine = TurnStateMachine(bus)
-        self._runner = ReplyRunner(self._machine, speech_out, responder, now)
+        channel: Literal["voice", "text"] = "text" if speech_in is None else "voice"
         self._recorder = TurnRecorder(turns, bus, clock, channel, now)
-        self._replies = CommitSequence(
-            self._machine,
-            self._runner,
-            self._recorder,
-            speech_in,
-            audio_config.unsure_confidence,
-            speech_out,
-            typed,
-            responder,
-            self._held,
-            now,
-            sleep,
-        )
         self._utterance = UtteranceTracker(
             config,
             self._machine,
-            self._recorder,
-            self._replies,
             responder,
-            audio_config.unsure_confidence,
+            self._unsure,
             speech_in,
             bus=bus,
             now=now,
         )
-        self._interruption = Interruption(
-            self._machine, self._utterance, self._runner, speech_out.audio_started
-        )
-        self._deferred = QueuedSpeech()
-        self._interjection = Interjection(
-            self._runner, self._recorder, speech_out, typed, responder, now
+        self._reply: ReplyTask | None = None
+        self._new_reply = partial(
+            ReplyTask,
+            speech_out,
+            responder,
+            self._recorder,
+            notices,
+            typed,
+            now,
+            self._finished,
         )
 
     @property
@@ -208,28 +199,31 @@ class TurnController:
             case StopRequested():
                 await self._stop(now)
 
-    def _sounding(self) -> bool:
-        """Returns whether the turn Jarvis started has played its first audio."""
-        self._sounded = self._sounded or self._speech_out.audio_started()
-        return self._sounded
-
     async def _on_speech_started(self, onset_ts: float, now: float):
-        self._speaking_stop_ts = None
-        if await self._interruption.resume(onset_ts, now):
+        reply = self._reply
+        if reply is not None and reply.unanswered and not self._speech_out.is_playing():
+            logger.debug("Resumed before the answer began: state={}", self._machine.state)
+            await self._stop_reply()
+            self._utterance.begin(onset_ts)
+            self._machine.enter("user_speaking", now)
             self._guard.clear()
             return
-        if self._machine.state == "interjecting" and not self._sounding():
+        state = self._machine.state
+        if state == "interjecting" and not reply.sounded:
             await self._barge_in("voice", now, onset_ts)
             return
-        speaking = self._machine.state in SPEAKING
+        speaking = state in SPEAKING
         if self._guard.pending or (speaking and not self._speech_out.is_playing()):
             self._guard.started(onset_ts)
         elif not speaking:
-            await self._utterance.speech_started(onset_ts, now)
+            await self._utterance_started(onset_ts, now)
+
+    async def _utterance_started(self, onset_ts: float, now: float):
+        if self._machine.state in PAUSED:
+            await self._conversation(now)
+        self._utterance.speech_started(onset_ts, now)
 
     def _on_speech_stopped(self, offset_ts: float):
-        if self._machine.state in SPEAKING:
-            self._speaking_stop_ts = offset_ts
         if self._guard.pending:
             self._guard.stopped(offset_ts)
         else:
@@ -287,16 +281,29 @@ class TurnController:
     async def _barge_in(
         self, source: Literal["key", "voice"], now: float, onset_ts: float | None = None
     ):
-        state = self._machine.state
-        if state in SPEAKING and (state != "interjecting" or self._sounding()):
+        """Takes the floor from the reply; does nothing outside the speaking states.
+
+        A voice barge-in starts the owner's utterance at `onset_ts`, or at `now` when it is None.
+        """
+        if self._machine.state not in SPEAKING:
+            return
+        if self._machine.state != "interjecting" or self._reply.sounded:
             self._note("cut", f"Reply cut by {'the key' if source == 'key' else 'your voice'}")
-        await self._interruption.barge_in(source, now, onset_ts)
+        logger.debug("Barge-in: source={} state={} at={:.2f}", source, self._machine.state, now)
+        if source == "voice":
+            self._utterance.begin(now if onset_ts is None else onset_ts)
+        await self._stop_reply()
+        self._machine.enter("user_speaking" if source == "voice" else "idle", now)
+
+    async def _stop_reply(self):
+        reply, self._reply = self._reply, None
+        await reply.stop()
 
     async def _take_turn(self, onset_ts: float, offset_ts: float | None, now: float):
         if self._machine.state in SPEAKING:
             await self._barge_in("voice", now, onset_ts)
         else:
-            await self._utterance.speech_started(onset_ts, now)
+            await self._utterance_started(onset_ts, now)
         if offset_ts is not None:
             self._stopped(offset_ts)
 
@@ -323,27 +330,26 @@ class TurnController:
         state = self._machine.state
         if self._deferred.pending and state != "user_speaking" and state not in PAUSED:
             self._held.put_back(self._deferred.take())
-        if self._speech_out.audio_started():
-            self._machine.unanswered = False
-        if state == "interjecting":
-            self._sounding()
+        if self._reply is not None:
+            self._reply.observe()
         await self._settle_guard(now)
         self._duplex.update(now)
         await self._utterance.open_pause(now)
-        if self._machine.state in PAUSED:
-            await self._utterance.advance(now)
+        if self._machine.state in PAUSED and (committed := self._utterance.advance(now)):
+            await self._commit(*committed, now)
         if self._machine.state != "idle":
             return
         if self._held.pending:
             if self._muted():
-                self._spawn(self._replies.write_held(now))
-                return
-            self._machine.enter("answer_speaking", now)
-            self._runner.start(self._replies.queued(now))
+                self._spawn(self._write_held(now))
+            else:
+                await self._answer_lines(self._held.take(), now)
             return
-        waiting = self._notices.waiting(now)
-        if waiting and self._interjection.due(now):
-            self._interject(waiting, now)
+        waiting = self._notices.due(now, self._responder.failing)
+        if waiting:
+            source = "agent_report" if any(n.kind == "agent" for n in waiting) else "interjection"
+            conversation_id = await self._conversation(now)
+            self._start_reply("interjecting", now, conversation_id, source=source)
 
     async def _stop(self, now: float):
         """Stops the reply by key and writes the held speech with no reply.
@@ -359,13 +365,13 @@ class TurnController:
             await self._responder.stop(None)
             return
         if self._machine.state in SPEAKING:
-            if self._machine.state == "interjecting" and not self._sounding():
-                self._interjection.postpone()
+            if self._machine.state == "interjecting" and not self._reply.sounded:
+                self._notices.postpone(now)
             await self._barge_in("key", now)
         else:
             await self._responder.stop(None)
         if self._held.pending:
-            self._spawn(self._replies.write_held(now))
+            self._spawn(self._write_held(now))
 
     async def _submit_text(self, text: str, now: float):
         if self._machine.state in PAUSED:
@@ -378,14 +384,65 @@ class TurnController:
                 self._held.hold_text(text)
                 return
             await self._barge_in("key", now)
-        self._machine.enter("answer_speaking", now)
-        self._runner.start(self._replies.text(text, now))
+        await self._answer_lines([*self._held.take(), text], now)
 
-    def _interject(self, waiting: list[Notice], now: float):
-        source = "agent_report" if any(n.kind == "agent" for n in waiting) else "interjection"
-        self._sounded = False
-        self._machine.enter("interjecting", now)
-        self._runner.start(self._interjection.deliver(source, now))
+    async def _commit(self, final: FinalTranscript, draft: "Generation", now: float):
+        """Commits his paused turn: the reply to the transcript `final` releases its `draft`."""
+        turn_id = new_id("T")
+        logger.debug("Commit: turn={} utt={} at={:.2f}", turn_id, final.utterance_id, now)
+        conversation_id = await self._conversation(now)
+        self._speech_in.close(final)
+        turn = self._recorder.user(conversation_id, final, now, turn_id, "confident")
+        self._start_reply(
+            "answer_speaking",
+            now,
+            conversation_id,
+            turns=[turn],
+            lines=[line_of(final, self._unsure)],
+            draft=draft,
+            last_word_end=final.words[-1].end_ts if final.words else final.t_end,
+            resumable=draft.speech_waiting,
+        )
+
+    async def _answer_lines(self, items: list[QueuedItem], now: float):
+        """Replies to typed lines and held speech, one user turn each, in one query."""
+        conversation_id = await self._conversation(now)
+        self._start_reply(
+            "answer_speaking",
+            now,
+            conversation_id,
+            turns=[self._recorder.user(conversation_id, item, now) for item in items],
+            lines=[line_of(item, self._unsure) for item in items],
+        )
+
+    async def _write_held(self, now: float):
+        """Writes the held speech as user turns with no reply; a failed write keeps it held."""
+        items = self._held.take()
+        try:
+            conversation_id = await self._conversation(now)
+            for item in items:
+                await self._recorder.write(self._recorder.user(conversation_id, item, now))
+        except Exception:
+            logger.exception("Writing the held speech failed")
+            self._held.put_back(items)
+
+    async def _conversation(self, now: float) -> str:
+        """Returns the id of the conversation at `now`, which a failed write leaves usable."""
+        try:
+            return await self._clock.touch(now)
+        except Exception:
+            logger.exception("Opening the conversation failed")
+            return self._clock.conversation_id
+
+    def _start_reply(self, state: TurnState, now: float, conversation_id: str, **answers: Any):
+        self._machine.enter(state, now)
+        self._reply = self._new_reply(conversation_id, **answers)
+        self._spawn(self._reply.run())
+
+    def _finished(self, reply: ReplyTask):
+        if self._reply is reply:
+            self._reply = None
+            self._machine.enter("idle", self._now())
 
     def _spawn(self, coroutine: Coroutine[Any, Any, None]):
         task = asyncio.create_task(coroutine)

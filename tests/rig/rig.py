@@ -12,7 +12,8 @@ class Rig:
     """Claude, the Mac and the voices, in place of the real ones; `run` starts the app.
 
     `config` is the scenario config; `set(section={key: value})` changes it for the runs that
-    follow. `faults["speech"]` makes the speech engine fail to load.
+    follow. `faults["speech"]` makes the speech engine fail to load, `faults["user_write"]` is
+    awaited ahead of each user turn's database write. `events` holds every published event.
     """
 
     def __init__(self, config, monkeypatch):
@@ -22,7 +23,16 @@ class Rig:
         self.voices = Voices()
         self.faults: dict[str, Exception] = {}
         self.gates: list = []
-        seams.replace(monkeypatch, self.claude, self.voices, self.mac, self.faults, self.gates)
+        self.events: list = []
+        seams.replace(
+            monkeypatch,
+            self.claude,
+            self.voices,
+            self.mac,
+            self.faults,
+            self.gates,
+            self.events,
+        )
 
     def set(self, **sections: dict):
         """Replaces keys of config sections."""

@@ -65,7 +65,8 @@ async def test_voice_user_turn_carries_the_transcript():
         t_end=end,
         mean_confidence=0.9,
     )
-    record = await turns.voice_user("T-1", "confident", final)
+    record = turns.user("C-1", final, time.now(), "T-1", "confident")
+    await turns.write(record)
     assert (record.turn_id, record.channel, record.text) == ("T-1", "voice", "hello there")
     assert (record.end_of_turn_mode, record.stt_mean_confidence) == ("confident", 0.9)
     assert (record.user_valence, record.user_arousal) == (None, None)
@@ -76,7 +77,7 @@ async def test_voice_user_turn_carries_the_transcript():
 
 async def test_a_typed_turn_belongs_to_the_owner():
     turns, _, _, time = recorder("text")
-    record = await turns.text_user("hello", time.now())
+    record = turns.user("C-1", "hello", time.now())
     assert (record.person_id, record.source) == ("owner", "owner")
 
 
@@ -119,7 +120,7 @@ async def test_a_voice_turn_keeps_the_raw_transcript_beside_the_corrected_text()
         t_end=end,
         mean_confidence=0.6,
     )
-    await turns.voice_user("T-1", "confident", final)
+    await turns.write(turns.user("C-1", final, time.now(), "T-1", "confident"))
     (stored,) = log.records
     assert (stored.text, stored.raw_text) == ("Knightian uncertainty", "night uncertainty")
     assert (stored.corrections, stored.utterance_id) == ([correction], "U-7")
@@ -176,8 +177,8 @@ async def test_every_turn_is_written_on_the_record():
         t_end=end,
         mean_confidence=0.9,
     )
-    await turns.voice_user("T-1", "confident", final)
-    await turns.text_user("hello", time.now())
+    await turns.write(turns.user("C-1", final, time.now(), "T-1", "confident"))
+    await turns.write(turns.user("C-1", "hello", time.now()))
     await turns.reply([spoken("Right.", end, end + 1.0)], end, None, None, **REPLY_FIELDS)
     assert [record.off_record for record in log.records] == [False, False, False]
 

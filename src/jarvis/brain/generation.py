@@ -5,7 +5,6 @@ from jarvis.brain.exchange import Exchange
 from jarvis.contracts import AnswerUnit, Line, Notice, ToolAnswered, ToolCalled
 from jarvis.ids import new_id
 from jarvis.signals.reply_reader import NOTHING
-from jarvis.turns.answer_queue import drop_answer_units
 
 if TYPE_CHECKING:
     from jarvis.brain.responder_session import ResponderSession
@@ -24,7 +23,8 @@ class Generation:
     words the query answers and `earlier` his committed words the session has yet to hold. `news`,
     `caught_up` (the catch-up lines) and `said_ids` (the turns whose `[Said aloud]` lines it holds)
     are the rest of what the query carries, and `session` is where it went, None until it is sent;
-    `mark` is the speech ledger's mark ahead of its `speak` calls.
+    `mark` is the speech ledger's mark ahead of its `speak` calls. `reply_id` names the reply on its
+    tool events, empty while it is a draft.
 
     The answer's sentences go into `queue`, closed by `END`, and into `units`. `outcome` names what
     the query does, None until it shows: `words`, `nothing` (`<|nothing|>`), `tool`, or `ended`.
@@ -46,6 +46,7 @@ class Generation:
         utterance_id: str | None = None,
     ):
         self.gen = new_id("G")
+        self.reply_id = ""
         self.exchange = exchange
         self.conversation_id = conversation_id
         self.lines = lines
@@ -100,8 +101,11 @@ class Generation:
         self.outcome = self.outcome or outcome
 
     def supersede(self):
-        """Removes every answer unit waiting in `queue`."""
-        drop_answer_units(self.queue)
+        """Removes every answer unit waiting in `queue` and keeps its other items in order."""
+        waiting = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
+        for item in waiting:
+            if not isinstance(item, AnswerUnit):
+                self.queue.put_nowait(item)
 
     def finish(self):
         """Closes `queue` once the query's task is over."""

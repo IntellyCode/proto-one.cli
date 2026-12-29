@@ -1836,3 +1836,21 @@ words and news were lost or carried twice when a reply was cut, failed or overta
 
 **Assumptions:** 16 of 1,368 repeated pauses change a word and add none; each costs one rewind.
 A handover that installs while a reply is open gets that reply's lines with its next message.
+
+## D-576 One reply task holds each of Jarvis's replies
+
+**Decision:** `turns/reply_task.py`, `ReplyTask`, is one reply of any origin (a committed draft,
+typed or held lines, the notices) from the call of `Responder.answer` to its record. The controller
+holds the current one and decides the floor. `reply_id`, made with the task, is the utterance id
+given to `say()`, the `reply_id` of `ToolCalled` and `ToolAnswered`, and the `utterance_id` of the
+assistant row. `ReplyTask` alone says the usage and connection lines and records them. `Notices`
+owns `due` and `postpone`. `AudioPlayer` starts a clause id afresh at `label`, so a failure line
+sounds under the reply's id. The turn table in `docs/ai/turns.md` is the specification.
+
+**Replaces:** `CommitSequence`, `Interjection`, `SpokenReply`, `ReplyRunner`, `Interruption` and
+`turns/answer_queue.py`; `TurnStateMachine.unanswered`. The usage line now joins the recorded
+reply for a typed or spoken turn. A typed or held line that fails to be written is logged and
+answered.
+
+**Why:** Five classes each held a part of one reply, and a stop between the commit and the call of
+System 1 lost the owner's words.

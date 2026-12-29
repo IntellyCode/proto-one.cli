@@ -176,6 +176,7 @@ class FakeSpeechOutput:
         self._sounded: set[str] = set()
         self._cuts: dict[str, PlaybackCut] = {}
         self.said: list[str] = []
+        self.clauses: list[SpokenClause] = []
         self.stops = 0
         self.gap = False
         self.lead_s = 0.0
@@ -194,6 +195,7 @@ class FakeSpeechOutput:
                 if stop.is_set() or not text:
                     continue
                 self.said.append(text)
+                self.clauses.append(clause)
                 texts.append(text)
                 if clause.speech_id is not None:
                     ids.append(clause.speech_id)
@@ -338,6 +340,7 @@ class FakeResponder:
         self.conversations: list[str] = []
         self.inject_reply = reply
         self.speech_id: str | None = None
+        self.opener = False
         self.more: list[str] = []
         self.stops = 0
         self._interrupted = asyncio.Event()
@@ -368,9 +371,10 @@ class FakeResponder:
         """Returns the connection-trouble line."""
         return "The connection dropped."
 
-    async def answer(
+    def answer(
         self,
         conversation_id: str,
+        reply_id: str,
         turn: TurnRecord | None = None,
         lines: list[Line] | None = None,
         draft: FakeReply | None = None,
@@ -386,8 +390,7 @@ class FakeResponder:
             self.asked.append(lines)
             self.drafts.append(draft)
             reply = self.reply
-        async for unit in self._stream(reply):
-            yield unit
+        return self._stream(reply)
 
     async def ended(self, played_ids: list[str]):
         """Records the lines that played in full and tells the notices of a reply without error."""
@@ -423,7 +426,7 @@ class FakeResponder:
         if self.delay_s:
             await first(self._clock.sleep(self.delay_s), interrupted.wait())
         if not interrupted.is_set() and reply:
-            yield AnswerUnit(text=reply, speech_id=self.speech_id)
+            yield AnswerUnit(text=reply, speech_id=self.speech_id, opener=self.opener)
             for text in self.more:
                 yield AnswerUnit(text=text, speech_id=self.speech_id)
         if self.error is not None:

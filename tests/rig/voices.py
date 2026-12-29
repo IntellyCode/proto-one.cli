@@ -32,6 +32,6 @@ class Voices:
     def runs(self, codes: np.ndarray):
         """Yields `(word, first sample, length)` for each run of one word."""
         edges = np.flatnonzero(np.diff(codes, prepend=0))
-        for start, end in zip(edges, [*edges[1:], len(codes)], strict=True):
+        for start, end in zip(edges, [*edges, len(codes)][1:], strict=True):
             if 0 < codes[start] <= len(self.words):
                 yield self.words[codes[start] - 1], start, end - start
