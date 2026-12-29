@@ -9,7 +9,13 @@ from tests.rig.steps import say, silent, use, wait, write
 
 SUMMARY = "Only mail from people matters."
 ASKED = "think about how we work together."
-ESSAY_TOOLS = {"start_interpretation_run", "show_essay", "close_essay"}
+ESSAY_TOOLS = {
+    "start_interpretation_run",
+    "stop_interpretation_run",
+    "interpretation_progress",
+    "show_essay",
+    "close_essay",
+}
 
 
 def switch_on(rig):

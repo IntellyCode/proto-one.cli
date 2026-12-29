@@ -202,8 +202,9 @@ async def test_the_start_answers_at_once_and_the_end_is_one_notice_with_the_summ
     lines = notice.text.splitlines()
     assert all(line.startswith("[Status]: ") for line in lines)
     assert "asked for ended" in lines[0] and lines[0].endswith("20:00.")
-    assert "Your mail" in lines[1] and "In short." in lines[1] and "name mail" in lines[1]
-    assert "to say" in lines[1] and "Your silence" in lines[2]
+    assert lines[1] == "[Status]: Essays written: 2, of them 2 new and 0 rewritten."
+    assert "Your mail" in lines[2] and "In short." in lines[2] and "name mail" in lines[2]
+    assert "to say" in lines[2] and "Your silence" in lines[3]
 
 
 async def test_a_second_start_is_refused_until_the_run_has_ended(world, gateway, clock):
@@ -290,6 +291,69 @@ async def test_cancelling_the_nightly_task_ends_the_run_and_keeps_saved_essays(
     assert world.published == []
 
 
+@pytest.mark.parametrize("max_running", [1])
+async def test_progress_names_the_subjects_by_where_they_stand(world, gateway, clock):
+    gateway.script("interpretation", [*hands_on("mail", "silence", "lunch")[:-1], Hold()])
+    gateway.script("interpretation", saves("Your mail"))
+    gateway.script("interpretation", [Hold()])
+    assert await world.call("interpretation_progress") == (
+        "Your thinking is not under way. None has ended since you were started."
+    )
+
+    await world.call("start_interpretation_run")
+    await until(lambda: len(gateway.opens) == 3 and gateway.sessions[1].closed)
+
+    assert await world.call("interpretation_progress") == (
+        "The thinking that Alex asked for is under way since Tuesday 20:00. Subjects are still "
+        "being looked for. Written: mail. Being thought through: silence. Waiting: lunch."
+    )
+    await world.call("stop_interpretation_run")
+
+
+@pytest.mark.parametrize("max_running", [2])
+async def test_a_stop_keeps_what_is_written_and_tells_what_is_left(
+    world, gateway, notes, memory, clock
+):
+    gateway.script("interpretation", [*hands_on("mail", "silence", "lunch")[:-1], Hold()])
+    gateway.script("interpretation", saves("Your mail"))
+    gateway.script("interpretation", [Hold()])
+    gateway.script("interpretation", [Hold()])
+    await world.call("start_interpretation_run")
+    await until(lambda: len(gateway.opens) == 4 and gateway.sessions[1].closed)
+
+    answer = await world.call("stop_interpretation_run")
+
+    assert answer == (
+        "Your thinking is stopped. Written: mail. Left without an essay, kept for the next run: "
+        "silence, lunch. Subjects were still being looked for."
+    )
+    assert all(session.closed for session in gateway.sessions)
+    assert world.published == []
+    assert notes.essays.find("mail").title == "Your mail"
+    assert await memory.kv.get("interpretation.last_run_ts") is None
+    untold = await memory.kv.get("interpretation.untold")
+    assert "silence" in untold and "lunch" in untold and "mail" not in untold
+    assert await world.call("interpretation_progress") == (
+        "Your thinking is not under way. The last run ended Tuesday 20:00."
+    )
+
+
+async def test_a_stop_with_nothing_under_way_says_so(world):
+    assert "not under way" in await world.call("stop_interpretation_run")
+
+
+async def test_the_nights_go_on_after_a_stopped_run(world, nightly, gateway, clock):
+    gateway.script("interpretation", [Hold()])
+    clock.move(tokyo(1, 22))
+    await until(lambda: gateway.opens)
+    await world.call("stop_interpretation_run")
+
+    essay_run(gateway)
+    clock.move(tokyo(2, 22))
+
+    await until(lambda: world.published)
+
+
 async def test_an_essay_is_opened_and_closed_by_name(world, gateway, notes):
     notes.essays.draft("mail").save("Your mail", "In short.", True, "You want less mail.")
 
@@ -329,6 +393,7 @@ async def test_the_report_tells_a_rewritten_essay_and_leaves_a_closed_one_out(
     await until(lambda: world.published)
 
     [notice] = world.published
+    assert "Essays written: 2, of them 1 new and 1 rewritten." in notice.text
     assert "Rewritten essay 'Your mail'" in notice.text
     assert "New essay 'Your lunch'" in notice.text
     assert "silence" not in notice.text

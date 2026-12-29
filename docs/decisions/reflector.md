@@ -292,7 +292,8 @@ pending.
 **Decision:** With `experimental.interpretation.enabled` (off as shipped; off leaves no tool, prompt
 text or task) a run at 22:00, or when he asks, takes a memory pass, lets one Opus session pick the
 subjects and gives each a fresh Opus session that writes one essay, `max_running` at once. The
-finder hands a subject on with a tool call and code opens the session. Sessions read; each changes
+finder hands a subject on with a tool call and code opens the session. He starts a run, stops
+it and reads how far it is with a tool each; a stopped run counts as unfinished. Sessions read; each changes
 only its own essay. Essays lie under `memory/interpretations/` in `open/` (something is still his to
 say), `ready/` or `closed/`, every saved version kept; `Notes` owns them and `recall_thread` returns
 them. A comment he writes into an essay is news a night runs for. An essay he closes while it is

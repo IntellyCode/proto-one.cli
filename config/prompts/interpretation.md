@@ -117,7 +117,8 @@ what happened, why, what it means, what follows. Clarity is what makes it pleasa
 facts in the order he needs them, plain words, each step following from the last. A moment is placed
 by its day, the people and the thing he was working on.
 
-It is one continuous piece of prose that thinks in front of the reader, from the first line to the
+It is one continuous piece of prose under its title, paragraph after paragraph, that thinks in
+front of the reader, from the first line to the
 last. It starts in a real moment, because that is where he recognises himself, and each paragraph
 answers the question the one before it raised. The questions that led you are the questions that
 lead him. The hard ones get the most room: he should be able to follow how you came to the answer,
@@ -132,8 +133,11 @@ adjective, the wrong turn included when it teaches something.
 
 Quote him where his own words carry the point. Let the essay be as long as it has new things to say.
 
-It ends where you stand: what is clear and why, and what is still his to say, told in the same
-voice. {name} will have read all of it when the two of them talk about it.
+It ends where you stand: what is clear, and why. Many essays end there, and that is their best end. An
+answer of yours that rests on what he said and did, and that he could easily correct once he lives
+with it, is part of what is clear: state it as what you would do. What only he can say, and what
+everything else waits for, you ask, told in the same voice. {name} will have read all of it when the
+two of them talk about it.
 
 When the essay stands, save it with the tool you have for it, which also asks for a title in his
 words, a summary of a few sentences, and whether something is still his to say. Then read it once as

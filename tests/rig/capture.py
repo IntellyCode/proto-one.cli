@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from jarvis.config.interpretation_config import InterpretationConfig
 from tests.rig.rig import Rig
 from tests.rig.setup import scenario_config
 from tests.rig.steps import say, use
@@ -24,7 +25,7 @@ AREAS = (
 
 
 def open_sessions(base_config, permissions: str, root: Path) -> "Opened":
-    """Starts Jarvis with every Mac area on, has it start one agent, and keeps what opened.
+    """Starts Jarvis with all Mac areas and the essays on, starts one agent, and keeps what opened.
 
     The data folder lies inside the read root `root/home`, so only the policy closes it.
     """
@@ -36,6 +37,11 @@ def open_sessions(base_config, permissions: str, root: Path) -> "Opened":
             claude={"permissions": permissions},
             automation=dict.fromkeys(AREAS, True),
             memory_file={"enabled": True},
+            experimental={
+                "interpretation": InterpretationConfig.model_validate(
+                    rig.config.experimental.interpretation.model_dump() | {"enabled": True}
+                )
+            },
         )
         return asyncio.run(_run(rig, root))
 

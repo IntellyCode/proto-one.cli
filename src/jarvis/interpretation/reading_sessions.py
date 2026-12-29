@@ -26,7 +26,7 @@ class ReadingSessions:
     Every session is one question of the `interpretation` role. It holds `read_conversation`,
     `search_conversations`, `recall_thread`, `Read`, `Glob`, `Grep` and the tools of its caller.
     Its file tools read Jarvis's source, docs, config and logs and write nothing. Its message
-    starts with today's date and the owner's memory file.
+    starts with today's date, where the files lie and the owner's memory file.
 
     Args:
         config: The configuration.
@@ -98,6 +98,7 @@ class ReadingSessions:
         message = "\n\n".join(
             [
                 f"# Today\n{self._time.local(self._now()):%A %Y-%m-%d %H:%M}",
+                self._files(),
                 f"# {self._owner.label}'s memory file\n{self._notes.standing().strip() or 'empty'}",
                 *sections,
             ]
@@ -117,3 +118,14 @@ class ReadingSessions:
         )
         if result.is_error:
             raise RuntimeError(f"The session ended in an error: {result.subtype}")
+
+    def _files(self) -> str:
+        """Returns the section that says where the source, the documents and each log lie.
+
+        The logs stand one by one, since `Grep` passes over a folder that git ignores.
+        """
+        source, docs, config, logs = self._access.read
+        files = sorted(logs.glob("jarvis*.log"), key=lambda path: path.stat().st_mtime)
+        lines = [f"- source: {source}", f"- documents: {docs}", f"- settings and prompts: {config}"]
+        lines += [f"- log: {path}" for path in files]
+        return "# Files to read and search, a log by its own path\n" + "\n".join(lines)

@@ -14,8 +14,9 @@ class Subject(Args):
         pattern=SLUG.pattern,
         max_length=NAME_CHARS,
         description=(
-            "A short kebab-case name, for example 'mail-while-busy'. A subject that comes back "
-            "takes the name of its essay, so that the new essay takes the old one's place."
+            "A short kebab-case name, for example 'mail-while-busy'. A subject that has an essay "
+            "is handed on under that essay's name, exactly as the index of essays writes it, so "
+            "that the new essay takes the old one's place. A new name means a new essay."
         ),
     )
     subject: str = Field(

@@ -427,3 +427,17 @@ async def test_a_run_with_some_failed_interpreters_names_them_to_the_next_finder
     await run.run(asked=True)
     message = gateway.sessions[3].prompts[0]
     assert "- mail: The mail." in message and "- silence:" not in message
+
+
+async def test_a_session_is_told_each_open_log_by_its_path_and_no_debug_log(run, gateway, config):
+    logs = config.paths.data_dir / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "jarvis.log").write_text("open")
+    (logs / "debug.log").write_text("private")
+    gateway.script("interpretation", [RESULT])
+
+    await run.run(asked=True)
+
+    message = gateway.sessions[0].prompts[0]
+    assert f"- log: {logs / 'jarvis.log'}" in message
+    assert "debug.log" not in message

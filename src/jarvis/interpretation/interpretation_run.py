@@ -11,6 +11,7 @@ from jarvis.interpretation.finder import Finder
 from jarvis.interpretation.interpreter import Interpreter
 from jarvis.interpretation.reading_sessions import ReadingSessions
 from jarvis.interpretation.run_outcome import RunOutcome
+from jarvis.interpretation.run_progress import RunProgress
 from jarvis.interpretation.subject import Subject
 from jarvis.interpretation.subject_queue import SubjectQueue
 from jarvis.memory import MemoryStore
@@ -36,8 +37,9 @@ class InterpretationRun:
     and gives each subject a session of its own that writes its essay, `max_running` at once.
     A run is finished when its finder ends, usage lasts and some subject handed on got its essay
     or none was handed on; the start of the last finished run is kept in `kv`, and so are the
-    subjects whose sessions failed, which the next finder is told. The owner of this object runs
-    one run at a time.
+    subjects whose sessions failed, which the next finder is told. A cancelled run is unfinished,
+    and its subjects without an essay are kept in the same way. `progress` tells where the
+    subjects of the run stand. The owner of this object runs one run at a time.
 
     Args:
         config: The configuration.
@@ -76,18 +78,40 @@ class InterpretationRun:
         self._owner = owner
         self._time = time
         self._now = now
+        self._finding = True
+        self._queue: SubjectQueue | None = None
+        self._interpreter: Interpreter | None = None
+
+    def progress(self) -> RunProgress:
+        """Returns where the subjects of the run under way, or of the last run, stand."""
+        queue, interpreter = self._queue, self._interpreter
+        if queue is None or interpreter is None:
+            return RunProgress()
+        left = [
+            name
+            for name in queue.subjects
+            if name not in interpreter.written and name not in interpreter.dropped
+        ]
+        return RunProgress(
+            finding=self._finding,
+            written=self._written(interpreter),
+            working=[name for name in left if name in queue.running],
+            waiting=[name for name in left if name in queue.waiting],
+            missing=[name for name in left if name not in queue.running | queue.waiting],
+        )
 
     async def run(self, asked: bool) -> RunOutcome:
         """Runs once and returns what it did.
 
         Cancelling the run closes its sessions and leaves a started memory pass running; essays
-        saved by then stay.
+        saved by then stay, and the subjects without one are kept for the next finder.
 
         Args:
             asked: Whether the owner asked for this run. A run he did not ask for opens no
                 session when, since the last finished run, he has said nothing and written into
                 no essay.
         """
+        self._finding, self._queue, self._interpreter = True, None, None
         await self._memory_pass()
         started = self._now()
         stored = await self._kv.get(LAST_RUN)
@@ -101,29 +125,24 @@ class InterpretationRun:
         interpreter = Interpreter(self._sessions, self._prompts, self._notes, self._owner)
         untold = SUBJECTS.validate_json(await self._kv.get(UNTOLD) or "[]")
         search_failed = False
-        async with asyncio.TaskGroup() as group:
-            queue = SubjectQueue(interpreter.interpret, group.create_task, self._max_running)
-            try:
-                await finder.find(last_run, untold, queue.tool)
-            except UsagePausedError as error:
-                queue.usage_stopped = True
-                logger.warning("Interpretation finder stopped: {}", error)
-            except Exception as error:
-                search_failed = True
-                logger.opt(exception=error).warning("Interpretation finder failed")
-        written = [name for name in interpreter.written if not self._is_closed(name)]
-        outcome = RunOutcome(
-            subjects=list(queue.subjects.values()),
-            written=written,
-            rewritten=[name for name in written if name in interpreter.rewritten],
-            failed=[
-                name
-                for name in queue.subjects
-                if name not in interpreter.written and name not in interpreter.dropped
-            ],
-            search_failed=search_failed,
-            usage_stopped=queue.usage_stopped,
-        )
+        try:
+            async with asyncio.TaskGroup() as group:
+                queue = SubjectQueue(interpreter.interpret, group.create_task, self._max_running)
+                self._queue, self._interpreter = queue, interpreter
+                try:
+                    await finder.find(last_run, untold, queue.tool)
+                except UsagePausedError as error:
+                    queue.usage_stopped = True
+                    logger.warning("Interpretation finder stopped: {}", error)
+                except Exception as error:
+                    search_failed = True
+                    logger.opt(exception=error).warning("Interpretation finder failed")
+                self._finding = False
+        except asyncio.CancelledError:
+            outcome = self._outcome(queue, interpreter, search_failed)
+            await self._keep_untold(untold, outcome, interpreter)
+            raise
+        outcome = self._outcome(queue, interpreter, search_failed)
         all_failed = bool(outcome.failed) and len(outcome.failed) == len(outcome.subjects)
         finished = not (search_failed or queue.usage_stopped or all_failed)
         if finished:
@@ -137,6 +156,27 @@ class InterpretationRun:
             outcome.usage_stopped,
         )
         return outcome
+
+    def _outcome(
+        self, queue: SubjectQueue, interpreter: Interpreter, search_failed: bool
+    ) -> RunOutcome:
+        """Returns what the run has done by now."""
+        written = self._written(interpreter)
+        return RunOutcome(
+            subjects=list(queue.subjects.values()),
+            written=written,
+            rewritten=[name for name in written if name in interpreter.rewritten],
+            failed=[
+                name
+                for name in queue.subjects
+                if name not in interpreter.written and name not in interpreter.dropped
+            ],
+            search_failed=search_failed,
+            usage_stopped=queue.usage_stopped,
+        )
+
+    def _written(self, interpreter: Interpreter) -> list[str]:
+        return [name for name in interpreter.written if not self._is_closed(name)]
 
     async def _memory_pass(self):
         task = self._learn()

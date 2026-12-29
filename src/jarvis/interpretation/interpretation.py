@@ -1,6 +1,7 @@
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 
 from loguru import logger
@@ -39,10 +40,12 @@ class CloseEssay(Args):
 class Interpretation:
     """The essays Jarvis writes on how he and the owner work together, as the app holds them.
 
-    `tools` are System 1's `start_interpretation_run`, `show_essay` and `close_essay`, and
-    `prompt_section` is its part of the session prompt. `run` starts a run each night. One run is
-    under way at a time, beside the conversation; its end reaches System 1 as one `Notice`. A run
-    the owner asked for always reports, and a run of the night reports the essays it wrote.
+    `tools` are System 1's `start_interpretation_run`, `stop_interpretation_run`,
+    `interpretation_progress`, `show_essay` and `close_essay`, and `prompt_section` is its part of
+    the session prompt. `run` starts a run each night. One run is under way at a time, beside the
+    conversation; its end reaches System 1 as one `Notice`. A run the owner asked for always
+    reports, a run of the night reports the essays it wrote, and a stopped run is told by the
+    answer of the stop alone.
 
     Args:
         config: The configuration.
@@ -74,8 +77,17 @@ class Interpretation:
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
-        self._run = InterpretationRun(
-            config, gateway, memory, notes, learn, prompts, owner, time_sense, now
+        self._new_run = partial(
+            InterpretationRun,
+            config,
+            gateway,
+            memory,
+            notes,
+            learn,
+            prompts,
+            owner,
+            time_sense,
+            now,
         )
         self._clock = NightClock(
             config.experimental.interpretation.at, config.time.zone, now, sleep
@@ -89,12 +101,15 @@ class Interpretation:
         self._open_file = open_file
         self._now = now
         self._job: asyncio.Task[None] | None = None
+        self._run: InterpretationRun | None = None
+        self._by_owner = False
         self._asked = False
         self._since = 0.0
+        self._ended: float | None = None
 
     @property
     def tools(self) -> list[Tool]:
-        """Returns a fresh list of System 1's three tools."""
+        """Returns a fresh list of System 1's five tools."""
         return [
             Tool(
                 "start_interpretation_run",
@@ -104,6 +119,23 @@ class Interpretation:
                 {"type": "object", "properties": {}},
                 Act.LOOK,
                 self._start,
+            ),
+            Tool(
+                "stop_interpretation_run",
+                "Ends your thinking that is under way. Essays saved by then stay; the answer says "
+                "what was written and what was left for the next run.",
+                {"type": "object", "properties": {}},
+                Act.LOOK,
+                self._stop,
+            ),
+            Tool(
+                "interpretation_progress",
+                "Tells how far your thinking is: whether it is under way, since when, and which "
+                "subjects are written, being thought through and waiting.",
+                {"type": "object", "properties": {}},
+                Act.LOOK,
+                self._progress,
+                reads=True,
             ),
             Tool(
                 "show_essay",
@@ -150,14 +182,19 @@ class Interpretation:
         return self._job is not None and not self._job.done()
 
     def _begin(self, asked: bool):
-        self._asked = asked
+        self._asked = self._by_owner = asked
         self._since = self._now()
-        self._job = asyncio.create_task(self._think(), name="interpretation_run")
+        self._run = self._new_run()
+        self._job = asyncio.create_task(self._think(self._run), name="interpretation_run")
+        self._job.add_done_callback(self._note_end)
 
-    async def _think(self):
+    def _note_end(self, job: asyncio.Task):
+        self._ended = self._now()
+
+    async def _think(self, run: InterpretationRun):
         """Runs once and publishes the report of how it ended."""
         try:
-            outcome = await self._run.run(self._asked)
+            outcome = await run.run(self._asked)
         except Exception:
             logger.exception("Interpretation run failed")
             outcome = None
@@ -184,6 +221,18 @@ class Interpretation:
             return self._gateway.refusal
         self._begin(asked=True)
         return "Your thinking has begun. A [Status] line tells you when it ends."
+
+    async def _stop(self, args: dict) -> str:
+        if not self._running:
+            return self._report.idle(self._ended)
+        self._job.cancel()
+        await asyncio.wait({self._job})
+        return self._report.stopped(self._run.progress())
+
+    async def _progress(self, args: dict) -> str:
+        if not self._running:
+            return self._report.idle(self._ended)
+        return self._report.progress(self._run.progress(), self._by_owner, self._since)
 
     async def _show(self, args: ShowEssay) -> str:
         essay = self._essays.find(args.name)

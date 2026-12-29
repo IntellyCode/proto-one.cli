@@ -399,11 +399,13 @@ With `experimental.interpretation.enabled: true` Jarvis thinks about how the two
 together: every night at 22:00, while he is running and your Mac is awake, and when you ask. He
 picks the subjects worth thought and writes an essay on each, under `data/memory/interpretations/`.
 He knows them in every session, brings one up when the moment suits, opens one for you to read and
-write into, and closes a subject when you say it is settled. Talk goes on while he thinks, and a
-reload or quit ends a run, keeping the essays saved by then. It uses Opus
+write into, and closes a subject when you say it is settled. Talk goes on while he thinks. He
+tells you how far a run is and stops it when you ask; a stop, a reload or a quit keeps the essays
+saved by then. It uses Opus
 ([Settings](settings.md)).
 
 - "Think about how we work together." / "What's on your mind?"
+- "How far are you?" / "Stop thinking about it."
 - "Open it." / "That one does not matter."
 
 Asks for: `experimental.interpretation.enabled`.
