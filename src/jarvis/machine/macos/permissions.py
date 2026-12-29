@@ -1,5 +1,4 @@
 from jarvis.config import JarvisConfig
-from jarvis.mac.apps import APPS
 
 EVENTKIT_FULL_ACCESS = 3
 
@@ -38,6 +37,8 @@ class MacPermissions:
 
     def automation_apps(self) -> list[str]:
         """Returns the apps the switched-on `automation` areas control, in the order of `APPS`."""
+        from jarvis.mac.apps import APPS
+
         return [
             name
             for app in APPS

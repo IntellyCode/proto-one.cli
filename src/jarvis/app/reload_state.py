@@ -2,6 +2,9 @@ from pydantic import BaseModel
 
 from jarvis.contracts import HandoverState
 
+RELOAD_CODE = 3
+"""The exit code of a run that ends to be replaced by a new process."""
+
 
 class ReloadState(BaseModel):
     """The live state a reload carries into the next process.

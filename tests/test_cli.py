@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
+from jarvis import app as application
 from jarvis import cli
 from jarvis.cli import main
 
@@ -50,7 +51,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         def fetch(self, names: list[str]):
             rig.fetched.append(names)
 
-    monkeypatch.setattr(cli, "JarvisApp", FakeApp)
+    monkeypatch.setattr(application, "JarvisApp", FakeApp)
     monkeypatch.setattr(cli, "Preflight", FakePreflight)
     monkeypatch.setattr(cli, "ModelFetcher", FakeFetcher)
     monkeypatch.setattr(cli, "LOCAL", tmp_path / "absent.yaml")

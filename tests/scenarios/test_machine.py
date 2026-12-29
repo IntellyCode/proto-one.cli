@@ -2,63 +2,14 @@
 
 import asyncio
 import io
-from pathlib import Path
 
 from jarvis import cli
 from jarvis.app.initializer import Initializer
-from jarvis.contracts import TranscriptionChanged, TranscriptionToggleRequested
+from jarvis.contracts import TranscriptionChanged
 from jarvis.machine.machine import Machine
 from jarvis.skills.skills import BUNDLED_PLUGIN
-from tests.rig.computer import Desk, computer
+from tests.rig.computer import Badge, Desk, Keys, computer
 from tests.rig.steps import say, use
-
-
-class Keys:
-    """Plays the global keys: `press` publishes what a key press publishes."""
-
-    def __init__(self):
-        self.bus = None
-
-    def __call__(self, bus, keys, on_failed):
-        """The keys factory."""
-        self.bus = bus
-        return self
-
-    async def start(self):
-        """Registers nothing."""
-
-    async def close(self):
-        """Releases nothing."""
-
-    def press(self):
-        """The transcribe key."""
-        self.bus.publish(TranscriptionToggleRequested(ts=0.0))
-
-
-class Badge:
-    """Plays the badge and keeps the states it showed."""
-
-    def __init__(self):
-        self.states: list[str] = []
-        self.closed = False
-
-    def __call__(self, position_file: Path):
-        """The badge factory."""
-        return self
-
-    async def start(self):
-        """Shows nothing yet."""
-
-    def state(self, name: str):
-        """Keeps the state."""
-        self.states.append(name)
-
-    def level(self, rms: float):
-        """Draws nothing."""
-
-    async def close(self):
-        """Records the close."""
-        self.closed = True
 
 
 def pasted(desk: Desk) -> list[str]:

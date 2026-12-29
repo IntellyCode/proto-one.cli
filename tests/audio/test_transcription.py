@@ -98,7 +98,11 @@ class Setup:
         self.badge = FakeBadge()
         self.changes = bus.subscribe(TranscriptionChanged)
         self.mode = Transcription(
-            bus, lambda: self.listening, lambda: self.speech_in, self.typer, self.badge
+            bus,
+            lambda: self.speech_in,
+            self.typer,
+            self.badge,
+            self.listening.mute_for_transcription,
         )
 
     async def changed(self) -> list[tuple[bool, str]]:

@@ -2030,3 +2030,19 @@ he wrote.
 
 **Assumptions:** The CLI echoes every prompt it takes up, the first of a session included
 (as the tests' fake does; the live check of the agents' inbox passed on 2026-12-29).
+
+## D-591 Transcription runs by itself, one Jarvis per data folder, two cutting rules stay
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-536.
+
+**Decision:** `jarvis --transcription` runs the transcription key alone over `Machine`'s
+recogniser, keys, typer and badge. The microphone is open for the whole run: the software path
+opens in 0.06 ms on a synthetic stream, a real device's start is unmeasured, and a recording has
+no pre-roll; a press that finds it silent for a second opens it again. Voice, text and transcription take an `flock` on `data/run/instance.lock`; the
+subcommands take none; a system or disk without `flock` starts without it. `Dictation` and
+`SpeechInput` keep their own cutting rules.
+
+**Why:** dictation is wanted with Jarvis closed. Two programs on one data folder would share the
+database, the logs and the keys. Over 200 synthetic speeches with passing punctuation (q = 0.02)
+the two rules give the same text in 40; either rule for both costs batch passes on the `stt`
+thread or a sentence fixed 1.2 s later (`research/notes/r17_longspeech_trial.md`).

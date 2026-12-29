@@ -3,8 +3,6 @@ import os
 import subprocess
 from pathlib import Path
 
-import claude_agent_sdk
-
 
 class ClaudeLogin:
     """Reads the login state of the Claude Code CLI bundled with the Agent SDK."""
@@ -15,6 +13,8 @@ class ClaudeLogin:
         The login directory is `config_dir` when given, else the environment's. The command reads
         local state and sends no query.
         """
+        import claude_agent_sdk
+
         cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
         env = os.environ | ({"CLAUDE_CONFIG_DIR": str(config_dir)} if config_dir else {})
         try:

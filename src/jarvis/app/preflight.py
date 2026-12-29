@@ -13,23 +13,31 @@ from jarvis.personality.preset import preset_path
 class Preflight:
     """The environment checks that run before Jarvis starts.
 
-    Errors: `ANTHROPIC_API_KEY` set in the environment (checked by name only), the folder
-    missing, the character preset `config/presets/<preset>.md` missing, the Claude Code CLI
-    logged out, a symlink under the data or models directory resolving outside both, a
-    hard-linked file there, the data directory unwritable, and in voice mode the missing weights
-    an engine in use names (`Weights.missing`) and the voice of that engine: the Qwen voice's
-    clip or words missing from `tts.voices_dir`, or a Pocket voice name outside Pocket TTS's own
-    voice set. Voice mode on a computer without a recogniser answers the one line that names
-    `--text`.
+    Transcription by itself answers one line per missing piece: the key, the recogniser, the
+    global keys, the typer, the recogniser's weights, the Accessibility permission, and the
+    `check_writes` lines.
+
+    Errors of voice and text mode: `ANTHROPIC_API_KEY` set in the environment (checked by name
+    only), the folder missing, the character preset `config/presets/<preset>.md` missing, the Claude
+    Code CLI logged out, a symlink under the data or models directory resolving outside both, a
+    hard-linked file there, the data directory unwritable, and in voice mode the missing weights an
+    engine in use names (`Weights.missing`) and the voice of that engine: the Qwen voice's clip or
+    words missing from `tts.voices_dir`, or a Pocket voice name outside Pocket TTS's own voice set.
+    Voice mode on a computer without a recogniser answers the one line that names `--text`.
 
     `warnings` lists the settings Jarvis starts without, such as a missing `listen.wake_sound`
     file; they let the start go on.
     """
 
     def check(
-        self, config: JarvisConfig, mode: Literal["voice", "text"], machine: Machine
+        self,
+        config: JarvisConfig,
+        mode: Literal["voice", "text", "transcription"],
+        machine: Machine,
     ) -> list[str]:
         """Returns one line per problem found, empty when `machine` can start Jarvis in `mode`."""
+        if mode == "transcription":
+            return self._check_transcription(config, machine)
         if mode == "voice" and machine.recognizer is None:
             return ["this computer has no speech recogniser; start Jarvis with `--text`"]
         paths = config.paths
@@ -64,6 +72,32 @@ class Preflight:
             )
             errors.extend(self.check_voice(config.tts))
         return errors
+
+    def _check_transcription(self, config: JarvisConfig, machine: Machine) -> list[str]:
+        errors = []
+        if "transcribe" not in (config.ui.global_keys or {}):
+            errors.append(
+                "no transcription key is set; add `transcribe: ctrl+cmd+z` under ui.global_keys "
+                "in config/local.yaml"
+            )
+        recognizer = machine.recognizer
+        if recognizer is None:
+            errors.append("this computer has no speech recogniser; transcription needs one")
+        elif not recognizer.weights.folder.exists():
+            errors.append(recognizer.weights.missing)
+        if machine.keys is None:
+            errors.append("this computer has no global keys; transcription needs them")
+        if machine.typer is None:
+            errors.append("this computer has no typer to paste with; transcription needs one")
+        elif (
+            machine.permissions is not None
+            and machine.permissions.check().get("Accessibility") is False
+        ):
+            errors.append(
+                "Accessibility is off for this terminal; turn it on in System Settings, "
+                "Privacy & Security, Accessibility"
+            )
+        return errors + self.check_writes(config)
 
     def warnings(self, config: JarvisConfig) -> list[str]:
         """Returns one line per setting that Jarvis starts without, empty when none applies."""

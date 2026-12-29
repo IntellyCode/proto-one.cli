@@ -9,16 +9,19 @@ from pathlib import Path
 
 from loguru import logger
 
-from jarvis.app import JarvisApp
+from jarvis import app as application
 from jarvis.app.command_installer import CommandInstaller
 from jarvis.app.data_folder import DataFolder
 from jarvis.app.initializer import Initializer
-from jarvis.app.jarvis_app import RELOAD_CODE
+from jarvis.app.instance_lock import InstanceLock
 from jarvis.app.log_setup import LogSetup
 from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
+from jarvis.app.reload_state import RELOAD_CODE
+from jarvis.app.transcription_app import TranscriptionApp
 from jarvis.config import ConfigError, JarvisConfig
 from jarvis.config.paths_config import PathsConfig
+from jarvis.machine.machine import Machine
 from jarvis.machine.this_machine import this_machine
 from jarvis.skills.skills import BUNDLED_PLUGIN
 
@@ -31,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     """Runs Jarvis or one of its subcommands and returns the process exit code.
 
     `jarvis` starts voice mode, `jarvis --text` the brain alone with typed input,
+    `jarvis --transcription` transcription by itself (`TranscriptionApp`), until Ctrl-C.
+    One of the three runs on a data folder at a time (`InstanceLock`); a second one gets one line
+    and exit code 1, and the subcommands take no lock.
     `jarvis fetch-models [--list] [NAME ...]` downloads model weights, or with `--list` prints
     each model's state and folder and downloads nothing,
     `jarvis install-command [--path FILE]` writes the launcher of `CommandInstaller` (default
@@ -99,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         fetcher = ModelFetcher(config, machine)
         print("\n".join(fetcher.listing(args.names or fetcher.required())))
         return 0
-    mode = "text" if args.text else "voice"
+    mode = "text" if args.text else "transcription" if args.transcription else "voice"
     if args.command is None:
         errors = Preflight().check(config, mode, machine)
     else:
@@ -108,6 +114,23 @@ def main(argv: list[str] | None = None) -> int:
         for error in errors:
             print(f"jarvis: {error}", file=sys.stderr)
         return 1
+    lock = InstanceLock(config.paths.data_dir)
+    if args.command is None and (running := lock.acquire(mode)) is not None:
+        print(f"jarvis: {running}", file=sys.stderr)
+        return 1
+    try:
+        return _run(args, config, mode, machine, lock)
+    finally:
+        lock.release()
+
+
+def _run(
+    args: argparse.Namespace,
+    config: JarvisConfig,
+    mode: str,
+    machine: Machine,
+    lock: InstanceLock,
+) -> int:
     _log_to(config)
     for notice in config.notices:
         logger.warning("{}", notice)
@@ -115,17 +138,24 @@ def main(argv: list[str] | None = None) -> int:
         fetcher = ModelFetcher(config, machine)
         fetcher.fetch(args.names or fetcher.required())
         return 0
+    if mode == "transcription":
+        for warning in Preflight().warnings(config):
+            print(f"jarvis: {warning}", file=sys.stderr)
+        try:
+            return asyncio.run(TranscriptionApp(config, machine).run())
+        except KeyboardInterrupt:
+            return 0
     if pending := DataFolder(config).pending():
         print(f"jarvis: init steps pending ({', '.join(pending)}); run `uv run jarvis init`")
     for warning in Preflight().warnings(config):
         print(f"jarvis: {warning}", file=sys.stderr)
-    app = JarvisApp(config, mode, machine)
+    app = application.JarvisApp(config, mode, machine)
     code = asyncio.run(app.run())
     if code == RELOAD_CODE:
         logger.info("Reloading: {}", sys.orig_argv)
         logger.remove()
         sys.stdout.flush()
-        os.execv(sys.executable, sys.orig_argv)
+        os.execve(sys.executable, sys.orig_argv, lock.hand_over())
     return code
 
 
@@ -148,7 +178,13 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="jarvis", description="A local voice assistant for your Mac."
     )
-    parser.add_argument("--text", action="store_true", help="typed input, replies as text")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--text", action="store_true", help="typed input, replies as text")
+    modes.add_argument(
+        "--transcription",
+        action="store_true",
+        help="only transcription: your key records, your next press pastes",
+    )
     parser.add_argument(
         "--config",
         type=Path,

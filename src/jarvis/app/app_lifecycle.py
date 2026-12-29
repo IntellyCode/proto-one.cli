@@ -9,7 +9,7 @@ from loguru import logger
 from jarvis.app.app_parts import AppParts
 from jarvis.app.health_beat import MINUTES, HealthBeat
 from jarvis.app.reload_preflight import ReloadPreflight
-from jarvis.app.reload_state import ReloadState
+from jarvis.app.reload_state import RELOAD_CODE, ReloadState
 from jarvis.app.reload_watch import ReloadWatch
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Notice, SignalLine
@@ -17,7 +17,6 @@ from jarvis.ids import new_id
 from jarvis.signals.signal_renderer import SignalRenderer
 from jarvis.speech.speech_output import SYSTEMS
 
-RELOAD_CODE = 3
 RELOADED_EXPIRY_S = 1800.0
 RELOADED = "The reload succeeded. Continue where you stopped."
 

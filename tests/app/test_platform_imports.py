@@ -86,3 +86,34 @@ def test_another_system_gets_an_empty_machine_and_the_wiring_imports() -> None:
         """
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_the_command_line_and_the_mac_drivers_load_no_claude_or_database() -> None:
+    """What `jarvis --transcription` imports leaves Claude, the database and the mind out."""
+    result = _run(
+        """
+        import jarvis.cli
+        import jarvis.machine.macos.drivers
+
+        heavy = (
+            "claude_agent_sdk", "mcp", "sqlite3", "jarvis.sdk", "jarvis.brain",
+            "jarvis.memory.memory_store", "jarvis.speech.speech_output", "jarvis.ui.terminal_ui",
+        )
+        assert not [name for name in sys.modules if name.startswith(heavy)]
+        """
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_reload_check_imports_the_whole_app() -> None:
+    """A broken module of the app stops a reload: the check imports past the command line."""
+    result = _run(
+        """
+        from jarvis.app.reload_preflight import START_CHECK
+
+        sys.argv = ["check"]
+        exec(START_CHECK)
+        assert "jarvis.app.voice_builder" in sys.modules
+        """
+    )
+    assert result.returncode == 0, result.stderr

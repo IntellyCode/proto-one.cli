@@ -10,6 +10,7 @@ START_CHECK = """
 import sys
 from pathlib import Path
 import jarvis.cli
+import jarvis.app.jarvis_app
 from jarvis.config import JarvisConfig
 if files := sys.argv[1:]:
     JarvisConfig.load(*map(Path, files))
@@ -20,8 +21,8 @@ class ReloadPreflight:
     """Checks that Jarvis on disk would start before a reload closes the running one.
 
     `check` runs `uv sync` in `project` when its `pyproject.toml` changed since this object was
-    built, then imports `jarvis.cli` and loads what a new process would load, in an isolated
-    interpreter subprocess: the `settings` files of this run, the defaults first, and the
+    built, then imports `jarvis.cli` and the app and loads what a new process would load, in an
+    isolated interpreter subprocess: the `settings` files of this run, the defaults first, and the
     `local.yaml` beside the defaults when the run holds the defaults alone and that file exists by
     now.
     """

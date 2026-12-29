@@ -20,13 +20,14 @@ from jarvis.contracts.literals import TranscriptionSource
 class Transcription:
     """Transcription mode: one recording from the owner's key to his next press, pasted once.
 
-    `enable` closes the listening gate through `mute_for_transcription`, starts a dictation in
-    the speech input and shows the badge recording; while the mode is on, each `VadFrame` sends
-    its level to the badge. `disable` ends the mode at once and finishes in the background: the
-    badge shows the last pass, the speech input returns the recording's text, and that text goes
-    on the clipboard and in with one Command-V through `typer.paste`, wherever the focus is; the
-    text stays on the clipboard and the badge settles and hides, unless a newer recording has
-    started, whose badge stays. A recording with no words pastes nothing. The gate stays closed.
+    `enable` calls `close_gate`, starts a dictation in the microphone owner `speech_in()`
+    returns (anything with `start_dictation` and `finish_dictation`) and shows the badge
+    recording; while the mode is on, each `VadFrame` sends its level to the badge. `disable` ends
+    the mode at once and finishes in the background: the badge shows the last pass, the dictation
+    returns the recording's text, and that text goes on the clipboard and in with one Command-V
+    through `typer.paste`, wherever the focus is; the text stays on the clipboard and the badge
+    settles and hides, unless a newer recording has started, whose badge stays. A recording with
+    no words pastes nothing. A closed gate stays closed.
     Each start and end publishes `TranscriptionChanged`. `run()`
     starts the badge, toggles the mode at each `TranscriptionToggleRequested`, ends it
     with source `unmute` at every opening of the gate, feeds the badge, and closes the badge as
@@ -36,13 +37,13 @@ class Transcription:
     def __init__(
         self,
         bus: EventBus,
-        listening: Callable[[], Any],
         speech_in: Callable[[], Any],
         typer: Typer,
         badge: Badge | None = None,
+        close_gate: Callable[[], None] = lambda: None,
     ):
         self._bus = bus
-        self._listening = listening
+        self._close_gate = close_gate
         self._speech_in = speech_in
         self._typer = typer
         self._badge = badge
@@ -59,7 +60,7 @@ class Transcription:
         """Starts a recording."""
         if self._on:
             return
-        self._listening().mute_for_transcription()
+        self._close_gate()
         self._speech_in().start_dictation()
         self._on = True
         self._run += 1

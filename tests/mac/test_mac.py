@@ -195,7 +195,7 @@ def test_a_declared_app_is_served_with_its_line_permissions_and_window(monkeypat
         automation=("Chess",),
         windows={"Chess": "com.apple.Chess"},
     )
-    for module in ("jarvis.mac.mac", "jarvis.machine.macos.permissions"):
+    for module in ("jarvis.mac.mac", "jarvis.mac.apps"):
         monkeypatch.setattr(f"{module}.APPS", (*APPS, chess))
     switches = Switches(**automation().model_dump(), chess=True)
     mac = make_mac(switches)

@@ -37,6 +37,8 @@ models, the bundled skills in `plugin/` and the macOS permissions of the switche
 ends with the next command. A second run changes nothing and says so. Edits to his character go
 into the preset file, which he reads at each new session.
 
+`uv run jarvis --transcription` runs the transcription key alone: speak and paste, without Claude.
+
 To start Jarvis from any folder with plain `jarvis`, run `uv run jarvis install-command` once. It
 writes `~/.local/bin/jarvis`, a two-line launcher that runs `uv run --project <this clone> jarvis`
 with your arguments, so every start uses this clone's environment, configuration and `data/`, and

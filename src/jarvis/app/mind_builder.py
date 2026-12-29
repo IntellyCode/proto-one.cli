@@ -121,10 +121,10 @@ class MindBuilder:
                 badge = machine.badge
                 parts.transcription = Transcription(
                     parts.bus,
-                    lambda: parts.listening,
                     lambda: parts.speech_in,
                     machine.typer,
                     None if badge is None else badge(config.paths.data_dir / "badge.json"),
+                    lambda: parts.listening.mute_for_transcription(),
                 )
         elif config.ui.typed_as_spoken:
             parts.listening = TextListening()

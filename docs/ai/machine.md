@@ -6,11 +6,11 @@ and the Mac drivers in `machine/macos/`. Each protocol lives beside its user; `M
 
 | Field | Protocol | Mac driver | Empty |
 |---|---|---|---|
-| `recognizer` | `audio/recognizer.py` | `audio.StreamingTranscriber` | voice mode ends, naming `--text` |
+| `recognizer` | `audio/recognizer.py` | `audio.StreamingTranscriber` | voice mode ends, naming `--text`; transcription by itself ends |
 | `embedder` | `memory/text_embedder.py` | `memory.Embedder` | a name counts as addressed, reflex off |
 | `clipboard` | `contracts/ports/clipboard_port.py` | `clipboard.py` | no selection copy, no WhatsApp tools |
 | `typer` | `audio/typer.py`, `mac/caret_typer.py` | `text_typer.py` | no transcription, Mail or screen tools |
-| `keys` | `ui/keys.py` | `global_keys.py` | no global keys |
+| `keys` | `ui/keys.py` | `global_keys.py` | no global keys; transcription by itself ends |
 | `badge` | `audio/badge.py` | `transcription_badge.py` | transcription runs unseen |
 | `permissions` | `contracts/ports/permissions_port.py` | `permissions.py` | `init` leaves permissions out |
 
@@ -19,6 +19,8 @@ and the Mac drivers in `machine/macos/`. Each protocol lives beside its user; `M
 weights. An engine names its `Weights` (repository, revision, folder, whether needed), and
 `ModelFetcher` and `Preflight` loop over those. A process builds one typer (`macos/caret.py`),
 shared by transcription and the Mac tools.
+`TranscriptionApp` is a composition root too: it takes `recognizer`, `keys` and `typer`
+(all required), `badge` (optional); `Preflight` asks `permissions` for Accessibility.
 
 **Keys.** `GlobalKeys` turns a helper's Carbon `RegisterEventHotKey` presses (virtual key codes,
 exclusive, no Accessibility permission) into `StopRequested(source="hotkey")`,

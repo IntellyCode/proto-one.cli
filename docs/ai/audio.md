@@ -14,6 +14,14 @@ the name). Transcription mode: `Transcription`, `Dictation` (stream, commit stab
 paste once). Dumps: `EchoSpans` groups the microphone blocks into playback spans and `EchoDump` writes each
 span to disk; `UtteranceDump` writes each utterance.
 
+**Transcription by itself.** `Transcription(bus, speech_in, typer, badge, close_gate)` records through whatever
+`speech_in()` returns with `start_dictation` and `finish_dictation`: `SpeechInput` inside
+Jarvis, where `close_gate` closes the listening gate, and `DictationMic` in
+`jarvis --transcription`. `DictationMic` is a `MicStream` and a `Dictation`: the microphone
+stays open for the run (a real device's start time is unmeasured), and blocks outside a
+recording are dropped; a recording that
+finds it delivering nothing for `DEAF_S` opens it again. It runs in-process PortAudio, without the audio helper or AEC3.
+
 **Platform.** `StreamingTranscriber` imports `mlx` and `parakeet_mlx` where it calls them, so the
 module loads without them; it names its `Weights`. `words.py` imports `AlignedToken` under `TYPE_CHECKING`.
 
@@ -40,6 +48,8 @@ hearing. The echo dump takes `EchoSpans`, `EchoDump` and `EchoReset`.
 **Open.** Self-interruption at the first reply after start (canceller not yet adapted; tuning
 unless it recurs). Input Monitoring key tap and the collection insert of transcription v2 (parked
 2026-11-26).
+One `LongSpeech` for `Dictation` and `SpeechInput`'s sentence cuts: tried and left out (D-591).
+`DictationMic` across sleep and a device change: unmeasured on a real device.
 
 **Tests.** `tests/audio/` (synthetic audio); `-m models` for real weights;
 `tools/echo_check`, `tools/voice_harness.py`. Evidence: `r11_echo.md`, `r13d_echo.md`,

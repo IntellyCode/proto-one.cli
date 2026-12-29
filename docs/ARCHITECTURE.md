@@ -97,7 +97,9 @@ Enter means *answer now*. A typed line stops whatever Jarvis is saying or prepar
 draft and the pause, and is sent to System 1 at once. The answer is written on the screen. While
 the owner is saying words, the line waits for his next pause, one query carries his words and the
 line, and the answer is spoken. Enter on an empty line stops Jarvis. `jarvis --text` runs with
-typed input alone and loads no speech models.
+typed input alone and loads no speech models. `jarvis --transcription` runs the dictation key alone:
+press, speak, press, and the text is pasted; Claude and the database stay closed. One of these
+programs runs on a data folder at a time.
 
 ## News
 

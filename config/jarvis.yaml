@@ -237,6 +237,7 @@ ui:
   # switches transcription on: its first press starts a recording, the next press pastes the
   # whole text once at the cursor (and leaves it on the clipboard), e.g. `transcribe: ctrl+cmd+z`
   # in config/local.yaml under ui.global_keys. It needs Accessibility for the terminal app.
+  # `jarvis --transcription` runs this key alone, with no Claude and nothing else of Jarvis.
   global_keys:
     interrupt: option+cmd+grave
     mute: ctrl+cmd+m

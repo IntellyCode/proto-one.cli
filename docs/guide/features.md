@@ -209,6 +209,32 @@ left it (`data/badge.json`). Jarvis stays muted after a recording, and unmuting 
 on sound plays when a recording starts, and the off sound when the key ends it;
 `listen.transcription_sound: false` silences both.
 
+### Transcription without Jarvis
+
+`uv run jarvis --transcription` gives you the transcription key on its own. Press it, speak,
+press it again: the text is pasted where your cursor is and stays on the clipboard. Ctrl-C quits.
+Nothing is sent to Claude, nothing is recorded to disk, and your word list
+(`data/lexicon.yaml`) corrects the text as usual.
+
+The microphone stays open while the program runs, and only what you say during a recording is
+heard.
+
+It needs, in `config/local.yaml`:
+
+```yaml
+ui:
+  global_keys:
+    transcribe: ctrl+cmd+z
+```
+
+It also needs the Parakeet weights (`uv run jarvis fetch-models parakeet`) and Accessibility for
+your terminal (System Settings, Privacy & Security, Accessibility).
+
+`listen.wake_sound` sets the start and stop sound, `listen.transcription_sound: false` silences
+it, `audio.input_device` picks the microphone.
+
+One Jarvis runs on a data folder at a time: voice, `--text` or `--transcription`.
+
 Asks for: Accessibility for the terminal app that runs Jarvis, for the paste.
 
 
