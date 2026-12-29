@@ -5,7 +5,7 @@ import pytest
 from jarvis.bus import EventBus
 from jarvis.contracts import ConversationEnded, ConversationStarted, SessionHandedOver
 from jarvis.turns.conversation_clock import ConversationClock
-from tests.turns.fakes import FakeConversationStore, FakeTurnLog, VirtualClock, settle, turn
+from tests.turns.fakes import FakeConversationStore, FakeTurnLog, VirtualClock, settle
 
 
 @pytest.fixture
@@ -20,7 +20,7 @@ async def rig():
             events.append(event)
 
     store, turns = FakeConversationStore(), FakeTurnLog()
-    clock = ConversationClock(bus, store, turns, time.now)
+    clock = ConversationClock(bus, store, time.now)
     tasks = [asyncio.create_task(clock.run()), asyncio.create_task(collect())]
     await settle()
     yield clock, time, store, turns, events, bus
@@ -47,20 +47,18 @@ async def test_a_conversation_stays_open_through_an_idle_hour(rig):
 
 
 async def test_a_handover_ends_the_conversation_and_the_next_touch_opens_another(rig):
-    clock, time, store, turns, events, bus = rig
+    clock, time, store, _, events, bus = rig
     started = time.now()
     conversation_id = await clock.touch(started)
     await time.advance(300)
     await clock.touch(time.now())
-    turns.records = [turn(conversation_id)] * 3
     bus.publish(SessionHandedOver(ts=time.now()))
     await settle()
     (ended,) = [e for e in events if isinstance(e, ConversationEnded)]
-    assert (ended.conversation_id, ended.started_ts, ended.ended_ts, ended.n_turns) == (
+    assert (ended.conversation_id, ended.started_ts, ended.ended_ts) == (
         conversation_id,
         started,
         started + 300,
-        3,
     )
     assert store.closed == [(conversation_id, started + 300)]
     assert clock.conversation_id is None

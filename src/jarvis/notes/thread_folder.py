@@ -6,7 +6,7 @@ from typing import Literal
 from loguru import logger
 from pydantic import BaseModel
 
-from jarvis.notes.atomic_write import atomic_write
+from jarvis.atomic_write import atomic_write
 from jarvis.notes.memory_edits import MemoryEdits
 
 THREADS = "threads/"

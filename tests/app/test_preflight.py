@@ -1,24 +1,12 @@
-import asyncio
-import io
-import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from prompt_toolkit.application import create_app_session
-from prompt_toolkit.input import create_pipe_input
-from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from jarvis.app import preflight as preflight_module
-from jarvis.app.jarvis_app import JarvisApp
 from jarvis.app.preflight import Preflight
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
-from jarvis.contracts import TurnRecorded
-from jarvis.lexicon.ordinary_words import VOCABULARY
-from jarvis.machine.machine import Machine
-from tests.app.test_jarvis_app import RESULT, AppEmbedder, of_type, rig, until
-from tests.fakes.speak_call import speak
+from tests.app.test_jarvis_app import rig
 from tests.rig.computer import computer
 
 __all__ = ["rig"]
@@ -191,26 +179,3 @@ def test_an_unknown_pocket_voice_names_the_voices_it_knows(config: JarvisConfig)
     assert len(errors) == 1
     assert "'maya'" in errors[0]
     assert "stuart_bell" in errors[0]
-
-
-async def test_every_path_a_fake_run_creates_is_a_write_location(
-    config: JarvisConfig, rig: SimpleNamespace
-):
-    (config.paths.models_dir / VOCABULARY).write_text(json.dumps({"joint": {"vocabulary": []}}))
-    rig.gateway.script("responder", [*speak("Hello."), RESULT])
-    output = PlainTextOutput(io.StringIO())
-    with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
-        await until(lambda: rig.gateway.opens)
-        pipe.send_text("hello Jarvis\r")
-        await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 2)
-        pipe.send_text("\x04")
-        assert await asyncio.wait_for(run, 10.0) == 0
-    data_dir = config.paths.data_dir
-    locations = set(Preflight().write_locations(config).values())
-    holders = locations - {data_dir, data_dir / "run"}
-    created = set(data_dir.rglob("*"))
-    assert {data_dir / "logs" / "native.log", data_dir / "run" / "prompts"} <= created
-    assert {path for path in created if path not in locations and path.parent not in holders} == (
-        set()
-    )

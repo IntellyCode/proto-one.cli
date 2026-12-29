@@ -153,3 +153,9 @@ reflex:
     config = load(tmp_path, body)
     assert config.notices == []
     assert config.ui.global_keys["transcribe"] == "ctrl+cmd+z" and config.reflex.enabled
+
+
+def test_an_old_file_with_the_owners_name_starts_and_says_so(tmp_path: Path):
+    config = load(tmp_path, "owner:\n  name: Alex Moreau\n")
+    [notice] = config.notices
+    assert "owner is ignored" in notice and "Delete the line" in notice

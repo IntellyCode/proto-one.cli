@@ -93,9 +93,3 @@ def test_windows_stay_inside_one_clause(matcher: LexiconMatcher):
     matcher.load(["Alex Moreau"], [], [("Denny Xenius", "Alex Moreau")], [])
     assert matcher.correct(final("This is Denny Xenius.")).text == "This is Alex Moreau."
     assert matcher.correct(final("Denny, Xenius.")) == final("Denny, Xenius.")
-
-
-def test_mentions_lists_terms_spelled_exactly(matcher: LexiconMatcher):
-    matcher.load(["Gilboa"], ["Mukherjee"], [], [])
-    mentioned = matcher.mentions("Gilboa, Mukherjee and Ellsberg on Gil Boa.")
-    assert mentioned == ["Gilboa", "Mukherjee"]

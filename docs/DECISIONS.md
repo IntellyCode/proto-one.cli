@@ -2096,3 +2096,43 @@ every tool that reads or files it.
 
 **Assumptions:** Mail's script errors carry the thrown sentence whole through `osascript`,
 non-ASCII characters included (unmeasured: the tests run the script functions under node).
+
+## D-590 Every Mac app is a declared app
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Extends D-586 and D-588.
+
+**Decision:** Music, WhatsApp, iWork, Books and the screen are folders of `mac/` listed in
+`mac/apps.py`. `Mac` builds from `APPS` alone: served order, prompt lines, Automation permissions
+and `show_app`'s names follow from the declarations. The iWork edit operations are one table.
+Chrome stays in `mac/chrome/`: opening it uses `mac/`'s launcher, focus keeper and runner.
+`mail_delete`, `mail_redirect` and `mail_thread` find a listed message by the rule of the other
+message tools; `mail_delete` stays judged. Opening or creating an iWork document gives the front
+back after an error too. Under `claude.permissions: safe` the Music, WhatsApp, iWork and screen
+lines name what is served.
+
+**Why:** Adding an app touches its folder, one line and its switch, and a message listed once is
+found by every tool that acts on it.
+
+**Assumptions:** The Music scripts compute their refusal sentences inside Music (unmeasured: the
+tests run the scripts under node). macOS grants Automation per app, so the order of the permission
+list carries no meaning.
+
+## D-589 What is said to Jarvis waits until it is taken, and his word list is appended to
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-516, D-583 and D-585.
+
+**Decision:** An agent has one inbox, stored with its record: a message or answer is accepted once
+it is in it and leaves when the session takes it up, and one task per live agent owns the process.
+`agent_start` and `agent_message` answer at once; a session that does not open, or a query that
+ends in an error, is told as a failure and the inbox goes with the next message, across a restart
+too. A question counts as answered once its answer is taken. Jarvis appends to
+`data/lexicon.yaml` and leaves what stands there; a wrong entry is left out and named at start.
+Files Jarvis replaces are written by one `jarvis.atomic_write` (fsync, then replace). A snapshot
+of a run whose first migration step fails is removed. `Preflight.write_locations`, the list of
+D-043 with its test, is removed.
+
+**Why:** What he or Jarvis says to an agent arrives or is told, and the file he edits keeps what
+he wrote.
+
+**Assumptions:** The CLI echoes every prompt it takes up, the first of a session included
+(as the tests' fake does; unmeasured with a live model).

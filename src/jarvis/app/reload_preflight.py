@@ -20,8 +20,10 @@ class ReloadPreflight:
     """Checks that Jarvis on disk would start before a reload closes the running one.
 
     `check` runs `uv sync` in `project` when its `pyproject.toml` changed since this object was
-    built, then imports `jarvis.cli` and loads the `settings` files, the defaults
-    first, in an isolated interpreter subprocess.
+    built, then imports `jarvis.cli` and loads what a new process would load, in an isolated
+    interpreter subprocess: the `settings` files of this run, the defaults first, and the
+    `local.yaml` beside the defaults when the run holds the defaults alone and that file exists by
+    now.
     """
 
     def __init__(self, project: Path, settings: Sequence[Path] = ()) -> None:
@@ -37,7 +39,10 @@ class ReloadPreflight:
             if error is not None:
                 return error
             self._built_mtime = self._mtime()
-        return await self._run(sys.executable, "-I", "-c", START_CHECK, *map(str, self._settings))
+        settings = list(self._settings)
+        if len(settings) == 1 and (local := settings[0].with_name("local.yaml")).exists():
+            settings.append(local)
+        return await self._run(sys.executable, "-I", "-c", START_CHECK, *map(str, settings))
 
     def _mtime(self) -> float:
         return self._pyproject.stat().st_mtime if self._pyproject.exists() else 0.0

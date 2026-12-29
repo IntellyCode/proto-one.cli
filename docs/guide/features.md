@@ -300,9 +300,13 @@ wait or stop one. Agents work in `data/run/agents`, so their Claude
 Code sessions stay out of your `claude --resume` lists, and they read anywhere under Jarvis's root. Every agent tool takes
 `Core 3`, the agent's name or its id, and `agent_list` shows the agents with a core as
 `Core N · title · status` and the recent ones as `recent · title · finished <time> ago`. A reload or restart stops the agents that were working; they return as stopped agents that
-wake from their sessions on a message, and Jarvis hears at start which ones stopped mid-work. A message typed
-to a working agent joins its running turn, and a message typed while an agent starts goes in once
-it has opened.
+wake from their sessions on a message, and Jarvis hears at start which ones stopped mid-work.
+
+A message or an answer waits in the agent's inbox until the agent takes it up, whatever the agent
+is doing then; a working agent takes it in its running turn. When the agent's session cannot open
+(usage spent, no connection) or its query ends in an error, Jarvis says so, and what waits goes
+along with your next message, after a restart too. A question stays open until the agent has its
+answer, and a newer answer replaces one that still waits.
 
 ## Memory
 
@@ -379,9 +383,13 @@ that Jarvis answers with nothing, meant for someone else, stays out of memory as
 - Say how he heard a word and what you meant ("you heard nation, I said Knightian"); Jarvis teaches
   the transcript the word, and every later sentence carries the right spelling.
 - What you teach him lives in `data/lexicon.yaml`, one `term` each, with the misheard forms under
-  `aliases` and the forms that stay as heard under `blocked`. Edit it as you like, and add one word
-  a line to `data/lexicon_known.txt` to keep that spelling as heard. Both are read at start, and
-  your word wins over the terms shipped in `config/lexicon.yaml`.
+  `aliases` and the forms that stay as heard under `blocked`. Jarvis adds each correction as a new
+  entry at the end and keeps the rest of the file as you wrote it. Entries of one term add up, and
+  where two disagree about a word, the lower one wins.
+- Edit the file as you like; it is read at start. An entry he cannot read is left out and named on
+  the screen with its line. While the file as a whole is unreadable, he hears with the shipped
+  words and tells you a correction is not saved. Your word wins over `config/lexicon.yaml`.
+- One word a line in `data/lexicon_known.txt` keeps that spelling as heard.
 
 Telling Jarvis your name ("I'm Tavros") records it as the owner's name through the `owner_name`
 tool; every prompt carries it from the next session, after a reload or a handover.

@@ -297,9 +297,7 @@ async def test_two_concurrent_minds_run_one_after_the_other(responder, gateway):
 async def test_a_conversation_end_keeps_the_session(responder, gateway, bus):
     gateway.script("responder", reply("Kept."))
     await responder.start()
-    bus.publish(
-        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=2)
-    )
+    bus.publish(ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0))
     await asyncio.sleep(0.05)
     chunks = await collect_mind(mind_of(responder, user_turn()))
     assert len(gateway.opens) == 1
@@ -314,9 +312,7 @@ async def test_a_listening_reply_after_a_handover_releases_in_the_new_conversati
     await responder.start()
     await collect_mind(mind_of(responder, user_turn("T-1")))
     assert responder.origin == ("C-1", "T-1")
-    bus.publish(
-        ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0, n_turns=1)
-    )
+    bus.publish(ConversationEnded(ts=1.0, conversation_id="C-1", started_ts=0.0, ended_ts=1.0))
     bus.publish(ConversationStarted(ts=2.0, conversation_id="C-2"))
     await until(lambda: responder._conversation_id == "C-2")
     started = listen(responder)

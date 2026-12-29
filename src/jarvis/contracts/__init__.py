@@ -65,6 +65,7 @@ from jarvis.contracts.ports import (
 )
 from jarvis.contracts.records import (
     AgentEntry,
+    AgentMail,
     AgentQuestion,
     AgentRecord,
     AnswerUnit,
@@ -95,6 +96,7 @@ __all__ = [
     "AgentChanged",
     "AgentEntry",
     "AgentFinished",
+    "AgentMail",
     "AgentOutput",
     "AgentQuestion",
     "AgentRecord",

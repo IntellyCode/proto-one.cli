@@ -1,9 +1,9 @@
-import os
 from pathlib import Path
 
 from loguru import logger
 
 from jarvis.app.reload_state import ReloadState
+from jarvis.atomic_write import atomic_write
 
 MAX_AGE_S = 3600.0
 
@@ -17,11 +17,7 @@ class ReloadStore:
     def save(self, state: ReloadState) -> None:
         """Writes `state` to the reload file in one atomic replace."""
         self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        temporary = self._path.with_suffix(".tmp")
-        descriptor = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            file.write(state.model_dump_json())
-        os.replace(temporary, self._path)
+        atomic_write(self._path, state.model_dump_json(), mode=0o600)
 
     def take(self, now: float) -> ReloadState | None:
         """Reads and removes the reload file.

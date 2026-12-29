@@ -1,6 +1,8 @@
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from jarvis.contracts.events import Notice
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
@@ -249,3 +251,40 @@ async def test_a_format_fault_publishes_once_per_reason():
 
     [fault] = [e for e in bus.events if isinstance(e, Notice)]
     assert fault.text.startswith("[Status]: The session bridge needs an update: ")
+
+
+@pytest.mark.parametrize("until", ["reply", "idle"])
+async def test_a_watch_added_or_replaced_during_a_poll_leaves_the_watcher_running(until):
+    watcher, _, transcript, bus = make()
+    watcher.watch(session("busy"), "reply")
+    read, added = transcript.final_report, []
+
+    def read_while_he_watches(found):
+        if not added:
+            added.append(True)
+            watcher.watch(session("idle" if until == "idle" else "busy"), until)
+        return read(found)
+
+    transcript.final_report = read_while_he_watches
+    await watcher.poll()
+    transcript.reply("new text", "u1")
+    await watcher.poll()
+
+    assert not any("closed" in e.text for e in bus.events)
+
+
+async def test_a_session_watched_during_a_poll_is_not_told_closed():
+    watcher, registry, _, bus = make()
+    watcher.watch(session("busy"), "reply")
+    real = registry.list
+    other = session("busy").model_copy(update={"session_id": "def", "pid": 2})
+
+    async def list_then_watch():
+        found = await real()
+        watcher.watch(other, "reply")
+        return found
+
+    registry.list = list_then_watch
+    await watcher.poll()
+
+    assert bus.events == []

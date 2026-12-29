@@ -23,7 +23,8 @@ reload.
 ## Versions
 
 `migrations/migrator.py` creates a new file from `schema.sql`, and takes an older one up one step
-per version after a kept snapshot; each step is one transaction that writes its version. To add
+per version after a snapshot, kept once a step commits; each step is one transaction that writes
+its version. To add
 version 21:
 
 1. Change `schema.sql`, the present schema.

@@ -1,9 +1,8 @@
 import asyncio
 import os
 import sqlite3
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from loguru import logger
@@ -22,8 +21,6 @@ class Database:
     def __init__(self) -> None:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="db")
         self._connection: sqlite3.Connection | None = None
-        self._lock = asyncio.Lock()
-        self._owner_task: asyncio.Task[object] | None = None
 
     async def open(
         self, path: Path, backups_dir: Path | None = None, config_dir: Path | None = None
@@ -44,45 +41,13 @@ class Database:
         )
         logger.info("Opened database {}", path)
 
-    @property
-    def in_transaction(self) -> bool:
-        """Whether a `transaction()` block is open."""
-        return self._owner_task is not None
-
     async def run[T](self, fn: Callable[[sqlite3.Connection], T]) -> T:
         """Runs `fn` on the db thread inside one transaction and returns its result.
 
-        The transaction commits when `fn` returns and rolls back when it raises. Inside a
-        `transaction()` block, a call from the task that opened the block runs `fn` within that
-        block's transaction, and calls from every other task wait for the block to end.
+        The transaction commits when `fn` returns and rolls back when it raises.
         """
         loop = asyncio.get_running_loop()
-        if self._owner_task is not None and asyncio.current_task() is self._owner_task:
-            return await loop.run_in_executor(self._executor, fn, self._connection)
-        async with self._lock:
-            return await loop.run_in_executor(self._executor, self._transaction, fn)
-
-    @asynccontextmanager
-    async def transaction(self) -> AsyncIterator[None]:
-        """Runs every `run()` call of the current task inside the block as one transaction.
-
-        The transaction commits when the block exits cleanly and rolls back when it raises or is
-        cancelled. Other tasks' `run()` calls wait until the block ends. A raise or cancellation at
-        any point, BEGIN and commit included, queues a shielded rollback on the db thread, which
-        rolls back whatever transaction the connection holds when it runs.
-        """
-        loop = asyncio.get_running_loop()
-        async with self._lock:
-            self._owner_task = asyncio.current_task()
-            try:
-                await loop.run_in_executor(self._executor, self._connection.execute, "BEGIN")
-                yield
-                await loop.run_in_executor(self._executor, self._connection.commit)
-            except BaseException:
-                await asyncio.shield(loop.run_in_executor(self._executor, self._rollback))
-                raise
-            finally:
-                self._owner_task = None
+        return await loop.run_in_executor(self._executor, self._transaction, fn)
 
     async def close(self) -> None:
         """Closes the open connection and stops the db thread; a second call finds both closed."""
@@ -96,10 +61,6 @@ class Database:
     def _transaction[T](self, fn: Callable[[sqlite3.Connection], T]) -> T:
         with self._connection:
             return fn(self._connection)
-
-    def _rollback(self) -> None:
-        if self._connection.in_transaction:
-            self._connection.rollback()
 
 
 def _connect(path: Path, backups_dir: Path, config_dir: Path | None) -> sqlite3.Connection:

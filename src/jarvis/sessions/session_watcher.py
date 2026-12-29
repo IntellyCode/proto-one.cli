@@ -109,10 +109,11 @@ class SessionWatcher:
 
     async def poll(self) -> None:
         """Reads the registry once when a session is watched and publishes what finished."""
-        if not self._watches:
+        watched = dict(self._watches)
+        if not watched:
             return
         try:
-            sessions = [s for s in await self._registry.list() if s.session_id in self._watches]
+            sessions = [s for s in await self._registry.list() if s.session_id in watched]
             reports = {s.session_id: await asyncio.to_thread(self._read, s) for s in sessions}
         except SessionFormatError as exc:
             self._report(exc)
@@ -121,11 +122,14 @@ class SessionWatcher:
             self._report(exc)
         if not self._registry.faults:
             self._fault = None
-        for sid in self._watches.keys() - {s.session_id for s in sessions}:
-            self._publish(self._watches[sid].session, "done", "The session closed.")
-            self._drop(sid)
+        for sid in watched.keys() - {s.session_id for s in sessions}:
+            if self._watches.get(sid) is watched[sid]:
+                self._publish(watched[sid].session, "done", "The session closed.")
+                self._drop(sid)
         for session in sessions:
-            watch = self._watches[session.session_id]
+            watch = watched[session.session_id]
+            if self._watches.get(session.session_id) is not watch:
+                continue
             report_id, report = reports[session.session_id]
             flipped = session.status == "idle" and watch.status != "idle"
             watch.status = session.status

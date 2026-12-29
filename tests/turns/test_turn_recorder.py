@@ -35,7 +35,7 @@ def recorder(
     channel="voice",
 ) -> tuple[TurnRecorder, FakeTurnLog, RecordingBus, VirtualClock]:
     time, bus, log = VirtualClock(), RecordingBus(), FakeTurnLog()
-    clock = ConversationClock(bus, FakeConversationStore(), log, time.now)
+    clock = ConversationClock(bus, FakeConversationStore(), time.now)
     return TurnRecorder(log, bus, clock, channel, time.now), log, bus, time
 
 

@@ -1,7 +1,7 @@
 import json
-import os
 from pathlib import Path
 
+from jarvis.atomic_write import atomic_write
 from jarvis.contracts import AgentRecord
 
 
@@ -26,9 +26,4 @@ class AgentStore:
 
     def save(self, records: list[AgentRecord]) -> None:
         """Replaces the file with `records`."""
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self._path.with_suffix(".tmp")
-        temp.write_text(
-            json.dumps([record.model_dump(mode="json") for record in records]), encoding="utf-8"
-        )
-        os.replace(temp, self._path)
+        atomic_write(self._path, json.dumps([record.model_dump(mode="json") for record in records]))

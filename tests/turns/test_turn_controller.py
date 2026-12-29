@@ -77,7 +77,6 @@ class Rig:
         self.clock = ConversationClock(
             self.bus,
             self.conversations,
-            self.turns,
             self.time.now,
         )
         self.notices = Notices(FakeNoticeStore(), self.bus)

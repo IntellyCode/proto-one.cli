@@ -62,10 +62,11 @@ class LexiconMatcher:
             blocked: The forms that stay as heard.
         """
         targets = list(dict.fromkeys(terms))
-        self._exact = {PhoneticKey.spelling(term): term for term in [*known, *targets]}
-        spellings = {*known, *targets}
+        self._exact = {PhoneticKey.spelling(term) for term in [*known, *targets]}
         self._mapped = {
-            PhoneticKey.spelling(heard): term for heard, term in aliases if term in spellings
+            PhoneticKey.spelling(heard): term
+            for heard, term in aliases
+            if PhoneticKey.spelling(term) in self._exact
         }
         self._blocked = {PhoneticKey.spelling(heard) for heard in blocked}
         self._buckets: defaultdict[tuple[str, int], list[Target]] = defaultdict(list)
@@ -131,15 +132,6 @@ class LexiconMatcher:
             offset += len(term) + len(tail) + 1
             i += size
         return " ".join(texts), corrections
-
-    def mentions(self, text: str) -> list[str]:
-        """Returns the terms and known spellings that windows of `text` spell exactly."""
-        mentioned = [
-            term
-            for _, _, key in self._windows(text.split())
-            if (term := self._exact.get(key)) is not None
-        ]
-        return list(dict.fromkeys(mentioned))
 
     def _chosen(self, texts: list[str]) -> list[Candidate]:
         candidates = [

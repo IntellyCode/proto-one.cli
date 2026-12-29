@@ -2,16 +2,12 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from huggingface_hub import constants
-
 from jarvis.app.claude_login import ClaudeLogin
 from jarvis.app.model_fetcher import ModelFetcher
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.machine.machine import Machine
 from jarvis.personality.preset import preset_path
-
-RUN_DIRS = ("responder", "policy", "summary", "probe", "prompts", "agents")
 
 
 class Preflight:
@@ -28,10 +24,6 @@ class Preflight:
 
     `warnings` lists the settings Jarvis starts without, such as a missing `listen.wake_sound`
     file; they let the start go on.
-
-    `write_locations` lists every place Jarvis writes or runs a Claude session, the Claude
-    CLI's own directory and settings file and the Hugging Face and Pocket TTS caches
-    included.
     """
 
     def check(
@@ -131,52 +123,6 @@ class Preflight:
                     elif path.is_file() and path.stat().st_nlink > 1:
                         errors.append(f"file {path} has a second hard link")
         return errors
-
-    def write_locations(self, config: JarvisConfig) -> dict[str, Path]:
-        """Returns every location Jarvis writes or runs a Claude session in, keyed by name.
-
-        The locations are the data directory with the database file and its WAL journal, the
-        backups, memory, audio dump, personality, show, artifacts and agents directories, the traits
-        file, the agents file, the log directory with the log, debug and native log files, the `run`
-        directory and each of its `RUN_DIRS`, the models directory, the Hugging Face hub and xet
-        caches and the Pocket TTS cache that the Pocket TTS model fills, the Claude login directory
-        and the Claude settings file. The login directory is `claude.config_dir`, else
-        `CLAUDE_CONFIG_DIR` from the environment, and the settings file is `.claude.json` inside it;
-        with neither set they are `~/.claude` and `~/.claude.json`.
-        """
-        data_dir = config.paths.data_dir
-        login = config.claude.config_dir or os.environ.get("CLAUDE_CONFIG_DIR")
-        return {
-            "data directory": data_dir,
-            "database file": data_dir / "jarvis.db",
-            "database WAL file": data_dir / "jarvis.db-wal",
-            "database shared-memory file": data_dir / "jarvis.db-shm",
-            "backups directory": data_dir / "backups",
-            "memory directory": data_dir / "memory",
-            "echo dumps directory": data_dir / "echo_dumps",
-            "utterance dumps directory": data_dir / "utterance_dumps",
-            "workspace directory": config.paths.workspace_dir,
-            "personality directory": data_dir / "personality",
-            "traits file": data_dir / "personality" / "traits.md",
-            "agents directory": data_dir / "agents",
-            "agents file": data_dir / "agents" / "agents.json",
-            "show directory": data_dir / "show",
-            "artifacts directory": data_dir / "artifacts",
-            "log directory": data_dir / "logs",
-            "log file": data_dir / "logs" / "jarvis.log",
-            "native log file": data_dir / "logs" / "native.log",
-            "debug log file": data_dir / "logs" / "debug.log",
-            "run directory": data_dir / "run",
-            **{f"{name} run directory": data_dir / "run" / name for name in RUN_DIRS},
-            "models directory": config.paths.models_dir,
-            "Hugging Face cache directory": Path(constants.HF_HUB_CACHE),
-            "Hugging Face xet cache directory": Path(constants.HF_XET_CACHE),
-            "Pocket TTS cache directory": Path.home() / ".cache" / "pocket_tts",
-            "Claude login directory": Path(login) if login else Path.home() / ".claude",
-            "Claude settings file": Path(login, ".claude.json")
-            if login
-            else Path.home() / ".claude.json",
-        }
 
 
 def _identity(path: Path) -> tuple[int, int]:

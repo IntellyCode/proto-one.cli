@@ -5,6 +5,7 @@ The step keeps the tables the assistant reads and writes the owner's words to fi
 
 import os
 import sqlite3
+import time
 import unicodedata
 from pathlib import Path
 
@@ -17,6 +18,9 @@ SCHEMA = (Path(__file__).parent / "schema_20.sql").read_text()
 
 LEXICON_FILE = "lexicon.yaml"
 KNOWN_FILE = "lexicon_known.txt"
+LEXICON_HEADER = (
+    "# Your names and terms. Jarvis adds each correction at the end; the later entry wins.\n"
+)
 
 REBUILT = ("conversations", "turns", "intentions")
 KEPT = (*REBUILT, "corrections", "exchange_summaries", "notices", "sdk_runs", "kv")
@@ -189,8 +193,9 @@ def _drop_the_rest(connection: sqlite3.Connection) -> None:
 def _write_lexicon(connection: sqlite3.Connection, data_dir: Path) -> None:
     """Writes the active terms, with their active and blocked aliases, and the known spellings.
 
-    Of two active aliases with one spelling key, the one later in the alias order wins, as the
-    matcher reads them.
+    Of two active aliases with one spelling key, the one later in the alias order wins, and a
+    blocked spelling is no alias, as the matcher reads them. A file already there is kept beside
+    the new one under a dated name.
     """
     terms = connection.execute(
         "SELECT term_id, term, kind, state FROM lexicon_terms "
@@ -201,10 +206,11 @@ def _write_lexicon(connection: sqlite3.Connection, data_dir: Path) -> None:
         "WHERE person_id = 'owner' AND state IN ('active', 'blocked') ORDER BY alias, rowid"
     ).fetchall()
     live = {term_id for term_id, _, _, _ in terms}
+    held = {_key(alias) for _, alias, state in rows if state == "blocked"}
     winners = {
         _key(alias): term_id
         for term_id, alias, state in rows
-        if state == "active" and term_id in live
+        if state == "active" and term_id in live and _key(alias) not in held
     }
     aliases: dict[str, list[str]] = {}
     blocked: dict[str, list[str]] = {}
@@ -227,7 +233,8 @@ def _write_lexicon(connection: sqlite3.Connection, data_dir: Path) -> None:
             entries.append(entry)
     active = {_key(term) for _, term, _, state in terms if state == "active"}
     known = [term for _, term, _, state in terms if state == "known" and _key(term) not in active]
-    _replace(data_dir / LEXICON_FILE, yaml.safe_dump(entries, allow_unicode=True, sort_keys=False))
+    rows = yaml.safe_dump(entries, allow_unicode=True, sort_keys=False) if entries else ""
+    _replace(data_dir / LEXICON_FILE, LEXICON_HEADER + rows)
     _replace(data_dir / KNOWN_FILE, "".join(f"{spelling}\n" for spelling in [*known, *orphans]))
 
 
@@ -236,6 +243,15 @@ def _key(text: str) -> str:
 
 
 def _replace(path: Path, text: str) -> None:
+    """Writes `text` to `path`; other contents found there move to `<stem>-<UTC><suffix>`."""
+    if path.is_file() and path.read_bytes() != text.encode():
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        aside = path.with_name(f"{path.stem}-{stamp}{path.suffix}")
+        number = 1
+        while aside.exists():
+            number += 1
+            aside = path.with_name(f"{path.stem}-{stamp}-{number}{path.suffix}")
+        os.replace(path, aside)
     partial = path.with_name(f".{path.name}.partial")
     with open(partial, "w") as file:
         file.write(text)

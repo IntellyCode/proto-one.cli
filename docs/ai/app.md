@@ -6,9 +6,9 @@ bus, memory, owner name, time sense, prompts, startup and shutdown, gateway, lex
 intentions, reload and shutdown triggers, sessions, listening, notices, the brain with every System 1 tool;
 `VoiceBuilder`: speech in and out, UI, the turn controller) and `AppLifecycle` (start, wait, reload,
 close). `Startup` (load steps, readiness per system; input opens once mind and voice are ready),
-`Shutdown` (close steps in reverse), `Preflight` (startup guard, write list), `ModelFetcher` (pinned
+`Shutdown` (close steps in reverse), `Preflight` (startup guard), `ModelFetcher` (pinned
 revisions, SHA-256), `Initializer` (`jarvis init`, safe to rerun), the Ctrl+R reload (`ReloadState`,
-`ReloadPreflight` runs `uv sync` and an import check first), `LoopWatch`, `LogSetup` (`jarvis.log`
+`ReloadPreflight` runs `uv sync`, then imports and loads the settings a new process would load), `LoopWatch`, `LogSetup` (`jarvis.log`
 INFO health, `debug.log` DEBUG record, rotation and retention), `HealthBeat`.
 
 **Machine.** `cli` builds `this_machine(config)` and hands it to `JarvisApp`, `Preflight`,

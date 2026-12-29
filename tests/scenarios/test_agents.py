@@ -4,6 +4,7 @@ import asyncio
 import re
 from pathlib import Path
 
+from tests.rig.fake_client import FakeClient
 from tests.rig.steps import say, silent, use, wait, write
 
 QUESTION = "Delete the old draft?"
@@ -172,3 +173,34 @@ async def test_a_message_with_every_core_running_is_refused(rig):
         release.set()
     assert results(rig, "agent_message") == [("1 of 1 agents run; wait or stop one", True)]
     assert len(agent_prompts(rig)) == 2
+
+
+async def test_an_answer_given_while_the_agents_process_closes_reaches_it(rig, monkeypatch):
+    closing, answered = asyncio.Event(), asyncio.Event()
+    disconnect = FakeClient.disconnect
+
+    async def slow_disconnect(client):
+        if client.kind == "agent" and not closing.is_set():
+            closing.set()
+            await answered.wait()
+        await disconnect(client)
+
+    monkeypatch.setattr(FakeClient, "disconnect", slow_disconnect)
+    answering = asking()
+
+    def mind(query):
+        if "asks (blocking" not in query.prompt:
+            yield from answering(query)
+            return
+        yield wait(closing)
+        yield from answering(query)
+        answered.set()
+
+    rig.claude.mind = mind
+    rig.claude.agent = scout
+    async with rig.run() as j:
+        j.say("start the scout.")
+        await j.until(lambda: "back." in j.heard)
+        await j.quiet()
+    assert agent_prompts(rig)[1:] == [f"[Jarvis] Answer to your question {QUESTION!r}: keep it"]
+    assert len(told(rig, "[Agent scout]: finished: The draft stays.")) == 1

@@ -33,7 +33,8 @@ class AppLifecycle:
     the reflex's phrases rendering one by one into the speech output's clips beside them, and
     resumes a saved reload state, which ends with a notice whose
     `[Context]` line tells System 1 the reload succeeded. That turn carries
-    the turn that asked for the reload, within `RELOADED_EXPIRY_S`. Starting the mind registers
+    the turn that asked for the reload, within `RELOADED_EXPIRY_S`. Each fault of the owner's word
+    list then shows as a system line. Starting the mind registers
     its shutdown steps: the end of the conversation, the brain's sessions and the send gate.
     `wait` returns the exit code once the terminal, the reload watch,
     the shutdown watch or a background component ends. `close` shows the closing state, runs
@@ -122,6 +123,8 @@ class AppLifecycle:
             background["usage"] = parts.gateway.usage.run(parts.gateway.probe)
         parts.tasks += [asyncio.create_task(run, name=name) for name, run in background.items()]
         await self._resume()
+        for fault in parts.lexicon.faults:
+            parts.ui.show_system(fault)
         logger.info("Jarvis started in {} mode", "voice" if self._voice else "text")
 
     async def wait(self) -> int:

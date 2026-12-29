@@ -135,7 +135,8 @@ the loop watch, speech output and the database.
 
 Hot reload. Ctrl+R in the terminal UI sets `reload_requested`. `ReloadWatch` waits until the
 turn controller is `idle` (the current reply finishes), runs `ReloadPreflight.check` (`uv sync`
-when `pyproject.toml` changed, then `import jarvis.cli` in an isolated interpreter) and ends the
+when `pyproject.toml` changed, then `import jarvis.cli` and a settings load in an isolated
+interpreter) and ends the
 run on a pass; a failing check shows `Reload cancelled: <error>` as a system line in the
 transcript and the running Jarvis continues. A passing check ends `JarvisApp.run` with exit code
 `RELOAD_CODE` (3). Shutdown then saves a `ReloadState` to `data/run/reload.json` and skips the
@@ -377,7 +378,7 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `notice.py` | `Notice` | `key`, `kind: InjectionKind`, `text` (the finished line System 1 reads), `expires_ts: float \| None` | SessionWatcher, Agents, IntentionClock, AppLifecycle -> Notices |
 | `notice_told.py` | `NoticeTold` | `key`, `kind: InjectionKind` | Notices -> JarvisTui |
 | `conversation_started.py` | `ConversationStarted` | `conversation_id` | ConversationClock -> Heartbeat, JarvisTui |
-| `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts`, `n_turns` | ConversationClock -> Responder, Reflector, Heartbeat, MaintenanceRunner |
+| `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts` | ConversationClock -> Responder, Reflector, Heartbeat, MaintenanceRunner |
 | `session_handed_over.py` | `SessionHandedOver` | (`ts` only) | Responder -> ConversationClock |
 | `sdk_run_recorded.py` | `SdkRunRecorded` | `record: SdkRunRecord` | SdkSession -> bus |
 | `speech_segment.py` | `SpeechSegment` | `utterance_id`, `segment_id`, `start_ts`, `end_ts`, `samples: np.ndarray` (16 kHz float32) | SpeechInput, MutedNameSearch -> SpeakerLabeller |
@@ -1543,7 +1544,7 @@ written by `notes.Notes` (see `docs/ai/notes.md`).
 without tables gets it in one transaction. `memory/migrations/` holds the runner (`migrator.py`)
 and one frozen file per step: `to_19.py` with `schema_19.sql` takes any version from 1 to 18 to 19,
 `to_20.py` with `schema_20.sql` takes 19 to 20. An older file is first copied to
-`data/backups/jarvis-v<version>-<UTC>.db` with equal row counts, and the snapshot stays. Each step
+`data/backups/jarvis-v<version>-<UTC>.db` with equal row counts, and the snapshot stays once a step commits. Each step
 runs in its own transaction, which checks its row counts and foreign keys and writes the version;
 a failing step leaves the file at the version before it and the next start runs it again. A file
 above 20 stops the start. After an upgrade `VACUUM` compacts the file.
@@ -1678,7 +1679,6 @@ class Preflight:                       # preflight.py
               machine: Machine) -> list[str]: ...
     def check_voice(self, tts: TtsConfig) -> list[str]: ...
     def check_writes(self, config: JarvisConfig) -> list[str]: ...
-    def write_locations(self, config: JarvisConfig) -> dict[str, Path]: ...  # the one write list (D-043)
 class ModelFetcher:                    # model_fetcher.py; downloads the Weights each engine names, at pinned revisions
     def __init__(self, config: JarvisConfig, machine: Machine): ...
     def fetch(self, names: list[str]) -> None: ...
@@ -1758,15 +1758,7 @@ vocabulary; the Smart Turn file in voice mode). In voice mode it also reports a 
 folder when the engine is Qwen (``<path> is missing; run `jarvis fetch-models qwen` ``) and the
 engine's voice through `check_voice`, one line naming the voice, the place Jarvis looked in and the
 names available (D-280).
-`write_locations` is the single registry of every place Jarvis writes or runs a Claude session
-(D-043): the data directory with `jarvis.db` and its `-wal` and `-shm` files, `backups`,
-`personality` and `personality/traits.md`, `logs` with
-`jarvis.log` and `native.log`, `run` and each of its `RUN_DIRS` (responder, worker,
-escalation, sleep, sleep_agent, sleep_light, verifier, lessons, personality, probe, lexicon,
-prompts), the models directory, the Hugging Face hub and xet caches, `~/.cache/pocket_tts`, the
-Claude login directory (`claude.config_dir`, else `CLAUDE_CONFIG_DIR`, else `~/.claude`) and the
-Claude settings file (`.claude.json` beside it, else `~/.claude.json`); a test checks that every
-path a fake run writes is in the list. `check_writes` walks every entry under the data and models
+`check_writes` walks every entry under the data and models
 directories: `symlink <path> resolves to <target>, outside <data> and <models>`, and `file <path>
 has a second hard link`.
 The other messages are `ANTHROPIC_API_KEY is set; unset it so Claude runs on the subscription
@@ -1856,7 +1848,7 @@ class Lexicon:            # lexicon.py: Lexicon(folder, config, ordinary)
 class LexiconFile:        # lexicon_file.py: a YAML list of {term, kind, aliases, blocked}
 class LexiconMatcher:     # lexicon_matcher.py, pure over its snapshot
     def load(terms, known, aliases, blocked)
-    def correct(final), correct_words(words), mentions(text)
+    def correct(final), correct_words(words)
 class PhoneticKey, OrdinaryWords
 ```
 
@@ -1864,8 +1856,8 @@ Three files hold the lexicon: the shipped `config/lexicon.yaml`, the owner's `da
 in the same format, and `data/lexicon_known.txt`, one protected spelling per line. The owner's
 files load after the shipped one, so his word wins. A term is protected and a fuzzy target; a known
 spelling is protected only; a blocked form stays as heard; an alias maps to its term at cost 0.
-`correct_now` keeps a stored term and a single ordinary word as heard, and writes its files
-atomically.
+`correct_now` keeps a stored term and a single ordinary word as heard, and appends an entry to the
+owner's file; of two entries that disagree about a spelling the later wins.
 
 ### 3.21 Signals and the prompt paradigm (`jarvis.signals`, exports `Signals`)
 
@@ -1972,8 +1964,8 @@ your own`, and the first-turn lines word it as `while I read on my own` (D-248).
 ### 3.29 Mac apps (`jarvis.mac`, exports `Mac`)
 
 Responsibility: Jarvis's acts in the owner's Mac apps — Calendar, Reminders, Mail, Apple Music,
-Spotify and Chrome — and the tools that carry them to System 1 and the workers. `Mac` composes the
-components and `MacTools` composes the tool sets.
+Spotify, WhatsApp, Safari, Terminal, Books, iWork, the screen and Chrome — and the tools that carry
+them to System 1 and the agents. `Mac` builds each app of `APPS` behind its switch.
 
 | File | Class | One thing it does |
 |---|---|---|
@@ -1983,10 +1975,10 @@ components and `MacTools` composes the tool sets.
 | `app_launcher.py` | `AppLauncher` | starts a closed app hidden and waits for it |
 | `focus_keeper.py` | `FocusKeeper` | reads the frontmost process and gives the front back |
 | `scripted_app.py` | `ScriptedApp` | runs one app's scripts: hidden start, front given back, refusals as sentences |
-| `app.py`, `apps.py` | `App` | what an app's folder declares, and the list of them |
-| `context.py` | `MacContext` | what declared apps are built from |
+| `app.py`, `apps.py` | `App` | what an app's folder declares, and `APPS`, the served order |
+| `context.py` | `MacContext` | what the apps are built from |
 | `terminal/` | `TerminalApp`, `TerminalTools` | Terminal tabs and their tools |
-| `tool_reply.py` | `ALREADY`, `Count`, `Limit`, `LIMIT` | schema pieces and sentences the tool sets share |
+| `tool_reply.py` | `ALREADY`, `Count`, `Limit` | parameters and sentences the tools share |
 | `event_store.py` | `EventStore` | the EventKit store, access per kind, and calls on a thread under a timeout |
 | `eventkit_records.py` | pure functions | NSDate and record conversions for EventKit |
 | `recurrence.py` | `Recurrence` | a repeat rule as the tools take it |
@@ -1995,7 +1987,7 @@ components and `MacTools` composes the tool sets.
 | `calendar/calendar_book.py` | `CalendarBook` | every Calendar operation through EventKit |
 | `calendar/calendar_event.py` | `CalendarEvent` | one event record |
 | `reminders/reminder_item.py` | `ReminderItem` | one reminder record |
-| `long_text.py`, `checked_path.py` | `clip`, `checked_path` | long text cut with its note; a path checked against `Access` |
+| `long_text.py`, `checked_path.py` | `clip`, `page`, `checked_path`, `given_path`, `real_path` | long text cut or paged with its note; a path made real and checked against `Access` |
 | `mail/mail_app.py` | `MailApp` | runs one Mail script at a time and waits for a loading inbox |
 | `mail/mail_messages.py` | `MailMessages` | messages listed, searched, read, threaded, marked, filed, redirected and trashed |
 | `mail/mail_drafts.py` | `MailDrafts` | drafts opened, saved, discarded, listed, deleted and sent; an open draft is addressed by its position and subject, a saved one by its message id |
@@ -2006,14 +1998,17 @@ components and `MacTools` composes the tool sets.
 | `safari/safari_tools.py` | `SafariTools` | the Safari tools |
 | `player_remote.py` | `PlayerRemote` | play, pause, next, previous and the settings of both players |
 | `now_playing.py` | `NowPlaying` | one player state record |
-| `music_library.py` | `MusicLibrary` | the Music library: search, playlists, ratings, AirPlay, EQ |
+| `music/music_library.py` | `MusicLibrary` | the Music library: search, playlists, ratings, AirPlay, EQ |
 | `spotify/spotify_remote.py` | `SpotifyRemote` | playing a Spotify URI in a context |
-| `chrome_opener.py` | `ChromeOpener` | opens Chrome in the background and waits for its bridge |
+| `chrome/chrome_opener.py` | `ChromeOpener` | opens Chrome in the background and waits for its bridge |
 | `reminders/reminders_tools.py` | `RemindersTools` | the Reminders tools |
 | `calendar/calendar_tools.py` | `CalendarTools` | the Calendar tools |
-| `music_tools.py` | `MusicTools` | the Apple Music tools |
+| `music/music_tools.py` | `MusicTools` | the Apple Music tools |
+| `whatsapp/` | `WhatsAppApp`, `WhatsAppTools` | the WhatsApp window through accessibility, and its tools |
+| `iwork/` | `IWorkTools`, `IWorkDocuments`, the three document classes, `OPERATIONS` | the iWork tools, documents by path and the table of edit operations |
+| `books/` | `BooksTools`, `BooksLibrary`, `BookNotes` | the Books tools, library and highlights |
 | `spotify/spotify_tools.py` | `SpotifyTools` | the Spotify tools |
-| `mac_tools.py` | `MacTools` | the worker tool list, System 1's quick set and the mail pair |
+| `app_front.py`, `app_front_tools.py` | `AppFront`, `AppFrontTools` | `show_app` |
 | `mac.py` | `Mac` | builds each app behind its switch |
 
 Routes. Calendar and Reminders go through EventKit (`pyobjc-framework-eventkit==13.0`) for every
@@ -2039,41 +2034,34 @@ integration (3.11). Every script is a module constant, and text from the model o
 through argv, lists as JSON. Every list tool writes one item per line with `id:<id>` first in
 Calendar, Reminders, Mail and Music, and the descriptions of the acting tools name that form.
 
-Tool sets. `MacTools.worker_tools()` returns every tool of every set except the screen tools, fresh
-on each call. The worker set holds `reminders_*` and `reminder_*` (11 tools), `calendar_*` (8),
-`mail_*` (22), `music_*` (15) and `spotify_*` (4). `MacTools.mind_tools(owner, submit, origin)`
-returns System 1's quick set: `calendar_events`, `calendar_add`, `reminders_open`, `reminder_add`,
-`reminder_done`, `music_control`, `music_now_playing`, `spotify_control`, `spotify_now_playing`,
-plus the mail pair `mail_unread` and `mail_read`. Each acting or private quick tool
-runs on the owner's own turn; the two `*_now_playing` tools serve every voice. Every tool answers
-its error as its sentence through `Toolset`, and a lookup that finds its name absent raises a
-`ValueError` listing the names that exist.
+Served tools. `Mac.tools()` returns the tools of every switched-on app in `APPS` order, then
+`show_app`; `Mac.summary()` returns one line per app, then Chrome's. Every tool answers its error
+as its sentence through `Toolset`, and a lookup that finds its name absent raises a `ValueError`
+listing the names that exist.
 
 The send approval's flow. A send tool passes its preview and its send to `SendApproval.send`; the
 first call answers the preview and a code, the call with the code sends. Delete and every other
 tool run at once.
 
 `Mac` builds the runner, launcher and keeper once, then each app behind its switch with a lazy
-import, so EventKit loads with `calendar`. A declared app (Calendar, Reminders, Spotify, Terminal)
-is built by its `App.tools(context)` and states its summary line twice, the second naming what
-`claude.permissions: safe` serves. Its tools take their arguments as `Args` classes.
-`automation.music` and `automation.spotify` switch the two players independently.
+import, so EventKit loads with `calendar`. Each app is built by its `App.tools(context)` and states
+its summary line twice, the second naming what `claude.permissions: safe` serves. Its tools take
+their arguments as `Args` classes. `automation.music` and `automation.spotify` switch the two
+players independently.
 
 #### 3.29.1 The screen, the focused field and the clipboard
 
-The screen set joins the Mac areas behind `automation.screen`. `MacTools.screen_tools()` serves its
-three tools to the tasks whose record carries `screen`, and `worker_tools()` serves every other Mac
-tool to the owner-started tasks. Each class takes its pyobjc module as a constructor argument, so a
+The screen app, `mac/screen/`, serves its three tools behind `automation.screen`. Each class takes its pyobjc module as a constructor argument, so a
 test passes a plain fake and reaches no window, field or clipboard.
 
 | File | Class | One thing it does |
 |---|---|---|
-| `window_info.py` | `WindowInfo` | the front app and its front window: name, bundle id, pid, title, window id, bounds |
-| `window_finder.py` | `WindowFinder` | finds the front app's front window through `FocusKeeper` and the Quartz window list |
-| `screen_shot.py` | `ScreenShot` | captures a window or a display with `screencapture` and returns a JPEG sized for a model |
+| `screen/window_info.py` | `WindowInfo` | the front app and its front window: name, bundle id, pid, title, window id, bounds |
+| `screen/window_finder.py` | `WindowFinder` | finds the front app's front window through `FocusKeeper` and the Quartz window list |
+| `screen/screen_shot.py` | `ScreenShot` | captures a window or a display with `screencapture` and returns a JPEG sized for a model |
 | `machine/macos/clipboard.py` | `Clipboard` | puts text on the general pasteboard |
 | `machine/macos/text_typer.py` | `TextTyper` | writes text at the caret through accessibility behind one gate, checks it landed, falls back to the clipboard, and fills the clipboard for `copy_text` behind the same gate |
-| `screen_tools.py` | `ScreenTools` | the tools `look_at_screen`, `type_text` and `copy_text` |
+| `screen/screen_tools.py` | `ScreenTools` | the tools `look_at_screen`, `type_text` and `copy_text` |
 
 The look. `WindowFinder.front()` reads the front process through `FocusKeeper` and takes the first
 layer-0 window of its pid at least 40 points on each side from `CGWindowListCopyWindowInfo`.

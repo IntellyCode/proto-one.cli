@@ -14,7 +14,7 @@ status at once, then every 0.25 s until `START_WAIT_S` (3 s).
 
 **Watching.** `SessionWatcher` looks at each watched session's registry entry and transcript every
 0.5 s and reads the registry at every change and every `RESYNC_S`, so a finished session
-is told within a second.
+is told within a second. A watch added or replaced during a poll is read at the next one.
 
 **Decisions.** D-451, D-453 entrypoint `sdk-py-jarvis`, D-459, D-527 messages go at once, D-541
 one tool sends, one tool watches.

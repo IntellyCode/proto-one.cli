@@ -5,7 +5,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from jarvis.notes.atomic_write import atomic_write
+from jarvis.atomic_write import atomic_write
 from jarvis.notes.skills_history import SkillsHistory
 
 MEMORY = "MEMORY.md"

@@ -1,6 +1,7 @@
 """The keys a settings file may still hold that no setting answers to, each with its fate."""
 
 REMOVED: dict[str, str] = {
+    "owner": "Jarvis learns your name in conversation",
     "budget": "each pass has its own cap, such as responder.summary_budget_usd",
     "sessions.poll_s": "a sent message watches its session on a fixed beat",
     "sessions.debounce_s": "Jarvis reads a changed session after a short fixed pause",

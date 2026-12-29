@@ -46,8 +46,7 @@ class TurnLog:
     row: every turn appended to that conversation is stored off the record until `end_off_record`,
     across reloads and restarts. `set_off_record` marks a stored turn.
 
-    The latest conversation read or written is served from memory while no pass transaction is
-    open.
+    The latest conversation read or written is served from memory.
     """
 
     def __init__(self, database: Database) -> None:
@@ -95,18 +94,13 @@ class TurnLog:
 
     async def conversation(self, conversation_id: str) -> list[TurnRecord]:
         """Returns the turns of one conversation in start order."""
-        if (
-            self._cached is not None
-            and self._cached[0] == conversation_id
-            and not self._database.in_transaction
-        ):
+        if self._cached is not None and self._cached[0] == conversation_id:
             return list(self._cached[1])
         turns = await self._select(
             "conversation_id = :conversation_id ORDER BY t_start",
             {"conversation_id": conversation_id},
         )
-        if not self._database.in_transaction:
-            self._cached = (conversation_id, list(turns))
+        self._cached = (conversation_id, list(turns))
         return turns
 
     async def recent(self, n: int, before_ts: float | None = None) -> list[TurnRecord]:

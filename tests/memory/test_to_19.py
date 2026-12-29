@@ -167,8 +167,7 @@ async def test_a_count_mismatch_raises_and_leaves_the_database_at_version_1(
     assert user_version(path) == 0
     assert counts(path) == before
     assert schema(path) == tables
-    [snapshot] = backups.iterdir()
-    assert counts(snapshot) == before
+    assert list(backups.iterdir()) == []
 
 
 class CrashingCommit(sqlite3.Connection):

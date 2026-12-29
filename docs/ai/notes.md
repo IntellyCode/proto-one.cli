@@ -4,7 +4,8 @@
 `skills.json` (the skills the reflector owns); the skills in the owner's skills folder that it
 writes, and their git history. `Notes` is the one interface; `app` builds it once. Behind it:
 `MemoryFolder`, `ThreadFolder` (the `Thread` model, the index), `MemoryEdits` (replace, append,
-delete, section), `ReplyBlocks` (the `=== <path>` blocks), `SkillsHistory`, `atomic_write`.
+delete, section), `ReplyBlocks` (the `=== <path>` blocks), `SkillsHistory`; it writes with
+`jarvis.atomic_write`.
 
 **Contract.** `create`, `standing` (`MEMORY.md` whole), `index`, `thread`, `thread_names`,
 `for_reflection(said, held)` (the reflector's message sections about the notes; commits the owner's

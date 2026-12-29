@@ -7,4 +7,3 @@ class ConversationEnded(Event):
     conversation_id: str
     started_ts: float
     ended_ts: float
-    n_turns: int

@@ -21,7 +21,8 @@ class Migrator:
     """Brings a database file to `SCHEMA_VERSION`; a file without tables gets the present schema.
 
     An older file is first copied to `<backups_dir>/jarvis-v<version>-<UTC>.db` through the SQLite
-    backup API, with every table's row count checked in the copy, and the snapshot stays for good.
+    backup API, with every table's row count checked in the copy, and the snapshot stays once a step
+    has committed; a run whose first step fails removes it, the file being as it was.
     Each step of `STEPS` above the file's version then runs in its own transaction, which also
     writes the new version after a foreign-key check, so a failing step leaves the file whole at
     the version before it. After an upgrade, and while a file is more than a quarter free pages,
@@ -68,11 +69,16 @@ class Migrator:
         if not has_memories:
             version = max(version, 19)
         self._connection.execute("PRAGMA foreign_keys = OFF")
+        stepped = False
         try:
             for target, step in STEPS:
                 if version < target:
                     self._step(target, step, version)
-                    version = target
+                    version, stepped = target, True
+        except BaseException:
+            if not stepped:
+                snapshot.unlink()
+            raise
         finally:
             self._connection.execute("PRAGMA foreign_keys = ON")
         logger.info("Migrated {} to schema version {}; snapshot {}", self._path, version, snapshot)

@@ -218,6 +218,32 @@ async def test_the_lexicon_files_correct_as_the_tables_did(
     assert (data / "lexicon_known.txt").read_text() == "Gilbert\nMukherjee\nGilbow\n"
 
 
+async def test_an_alias_another_term_blocks_stays_as_heard(
+    data: Path, config: JarvisConfig, tmp_path: Path
+):
+    connection = sqlite3.connect(data / "jarvis.db")
+    with connection:
+        for term_id, term in (("LA", "Aaronsen"), ("LZ", "Zonar")):
+            connection.execute(
+                "INSERT INTO lexicon_terms (term_id, person_id, term, kind, source, state, "
+                "created_ts) VALUES (?, 'shared', ?, 'name', 'wiki', 'active', 1)",
+                (term_id, term),
+            )
+        for alias_id, term_id, state in (("AA", "LA", "blocked"), ("AZ", "LZ", "active")):
+            connection.execute(
+                "INSERT INTO lexicon_aliases (alias_id, term_id, person_id, alias, state, "
+                "confidence, created_ts) VALUES (?, ?, 'owner', 'quorble', ?, 1, 1)",
+                (alias_id, term_id, state),
+            )
+    connection.close()
+    store = MemoryStore(config)
+    await store.open()
+    await store.close()
+    lexicon = Lexicon(data, config.lexicon, OrdinaryWords(tmp_path / "models"))
+    await lexicon.start()
+    assert lexicon.matcher.correct(final("quorble")).text == "quorble"
+
+
 def broken(*args, **kwargs):
     raise sqlite3.OperationalError("injected")
 
@@ -241,6 +267,7 @@ async def test_a_failed_step_leaves_version_19_whole_and_the_next_start_finishes
     path = data / "jarvis.db"
     assert rows(path, "PRAGMA user_version") == [(19,)]
     assert dump(path) == dump(built)
+    assert list((data / "backups").iterdir()) == []
     store = MemoryStore(config)
     await store.open()
     await store.close()
@@ -291,6 +318,21 @@ async def test_a_stop_before_the_vacuum_leaves_version_20_and_the_next_start_com
     await store.close()
     assert free > 0
     assert rows(path, "PRAGMA freelist_count") == [(0,)]
+
+
+async def test_a_lexicon_file_found_at_the_upgrade_is_kept_under_a_dated_name(
+    data: Path, config: JarvisConfig
+):
+    (data / "lexicon.yaml").write_text("# mine\n- term: Zonar\n")
+    (data / "lexicon_known.txt").write_text("Quarbel\n")
+    store = MemoryStore(config)
+    await store.open()
+    await store.close()
+    [kept] = data.glob("lexicon-2*.yaml")
+    assert kept.read_text() == "# mine\n- term: Zonar\n"
+    [known] = data.glob("lexicon_known-2*.txt")
+    assert known.read_text() == "Quarbel\n"
+    assert (data / "lexicon.yaml").read_text().startswith("# ")
 
 
 async def test_a_newer_file_is_refused_untouched(data: Path, config: JarvisConfig):

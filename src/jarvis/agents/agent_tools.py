@@ -145,8 +145,6 @@ class AgentTools:
     async def _start(self, args: dict[str, Any]) -> dict[str, Any]:
         async def run() -> str:
             record = await self._agents.start(args["task"], args.get("name"), args["title"])
-            if record.status == "failed":
-                return f"{record.label} failed to start: {record.error}"
             return f"{record.label} (id {record.agent_id}) runs: {record.heading}"
 
         return text(await run())
@@ -216,6 +214,8 @@ class AgentTools:
 def _line(record: AgentRecord, now: float) -> str:
     open_questions = sum(question.answer is None for question in record.questions)
     questions = f"; {open_questions} open question(s)" if open_questions else ""
+    if record.inbox and not record.live:
+        questions += f"; {len(record.inbox)} unsent message(s)"
     if record.core is None:
         ago = _ago(now - (record.ended_ts or now))
         return f"recent · {record.heading} · finished {ago} ago{questions}"

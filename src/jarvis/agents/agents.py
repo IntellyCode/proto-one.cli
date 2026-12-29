@@ -10,7 +10,7 @@ from jarvis.agents.agent import Agent
 from jarvis.agents.agent_cores import AgentCores
 from jarvis.agents.agent_folders import AgentFolders
 from jarvis.agents.agent_history import AgentHistory
-from jarvis.agents.agent_notice import agent_notice
+from jarvis.agents.agent_notice import agent_notice, unsent
 from jarvis.agents.agent_opener import AgentOpener
 from jarvis.agents.agent_prompt import AgentPrompt
 from jarvis.agents.agent_store import AgentStore
@@ -46,11 +46,12 @@ class Agents:
     named by its core (`Core 3` or `3`), its id, the first characters of its id or its name.
 
     An agent holds a core from its start (`AgentCores`): `max_running` cores in all, so at most
-    that many agents run. `message()` and `answer()` wake an agent that is idle, stopped, failed
-    or recent, on a core. `tools` are the System 1 tools of `AgentTools`.
+    that many agents run. `start()`, `message()` and `answer()` return once the message is in the
+    agent's inbox (`Agent`); the last two wake an agent that is idle, stopped, failed or recent,
+    on a core. `tools` are the System 1 tools of `AgentTools`.
 
-    A question stays in its record, open, until `answer()` gives it an answer. A blocking one
-    ends the agent's turn, and the answer reaches the agent as a message.
+    A question stays in its record, open, until the agent's session takes up an answer to it. A
+    blocking one ends the agent's turn, and the answer reaches the agent as a message.
     """
 
     def __init__(
@@ -204,7 +205,7 @@ class Agents:
         agent = self._agent(record, loaded=True)
         self._agents[record.agent_id] = agent
         logger.debug("Agent starts: agent={} model={} effort={}", name, record.model, record.effort)
-        await agent.start()
+        agent.start()
         return record
 
     async def message(self, agent_id: str, text: str, sender: AgentSender = "owner") -> None:
@@ -213,7 +214,9 @@ class Agents:
         Raises:
             ValueError: The agent is finished and running agents hold every core.
         """
-        await self._deliver(self._get(agent_id), text, sender)
+        agent = self._get(agent_id)
+        self._hold_core(agent)
+        agent.post(text, sender)
 
     async def interrupt(self, agent_id: str) -> None:
         """Cuts the query agent `agent_id` runs; the agent stays alive."""
@@ -237,9 +240,10 @@ class Agents:
     async def answer(self, agent_id: str, question_id: str, answer: str) -> None:
         """Answers question `question_id` of agent `agent_id` with a message from Jarvis.
 
+        Until the agent's session takes the answer up, a further answer replaces it.
+
         Raises:
-            ValueError: The question is unknown or answered, or the message is refused; a refused
-                question stays open.
+            ValueError: The question is unknown or answered, or running agents hold every core.
         """
         agent = self._get(agent_id)
         question = next(
@@ -247,16 +251,9 @@ class Agents:
         )
         if question is None or question.answer is not None:
             raise ValueError(f"Agent {agent.record.name} holds no open question {question_id!r}")
-        question.answer, question.answered_ts = answer, self._clock()
-        try:
-            await self._deliver(
-                agent, f"Answer to your question {question.question!r}: {answer}", "jarvis"
-            )
-        except ValueError:
-            question.answer = question.answered_ts = None
-            raise
-        finally:
-            self._changed(agent.record)
+        self._hold_core(agent)
+        said = f"Answer to your question {question.question!r}: {answer}"
+        agent.post(said, "jarvis", question.question_id, answer)
 
     async def ask(self, agent_id: str, question: str, blocking: bool, default: str) -> str:
         """Records an agent's `escalate` call, publishes it and returns the tool reply."""
@@ -299,6 +296,8 @@ class Agents:
         news = (
             f"stopped by the restart while working on {record.task[:200]!r}; a message continues it"
         )
+        if record.inbox:
+            news += f"; {unsent(len(record.inbox))}"
         key = f"agent-stopped@{record.agent_id}:{record.ended_ts:.0f}"
         self._bus.publish(agent_notice(record.name, key, news, self._clock()))
 
@@ -310,10 +309,9 @@ class Agents:
             raise ValueError(f"No agent {agent_id!r}")
         return self._agents[agent_id]
 
-    async def _deliver(self, agent: Agent, text: str, sender: AgentSender) -> None:
+    def _hold_core(self, agent: Agent) -> None:
         if not agent.record.live:
             self._cores.take(agent.record)
-        await agent.message(text, sender)
 
     def _running(self) -> int:
         return sum(

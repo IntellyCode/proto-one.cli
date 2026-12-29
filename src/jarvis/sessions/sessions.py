@@ -16,7 +16,7 @@ class Sessions:
     """The bridge to the owner's Claude Code sessions: its tools and its watcher.
 
     The projects folder is `<claude_config_dir>/projects` when `claude_config_dir` is set and
-    `config.projects_dir` otherwise. `read_tools` list and read the sessions; `tools` also
+    `config.projects_dir` otherwise. `tools` list, read and watch the sessions, and
     message and interrupt them.
     """
 
@@ -39,7 +39,6 @@ class Sessions:
             transcript,
             SessionIndex(projects_dir),
         )
-        self.read_tools: list[Tool] = tools.read_tools
         self.tools: list[Tool] = tools.tools
 
     async def run(self) -> None:

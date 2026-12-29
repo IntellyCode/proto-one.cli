@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 
 from jarvis.contracts.literals import AgentStatus, Effort
+from jarvis.contracts.records.agent_mail import AgentMail
 from jarvis.contracts.records.agent_question import AgentQuestion
 
 
@@ -10,7 +11,8 @@ class AgentRecord(BaseModel):
     `agent_id` is a 32-character hex id; its first 8 characters and its `name` also name the
     agent. `session_id` is the Claude Code session the agent resumes from, None until the session
     reports it. `report` is the final text of the agent's latest finished query, `questions` every
-    question it asked, and `error` the reason of a `failed` status. An `idle` agent finished its
+    question it asked, `inbox` the messages its session has yet to take, and `error` the reason of
+    a `failed` status. An `idle` agent finished its
     query and closed its process; `session_id` resumes it. `core` is the core the agent holds, held
     while the agent runs and until `agents.keep_s` seconds after it finishes; an agent without a
     core is recent.
@@ -32,6 +34,7 @@ class AgentRecord(BaseModel):
     conversation_id: str | None = None
     report: str | None = None
     questions: list[AgentQuestion] = []
+    inbox: list[AgentMail] = []
     error: str | None = None
     title: str = ""
 

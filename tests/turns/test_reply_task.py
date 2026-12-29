@@ -36,7 +36,7 @@ class Rig:
         self.responder = FakeResponder(self.time, "The plan is settled.")
         self.notices = Notices(FakeNoticeStore(), bus)
         self.responder.notices = self.notices
-        clock = ConversationClock(bus, FakeConversationStore(), self.log, self.time.now)
+        clock = ConversationClock(bus, FakeConversationStore(), self.time.now)
         self.recorder = TurnRecorder(self.log, bus, clock, "voice", self.time.now)
         self.done: list[ReplyTask] = []
 

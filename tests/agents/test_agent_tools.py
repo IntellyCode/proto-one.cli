@@ -1,5 +1,7 @@
+import asyncio
+
 from tests.agents.conftest import Rig
-from tests.agents.fakes import HOLD, query
+from tests.agents.fakes import FOLD, HOLD, query
 from tests.agents.test_agents import until
 from tests.fakes.served import served
 
@@ -36,6 +38,7 @@ async def test_start_list_read_message_stop_wake_delete(rig: Rig):
     rig.gateway.script([HOLD, *query("one")], query("two"))
     reply = await call(rig, "agent_start", task="Research tea", title="Tea prices", name="tea")
     record_id = rig.agents.snapshot()[0].agent_id
+    await until(lambda: rig.gateway.sessions)
     assert reply == f"Core 1 (id {record_id}) runs: Tea prices"
     assert "Core 1 · Tea prices · " in await call(rig, "agent_list")
     assert await call(rig, "agent_message", agent="tea", text="hurry") == "Sent."
@@ -53,9 +56,12 @@ async def test_start_list_read_message_stop_wake_delete(rig: Rig):
 
 
 async def test_read_shows_open_questions_and_answer_closes_them(rig: Rig):
-    rig.gateway.script([HOLD])
+    rig.gateway.script([HOLD], FOLD)
     await call(rig, "agent_start", task="Task", title="A task", name="tea")
     record = rig.agents.snapshot()[0]
+    await until(lambda: record.status == "running")
+    for _ in range(5):
+        await asyncio.sleep(0)
     await rig.agents.ask(record.agent_id, "Delete it?", True, "keep")
     read = await call(rig, "agent_read", agent="tea")
     question_id = record.questions[0].question_id
@@ -63,6 +69,7 @@ async def test_read_shows_open_questions_and_answer_closes_them(rig: Rig):
     assert await call(rig, "agent_answer", agent="tea", question_id=question_id, answer="no") == (
         "Answered."
     )
+    await until(lambda: record.questions[0].answer == "no")
     assert "Question" not in await call(rig, "agent_read", agent="tea")
 
 
@@ -70,9 +77,11 @@ async def test_a_refusal_answers_as_the_tool_reply(rig: Rig):
     assert await call(rig, "agent_stop", agent="ghost") == "'ghost' names 0 agents"
 
 
-async def test_a_failed_start_names_the_reason(rig: Rig):
-    reply = await call(rig, "agent_start", task="Task", title="A task")
-    assert "failed to start" in reply and "did not open" in reply
+async def test_a_start_answers_at_once_and_a_session_that_does_not_open_fails_it(rig: Rig):
+    assert "runs: A task" in await call(rig, "agent_start", task="Task", title="A task")
+    record = rig.agents.snapshot()[0]
+    await until(lambda: record.status == "failed")
+    assert "did not open" in await call(rig, "agent_read", agent="task")
 
 
 async def test_list_shows_cores_and_recent_agents_and_every_tool_takes_a_core(rig: Rig):

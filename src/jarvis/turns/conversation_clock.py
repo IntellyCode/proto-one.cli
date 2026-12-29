@@ -5,7 +5,6 @@ from jarvis.bus import EventBus
 from jarvis.contracts import ConversationEnded, ConversationStarted, SessionHandedOver
 from jarvis.ids import new_id
 from jarvis.memory.conversation_store import ConversationStore
-from jarvis.memory.turn_log import TurnLog
 
 
 class ConversationClock:
@@ -13,7 +12,7 @@ class ConversationClock:
 
     A touch opens a conversation when none is open, stores it and publishes
     `ConversationStarted`. `run()` ends the conversation at each handover of System 1's session:
-    `end()` stores the end time and turn count and publishes `ConversationEnded`, and `end()` also
+    `end()` stores the end time and publishes `ConversationEnded`, and `end()` also
     runs at shutdown. Time comes from `now`.
     """
 
@@ -21,12 +20,10 @@ class ConversationClock:
         self,
         bus: EventBus,
         conversations: ConversationStore,
-        turns: TurnLog,
         now: Callable[[], float] = time.time,
     ):
         self._bus = bus
         self._conversations = conversations
-        self._turns = turns
         self._now = now
         self._conversation_id: str | None = None
         self._started_ts = 0.0
@@ -81,7 +78,6 @@ class ConversationClock:
             return
         started_ts, ended_ts = self._started_ts, self._last_ts
         self._conversation_id = None
-        n_turns = len(await self._turns.conversation(conversation_id))
         await self._conversations.close(conversation_id, ended_ts)
         self._bus.publish(
             ConversationEnded(
@@ -89,6 +85,5 @@ class ConversationClock:
                 conversation_id=conversation_id,
                 started_ts=started_ts,
                 ended_ts=ended_ts,
-                n_turns=n_turns,
             )
         )
