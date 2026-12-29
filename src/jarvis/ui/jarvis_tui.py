@@ -19,32 +19,17 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
-    AgentAsked,
-    AgentChanged,
-    AgentFinished,
     AgentOutput,
-    ClauseStarted,
     ConversationStarted,
-    ListeningChanged,
     MindActivity,
     NoticeTold,
-    PartialTranscript,
-    PlaybackChanged,
-    QueueNoted,
     SdkRunRecorded,
     SpeechStarted,
     SpeechStopped,
     StopRequested,
     SystemStatusChanged,
-    ToolAnswered,
-    ToolCalled,
-    TranscriptionChanged,
-    TurnProvisional,
-    TurnReceived,
     TurnRecord,
-    TurnRecorded,
     TurnStateChanged,
-    TurnWithdrawn,
     UserTextSubmitted,
     VadFrame,
 )
@@ -77,32 +62,18 @@ from jarvis.ui.ui_sources import UiSources
 VIEWS = ["brain", "transcript", "tasks"]
 FUNCTION_VIEWS = {"voice": "transcript", "ear": "transcript"}
 EVENTS = (
+    *Transcript.EVENTS,
     VadFrame,
-    PartialTranscript,
     TurnStateChanged,
-    TurnRecorded,
-    TurnProvisional,
-    TurnReceived,
-    TurnWithdrawn,
-    QueueNoted,
-    ListeningChanged,
     MindActivity,
-    TranscriptionChanged,
     SdkRunRecorded,
     NoticeTold,
     ConversationStarted,
-    ToolCalled,
-    ToolAnswered,
-    PlaybackChanged,
-    ClauseStarted,
     SpeechStarted,
     SpeechStopped,
     SystemStatusChanged,
     MuteToggleRequested,
-    AgentChanged,
     AgentOutput,
-    AgentFinished,
-    AgentAsked,
 )
 QUEUE_SIZE = 1024
 POLL_S = 0.25
@@ -344,7 +315,7 @@ class JarvisTui(App[None]):
 
     def show_system(self, text: str) -> None:
         """Records `text` as a system line in the transcript and opens the transcript view."""
-        self.transcript.add(text, dim=True)
+        self.transcript.add(text)
         self.show_view("transcript")
 
     def show_history(self, records: list[TurnRecord]) -> None:
@@ -448,7 +419,7 @@ class JarvisTui(App[None]):
             captions.redraw()
 
     def on_message_box_submitted(self, event: MessageBox.Submitted) -> None:
-        """Publishes a typed line, or a stop for an empty one, and records it as typed.
+        """Publishes a typed line, or a stop for an empty one, which draws as an empty turn.
 
         With an agent open, a non-empty line goes to the agent as the owner's message.
         """
@@ -460,10 +431,7 @@ class JarvisTui(App[None]):
         event.box.clear()
         text = event.value.strip()
         if text:
-            line = UserTextSubmitted(ts=time.time(), text=text)
-            self.transcript.conversation.apply(line, time.monotonic())
-            self.transcript.sync()
-            self._bus.publish(line)
+            self._bus.publish(UserTextSubmitted(ts=time.time(), text=text))
         else:
             self.transcript.add_turn(OWNER, event.value)
             self._bus.publish(StopRequested(ts=time.time(), source="key"))

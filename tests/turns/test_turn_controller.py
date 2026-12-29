@@ -14,7 +14,6 @@ from jarvis.contracts import (
     Notice,
     NoticeTold,
     PartialTranscript,
-    QueueNoted,
     SpeechStarted,
     SpeechStopped,
     StopRequested,
@@ -450,7 +449,6 @@ async def test_a_word_before_an_interjection_plays_drops_it_and_leaves_its_news(
     await rig.time.advance(0.05)
     assert rig.controller.state == "user_speaking"
     assert rig.responder.cuts == [None]
-    assert rig.of(QueueNoted) == []
     assert told(rig) == []
     assert [n.key for n in rig.notices.waiting(rig.time.now())] == [SESSION_REF]
 
@@ -499,7 +497,6 @@ async def test_speech_after_an_interjection_s_audio_ended_is_ordinary_speech(mak
     rig.start_speech()
     await rig.time.advance(0.05)
     assert rig.responder.cuts == []
-    assert rig.of(QueueNoted) == []
 
 
 async def test_speech_before_an_interjection_opens_its_reply_plays_nothing(make):
@@ -811,6 +808,14 @@ async def test_a_pause_with_no_words_starts_nothing_and_drops_at_the_silent_clos
     assert rig.controller.state == "idle"
     assert rig.speech_in.abandons == 1
     assert rig.turns.records == []
+
+
+async def test_words_the_final_loses_leave_the_screen_at_the_silent_close(make):
+    rig = await make()
+    await rig.speak()
+    rig.speech_in.final = final("", "U-1", 0.0, 1.0)
+    await rig.time.advance(DEFAULTS.turns.silent_close_s + 0.5)
+    assert [(e.utterance_id, e.dropped) for e in rig.of(TurnWithdrawn)] == [("U-1", True)]
 
 
 async def test_words_after_a_commit_and_before_its_first_audio_take_the_floor(make):

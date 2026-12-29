@@ -1,7 +1,5 @@
-import json
-import re
-from dataclasses import replace
 from datetime import datetime
+from itertools import takewhile
 
 from rich.text import Text
 
@@ -11,7 +9,6 @@ from jarvis.contracts import (
     AgentChanged,
     AgentFinished,
     ClauseStarted,
-    Correction,
     Event,
     ListeningChanged,
     PartialTranscript,
@@ -26,31 +23,42 @@ from jarvis.contracts import (
     TurnWithdrawn,
     UserTextSubmitted,
 )
-from jarvis.speech.joined_text import joined_text
-from jarvis.ui.entry import Entry
+from jarvis.ui.agent_start import AgentStart, agent_of, outcome_of
+from jarvis.ui.entry import JARVIS, OWNER, Entry
 from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.live_words import LiveWords
+from jarvis.ui.reply import Reply
+from jarvis.ui.slot import Slot
 from jarvis.ui.tool_frame import RUNNING
-from jarvis.ui.transcript_printer import TranscriptPrinter
-
-OWNER = "You"
-JARVIS = "Jarvis"
-JOIN_GAP_S = 5.0
-PROVISIONAL = ("provisional", "received")
+from jarvis.ui.utterance import Utterance
 
 
 class Transcript:
-    """The conversation as entries, filled from bus events.
+    """The conversation, filled from bus events.
 
-    An event with an id updates the entry of that id, and a turn's record replaces its words,
-    spoken and typed alike. His turn goes by utterance id: its words show in `live` while he
-    speaks, then as a provisional entry, then as the record. Words he drops leave; words he goes on
-    from stay, and `live` then holds those after them. Jarvis's reply goes by reply id: one turn
-    that shows its words as they are spoken, and a block for each tool call, under the reply's
-    entries. A reply that opens with a tool call carries its label on that block, and its words
-    follow without one. A voice turn that starts within `JOIN_GAP_S` of the end of the latest
-    entry, a turn of the same speaker, joins it.
+    Its items stand in the order they began: an `Utterance` for each turn of the owner's, a
+    `Reply` for each of Jarvis's, and a `Slot` for a line or a block on its own. An event finds
+    its item by id. `entries` flattens the items into what a view draws, where a voice turn that
+    continues the one above joins it.
     """
+
+    EVENTS = (
+        PartialTranscript,
+        TurnProvisional,
+        TurnReceived,
+        TurnWithdrawn,
+        UserTextSubmitted,
+        TurnRecorded,
+        ClauseStarted,
+        PlaybackChanged,
+        ToolCalled,
+        ToolAnswered,
+        AgentChanged,
+        AgentFinished,
+        AgentAsked,
+        TranscriptionChanged,
+        ListeningChanged,
+    )
 
     def __init__(
         self,
@@ -65,101 +73,96 @@ class Transcript:
             show_partials: Whether `live` holds his words while he speaks.
             agents: The agents whose start blocks show their core and outcome.
         """
-        self.entries: list[Entry] = []
-        self.live: dict[str, LiveWords] = {}
         self._chars_per_s = chars_per_s
         self._show_partials = show_partials
         self._agents = agents
-        self._printer = TranscriptPrinter()
-        self._numbers = 0
-        self._spoken: dict[str, list[str]] = {}
-        self._speaking: dict[str, list[tuple[str, float, float | None]]] = {}
-        self._closed: set[str] = set()
-        self._heard_until: dict[str, float] = {}
-        self._shown_until: dict[str, float] = {}
+        self._items: list[Slot | Reply] = []
+        self._ids: dict[str | int, Slot | Reply | AgentStart | None] = {}
         self._transcribing = False
-        self._dictated: set[str] = set()
-        self._calls: dict[str, tuple[str, str]] = {}
-        self._starts: dict[str, str] = {}
-        self._outcomes: dict[str, str] = {}
+        self._numbers = 0
+
+    @property
+    def entries(self) -> list[Entry]:
+        """The entries of the conversation, oldest first."""
+        entries: list[Entry] = []
+        for item in self._items:
+            for entry in item.entries():
+                if entries and entry.continues(entries[-1]):
+                    entries[-1] = entry.joined(entries[-1])
+                else:
+                    entries.append(entry)
+        return entries
+
+    @property
+    def live(self) -> dict[str, LiveWords]:
+        """The words of the open utterances by utterance id."""
+        if not self._show_partials:
+            return {}
+        return {turn.key: turn.live for turn in self._utterances() if turn.live}
 
     def apply(self, event: Event, now: float) -> Entry | None:
-        """Updates the entries with `event`, which arrived at `now`.
+        """Updates the conversation with `event`, which arrived at `now`.
 
         Returns:
             For a `TurnRecorded` with words, that turn alone under its speaker's label.
         """
         match event:
-            case (
-                PartialTranscript(utterance_id=utterance_id)
-                | TurnProvisional(utterance_id=utterance_id)
-            ) if self._transcribing or utterance_id in self._dictated:
-                self._dictated.add(utterance_id)
-            case PartialTranscript():
-                self._partial(event)
-            case TurnProvisional():
-                self._provisional(event)
-            case TurnReceived(utterance_id=utterance_id):
-                index = self._find(utterance_id, PROVISIONAL)
-                if index is not None:
-                    self.entries[index] = replace(self.entries[index], state="received")
-            case TurnWithdrawn():
-                self._withdrawn(event)
-            case UserTextSubmitted(text=text, utterance_id=utterance_id):
-                self.add_turn(OWNER, text, key=utterance_id)
+            case PartialTranscript(utterance_id=key) | TurnProvisional(utterance_id=key) if (
+                self._transcribing
+            ):
+                self._ids[key] = None
+            case PartialTranscript(utterance_id=key, text=text) if text.strip() or key in self._ids:
+                if turn := self._utterance(key):
+                    turn.hear(event)
+            case TurnProvisional(utterance_id=key):
+                if turn := self._utterance(key):
+                    turn.provisional(event)
+            case TurnReceived(utterance_id=key):
+                if (turn := self._ids.get(key)) and turn.awaits:
+                    turn.set(state="received")
+            case TurnWithdrawn(utterance_id=key, dropped=dropped):
+                if turn := self._ids.get(key):
+                    turn.withdraw(dropped)
+            case UserTextSubmitted(text=text, utterance_id=key):
+                if turn := self._utterance(key):
+                    turn.entry = Entry("turn", key=key, label=OWNER, words=text, stamp=_clock())
             case TurnRecorded(record=record):
                 return self._recorded(record)
-            case ClauseStarted():
-                self._clause(event, now)
+            case ClauseStarted(utterance_id=key):
+                self._reply(key).clause(event, _clock(), now)
             case PlaybackChanged(playing=False):
-                self.reveal(now)
-                for reply, clauses in self._speaking.items():
-                    words = self._printer.revealed(clauses, now, self._chars_per_s)
-                    self._spoken[reply].append(words)
-                    clauses.clear()
+                for reply in self._replies():
+                    reply.hush(now)
             case ToolCalled():
-                self._tool_called(event)
+                self._called(event)
             case ToolAnswered():
-                self._tool_answered(event)
+                self._answered(event)
             case AgentChanged() | AgentFinished() | AgentAsked():
-                self._note_outcome(event)
+                if outcome := outcome_of(self._agents, event):
+                    start = self._start(event.agent_id)
+                    start.outcome = outcome
+                    start.show()
             case TranscriptionChanged(on=on):
-                self._transcribing = on
-                self.live.clear()
-                self._heard_until.clear()
-                self._shown_until.clear()
-                self.entries = [e for e in self.entries if e.state not in PROVISIONAL]
+                self._transcribe(on)
             case ListeningChanged(muted=True):
-                self.live.clear()
+                for turn in self._utterances():
+                    turn.live = None
         return None
 
     def reveal(self, now: float) -> bool:
-        """Shows the words of Jarvis's replies spoken by `now`; returns whether an entry changed."""
-        changed = False
-        for reply, clauses in self._speaking.items():
-            current = self._printer.revealed(clauses, now, self._chars_per_s)
-            words = joined_text([text for text in (*self._spoken[reply], current) if text])
-            index = self._find(reply, ("live",))
-            if index is not None and words and self.entries[index].words != words:
-                self.entries[index] = replace(self.entries[index], words=words)
-                changed = True
-        return changed
+        """Shows the words of Jarvis's replies spoken by `now`; returns whether any changed."""
+        return any([reply.reveal(now) for reply in self._replies()])
 
     def history(self, records: list[TurnRecord]) -> None:
         """Appends the earlier turns of the conversation, oldest first."""
         for record in records:
-            entry = self._turn(record)
-            if record.channel == "voice":
-                self._append(entry, record.t_start)
-            else:
-                self.entries.append(entry)
+            self._recorded(record)
 
     def add_turn(
         self,
         label: str,
         words: str | Text | MarkdownWords,
         span: tuple[float, float] | None = None,
-        key: str = "",
         stamp: str | None = None,
     ) -> None:
         """Appends a turn of the speaker `label`.
@@ -168,13 +171,12 @@ class Transcript:
             label: The speaker.
             words: The words, which may carry their own styles or be markdown.
             span: The start and end seconds of a voice turn, which may then join the latest.
-            key: The utterance id a later record replaces the words by.
             stamp: The time of the turn, the current `HH:MM` when None.
         """
+        t_start, t_end = (None, None) if span is None else span
         stamp = _clock() if stamp is None else stamp
-        t_end = None if span is None else span[1]
-        entry = Entry("turn", key=key, label=label, words=words, stamp=stamp, t_end=t_end)
-        self._append(entry, None if span is None else span[0])
+        turn = Entry("turn", label=label, words=words, stamp=stamp, t_start=t_start, t_end=t_end)
+        self._items.append(Slot(turn))
 
     def add_tool(
         self, name: str, args: str, result: str, label: str = "", stamp: str | None = None
@@ -189,261 +191,144 @@ class Transcript:
             stamp: The time of a labelled block, the current `HH:MM` when None.
         """
         self._numbers += 1
+        self._items.append(self._block(self._numbers, name, args, result, label, stamp))
+        return self._numbers
+
+    def set_tool_result(self, key: str | int, result: str, name: str | None = None) -> None:
+        """Replaces the result of the block `key`, and its header when `name` is given."""
+        if block := self._ids.get(key):
+            block.set(result=result, name=block.entry.name if name is None else name)
+
+    def note(self, words: str | Text) -> None:
+        """Appends a line of the system."""
+        self._items.append(Slot(Entry("line", words=words)))
+
+    def clear(self) -> None:
+        """Removes everything."""
+        self._items.clear()
+        self._ids.clear()
+
+    def _utterances(self) -> list[Utterance]:
+        return [item for item in self._items if isinstance(item, Utterance)]
+
+    def _replies(self) -> list[Reply]:
+        return [item for item in self._items if isinstance(item, Reply)]
+
+    def _utterance(self, key: str) -> Utterance | None:
+        """Returns the utterance `key`, a new one at the end when unknown.
+
+        None stands for speech he dictated, which stays off the screen.
+        """
+        return self._ids[key] if key and key in self._ids else self._new_utterance(key)
+
+    def _new_utterance(self, key: str) -> Utterance:
+        turn = Utterance(key=key)
+        self._items.append(turn)
+        if key:
+            self._ids[key] = turn
+        return turn
+
+    def _reply(self, key: str) -> Reply:
+        """Returns the reply `key`, a new one at the end when unknown."""
+        if reply := self._ids.get(key):
+            return reply
+        reply = Reply(key, self._chars_per_s)
+        self._items.append(reply)
+        if key:
+            self._ids[key] = reply
+        return reply
+
+    def _start(self, agent_id: str) -> AgentStart:
+        return self._ids.setdefault(agent_id, AgentStart())
+
+    def _block(
+        self, key: str | int, name: str, args: str, result: str, label: str, stamp: str | None
+    ) -> Slot:
         stamp = (_clock() if stamp is None else stamp) if label else ""
-        block = Entry(
+        entry = Entry(
             "tool",
-            key=self._numbers,
+            key=key,
             label=label,
             stamp=stamp,
             name=name,
             args=args,
             result=result,
         )
-        self.entries.append(block)
-        return self._numbers
+        block = self._ids[key] = Slot(entry)
+        return block
 
-    def set_tool_result(self, key: str | int, result: str, name: str | None = None) -> None:
-        """Replaces the result of the block `key`, and its header when `name` is given."""
-        for index, entry in enumerate(self.entries):
-            if entry.kind == "tool" and entry.key == key:
-                header = entry.name if name is None else name
-                self.entries[index] = replace(entry, result=result, name=header)
+    def _called(self, event: ToolCalled) -> None:
+        reply = self._reply(event.reply_id)
+        label = JARVIS if reply.opens else ""
+        _, header = agent_of(self._agents, event.name, event.args, "")
+        reply.call(self._block(event.call_id, header, event.args, RUNNING, label, None))
 
-    def note(self, words: str | Text, dim: bool = False) -> None:
-        """Appends a line of the system."""
-        self.entries.append(Entry("line", words=words, dim=dim))
-
-    def clear(self) -> None:
-        """Removes every entry."""
-        self.entries.clear()
-
-    def _find(self, key: str, states: tuple[str, ...]) -> int | None:
-        for index, entry in enumerate(self.entries):
-            if entry.kind == "turn" and entry.key == key and entry.state in states:
-                return index
-        return None
-
-    def _append(self, entry: Entry, t_start: float | None) -> None:
-        last = self.entries[-1] if self.entries else None
-        if (
-            t_start is None
-            or last is None
-            or last.kind != "turn"
-            or last.state != "final"
-            or last.label != entry.label
-            or last.t_end is None
-            or t_start - last.t_end >= JOIN_GAP_S
-        ):
-            self.entries.append(entry)
-            return
-        offset = len(last.words) + 1
-        moved = [
-            c.model_copy(update={"start": c.start + offset, "end": c.end + offset})
-            for c in entry.corrections
-        ]
-        self.entries[-1] = replace(
-            last,
-            key=entry.key,
-            words=f"{last.words} {entry.words}",
-            corrections=(*last.corrections, *moved),
-            t_end=entry.t_end,
-        )
-
-    def _turn(self, record: TurnRecord) -> Entry:
-        voice = record.channel == "voice"
-        corrections: list[Correction] = record.corrections if voice else []
-        return Entry(
-            "turn",
-            key=record.utterance_id or "",
-            reply=record.utterance_id or "" if record.speaker == "assistant" else "",
-            label=OWNER if record.speaker == "user" else JARVIS,
-            words=record.text,
-            corrections=tuple(corrections),
-            stamp=_clock(),
-            t_end=record.t_end if voice else None,
-        )
-
-    def _recorded(self, record: TurnRecord) -> Entry | None:
-        turn = self._turn(record)
-        t_start = record.t_start if record.channel == "voice" else None
-        if record.speaker == "assistant":
-            self._record_reply(turn, t_start)
-        else:
-            self._record_owner(turn, t_start, record.t_end)
-        return turn if record.text else None
-
-    def _record_reply(self, turn: Entry, t_start: float | None) -> None:
-        self._spoken.pop(turn.reply, None)
-        self._speaking.pop(turn.reply, None)
-        own = [i for i, e in enumerate(self.entries) if turn.reply and e.reply == turn.reply]
-        live = None if not turn.reply else self._find(turn.reply, ("live",))
-        opens = not own
-        if live is not None:
-            opens = bool(self.entries.pop(live).label)
-        if not turn.words:
-            return
-        if not opens:
-            at = own[-1] + 1 if live is None else live
-            self.entries.insert(at, replace(turn, label="", stamp="", t_end=None))
-        elif live is not None and live < len(self.entries):
-            self.entries.insert(live, turn)
-        else:
-            self._append(turn, t_start)
-
-    def _record_owner(self, turn: Entry, t_start: float | None, t_end: float) -> None:
-        index = None if not turn.key else self._find(turn.key, (*PROVISIONAL, "final"))
-        if t_start is None:
-            if index is None:
-                self.entries.append(turn)
-            else:
-                self.entries[index] = replace(self.entries[index], words=turn.words)
-            return
-        self._closed.add(turn.key)
-        self._heard_until.pop(turn.key, None)
-        self._shown_until.pop(turn.key, None)
-        for key, words in list(self.live.items()):
-            if words.start_ts is None or words.start_ts < t_end:
-                del self.live[key]
-                self._closed.add(key)
-        if index is None:
-            self._append(turn, t_start)
-            return
-        above = [e for e in self.entries[:index] if e.state not in PROVISIONAL]
-        below = self.entries[index + 1 :]
-        self.entries = above
-        if below:
-            self.entries += [turn, *below]
-        else:
-            self._append(turn, t_start)
-
-    def _partial(self, event: PartialTranscript) -> None:
-        utterance_id = event.utterance_id
-        if (
-            not self._show_partials
-            or utterance_id in self._closed
-            or utterance_id in self._heard_until
-        ):
-            return
-        words = LiveWords.since(event, self._shown_until.get(utterance_id))
-        if words is None:
-            self.live.pop(utterance_id, None)
-        else:
-            self.live[utterance_id] = words
-
-    def _provisional(self, event: TurnProvisional) -> None:
-        self._heard_until[event.utterance_id] = event.end_ts
-        self._shown_until.pop(event.utterance_id, None)
-        self.live.pop(event.utterance_id, None)
-        entry = Entry(
-            "turn", key=event.utterance_id, label=OWNER, words=event.text, state="provisional"
-        )
-        index = self._find(event.utterance_id, PROVISIONAL)
-        if index is None:
-            self.entries.append(entry)
-        else:
-            self.entries[index] = entry
-
-    def _withdrawn(self, event: TurnWithdrawn) -> None:
-        end_ts = self._heard_until.pop(event.utterance_id, None)
-        if event.dropped:
-            self.live.pop(event.utterance_id, None)
-            index = self._find(event.utterance_id, PROVISIONAL)
-            if index is not None:
-                del self.entries[index]
-        elif end_ts is not None:
-            self._shown_until[event.utterance_id] = end_ts
-
-    def _reply_end(self, reply: str) -> tuple[int, bool]:
-        """Returns where the next entry of `reply` goes and whether it opens the reply."""
-        own = [i for i, entry in enumerate(self.entries) if entry.reply == reply]
-        return (own[-1] + 1, False) if own else (len(self.entries), True)
-
-    def _clause(self, event: ClauseStarted, now: float) -> None:
-        reply = event.utterance_id
-        clauses = self._speaking.setdefault(reply, [])
-        self._spoken.setdefault(reply, [])
-        clauses[:] = [
-            (text, started, now - started if seconds is None else seconds)
-            for text, started, seconds in clauses
-        ]
-        clauses.append((event.text, now, event.seconds))
-        if self._find(reply, ("live",)) is None:
-            at, opens = self._reply_end(reply)
-            label = JARVIS if opens else ""
-            entry = Entry("turn", key=reply, reply=reply, label=label, state="live", stamp=_clock())
-            self.entries.insert(at, entry)
-
-    def _tool_called(self, event: ToolCalled) -> None:
-        _, core = self._agent_of(event.name, event.args, "")
-        name = event.name if core is None else f"{event.name} · Core {core}"
-        at, opens = self._reply_end(event.reply_id)
-        self._calls[event.call_id] = (event.name, event.args)
-        block = Entry(
-            "tool",
-            key=event.call_id,
-            reply=event.reply_id,
-            label=JARVIS if opens else "",
-            stamp=_clock() if opens else "",
-            name=name,
-            args=event.args,
-            result=RUNNING,
-        )
-        self.entries.insert(at, block)
-
-    def _tool_answered(self, event: ToolAnswered) -> None:
+    def _answered(self, event: ToolAnswered) -> None:
         """Completes the block of a tool call; an agent start keeps its agent's outcome."""
-        if event.call_id not in self._calls:
+        block = self._ids.get(event.call_id)
+        if block is None:
             return
-        name, args = self._calls.pop(event.call_id)
         shown = event.result
         if event.failed and not shown.lower().startswith("error"):
             shown = f"Error: {shown}"
-        agent_id, core = self._agent_of(name, args, shown)
-        header = name if core is None else f"{name} · Core {core}"
+        name = block.entry.name.partition(" · ")[0]
+        agent_id, header = agent_of(self._agents, name, block.entry.args, shown)
+        block.set(result=shown, name=header)
         if name == "agent_start" and agent_id:
-            self._starts[agent_id] = event.call_id
-            shown = self._outcomes.get(agent_id, shown)
-        self.set_tool_result(event.call_id, shown, name=header)
+            start = self._start(agent_id)
+            start.block = block
+            start.show()
 
-    def _agent_of(self, name: str, args: str, result: str) -> tuple[str | None, int | None]:
-        if not name.startswith("agent_") or self._agents is None:
-            return None, None
-        if name == "agent_start":
-            started = re.match(r"Core (\d+) \(id (\w+)\)", result)
-            return (started.group(2), int(started.group(1))) if started else (None, None)
-        try:
-            ref = str(json.loads(args)["agent"])
-        except (ValueError, KeyError, TypeError):
-            return None, None
-        try:
-            record = self._agents.record(self._agents.resolve(ref))
-            return record.agent_id, record.core
-        except ValueError:
-            named = re.fullmatch(r"(?:core\s*)?(\d+)", ref.strip(), re.IGNORECASE)
-            return None, int(named.group(1)) if named else None
+    def _recorded(self, record: TurnRecord) -> Entry | None:
+        voice = record.channel == "voice"
+        key = record.utterance_id or ""
+        turn = Entry(
+            "turn",
+            key=key,
+            label=OWNER if record.speaker == "user" else JARVIS,
+            words=record.text,
+            corrections=tuple(record.corrections) if voice else (),
+            stamp=_clock(),
+            t_start=record.t_start if voice else None,
+            t_end=record.t_end if voice else None,
+        )
+        if record.speaker == "assistant":
+            self._reply(key).record(turn)
+        else:
+            self._record_owner(turn, record)
+        return turn if record.text else None
 
-    def _note_outcome(self, event: AgentChanged | AgentFinished | AgentAsked) -> None:
-        """Shows the outcome of an agent in its start block, now or when the block appears."""
-        if self._agents is None:
+    def _record_owner(self, turn: Entry, record: TurnRecord) -> None:
+        """Puts his record in the place of its utterance.
+
+        A voice record also removes the words awaiting theirs above it and ends the live words
+        that began before it ended.
+        """
+        own = self._utterance(turn.key) or self._new_utterance(turn.key)
+        if record.channel == "voice":
+            if own.entry is not None:
+                for above in takewhile(lambda item: item is not own, self._items):
+                    if isinstance(above, Utterance) and above.awaits:
+                        above.entry = None
+            own.close()
+            for other in self._utterances():
+                if other.live and (
+                    other.live.start_ts is None or other.live.start_ts < record.t_end
+                ):
+                    other.close()
+        elif own.entry is not None and turn.words:
+            own.set(words=turn.words)
             return
-        try:
-            label = self._agents.record(event.agent_id).label
-        except ValueError:
-            return
-        match event:
-            case AgentChanged(status="starting"):
-                outcome = f"{label} runs"
-            case AgentChanged(status="stopped" | "failed" as status):
-                outcome = f"{label} {status}"
-            case AgentFinished():
-                outcome = f"{label} finished"
-            case AgentAsked():
-                outcome = f"{label} asks"
-            case _:
-                return
-        self._outcomes[event.agent_id] = outcome
-        if event.agent_id in self._starts:
-            self.set_tool_result(self._starts[event.agent_id], outcome)
+        own.entry = turn if turn.words else None
+
+    def _transcribe(self, on: bool) -> None:
+        """Clears his unrecorded words at each change of transcription."""
+        self._transcribing = on
+        for turn in self._utterances():
+            turn.live = turn.heard_until = turn.shown_until = None
+            if turn.entry is None or turn.awaits:
+                self._items.remove(turn)
+                self._ids.pop(turn.key, None)
 
 
 def _clock() -> str:

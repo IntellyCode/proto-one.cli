@@ -13,7 +13,6 @@ from jarvis.contracts import (
     Event,
     FinalTranscript,
     PartialTranscript,
-    QueueNoted,
     ResponderPort,
     SpeechInputPort,
     SpeechOutputPort,
@@ -27,7 +26,6 @@ from jarvis.contracts import (
     UserTextSubmitted,
     VoiceBargeIn,
 )
-from jarvis.contracts.events.queue_noted import QueueNoteKind
 from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.ids import new_id
 from jarvis.memory.turn_log import TurnLog
@@ -280,13 +278,12 @@ class TurnController:
     async def _take_floor(self, now: float):
         """Makes the sound under the guard his utterance, stopping a reply."""
         guard = self._guard
-        onset_ts, offset_ts, heard = guard.onset_ts, guard.offset_ts, guard.heard
+        onset_ts, offset_ts = guard.onset_ts, guard.offset_ts
         guard.clear()
         if self._machine.state in SPEAKING:
             await self._barge_in("voice", now, onset_ts)
         else:
             await self._utterance_started(onset_ts, now)
-        self._utterance.hear(heard)
         if offset_ts is not None:
             self._stopped(offset_ts)
 
@@ -303,8 +300,6 @@ class TurnController:
         """
         if self._machine.state not in SPEAKING:
             return
-        if self._machine.state != "interjecting" or self._speech_out.audio_started():
-            self._note("cut", f"Reply cut by {'the key' if source == 'key' else 'your voice'}")
         logger.debug("Barge-in: source={} state={} at={:.2f}", source, self._machine.state, now)
         if source == "voice":
             self._utterance.begin(now if onset_ts is None else onset_ts)
@@ -313,13 +308,13 @@ class TurnController:
         self._machine.enter("user_speaking" if source == "voice" else "idle", now)
 
     async def _on_partial(self, event: PartialTranscript, now: float):
-        if not self._guard.pending:
-            self._utterance.hear(event.text)
-            return
-        self._guard.hear(event.text)
-        if event.text.strip():
+        if self._guard.pending:
+            self._guard.hear(event.text)
+            if not event.text.strip():
+                return
             logger.debug("Words take the floor: state={}", self._machine.state)
             await self._take_floor(now)
+        self._utterance.hear(event)
 
     async def _tick_loop(self):
         while True:
@@ -454,6 +449,3 @@ class TurnController:
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-
-    def _note(self, kind: QueueNoteKind, text: str):
-        self._bus.publish(QueueNoted(ts=self._now(), kind=kind, text=text))

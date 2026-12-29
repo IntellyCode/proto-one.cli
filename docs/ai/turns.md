@@ -8,7 +8,7 @@ and `ReplyTask` (Jarvis's answer, from the call of System 1 to its record). Besi
 
 **Contract.** In: `SpeechInput` events and transcript reads, typed lines, `StopRequested`,
 `VoiceBargeIn`, `Notice`. Out: calls on `ResponderPort` and `SpeechOutputPort`; `TurnRecorded`,
-`TurnStateChanged`, `TurnProvisional`, `QueueNoted`, `NoticeTold` on the bus.
+`TurnStateChanged`, `TurnProvisional`, `TurnWithdrawn`, `NoticeTold` on the bus.
 
 **One reply (D-576).** `ReplyTask` is made with what it answers: a committed draft and its
 transcript, typed lines, or nothing (the turn about the notices). Construction calls
@@ -38,10 +38,10 @@ His voice:
 | a draft waits (`user_paused`) | speaking, `expect_more` | speaking, `expect_more` | paused, `expect_more` | speaking, `expect_more` |
 | draft of nothing (`user_thinking`) | speaking, `expect_more` | speaking, `expect_more` | thinking, `expect_more` | speaking, `expect_more` |
 | reply without sound | guard, sound held | floor | guard drops it | guard, sound held |
-| reply plays | guard | guard | guard | floor, cut noted |
-| gap in a reply | guard, sound held | floor, cut noted | guard drops it | guard, sound held |
+| reply plays | guard | guard | guard | floor |
+| gap in a reply | guard, sound held | floor | guard drops it | guard, sound held |
 | news without sound | guard, sound held | floor | guard drops it | guard, sound held |
-| news plays | guard | guard | guard | floor, cut noted |
+| news plays | guard | guard | guard | floor |
 
 Keyboard and time:
 
@@ -79,7 +79,9 @@ A failed query is said once. Muted, notices are spoken; off the record, their tu
 **The one rule (D-563, D-569, D-570).** After `turns.start_silence_s` (0.4 s) of silence System 1
 starts on the whole utterance as a draft. Speech that resumes in the pause calls
 `Responder.expect_more` (a cough keeps the draft); changed words rewind it. Dropped words (the stop
-key at a pause, `drop_utterance`, mute, a silent close) call `Responder.drop_draft`. The turn
+key at a pause, `drop_utterance`, mute, a silent close) call `Responder.drop_draft`; an
+utterance that closes unanswered publishes `TurnWithdrawn(dropped=True)`, which takes its
+words off the screen. The turn
 commits once a sentence or a tool call waits and the silence reaches `turns.commit_silence_s`.
 After the commit, new words stop the reply at its next step boundary: completed actions stay,
 unheard speech leaves.

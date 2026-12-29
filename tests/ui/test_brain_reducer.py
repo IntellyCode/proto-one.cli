@@ -1,7 +1,6 @@
 from jarvis.contracts import (
     AgentChanged,
     MindActivity,
-    QueueNoted,
     TranscriptionChanged,
     TurnProvisional,
     TurnRecorded,
@@ -34,10 +33,10 @@ def test_a_voice_turn_counts_and_pulses_the_responder():
     assert state.turns == 1 and state.pulses == {"responder": 2.0}
 
 
-def test_an_assistant_turn_sets_latency_and_the_end_mode():
+def test_an_assistant_turn_sets_latency():
     state = BrainState()
     REDUCER.apply(state, turn(), 7.0)
-    assert (state.latency_ms, state.end_mode) == (620.0, "confident")
+    assert state.latency_ms == 620.0
     assert state.spoke_ts == TS + 2.0
 
 
@@ -51,13 +50,6 @@ def test_a_provisional_utterance_holds_until_withdrawn_or_recorded():
     REDUCER.apply(state, risk, 6.0)
     REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 7.0)
     assert not state.provisional
-
-
-def test_queue_notes_keep_the_last_twenty():
-    state = BrainState()
-    for index in range(25):
-        REDUCER.apply(state, QueueNoted(ts=TS, kind="cut", text=f"n{index}"), float(index))
-    assert len(state.notes) == 20 and state.notes[0] == (5.0, "cut", "n5")
 
 
 def test_mind_activity_sets_generating_and_tool_running():

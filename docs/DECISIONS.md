@@ -1922,6 +1922,11 @@ whole ends when the next is asked. `ResponderPort.failure_line(error)` gives and
 or connection line. A voice that fails after words sounded keeps them, recorded with the cut mark,
 and the next message says them.
 
+The screen holds one object per turn of his and per reply, in the order they began; views flatten
+them into entries. A typed line stands below the sentence he is speaking, an utterance that closes
+unanswered leaves the screen (`TurnWithdrawn`, dropped), a record without words draws nothing, and
+both screens subscribe to `Transcript.EVENTS`.
+
 **Replaces:** in D-570, speech before the first sound of a commit, and speech before the first sound
 of news, taking the floor at its onset; in D-577, the usage line said by the responder's own copy of
 the rule, and a reply the voice failed on midway reading as `(nothing)`; in D-578, a typed line

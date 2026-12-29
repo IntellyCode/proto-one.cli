@@ -16,7 +16,6 @@ from jarvis.contracts.events.notice import Notice
 from jarvis.contracts.events.notice_told import NoticeTold
 from jarvis.contracts.events.partial_transcript import PartialTranscript
 from jarvis.contracts.events.playback_changed import PlaybackChanged
-from jarvis.contracts.events.queue_noted import QueueNoted
 from jarvis.contracts.events.sdk_run_recorded import SdkRunRecorded
 from jarvis.contracts.events.session_handed_over import SessionHandedOver
 from jarvis.contracts.events.speech_started import SpeechStarted
@@ -56,7 +55,6 @@ __all__ = [
     "NoticeTold",
     "PartialTranscript",
     "PlaybackChanged",
-    "QueueNoted",
     "SdkRunRecorded",
     "SessionHandedOver",
     "SpeechStarted",

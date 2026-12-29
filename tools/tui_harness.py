@@ -237,8 +237,6 @@ async def _speak(scene: _Scene) -> None:
     await scene.frame("cut")
 
     typed = UserTextSubmitted(ts=now, text=TYPED, utterance_id="U-2")
-    scene.app.transcript.conversation.apply(typed, time.monotonic())
-    scene.app.transcript.sync()
     scene.publish(typed)
     await scene.frame("typed")
 

@@ -8,7 +8,6 @@ from jarvis.contracts import (
     MindActivity,
     NoticeTold,
     PlaybackChanged,
-    QueueNoted,
     SdkRunRecorded,
     SpeechStarted,
     SpeechStopped,
@@ -21,7 +20,7 @@ from jarvis.contracts import (
     TurnWithdrawn,
     VadFrame,
 )
-from jarvis.ui.brain_state import NOTE_LIMIT, BrainState
+from jarvis.ui.brain_state import BrainState
 from jarvis.ui.status_line import PENDING
 
 DB_FLOOR = -60.0
@@ -38,7 +37,6 @@ class BrainReducer:
     `agents` and keeps `running_agents`, `SpeechStarted` and `SpeechStopped` set `speech_active`
     and a `SystemStatusChanged` replaces the system's status. A `TurnProvisional` adds the
     utterance to `provisional`, and a `TurnWithdrawn` or a voice user `TurnRecorded` removes it.
-    A `QueueNoted` appends to `notes`, which keeps the last `NOTE_LIMIT`.
     """
 
     def apply(self, state: BrainState, event: Event, now: float) -> None:
@@ -72,9 +70,6 @@ class BrainReducer:
                     state.running_agents.append(event.agent_id)
                 elif not running and event.agent_id in state.running_agents:
                     state.running_agents.remove(event.agent_id)
-            case QueueNoted():
-                state.notes.append((now, event.kind, event.text))
-                del state.notes[:-NOTE_LIMIT]
             case PlaybackChanged():
                 state.playing = event.playing
                 state.typing = event.typed
@@ -112,8 +107,6 @@ def _turn(state: BrainState, record: TurnRecord, now: float) -> None:
         state.spoke_ts = record.t_end
     if record.latency_to_first_audio_ms is not None:
         state.latency_ms = record.latency_to_first_audio_ms
-    if record.end_of_turn_mode is not None:
-        state.end_mode = record.end_of_turn_mode
 
 
 def _level(rms: float) -> float:

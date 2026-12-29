@@ -1,7 +1,6 @@
 from pydantic import BaseModel, Field
 
 from jarvis.contracts import (
-    EndOfTurnMode,
     ListenReason,
     SdkRunRecord,
     SystemStatus,
@@ -9,7 +8,6 @@ from jarvis.contracts import (
 )
 
 WAVE_LENGTH = 40
-NOTE_LIMIT = 20
 
 
 class BrainState(BaseModel):
@@ -32,8 +30,7 @@ class BrainState(BaseModel):
     (`AgentChanged.core`) and `titles` maps them to their display titles; `lit_cores` is the
     sorted core numbers of the running agents, the GPU cores of the plate;
     `transcribing` follows `TranscriptionChanged`, `provisional` holds the utterances System 1
-    has started a reply on until their record or withdrawal, and `notes` holds the last
-    `NOTE_LIMIT` queue notes as the time, kind and text of each.
+    has started a reply on until their record or withdrawal.
     """
 
     turn_state: TurnState = "idle"
@@ -45,7 +42,6 @@ class BrainState(BaseModel):
     connection_trouble: bool = False
     turns: int = 0
     latency_ms: float | None = None
-    end_mode: EndOfTurnMode | None = None
     user_ts: float | None = None
     spoke_ts: float | None = None
     runs: list[SdkRunRecord] = []
@@ -66,7 +62,6 @@ class BrainState(BaseModel):
     transcribing: bool = False
     speech_active: bool = False
     provisional: set[str] = set()
-    notes: list[tuple[float, str, str]] = []
 
     @property
     def lit_cores(self) -> list[int]:

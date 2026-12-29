@@ -8,6 +8,7 @@ from jarvis.bus import EventBus
 from jarvis.config.turns_config import TurnsConfig
 from jarvis.contracts import (
     FinalTranscript,
+    PartialTranscript,
     ResponderPort,
     SpeechInputPort,
     TurnProvisional,
@@ -28,7 +29,9 @@ class UtteranceTracker:
     or a tool call waits in the draft and the silence reaches `commit_silence_s`, or at
     `silent_close_s`: `advance` then returns the final transcript and its draft. A `<|nothing|>`
     draft keeps it open. `take` ends the paused turn at once. `drop` abandons the utterance and
-    its draft. `unsure_confidence` is the word confidence below which a word is unsure.
+    its draft. An utterance that closes unanswered publishes `TurnWithdrawn`, dropped, which
+    takes its words off the screen. `unsure_confidence` is the word confidence below which a word
+    is unsure.
     """
 
     def __init__(
@@ -56,6 +59,7 @@ class UtteranceTracker:
         self._draft: Generation | None = None
         self._sent: list[str] = []
         self._heard = False
+        self._id = ""
         self._transcript: asyncio.Task[FinalTranscript] | None = None
 
     @property
@@ -73,9 +77,10 @@ class UtteranceTracker:
         """Whether the utterance holds words so far."""
         return self._heard or self._final is not None
 
-    def hear(self, text: str):
+    def hear(self, partial: PartialTranscript):
         """Notes a partial transcript of the utterance."""
-        self._heard = self._heard or bool(text.strip())
+        self._id = partial.utterance_id
+        self._heard = self._heard or bool(partial.text.strip())
 
     def take(self) -> FinalTranscript | None:
         """Returns the transcript of the paused turn, which commits now, or None without words."""
@@ -90,6 +95,7 @@ class UtteranceTracker:
         self._draft = None
         self._sent = []
         self._heard = False
+        self._id = ""
         self._transcript = None
 
     def speech_started(self, onset_ts: float, now: float):
@@ -195,11 +201,11 @@ class UtteranceTracker:
         self._draft = None
 
     def _withdrawn(self, dropped: bool = False):
-        if self._final is not None:
+        """Publishes that the words shown of the utterance are withdrawn, or left for good."""
+        utterance_id = self._final.utterance_id if self._final else self._id if dropped else ""
+        if utterance_id:
             self._bus.publish(
-                TurnWithdrawn(
-                    ts=self._now(), utterance_id=self._final.utterance_id, dropped=dropped
-                )
+                TurnWithdrawn(ts=self._now(), utterance_id=utterance_id, dropped=dropped)
             )
 
     def advance(self, now: float) -> "tuple[FinalTranscript, Generation] | None":
@@ -223,6 +229,7 @@ class UtteranceTracker:
                 )
                 self._speech_in.abandon()
                 self._responder.drop_draft()
+                self._withdrawn(dropped=True)
                 self._machine.enter("idle", now)
             return None
         if self._send(self._final):

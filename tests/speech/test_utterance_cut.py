@@ -31,7 +31,6 @@ def test_every_clause_finished_while_the_feed_runs_cuts_at_the_last_clause_whole
     assert cut is not None
     assert cut.clause_index == 1
     assert cut.fraction_played == 1.0
-    assert cut.unsealed is False
     assert cut.spoken_prefix == "One two three four. Five six seven eight."
 
 
@@ -55,7 +54,6 @@ def test_a_clause_the_player_has_not_received_is_unheard():
     cut = utterance_cut("U-1", TEXTS, [DONE, UNPLAYED], True, POCKET)
     assert cut is not None
     assert cut.clause_index == 1
-    assert cut.unsealed is True
     assert cut.spoken_prefix == "One two three four."
 
 
@@ -63,7 +61,6 @@ def test_an_unsealed_clause_credits_the_words_that_end_within_its_played_seconds
     text = "one two three four five six"
     cut = utterance_cut("U-1", [text], [ClauseState(0.95, False, False, 1.0)], True, POCKET)
     assert cut is not None
-    assert cut.unsealed is True
     assert cut.spoken_prefix == "one two three"
 
 
@@ -71,7 +68,6 @@ def test_a_cut_two_seconds_into_an_unsealed_group_credits_the_words_it_reaches_a
     state = ClauseState(0.3, False, False, 2.0)
     cut = utterance_cut("U-1", [GROUP], [state], True, POCKET)
     assert cut is not None
-    assert cut.unsealed is True
     assert cut.spoken_prefix == "One two three. Four five six."
     assert len(cut.spoken_prefix) <= 2.0 * POCKET
 
@@ -100,26 +96,25 @@ def test_a_cut_during_a_paragraph_silence_credits_none_of_the_next_group():
     assert cut.spoken_prefix == "One two."
 
 
-def test_a_cut_names_the_speech_id_of_its_clause_and_the_played_words_of_that_id_alone():
+def test_a_cut_names_the_speech_id_of_its_clause():
     texts = ["One two.", "Three four five.", "Six seven eight nine."]
     states = [DONE, DONE, ClauseState(0.5, True, False)]
     cut = utterance_cut("U-1", texts, states, True, POCKET, ["S1", "S2", "S2"])
     assert cut is not None
     assert cut.speech_id == "S2"
-    assert cut.speech_prefix == "Three four five. Six seven"
     assert cut.spoken_prefix == "One two. Three four five. Six seven"
 
 
-def test_a_cut_in_a_clause_without_a_speech_id_has_no_speech_prefix():
+def test_a_cut_in_a_clause_without_a_speech_id_names_none():
     cut = utterance_cut("U-1", TEXTS, [DONE, ClauseState(0.5, True, False)], False, POCKET)
     assert cut is not None
-    assert (cut.speech_id, cut.speech_prefix) == (None, "")
+    assert cut.speech_id is None
 
 
 def test_a_stop_between_two_calls_names_the_finished_lines_as_played():
     cut = utterance_cut("U-1", TEXTS, [DONE, DONE], False, POCKET, ["S1", "S2"])
     assert cut is not None
-    assert (cut.speech_id, cut.speech_prefix) == (None, "")
+    assert cut.speech_id is None
     assert cut.played_ids == ["S1", "S2"]
 
 

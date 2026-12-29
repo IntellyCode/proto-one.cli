@@ -173,7 +173,7 @@ async def test_a_stop_cuts_the_speak_call_of_the_last_written_clause():
     await until(lambda: written(bus)[-1:] == ["Three."])
     cut = port.stop()
     assert cut is not None
-    assert (cut.speech_id, cut.speech_prefix) == ("S2", "Two. Three.")
+    assert cut.speech_id == "S2"
     result = await asyncio.wait_for(say, 1.0)
     assert result.played_ids == ["S1"]
 

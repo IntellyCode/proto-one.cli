@@ -42,7 +42,7 @@ async def test_the_transcript_keeps_its_text_inside_the_column_while_the_window_
         view.add_turn("You", "tab\there \x1b[31mred\x1b[0m cr\rover " + LONG, stamp="14:02")
         view.add_turn("Jarvis", LONG * 2, stamp="14:03")
         view.add_tool("Bash", '{"cmd": "ls"}', "a\tb\x1b[1mbold\x1b[0m\rXX " * 20)
-        view.add("system line " * 30, dim=True)
+        view.add("system line " * 30)
         view.toggle_all_tools()
         for width in WIDTHS:
             assert await resized(app, pilot, width) == []

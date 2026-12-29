@@ -1,7 +1,6 @@
 import re
 
 from jarvis.contracts import PlaybackCut
-from jarvis.contracts.records.playback_cut import words_heard
 from jarvis.speech.clause_state import ClauseState
 from jarvis.speech.joined_text import joined_text
 
@@ -55,21 +54,18 @@ def utterance_cut(
     text = texts[index]
     if state.sealed:
         words = text.split()
-        heard = words[: words_heard(state.fraction, len(words), False)]
+        heard = words[: round(state.fraction * len(words))]
     else:
         heard = _words_within(text, state.played_s * chars_per_s)
     whole = list(texts[:index])
     speech_id = speech_ids[index]
-    own = [text for text, id_ in zip(texts[:index], speech_ids, strict=False) if id_ == speech_id]
     return PlaybackCut(
         utterance_id=utterance_id,
         clause_index=index,
         clause_text=text.strip(),
         fraction_played=state.fraction,
         spoken_prefix=joined_text([*whole, *heard]),
-        unsealed=not state.sealed,
         speech_id=speech_id,
-        speech_prefix="" if speech_id is None else joined_text([*own, *heard]),
     )
 
 

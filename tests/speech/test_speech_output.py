@@ -592,7 +592,6 @@ async def test_a_stop_during_the_synthesis_of_a_later_clause_cuts_inside_it(spee
         cut = output.stop()
         assert cut is not None
         assert cut.clause_index == 1
-        assert cut.unsealed is True
         assert 0.0 < cut.fraction_played < 0.95
         assert cut.spoken_prefix == "Hello there"
         result = await asyncio.wait_for(say, 2.0)
@@ -774,7 +773,6 @@ async def test_a_stop_inside_a_group_cuts_at_the_group_clause(speech):
         assert cut is not None
         assert cut.clause_index == 1
         assert cut.clause_text == "Three four. Five six."
-        assert cut.unsealed is True
         assert cut.spoken_prefix.startswith("One two.")
         result = await asyncio.wait_for(say, 2.0)
         assert result.was_stopped
@@ -917,7 +915,7 @@ async def test_a_stop_names_the_speak_call_it_fell_in_and_the_result_lists_the_c
         cut = output.stop()
         assert cut is not None
         assert (cut.speech_id, cut.clause_index) == ("S2", 1)
-        assert (cut.spoken_prefix, cut.speech_prefix) == ("One two.", "")
+        assert cut.spoken_prefix == "One two."
         result = await asyncio.wait_for(say, 2.0)
         assert result.played_ids == ["S1"]
     finally:

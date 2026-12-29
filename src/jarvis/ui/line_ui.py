@@ -13,10 +13,8 @@ from jarvis.bus import EventBus
 from jarvis.bus.subscription import Subscription
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
-    PartialTranscript,
     StopRequested,
     TurnRecord,
-    TurnRecorded,
     TurnView,
     UserTextSubmitted,
 )
@@ -68,7 +66,7 @@ class LineUI:
 
     def show_history(self, records: list[TurnRecord]) -> None:
         """Prints the earlier turns of the conversation, oldest first."""
-        for record in records:
+        for record in (record for record in records if record.text):
             print(f"{OWNER if record.speaker == 'user' else JARVIS}: {record.text}")
 
     async def run(self) -> None:
@@ -78,10 +76,7 @@ class LineUI:
             refresh_interval=REFRESH_S,
             style=STYLE,
         )
-        subscription = self._bus.subscribe(
-            TurnRecorded,
-            PartialTranscript,
-        )
+        subscription = self._bus.subscribe(*Transcript.EVENTS)
         with patch_stdout():
             printer = asyncio.create_task(self._print(subscription, session))
             try:

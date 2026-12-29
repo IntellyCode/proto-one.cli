@@ -80,7 +80,6 @@ def cut_at(speech_id: str, prefix: str) -> PlaybackCut:
         fraction_played=0.5,
         spoken_prefix=prefix,
         speech_id=speech_id,
-        speech_prefix=prefix,
     )
 
 
@@ -1923,6 +1922,19 @@ async def test_a_stop_after_the_reply_played_in_full_leaves_the_session_alone(re
     await responder.stopped()
     assert len(gateway.opens) == 1
     assert gateway.sessions[0].interrupts == 0
+
+
+async def test_an_end_or_stop_naming_another_reply_leaves_the_open_one(responder, gateway):
+    gateway.script("responder", reply("One."))
+    await responder.start()
+    await heard_nothing_yet(responder, user_turn("T-1"))
+    await responder.ended("U-other", ["S1"])
+    await responder.stop("U-other")
+    await responder.stopped()
+    assert len(gateway.opens) == 1
+    await responder.stop("U-reply")
+    await responder.stopped()
+    assert len(gateway.opens) == 2
 
 
 async def test_a_stop_without_a_reply_does_nothing(responder, gateway):

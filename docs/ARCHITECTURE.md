@@ -357,7 +357,7 @@ suffix (`_ms`, `_s`).
 | `turn_record.py` | `TurnRecord` | `turn_id`, `conversation_id`, `speaker: Speaker`, `channel: Channel`, `t_start`, `t_end`, `text`, `was_interrupted: bool = False`, `interrupted_at_fraction: float \| None`, `latency_to_first_audio_ms: float \| None`, `stt_mean_confidence: float \| None`, `end_of_turn_mode: EndOfTurnMode \| None`, `bridge_source: BridgeSource \| None`, `bridge_text: str \| None`, `task_id: str \| None`, `user_valence`, `user_arousal`, `affect_conf` (`float \| None`), `injected_ids: list[str] = []`, `created_ts`, `utterance_id: str \| None = None`, `person_id: str \| None = None` (the speaker of a user turn), `addressee_id: str \| None = None` (the person an assistant turn answers), `off_record: bool = False` (a turn spoken off the record, left out of memory, lessons and character), `raw_text: str \| None = None` (the Parakeet text before lexicon correction), `corrections: list[Correction] = []` (stored in `lexicon_events`) |
 | `memory.py` | `Memory` | `id`, `kind: MemoryKind`, `text`, `attrs: dict`, `importance: float`, `strength: float = 1.0` (the stability in days, the time over which retrievability falls to 0.9), `access_count: int = 0`, `last_accessed_ts` (the time of the last use), `created_ts`, `valid_from: float \| None`, `valid_to: float \| None`, `supersedes_id: str \| None`, `confidence: float = 0.7`, `status: Literal["active", "archived"]`, `source_turn_ids: list[str]`, `scope: str \| None`, `speaker_id: str \| None` (who said what the memory holds), `subject_id: str \| None` (whom it concerns), `visibility: Visibility = "shared"`, `core_rank: int \| None` (the place in the core set, 1 first, None outside it) |
 | `spoken_result.py` | `SpokenResult` | `utterance_id`, `text_spoken: str`, `first_audio_ts: float \| None`, `finished_ts`, `was_stopped: bool`, `cut: PlaybackCut \| None`, `failed: bool = False` (the voice broke off after words sounded) |
-| `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `unsealed: bool = False` (true when the cut clause still waited for its final marker); `words_heard(fraction, total, unsealed)` gives the sealed share as `round(fraction * total)` words and the unsealed share as the floor of `fraction * total`, at most `total - 1` |
+| `playback_cut.py` | `PlaybackCut` | `utterance_id`, `clause_index: int`, `clause_text`, `fraction_played: float`, `spoken_prefix: str` (all fully played clauses plus the played words of the cut clause), `speech_id: str \| None`, `played_ids: list[str]` |
 | `intention.py` | `Intention` | `intention_id`, `kind: Literal["say", "check", "night"] = "say"`, `text`, `trigger: Literal["clock", "cue", "both", "night"]`, `due_ts: float \| None`, `cue: str \| None`, the status, `created_ts`, `done_ts`, `turn_id` and `task_id` (the worker task that answers a night question) |
 | `sdk_run_record.py` | `SdkRunRecord` | `run_id`, `role: Role`, `model: str`, `effort: Effort`, `job_id: str`, `started_ts`, `finished_ts`, `num_turns: int`, `cost_usd: float \| None`, `stop_reason: str \| None`, `is_error: bool` |
 | `conversation_record.py` | `ConversationRecord` | `conversation_id`, `started_ts`, `ended_ts: float \| None`, `n_turns: int`, `ingested_ts: float \| None`, `captured_ts: float \| None` |
@@ -1871,10 +1871,17 @@ class StatusBar(Static): ...           # status_bar.py; two rows docked on every
 class SystemsList(Static): ...         # systems_list.py; the startup and shutdown list, the systems strip under the plate
 class WorkView(Static): ...            # work_view.py; what each agent is doing
 class WorkerPicker(OptionList): ...    # worker_picker.py; every worker task with its digest, Enter, a click or a double-click opens the live view
-class Transcript:                      # transcript.py; the conversation as `Entry` values, filled by events
+class Transcript:                      # transcript.py; the conversation as objects, filled by events
+    EVENTS: tuple[type[Event], ...]                    # what both screens subscribe to
+    entries: list[Entry]                               # the objects flattened, joined turns merged
+    live: dict[str, LiveWords]                         # his words being transcribed
     def apply(self, event: Event, now: float) -> Entry | None: ...  # a TurnRecorded returns its own turn
-    def reveal(self, now: float) -> bool: ...          # the reply's words spoken by now
+    def reveal(self, now: float) -> bool: ...          # the replies' words spoken by now
     def history(self, records: list[TurnRecord]) -> None: ...
+class Slot: ...                        # slot.py; one place holding at most one entry
+class Utterance(Slot): ...             # utterance.py; a turn of his: shown words and live words
+class Reply: ...                       # reply.py; a reply: words as spoken, tool blocks in place
+class AgentStart: ...                  # agent_start.py; an agent's start block and its outcome
 class TranscriptView(RichLog): ...     # transcript_view.py; draws a Transcript
 class TerminalDriver: ...              # terminal_driver.py; Textual driver writing frames to a chosen stream
 class LineUI: ...                      # line_ui.py; prompt_toolkit PromptSession.prompt_async under patch_stdout

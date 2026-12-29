@@ -88,7 +88,6 @@ class TextSpeechOutput:
         if not written:
             return None
         ids = self._speech[self._last]
-        own = [w for w, i in zip(written, ids, strict=True) if i == ids[-1]]
         cut = PlaybackCut(
             utterance_id=self._last,
             clause_index=len(written) - 1,
@@ -96,7 +95,6 @@ class TextSpeechOutput:
             fraction_played=1.0,
             spoken_prefix=joined_text(written),
             speech_id=ids[-1],
-            speech_prefix="" if ids[-1] is None else joined_text(own),
         )
         self._cuts[self._last] = cut
         return cut

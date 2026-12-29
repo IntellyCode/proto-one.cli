@@ -161,7 +161,7 @@ async def test_a_provisional_turn_gives_way_in_place_to_the_recorded_turn():
         view = app.query_one(TranscriptView)
         view.add_turn("Jarvis", "before")
         take(view, heard("U-1", "what is ris"))
-        view.add("held note", dim=True)
+        view.add("held note")
         assert view.printed == ["Jarvis: before", "You: what is ris", "held note"]
         take(view, record("user", "what is risk", "U-1"))
         await pilot.pause()

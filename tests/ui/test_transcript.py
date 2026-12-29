@@ -161,6 +161,16 @@ TABLE = {
         [clause("R", "Checking."), *ASKED, *TOOL],
         [("Jarvis", "Checking."), ("tool", "|note|saved"), ("You", "and")],
     ),
+    "a reply with a tool draws apart from the one above": (
+        [
+            clause("N", "Done."),
+            record("assistant", "Done.", "N"),
+            clause("R", "Checking."),
+            *TOOL,
+            record("assistant", "Checking.", "R", t=2.0),
+        ],
+        [("Jarvis", "Done."), ("Jarvis", "Checking."), ("tool", "|note|saved")],
+    ),
     "received words stay provisional": (
         [*ASKED, TurnReceived(ts=TS, utterance_id="U2")],
         [("You", "and")],
@@ -248,3 +258,36 @@ def test_transcription_keeps_its_speech_off_the_screen_and_clears_it_at_each_cha
 def test_closing_the_gate_clears_the_live_words():
     muted = ListeningChanged(ts=TS, muted=True, reason="said_for_else")
     assert not fed(partial("U1", "what is"), muted).live
+
+
+def test_a_record_without_words_draws_nothing_after_a_reload():
+    transcript = Transcript()
+    transcript.history(
+        [record("user", "hi", "U1").record, record("assistant", "", "R", t=2.0).record]
+    )
+    assert rows(transcript) == HI
+
+
+def test_a_reply_whose_voice_fails_keeps_the_words_heard():
+    events = [*SPOKEN, clause("R", "Half of it."), *TOOL, playback("R", False)]
+    assert shown([*events, record("assistant", "", "R")]) == [
+        *HI,
+        ("Jarvis", "Half of it."),
+        ("tool", "|note|saved"),
+    ]
+
+
+def test_a_dropped_utterance_leaves_the_live_words():
+    withdrawn = TurnWithdrawn(ts=TS, utterance_id="U1", dropped=True)
+    transcript = fed(partial("U1", "yeah"), withdrawn, partial("U1", "yeah"))
+    assert not transcript.live and not transcript.entries
+
+
+def test_a_line_typed_while_he_speaks_stands_below_his_sentence():
+    events = [
+        partial("U1", "remember"),
+        typed("U2", "room twelve"),
+        heard("U1", "remember the meeting"),
+        record("user", "remember the meeting", "U1"),
+    ]
+    assert shown(events) == [("You", "remember the meeting"), ("You", "room twelve")]

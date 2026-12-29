@@ -1,4 +1,3 @@
-from operator import is_
 from typing import Any
 
 from rich.padding import Padding
@@ -10,21 +9,20 @@ from textual.binding import Binding
 from textual.events import Click
 from textual.strip import Strip
 
-from jarvis.ui.entry import Entry
+from jarvis.ui.entry import JARVIS, OWNER, Entry
 from jarvis.ui.following_log import FollowingLog
 from jarvis.ui.latex_text import MarkdownWords
-from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL
 from jarvis.ui.row_texts import RowTexts
 from jarvis.ui.terminal_text import clean
 from jarvis.ui.tool_frame import look
-from jarvis.ui.transcript import JARVIS, OWNER, Transcript
+from jarvis.ui.transcript import Transcript
 from jarvis.ui.transcript_printer import TranscriptPrinter
 from jarvis.ui.turn_block import GAP, STAMP_WIDTH, TurnBlock
 
 LABEL_WIDTH = 10
 TOOL_INDENT = 4
 MEASURE = 160
-PEOPLE = (WARM, BRASS, "#a8b58a", "#b88a8a", "#9a8ab8", "#8ab8aa")
 
 
 class TranscriptView(FollowingLog):
@@ -41,8 +39,8 @@ class TranscriptView(FollowingLog):
     keeps the scroll position.
     A blank line precedes a turn whose speaker differs from the previous entry and the first
     tool block after a turn; the blocks of one turn stay together.
-    Jarvis's label draws steel and each person's label in the next colour of `PEOPLE`, in order
-    of first appearance. Other lines draw dim. The pane follows the tail while scrolled to the
+    Jarvis's label draws steel, the owner's in ink and an agent's in brass. Other lines draw
+    dim. The pane follows the tail while scrolled to the
     bottom and holds its position while scrolled up. Every line renders at the pane's content
     width, the last width seen while the pane is hidden. `sync` draws what changed in the
     transcript: new entries at the tail, or the whole pane after a change above it.
@@ -67,7 +65,6 @@ class TranscriptView(FollowingLog):
         super().__init__(wrap=True, markup=False, highlight=False, min_width=1, **kwargs)
         self.conversation = Transcript() if conversation is None else conversation
         self.printed: list[str] = []
-        self._colors: dict[str, str] = {JARVIS: STEEL, OWNER: INK}
         self._width = 0
         self._drawn: list[Entry] = []
         self._selected: str | int | None = None
@@ -110,15 +107,13 @@ class TranscriptView(FollowingLog):
 
     def sync(self) -> None:
         """Draws the entries of the transcript as they are now."""
-        entries = [
-            entry for entry in self.conversation.entries if entry.state != "live" or entry.words
-        ]
+        entries = self.conversation.entries
         for entry in entries:
             if entry.kind == "tool" and entry.key not in self._blocks:
                 self._blocks.add(entry.key)
                 self._selected = entry.key
         drawn = len(self._drawn)
-        if drawn <= len(entries) and all(map(is_, self._drawn, entries)):
+        if self._drawn == entries[:drawn]:
             for entry in entries[drawn:]:
                 self._draw_entry(entry)
         else:
@@ -139,11 +134,10 @@ class TranscriptView(FollowingLog):
         label: str,
         words: str | Text | MarkdownWords,
         span: tuple[float, float] | None = None,
-        key: str = "",
         stamp: str | None = None,
     ) -> None:
         """Appends a turn, as `Transcript.add_turn`."""
-        self.conversation.add_turn(label, words, span, key, stamp)
+        self.conversation.add_turn(label, words, span, stamp)
         self.sync()
 
     def add_tool(
@@ -159,13 +153,12 @@ class TranscriptView(FollowingLog):
         self.conversation.set_tool_result(key, result, name)
         self.sync()
 
-    def add(self, words: str | Text, dim: bool = False) -> None:
-        """Appends a line, which may span several terminal lines.
+    def add(self, words: str | Text) -> None:
+        """Appends a line of the system, which may span several terminal lines.
 
-        A string draws in its speaker's colour, dim for a `dim` line; a `Text` keeps the styles
-        it carries.
+        A string draws dim; a `Text` keeps the styles it carries.
         """
-        self.conversation.note(words, dim)
+        self.conversation.note(words)
         self.sync()
 
     def toggle_tool(self) -> None:
@@ -221,7 +214,7 @@ class TranscriptView(FollowingLog):
                 text = (
                     _clean_text(entry.words)
                     if isinstance(entry.words, Text)
-                    else Text(clean(entry.words), style=_line_style(entry.words, entry.dim))
+                    else Text(clean(entry.words), style=INK_DIM)
                 )
                 self.printed.append(text.plain)
                 self._write_measured(text, text)
@@ -299,7 +292,7 @@ class TranscriptView(FollowingLog):
         if indent:
             grid.add_column(width=indent - 2)
         grid.add_column(ratio=1, overflow="fold", no_wrap=text.no_wrap)
-        name = Text(label, style=f"bold {self._color(label)}", no_wrap=True, end="")
+        name = Text(label, style=f"bold {_color(label)}", no_wrap=True, end="")
         name.truncate(LABEL_WIDTH, overflow="ellipsis", pad=True)
         grid.add_column(width=STAMP_WIDTH - 1, justify="right")
         grid.add_row(
@@ -314,7 +307,7 @@ class TranscriptView(FollowingLog):
         if self._turn_precedes(label):
             self.write(Text(""), width=self._render_width())
         self.printed.append(f"{label}: {text.plain}" if label else text.plain)
-        block = TurnBlock(label, self._color(label), text, LABEL_WIDTH, stamp)
+        block = TurnBlock(label, _color(label), text, LABEL_WIDTH, stamp)
         self._write_measured(block, text, LABEL_WIDTH + GAP, STAMP_WIDTH if stamp else 0)
 
     def _turn_precedes(self, label: str) -> bool:
@@ -350,12 +343,9 @@ class TranscriptView(FollowingLog):
         self._width = self.scrollable_content_region.width or self._width
         return self._width or None
 
-    def _color(self, label: str) -> str:
-        if label.startswith("Core "):
-            return BRASS
-        if label not in self._colors:
-            self._colors[label] = PEOPLE[(len(self._colors) - 1) % len(PEOPLE)]
-        return self._colors[label]
+
+def _color(label: str) -> str:
+    return {JARVIS: STEEL, OWNER: INK}.get(label, BRASS)
 
 
 def _words(entry: Entry) -> Text | MarkdownWords:
@@ -376,13 +366,3 @@ def _words(entry: Entry) -> Text | MarkdownWords:
 def _clean_text(text: Text) -> Text:
     plain = clean(text.plain)
     return text if plain == text.plain else Text(plain, style=text.style)
-
-
-def _line_style(line: str, dim: bool) -> str:
-    if dim:
-        return INK_DIM
-    if line.startswith(("You:", "> ")):
-        return WARM
-    if line.startswith("Jarvis:"):
-        return STEEL
-    return INK_DIM
