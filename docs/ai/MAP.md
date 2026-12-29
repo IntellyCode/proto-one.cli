@@ -6,8 +6,8 @@ writes. About 47k lines of source and 54k of tests, in 26 packages under `src/ja
 exports one composing class from its `__init__.py`; one class per file.
 
 **Before touching a package, read its dossier here. A commit that changes a package updates its
-dossier.** A dossier says what the package owns, its contracts, the decisions in force (by D-id in
-`docs/DECISIONS.md`), the mistakes made there, where its complexity leaks, and the tests that guard
+dossier.** A dossier says what the package owns, its contracts, the decisions in force (by D-id, indexed
+in `docs/decisions/README.md`), the mistakes made there, where its complexity leaks, and the tests that guard
 it. Flows follow a chain across packages. `docs/ARCHITECTURE.md` shows the whole; the code and its
 docstrings hold the contracts.
 

@@ -26,65 +26,45 @@ maintenance passes, vision) lives in the history at commit `27a4680`.
    prompts.
 
 Tiebreaker: Denis's vision, character and taste decide; functional and implementation choices are
-the orchestrator's and go into `docs/DECISIONS.md`. Where a rule below and a principle disagree,
+the orchestrator's and go into `docs/decisions/`. Where a rule below and a principle disagree,
 the principle wins.
 
 ## Constraints
 
-- **Givens.** This file, `.claude/memory/MEMORY.md` and the files it links (the project memory
-  states where work stands and what comes next), `docs/ai/MAP.md` and its dossiers (one per
-  package, plus flows), `docs/DECISIONS.md`, `docs/ARCHITECTURE.md` (every contract in detail),
-  `docs/BACKLOG.md` (ideas outside the current round). The current code is authoritative over
-  every note.
+- **Where to look.** The current code is authoritative over every note.
+
+  | Question | Home |
+  |---|---|
+  | How does the whole work? | `docs/ARCHITECTURE.md`, one reading |
+  | How does this package work? | `docs/ai/MAP.md`, then its dossier `docs/ai/<package>.md`, or a flow |
+  | Why is it so, and what failed before? | `docs/decisions/README.md`, the index; then the one subject file |
+  | What does Denis see and set? | `docs/guide/`, `docs/guide/settings.md` |
+  | How do I add a tool, an app, a setting, a driver, a database version? | "Where to start" in `docs/ARCHITECTURE.md` |
+  | How are tests written and run? | `docs/ai/testing.md` |
+  | Where does work stand, how does Denis like to work? | `.claude/memory/MEMORY.md` and the files it links |
+  | Ideas for later | `docs/BACKLOG.md` |
+
 - **Read the dossier first.** Before touching a package, read its dossier in `docs/ai/`; a commit
   that changes a package updates its dossier in the same commit.
 - **History before judgement.** Decisions build on decisions: before a feature changes or goes, or
-  a finding is judged, find the decision and the fixes of its period (DECISIONS, notes, tests, git
-  log) and weigh their reason.
-- **Model policy.** Claude through the Claude Agent SDK is the only language model; local LLMs are
-  out of scope. Local models serve hearing (VAD, STT, wake word) and speech (TTS) only, together
-  within 6 GB of RAM. Effort levels are `low`, `medium`, `high`. Each role's model is set in
-  config. System 1 is one model as mind and voice: it thinks, decides, acts and speaks every turn,
-  and its text is spoken as written; Sonnet at medium effort by default (`claude.roles.responder`,
-  `responder.effort`). Quick tasks System 1 does itself; longer ones go to Jarvis's agents through
-  its `agent_*` tools. Sonnet writes the rolling summary at the handover (`claude.roles.summary`).
-- **Product.** macOS on Apple silicon. One command, `uv run jarvis`; Denis talks to it; mobile
-  apps, messaging gateways and chat interfaces are out of scope. System 1 stays on the critical
-  path; a finished Claude Code session, an agent's report or question reaches it as an interjection
-  when the floor is free. Every word spoken is generated (the clip bank is a flagged fallback,
-  off). Turn-taking starts System 1 at every pause; prompts carry no timing logic. Jarvis sees the
-  screen through `look_at_screen`. Every voice Jarvis hears is the owner's. Features are designed
-  for sources and conversations in general and work flawlessly on the research wiki, the first
-  deployment; nothing is wiki-only. `TurnLog` keeps every turn. Dollar figures from the SDK are
-  usage estimates against Denis's subscription.
+  a finding is judged, read its subject in `docs/decisions/` and the fixes of its period (notes,
+  tests, git log) and weigh their reason. An amended clause is dead: follow the later number.
+- **What Jarvis is** (D-594). Claude through the Claude Agent SDK is the only language model; local
+  models hear, judge a sentence that names him, and speak. macOS on Apple silicon, one command,
+  one owner. Features serve sources and conversations in general; nothing is wiki-only.
 - **Layout.** Source in `src/jarvis/<component>/`, one class per file; each component's
   `__init__.py` exports one higher-level class composing its directory. Orchestration is spread
   across components. The code is a tree: each class does one concrete thing and is used whole; a
   new behaviour goes into the one module it belongs to, or old code splits so that it does.
-  `tests/<component>/test_<file>.py` tests `src/jarvis/<component>/<file>.py`. `data/` (gitignored)
-  holds runtime state, `models/` (gitignored) model weights, `research/` papers, notes and cloned
-  repositories.
+  Tests check behaviour through a package's public class or the whole app (`tests/scenarios/`).
+  `data/` (gitignored) holds runtime state, `models/` (gitignored) model weights, `research/`
+  papers, notes and cloned repositories.
 - **Style.** Type hints everywhere; Pydantic models for data crossing a component boundary;
   `loguru`; Google docstrings on public classes and methods; line length 100.
-- **SDK session invariants.** Every Claude session opens through `ClientFactory` with
-  `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence`
-  (System 1's session persists, so a reply the owner never heard can be rewound away, and exactly
-  one transcript stays on disk, D-492, D-508), absolute paths for the system prompt and working
-  directory, and `FolderPolicyHook` on every file tool. One `ReadCheck` on Jarvis's root and deny
-  list bounds every read. `claude.permissions` decides the rest: `safe`, the shipped default, opens
-  every session with `setting_sources=[]` and read-only tools. System 1 and the agents hold Claude
-  Code's tools for work beside the owner (Read, Glob, Grep, Bash, Write, Edit, NotebookEdit,
-  WebSearch, WebFetch, Skill, ToolSearch, slash commands); `LONG_WORK_TOOLS` in
-  `sdk/client_factory.py` lists the CLI's tools for long work apart from him (subagents,
-  artifacts, workflows, scheduling, monitors, notifications, worktrees, cross-session messaging),
-  disallowed for both roles in every mode. `auto` opens System 1 in auto permission mode with the
-  Claude Code default preset and the agents with their listed tools; their write tools reach
-  anywhere in Jarvis's root outside the deny list; the summary pass stays `safe`. System 1's
-  `jarvis` tools load through `ToolSearch` (`responder.tool_search`). Under `auto`, the
-  arbitrary-action, send, delete, call and click tools reach Claude Code's classifier and every
-  other Jarvis tool is pre-approved; mail, WhatsApp and Safari sends return their full read-back
-  first and run on the owner's yes; every other tool runs at once. `data/workspace` is open to
-  System 1 and the agents; the rest of `data/` is closed to them.
+- **Safety holds in one place each.** `ClaudeGateway` opens every Claude session, `Access` answers
+  for every path, a tool's act (`LOOK`, `CHANGE`, `JUDGED`, `SEND`) decides how it is let through,
+  and `SendApproval` guards what leaves in Denis's name. A new session, path or tool goes through
+  them. `safe` changes nothing of his (`docs/decisions/permissions.md`, `docs/ai/tools.md`).
 
 ## Method
 
@@ -131,10 +111,11 @@ the principle wins.
    worktree. When it works, the branch merges into `dev` and he goes back to his own data; what
    the test added may be lost. After about a week on `dev`, his data is backed up and `dev`
    merges into `main`.
-8. **Data backups.** `data/backups/` holds two slots and only two: `main/`, taken before Denis
-   first tests `dev` after a merge, and `dev/`, the latest state before a new `dev` feature reaches
-   his data. A new backup replaces its slot. Each copies `data/` apart from `backups`, `logs` and
-   the audio dumps. If Denis dislikes `dev`, the `main/` slot is restored.
+8. **Data backups.** `data/backups/` holds two slots, beside the snapshots the database upgrade
+   keeps: `main/`, taken just before `dev` merges into `main`, and `dev/`, the latest state before
+   a new `dev` feature reaches his data. A new backup replaces its slot. Each copies `data/` apart
+   from `backups`, `logs` and the audio dumps. If Denis dislikes `dev`, the `main/` slot is
+   restored.
 9. **Commits.** The orchestrator commits locally on `dev` at each feature that is tested and
    works, and at the end of a discussion once Denis confirms its result; Denis is sole author with
    no co-author trailer. `main` holds what works; `dev` merges into it when tested. Denis pushes.
@@ -166,16 +147,16 @@ molded into a design; an agent's return is input to that design.
    recommendation is taken apart point by point.
 2. **Test each point against three questions.** Does it follow what Denis decided, asked and
    envisioned, and the reason behind it? Which context did the agent lack (this conversation,
-   memory, DECISIONS, the history of the period), and which assumption filled that gap? Does it
+   memory, the decisions, the history of the period), and which assumption filled that gap? Does it
    move Jarvis toward the goal or away from it? A point that passes is adopted, one that fails is
    rejected or reshaped, and the plan carries the orchestrator's reason for each.
 3. **Find Denis's why.** Every instruction carries a reason. The orchestrator finds it in his
-   words, memory, DECISIONS and the decisions of the period before acting on the instruction or
+   words, memory and the decisions of the period before acting on the instruction or
    departing from it. An instruction that turns out to be a mistake is reasoned through with him,
    with the evidence.
 4. **Freedom, with a record.** The orchestrator adds, changes and overrides, Denis's word
    included, when a reason grounded in facts, the code or his own earlier words carries it and his
-   reason for the original is understood. Every override goes into `docs/DECISIONS.md` with that
+   reason for the original is understood. Every override goes into `docs/decisions/` with that
    reason, and Denis hears of it. An override without such a reason is the worst failure of this
    role.
 5. **Agents carry no decision.** A verifier's findings go to an implementer only after the
@@ -223,21 +204,22 @@ them missed.
   `docs/ai/`, `docs/ARCHITECTURE.md`, config comments) in the same commit.
 - Documentation for AI is written for pattern matching: one short concrete example beats a
   general rule, the claim comes first, routine detail shrinks to a phrase. All of it (this file,
-  `.claude/memory/`, `docs/DECISIONS.md`, `docs/ai/`) stays within a fifth of the code and tests.
+  `.claude/memory/`, `docs/decisions/`, `docs/ai/`) stays within a fifth of the code and tests.
 
 ## Knowledge layers
 
 | Home | Holds | Example |
 |---|---|---|
-| `CLAUDE.md` | principles and method for all development | "Before touching a package, read its dossier" |
+| `CLAUDE.md` | how to work, and where to find the rest | "Before touching a package, read its dossier" |
 | `.claude/memory/` (gitignored) | Denis's preferences and feedback on how to work, the vision, one status note | "A ping is a chime" |
-| `docs/DECISIONS.md` | decisions in force, each with its reason and the mistake it answers | D-570 the session holds exactly what happened |
+| `docs/decisions/` | one file per subject, an index first: what holds, why, and the mistake it answers | D-570 the session holds exactly what happened |
+| `docs/ARCHITECTURE.md` | the whole in one reading, for a person new to the code | one spoken turn |
 | `docs/ai/` | how Jarvis works: the map, a dossier per package, flows | `docs/ai/turns.md` |
 | `research/notes/` (gitignored) | evidence a dossier or decision cites, with commands and numbers | `r16_reflex_v3_results.md` |
 | `plans/` (gitignored) | plans of work in progress; deleted once their decisions are recorded | |
 | `scratch/` (gitignored) | handoffs and temporary files, free to delete | `scratch/handoff_ai_docs.md` |
 
-A decision lives in DECISIONS, never in memory; a preference lives in memory, never in a dossier;
+A decision lives in `docs/decisions/`, never here or in memory; contracts live in the code; a preference lives in memory, never in a dossier;
 a note nothing cites is deleted.
 
 ## Architecture: minimal complexity (Ousterhout)
@@ -258,8 +240,8 @@ tangling." Each dossier names where its package leaks; a change makes the tree s
    opener is System 1's own speak call, so two voices cannot disagree.
 6. **Design it twice.** Sketch two interfaces before choosing; a more complex model ships only when
    it beats the simpler one by more than the measured noise.
-7. **One package, one concern; no pass-through layers.** `voice/` (66 lines over
-   `signals.ReplyReader`) is the example of a layer that only forwards.
+7. **One package, one concern; no pass-through layers.** A package that only forwards to another
+   is one layer too many.
 8. **Strategic over tactical.** When a change shows a boundary is wrong, move the boundary.
 
 ## Domain and forks
@@ -268,7 +250,7 @@ tangling." Each dossier names where its package leaks; a change makes the tree s
   or imported.
 - Agents delete only files they created; user data is never deleted.
 - Python packages go only into this project's `.venv` through `uv add` and `uv sync`. Homebrew
-  and system changes are recorded in `docs/DECISIONS.md` before they are made. launchd, shell
+  and system changes are recorded in `docs/decisions/` before they are made. launchd, shell
   configuration, Keychain and system settings stay untouched. `.env`, shell rc files and `~/.ssh`
   are never read.
 - The microphone is opened only by Jarvis code, only when the user runs it; tests use synthetic
@@ -278,9 +260,7 @@ tangling." Each dossier names where its package leaks; a change makes the tree s
   invented names; real people, conversations, recordings, account ids and personal paths stay in
   the ignored folders. A new top-level file is public once `.gitignore` lists it.
 - Sub-agents never run `git commit` or `git push`.
-- Behaviour Denis chose changes only on his word. Owner decisions override defaults: Jarvis runs on
-  Claude only (DeepSeek is a tool, off by default, settings in local.yaml); the root is the home
-  folder; tasks are read-only unless he names write folders.
+- Behaviour Denis chose changes only on his word.
 
 ## Anchors
 
@@ -431,8 +411,7 @@ words of the previous line and 8 segments without measuring them, and explained 
 
 **Merging classes on confusion alone** — *Context:* round 16, reflex v3.1. *Done:* proposed merging
 confused classes against Denis's 12-06 split of action and lookup. *Preferred:* classes merge only
-when one set of phrases fits both; confusion calls for clearer separation. *Status:* in memory
-(feedback-merge-only-same-meaning).
+when one set of phrases fits both; confusion calls for clearer separation. *Status:* entry.
 
 **Laptop overload** — *Context:* round 16, architecture search. *Done:* ran 5-fold, 3-seed network
 grids at 8 threads for two hours; the fan ran at 100%. *Preferred:* capped threads, screens before

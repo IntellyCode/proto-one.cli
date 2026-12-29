@@ -258,4 +258,5 @@ Local models together stay within 6 GB of memory.
 
 ## Why it is this way
 
-The reasons, and the mistakes each choice answers, are in [DECISIONS.md](DECISIONS.md), by number.
+The reasons, and the mistakes each choice answers, are in [decisions/](decisions/README.md): one file
+per subject, indexed by number.

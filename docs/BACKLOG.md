@@ -82,7 +82,7 @@ L3. **Curiosity agenda.** The heartbeat keeps open questions from its findings a
     Today: the heartbeat has left with the full Jarvis; the idea is open.
 L8. **Progress keeper (Denis, 2026-12-02).** An agent of the self-improvement loop that does no
     work, research or reading of its own: it holds the history of decisions, with when and why
-    each was made, keeps docs/DECISIONS.md loaded up to a standing depth, and places the relevant
+    each was made, keeps the decisions of docs/decisions/ loaded up to a standing depth, and places the relevant
     history beside every finding the other agents produce. Code puts that history in front of each
     step of the loop, so a finding is always read against the decision behind it.
 ### Conversation and hearing
