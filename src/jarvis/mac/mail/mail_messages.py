@@ -16,6 +16,7 @@ from jarvis.mac.mail.message_args import (
 from jarvis.mac.mail.message_text import message_text
 from jarvis.mac.osa_error import OsaError
 from jarvis.mac.scripted_app import flag
+from jarvis.tools import Args
 
 UNREAD = (
     LOCATE
@@ -37,7 +38,7 @@ return String(box(mail,a[0],a[1]).unreadCount())}"""
 BODY = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);const f=m.mailAttachments;
+const m=message(mail,a[0],a[1],a[2]);const f=m.mailAttachments;
 const names=f.name(),sizes=f.fileSize(),loaded=f.downloaded();
 const files=names.map(function(n,i){return {name:n,size:sizes[i],downloaded:loaded[i]}});
 const out={content:m.content(),attachments:files,to:m.toRecipients.address(),
@@ -53,11 +54,10 @@ return JSON.stringify(out)}"""
 HEADER = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);
+const m=message(mail,a[0],a[1],a[2]);
 const by=(function(){try{return m.mailbox().account().name()}catch(e){return a[0]}})();
 return JSON.stringify({id:m.id(),from:m.sender(),subject:m.subject(),
-date:m.dateReceived().toISOString(),received_by:by,
-to:m.toRecipients.address(),cc:m.ccRecipients.address()})}"""
+date:m.dateReceived().toISOString(),received_by:by})}"""
 )
 
 INBOXES = """function run(a){const mail=Application("com.apple.mail");const out=[];
@@ -70,20 +70,19 @@ return JSON.stringify(out)}"""
 SEARCH = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-const q=a[2];const want=parseInt(a[3]);const boxes=[box(mail,a[0],a[1])];
+const q=a[2];const want=parseInt(a[3]);const searched=box(mail,a[0],a[1]);
 const since=new Date(Date.now()-parseFloat(a[5])*86400000);
 const parts=[{_or:[{subject:{_contains:q}},{sender:{_contains:q}}]},
 {dateReceived:{_greaterThan:since}}];
 if(a[4]==="true"){parts.push({readStatus:false});}
 const filter={_and:parts};
 const out=[];
-for(let b=0;b<boxes.length;b++){
-const r=boxes[b].messages.whose(filter);
+const r=searched.messages.whose(filter);
 const n=Math.min(r.length,want);
-const account=(function(){try{return boxes[b].account().name()}catch(e){return a[0]}})();
-const name=boxes[b].name();
+const account=(function(){try{return searched.account().name()}catch(e){return a[0]}})();
+const name=searched.name();
 for(let i=0;i<n;i++){const m=r[i];out.push({id:m.id(),from:m.sender(),subject:m.subject(),
-date:m.dateReceived().toISOString(),account:account,mailbox:name});}}
+date:m.dateReceived().toISOString(),account:account,mailbox:name});}
 out.sort(function(x,y){return y.date<x.date?-1:(y.date>x.date?1:0)});
 return JSON.stringify(out.slice(0,want))}"""
 )
@@ -106,18 +105,8 @@ read:m.readStatus(),flagged:m.flaggedStatus()}});
 return JSON.stringify({total:ids.length,items:items})}"""
 )
 
-PLACE = """function place(mail,acc,name){if(name!=="sent"){return box(mail,acc,name);}
-if(!acc){return mail.sentMailbox;}
-const a=mail.accounts.byName(acc);
-if(!a.exists())throw new Error("JARVIS:No account named "+acc+".");
-try{if(a.sentMailbox.exists()){return a.sentMailbox;}}catch(e){}
-const i=a.mailboxes.name().findIndex(function(n){return /^sent/i.test(n)});
-if(i<0)throw noBox(acc,name);return a.mailboxes[i];}
-"""
-
 SUBJECTS = (
     LOCATE
-    + PLACE
     + r"""function stem(s){return String(s).replace(
 /^\s*((re|fwd?|aw|wg|sv)\s*(\[\d+\])?\s*:\s*)+/i,"").trim().toLowerCase()}
 function run(a){const mail=Application("com.apple.mail");
@@ -131,7 +120,6 @@ return JSON.stringify(out.slice(0,50))}"""
 
 HEADERS_MANY = (
     LOCATE
-    + PLACE
     + """function run(a){const mail=Application("com.apple.mail");
 const all=place(mail,a[0],a[1]).messages;
 const ids=JSON.parse(a[2]);const items=[];let skipped=0;
@@ -143,9 +131,8 @@ return JSON.stringify({items:items,skipped:skipped})}"""
 
 HEADERS = (
     LOCATE
-    + PLACE
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(place(mail,a[0],a[1]),a[2]);
+const m=message(mail,a[0],a[1],a[2]);
 const owner=(function(){try{return m.mailbox().account().name()}catch(e){return ""}})();
 return JSON.stringify({id:m.id(),subject:m.subject(),from:m.sender(),
 date:m.dateReceived().toISOString(),account:owner,headers:m.allHeaders()})}"""
@@ -154,7 +141,7 @@ date:m.dateReceived().toISOString(),account:owner,headers:m.allHeaders()})}"""
 MARK = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);
+const m=message(mail,a[0],a[1],a[2]);
 if(a[3]){m.readStatus=(a[3]==="true");}
 if(a[4]){m.flaggedStatus=(a[4]==="true");}
 if(a[5]){m.flagIndex=parseInt(a[5]);}
@@ -185,21 +172,21 @@ MOVE = (
     LOCATE
     + TO_BOX
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);mail.move(m,{to:toBox(mail,a[3],a[4])});return "ok"}"""
+const m=message(mail,a[0],a[1],a[2]);mail.move(m,{to:toBox(mail,a[3],a[4])});return "ok"}"""
 )
 
 COPY = (
     LOCATE
     + TO_BOX
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);
+const m=message(mail,a[0],a[1],a[2]);
 mail.duplicate(m,{to:toBox(mail,a[3],a[4])});return "ok"}"""
 )
 
 REDIRECT = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);
+const m=message(mail,a[0],a[1],a[2]);
 const r=mail.redirect(m,{openingWindow:false});const to=JSON.parse(a[3]);
 for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]}));}
 r.send();return "ok"}"""
@@ -208,19 +195,19 @@ r.send();return "ok"}"""
 TRASH = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-mail.delete(message(box(mail,a[0],a[1]),a[2]));return "ok"}"""
+mail.delete(message(mail,a[0],a[1],a[2]));return "ok"}"""
 )
 
 ATTACHMENT_NAMES = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-return JSON.stringify(message(box(mail,a[0],a[1]),a[2]).mailAttachments.name())}"""
+return JSON.stringify(message(mail,a[0],a[1],a[2]).mailAttachments.name())}"""
 )
 
 SAVE_ATTACHMENTS = (
     LOCATE
     + """function run(a){const mail=Application("com.apple.mail");
-const files=message(box(mail,a[0],a[1]),a[2]).mailAttachments();const paths=JSON.parse(a[3]);
+const files=message(mail,a[0],a[1],a[2]).mailAttachments();const paths=JSON.parse(a[3]);
 for(let i=0;i<paths.length;i++){mail.save(files[i],{in:Path(paths[i])});}return "ok"}"""
 )
 
@@ -238,9 +225,9 @@ class MailMessages:
     """The owner's messages: listed, searched, read, marked, filed, redirected and trashed.
 
     A message is named by its id with its `account` and `mailbox`; the empty account with
-    `inbox` is the unified inbox. `places` maps the id of every message `messages` and `thread`
-    listed to its account and mailbox. Every call gives the front back to the app that held it,
-    except a `read` that shows the message.
+    `inbox` is the unified inbox, and `sent` is an account's sent mailbox, whatever its name.
+    Every listing records where it showed each message, and `find` answers that place. Every
+    call gives the front back to the app that held it, except a `read` that shows the message.
     """
 
     def __init__(self, app: MailApp, guard: int = GUARD, search_box_s: float = SEARCH_BOX_S):
@@ -252,16 +239,30 @@ class MailMessages:
             search_box_s: The longest one inbox takes for a search, in seconds.
         """
         self.search_box_s = search_box_s
-        self.places: dict[int, tuple[str, str]] = {}
+        self._places: dict[int, tuple[str, str]] = {}
         self._app = app
         self._guard = guard
+
+    def find(self, message_id: int, named: Args) -> tuple[str, str]:
+        """Returns the account and mailbox to reach a message in.
+
+        Args:
+            message_id: The message's id.
+            named: The arguments of the call: an `account` or `mailbox` they give is the place,
+                else the last listing that showed the message says it, else the unified inbox.
+        """
+        if named.model_fields_set & {"account", "mailbox"}:
+            return named.account, named.mailbox
+        return self._places.get(message_id, ("", "inbox"))
 
     async def unread(self, n: int, account: str, mailbox: str) -> tuple[int, list[MailHeader]]:
         """Returns the unread count and the headers of up to `n` messages, newest first."""
         async with self._app.visit():
             count = int(await self._app.run_loaded(COUNT, account, mailbox))
             listed = await self._app.run_loaded(UNREAD, account, mailbox, str(n))
-        return count, _headers(listed, account, mailbox)
+        headers = _headers(listed, account, mailbox)
+        self._place(headers, (account, mailbox))
+        return count, headers
 
     async def read(
         self,
@@ -316,7 +317,9 @@ class MailMessages:
                 listed = await self._app.run(
                     SEARCH, account, mailbox, *args, timeout_s=self.search_box_s
                 )
-                return MailSearchResult(headers=_headers(listed, account, mailbox))
+                found = _headers(listed, account, mailbox)
+                self._place(found, (account, mailbox))
+                return MailSearchResult(headers=found)
             headers: list[MailHeader] = []
             skipped: list[str] = []
             for name, inbox in json.loads(await self._app.run(INBOXES)):
@@ -331,6 +334,7 @@ class MailMessages:
                     continue
                 headers.extend(_headers(listed, name, inbox))
         headers.sort(key=lambda header: header.received_ts, reverse=True)
+        self._place(headers[: wanted.n])
         return MailSearchResult(headers=headers[: wanted.n], skipped=skipped)
 
     async def messages(self, page: Listing) -> tuple[int, list[MailHeader]]:
@@ -383,6 +387,8 @@ class MailMessages:
                     skipped += page["skipped"]
         thread = linked(root, others)
         self._place(thread)
+        if not root.header.account:
+            self._place([root.header], (account, mailbox))
         return thread, skipped
 
     async def mark(self, states: Mark, account: str, mailbox: str) -> str:
@@ -477,9 +483,9 @@ class MailMessages:
             )
         return paths
 
-    def _place(self, headers: list[MailHeader]):
+    def _place(self, headers: list[MailHeader], asked: tuple[str, str] | None = None):
         for header in headers:
-            self.places[header.message_id] = (header.account, header.mailbox)
+            self._places[header.message_id] = asked or (header.account, header.mailbox)
 
 
 def _headers(listed: str, account: str, mailbox: str) -> list[MailHeader]:

@@ -5,6 +5,7 @@ import pytest
 
 from jarvis.mac.app_launcher import RUNNING, AppLauncher
 from jarvis.mac.chrome.chrome_opener import HOST, LAUNCH, ChromeOpener
+from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.osa_error import OsaError
 
 
@@ -47,10 +48,11 @@ class FakeLaunchFailureRunner(FakeRunner):
         return await super().jxa(script, *args)
 
 
-class FakeKeeper:
+class FakeKeeper(FocusKeeper):
     """Stand-in for `FocusKeeper` that answers a set front app and records restores."""
 
     def __init__(self, before: tuple[int, str] | None = (10, "com.apple.Safari")):
+        super().__init__(None)
         self.before = before
         self.reads = 0
         self.restores: list[tuple[tuple[int, str] | None, str]] = []

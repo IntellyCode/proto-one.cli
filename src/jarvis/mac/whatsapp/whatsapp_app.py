@@ -12,6 +12,7 @@ from jarvis.mac.front_app import FrontApp
 from jarvis.mac.osa_runner import TIMEOUT_S
 from jarvis.mac.running_app import RunningApp
 from jarvis.mac.whatsapp import BUNDLE
+from jarvis.mac.whatsapp.window_act import WindowAct
 
 WAIT_S = 5.0
 PAGE_LINES = 15
@@ -60,6 +61,9 @@ class WhatsAppApp:
     that leaves the header unchanged hands over to the search. Reading the chat list first
     leaves the search mode. Chat rows are read by name only: last message
     previews and message search results stay unread.
+
+    One act works the window at a time: `begin` returns its `WindowAct`, which stops it from
+    another thread before its next step.
     """
 
     def __init__(
@@ -80,6 +84,12 @@ class WhatsAppApp:
         self._poll_s = poll_s
         self._timeout_s = timeout_s
         self._source = quartz.CGEventSourceCreate(quartz.kCGEventSourceStateHIDSystemState)
+        self._act = WindowAct()
+
+    def begin(self) -> WindowAct:
+        """Returns the act that the calls from here on belong to."""
+        self._act = WindowAct()
+        return self._act
 
     def chats(self) -> list[str]:
         """Returns the visible chat names in list order, the open chat included."""
@@ -165,7 +175,9 @@ class WhatsAppApp:
 
     def press_send(self):
         """Presses the composer's send button."""
-        self._press(self._need(SEND_BUTTON, "send button"))
+        button = self._need(SEND_BUTTON, "send button")
+        self._act.leave("the message may have gone out")
+        self._press(button)
 
     def send_message(self, name: str, text: str) -> str:
         """Sends `text` to the chat `name` and returns the description of the new bubble."""
@@ -219,7 +231,9 @@ class WhatsAppApp:
                 field = self._paste_into("CaptionBar_TextView", caption)
                 if not self._until(lambda: self._attr(field, "AXValue") == caption):
                     raise RuntimeError("WhatsApp's caption differs from the one given.")
-            self._press(self._need(PREVIEW_SEND, "preview send button"))
+            button = self._need(PREVIEW_SEND, "preview send button")
+            self._act.leave("the file may have gone out")
+            self._press(button)
             if not self._until(lambda: self._find(PREVIEW_SEND) is None and self._grew(before)):
                 raise RuntimeError(f"WhatsApp shows no sent file in {name}.")
         except Exception:
@@ -238,11 +252,13 @@ class WhatsAppApp:
         item = self._menu_item(kind)
         if not self._attr(item, "AXEnabled"):
             raise RuntimeError(f"WhatsApp offers no {kind} call in {name}.")
+        self._act.leave("the call may have started")
         self._press(item)
         logger.info("WhatsApp {} call started", kind)
         return f"Started a WhatsApp {kind} call with {name}."
 
     def _activate(self):
+        self._act.step()
         if not self._ax.AXIsProcessTrusted():
             raise RuntimeError(AX_ACCESS)
         if self._window() is None:
@@ -263,6 +279,7 @@ class WhatsAppApp:
                 raise RuntimeError("WhatsApp's search stays open.")
 
     def _spawn(self, command: list[str]):
+        self._act.step()
         try:
             subprocess.run(command, check=False, capture_output=True, timeout=self._timeout_s)
         except subprocess.TimeoutExpired as error:
@@ -288,6 +305,7 @@ class WhatsAppApp:
         return front is not None and front.bundleIdentifier() == BUNDLE
 
     def _require_front(self):
+        self._act.step()
         if not self._is_front():
             raise RuntimeError("WhatsApp lost the front; nothing more was sent to it.")
 
@@ -346,6 +364,7 @@ class WhatsAppApp:
     def _until(self, check: Callable[[], Any]) -> Any:
         end = time.monotonic() + WAIT_S
         while True:
+            self._act.step()
             result = check()
             if result or time.monotonic() >= end:
                 return result
@@ -368,6 +387,7 @@ class WhatsAppApp:
         time.sleep(self._poll_s * polls)
 
     def _press(self, element: Any):
+        self._act.step()
         self._check(self._ax.AXUIElementPerformAction(element, "AXPress"))
 
     def _check(self, error: int):
@@ -388,6 +408,7 @@ class WhatsAppApp:
     def _paste_into(self, identifier: str, text: str, select_all: bool = False) -> Any:
         element = self._need(identifier, identifier)
         self._focused(element, identifier)
+        self._act.step()
         self._clipboard.put(text)
         if select_all:
             self._key(KEY_A, self._cmd())
@@ -415,6 +436,7 @@ class WhatsAppApp:
         field = self._need(SEARCH_FIELD, "search field")
         self._press(field)
         self._focused(field, "search field")
+        self._act.step()
         self._clipboard.put(query)
         self._key(KEY_A, self._cmd())
         self._key(KEY_V, self._cmd())

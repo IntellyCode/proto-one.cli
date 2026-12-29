@@ -204,47 +204,48 @@ class CalendarBook:
 
     def _edit(self, change: EditEvent) -> CalendarEvent:
         event = self._event(change.event_id, change.occurrence)
-        self._writable(event.calendar())
-        self._check(change)
-        given = change.model_fields_set
-        if "title" in given:
-            event.setTitle_(change.title)
-        if "start" in given:
-            event.setStartDate_(ns_date(self._parse(change.start)))
-        if "end" in given:
-            event.setEndDate_(ns_date(self._parse(change.end)))
-        if "all_day" in given:
-            event.setAllDay_(change.all_day)
-        if "location" in given:
-            event.setLocation_(change.location)
-        if "notes" in given:
-            event.setNotes_(change.notes)
-        if "url" in given:
-            url = Foundation.NSURL.URLWithString_(change.url) if change.url else None
-            event.setURL_(url)
-        if "availability" in given:
-            event.setAvailability_(AVAILABILITY[change.availability])
-        if "time_zone" in given:
-            zone = change.time_zone
-            event.setTimeZone_(None if zone is None else ns_zone(zone))
-        if change.clear_recurrence:
-            for existing in list(event.recurrenceRules() or []):
-                event.removeRecurrenceRule_(existing)
-        if "recurrence" in given:
-            event.setRecurrenceRules_([rule(change.recurrence, self._parse)])
-        if "place" in given:
-            place = change.place
-            event.setStructuredLocation_(None if place is None else structured(place))
-        if given & {"alarms_min", "alarm_at", "alarm_place"}:
-            for alarm in list(event.alarms() or []):
-                event.removeAlarm_(alarm)
-            for alarm in self._alarms(change):
-                event.addAlarm_(alarm)
-        if "calendar" in given:
-            target = self._calendar(change.calendar, change.account)
-            self._writable(target)
-            event.setCalendar_(target)
-        self._save(event, SPANS[change.span])
+        with self._door.editing(event):
+            self._writable(event.calendar())
+            self._check(change)
+            given = change.model_fields_set
+            if "title" in given:
+                event.setTitle_(change.title)
+            if "start" in given:
+                event.setStartDate_(ns_date(self._parse(change.start)))
+            if "end" in given:
+                event.setEndDate_(ns_date(self._parse(change.end)))
+            if "all_day" in given:
+                event.setAllDay_(change.all_day)
+            if "location" in given:
+                event.setLocation_(change.location)
+            if "notes" in given:
+                event.setNotes_(change.notes)
+            if "url" in given:
+                url = Foundation.NSURL.URLWithString_(change.url) if change.url else None
+                event.setURL_(url)
+            if "availability" in given:
+                event.setAvailability_(AVAILABILITY[change.availability])
+            if "time_zone" in given:
+                zone = change.time_zone
+                event.setTimeZone_(None if zone is None else ns_zone(zone))
+            if change.clear_recurrence:
+                for existing in list(event.recurrenceRules() or []):
+                    event.removeRecurrenceRule_(existing)
+            if "recurrence" in given:
+                event.setRecurrenceRules_([rule(change.recurrence, self._parse)])
+            if "place" in given:
+                place = change.place
+                event.setStructuredLocation_(None if place is None else structured(place))
+            if given & {"alarms_min", "alarm_at", "alarm_place"}:
+                for alarm in list(event.alarms() or []):
+                    event.removeAlarm_(alarm)
+                for alarm in self._alarms(change):
+                    event.addAlarm_(alarm)
+            if "calendar" in given:
+                target = self._calendar(change.calendar, change.account)
+                self._writable(target)
+                event.setCalendar_(target)
+            self._save(event, SPANS[change.span])
         return event_record(event)
 
     def _item(self, event_id: str, occurrence: str | None) -> CalendarEvent:

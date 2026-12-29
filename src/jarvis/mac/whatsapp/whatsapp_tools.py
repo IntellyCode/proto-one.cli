@@ -5,6 +5,8 @@ import os
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+from loguru import logger
+
 from jarvis.mac.checked_path import given_path
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.whatsapp import BUNDLE
@@ -14,16 +16,21 @@ from jarvis.tools import Act, SendApproval, Tool
 
 T = TypeVar("T")
 RECENT = 5
+BUSY = "Another WhatsApp act still holds the window; this call did nothing."
+STOPPED = "The WhatsApp act was stopped before its end. Nothing was sent or called."
+UNSURE = "The WhatsApp act was stopped at its last step: {left}. Read the chat before trying again."
 
 
 class WhatsAppTools:
     """The WhatsApp tools.
 
-    Each tool runs the driver on a thread, one at a time, and gives the front back to the app
-    that held it. Chats are found, opened and scrolled and calls start at once; `whatsapp_send`
-    and `whatsapp_send_file` stage their send through `approval`: a call without `confirm`
-    answers the preview and a code, a call with the code sends. `whatsapp_send_file` reads the
-    file's real path through `readable`.
+    Each tool runs the driver on a thread and gives the front back to the app that held it. One
+    act holds the window, from its start until its thread ends; a call that is cancelled stops
+    its act before the next step and answers what may have left (`STOPPED`, `UNSURE`), and one
+    cancelled while it waits for the window answers `BUSY`. Chats are found, opened and scrolled
+    and calls start at once; `whatsapp_send` and `whatsapp_send_file` stage their send through
+    `approval`: a call without `confirm` answers the preview and a code, a call with the code
+    sends. `whatsapp_send_file` reads the file's real path through `readable`.
     """
 
     def __init__(
@@ -38,6 +45,7 @@ class WhatsAppTools:
         self._approval = approval
         self._readable = readable
         self._gate = asyncio.Lock()
+        self._working: asyncio.Task | None = None
 
     def tools(self) -> list[Tool]:
         """Returns a fresh list of the WhatsApp tools."""
@@ -109,12 +117,26 @@ class WhatsAppTools:
         ]
 
     async def _run(self, work: Callable[..., T], *args: Any) -> T:
-        async with self._gate:
-            before = await self._keeper.front()
-            try:
+        try:
+            await self._gate.acquire()
+        except asyncio.CancelledError:
+            raise RuntimeError(BUSY) from None
+        act = self._app.begin()
+        self._working = asyncio.create_task(self._work(work, *args))
+        self._working.add_done_callback(_ended)
+        try:
+            # The thread cannot be cancelled: the task lives on and frees the window when it ends.
+            return await asyncio.shield(self._working)
+        except asyncio.CancelledError:
+            left = act.stop()
+            raise RuntimeError(UNSURE.format(left=left) if left else STOPPED) from None
+
+    async def _work(self, work: Callable[..., T], *args: Any) -> T:
+        try:
+            async with self._keeper.visit(BUNDLE):
                 return await asyncio.to_thread(work, *args)
-            finally:
-                await self._keeper.restore(before, BUNDLE)
+        finally:
+            self._gate.release()
 
     async def _chats(self, args: Chats) -> str:
         if args.query:
@@ -150,7 +172,7 @@ class WhatsAppTools:
 
         return await self._approval.send(
             "whatsapp_send",
-            {"confirm": args.confirm},
+            args.model_dump(),
             f"Send WhatsApp message to {chat}: «{message}»",
             run,
         )
@@ -171,9 +193,7 @@ class WhatsAppTools:
             return f"Sent {os.path.basename(path)} to {chat}: {sent}"
 
         await self._run(self._app.open, chat)
-        return await self._approval.send(
-            "whatsapp_send_file", {"confirm": args.confirm}, readback, run
-        )
+        return await self._approval.send("whatsapp_send_file", args.model_dump(), readback, run)
 
     async def _call(self, args: Call) -> str:
         def look() -> bool:
@@ -184,3 +204,9 @@ class WhatsAppTools:
             return f"WhatsApp offers no {args.kind} call in {args.chat}."
 
         return await self._run(self._app.call, args.chat, args.kind)
+
+
+def _ended(working: asyncio.Task):
+    error = None if working.cancelled() else working.exception()
+    if error is not None:
+        logger.debug("WhatsApp act ended: {}", error)

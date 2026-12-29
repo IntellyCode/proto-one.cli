@@ -16,7 +16,7 @@ from jarvis.machine.macos.permissions import MacPermissions
 from jarvis.tools import Access, Act, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA
 from tests.fakes.served import served
-from tests.mac.test_books_tools import write_epub
+from tests.mac.epub_fake import write_epub
 
 QUEUE_FILE = Path("music_queue.json")
 
@@ -72,73 +72,6 @@ async def test_everything_off_builds_no_adapter_and_no_opener():
     mac = make_mac(automation())
     assert mac.chrome is None
     assert mac.tools() == []
-
-
-async def test_calendar_on_builds_the_reminders_and_calendar_tools(monkeypatch):
-    monkeypatch.setattr("jarvis.mac.event_store.EventStore", FakeStore)
-    mac = make_mac(automation(calendar=True))
-    names = {definition.name for definition in mac.tools()}
-    assert {"reminders_open", "calendar_events"} <= names
-
-
-async def test_mail_on_builds_the_reader_and_its_tools():
-    mac = make_mac(automation(mail=True))
-    names = {definition.name for definition in mac.tools()}
-    assert "mail_send" in names
-
-
-async def test_players_on_build_their_tools():
-    mac = make_mac(automation(music=True, spotify=True))
-    names = {definition.name for definition in mac.tools()}
-    assert {"music_control", "spotify_control"} <= names
-
-
-async def test_safari_on_builds_the_safari_tools():
-    mac = make_mac(automation(safari=True))
-    names = {definition.name for definition in mac.tools()}
-    assert {"safari_tabs", "safari_click", "safari_bookmarks"} <= names
-
-
-async def test_terminal_on_builds_the_terminal_tools():
-    mac = make_mac(automation(terminal=True))
-    names = {definition.name for definition in mac.tools()}
-    assert names == {
-        "terminal_run",
-        "terminal_type",
-        "terminal_read",
-        "terminal_windows",
-        "show_app",
-    }
-
-
-async def test_books_on_builds_the_books_tools():
-    mac = make_mac(automation(books=True))
-    names = {definition.name for definition in mac.tools()}
-    assert names == {
-        "books_search",
-        "books_contents",
-        "books_read",
-        "books_highlights",
-        "show_app",
-    }
-
-
-async def test_iwork_on_builds_the_iwork_tools():
-    mac = make_mac(automation(iwork=True))
-    names = {definition.name for definition in mac.tools()}
-    assert names == {
-        "iwork_documents",
-        "iwork_read",
-        "iwork_create",
-        "iwork_save",
-        "iwork_export",
-        "iwork_close",
-        "iwork_delete",
-        "pages_edit",
-        "keynote_edit",
-        "numbers_edit",
-        "show_app",
-    }
 
 
 async def test_a_worker_reads_a_book_within_its_read_rules_and_meets_their_refusal_outside(

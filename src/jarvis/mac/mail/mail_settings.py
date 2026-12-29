@@ -65,9 +65,8 @@ APPLY = (
     LOCATE
     + TARGET
     + """function run(a){const mail=Application("com.apple.mail");
-const b=box(mail,a[0],a[1]);const ids=JSON.parse(a[2]);
-const msgs=ids.map(function(id){return message(b,id)});
-mail.performMailActionWithMessages(msgs,{forRule:target(mail,"rule",a[3])});return "ok"}"""
+const msgs=JSON.parse(a[0]).map(function(p){return message(mail,p[0],p[1],p[2])});
+mail.performMailActionWithMessages(msgs,{forRule:target(mail,"rule",a[1])});return "ok"}"""
 )
 
 RULE_PROPS = (
@@ -164,7 +163,7 @@ class MailSettings:
     or LDAP servers; `read(kind, name)` reads one account, or the preferences; `save(kind,
     name, props, conditions, new)` creates or changes one item, a new `name` among the props
     renaming it, and `conditions` replacing a rule's conditions; `delete(kind, name)` removes
-    one; `apply_rule(name, message_ids, account, mailbox)` runs a rule on named messages.
+    one; `apply_rule(name, messages)` runs a rule on named messages.
     """
 
     def __init__(self, app: MailApp):
@@ -209,12 +208,15 @@ class MailSettings:
         await self._app.ask(DELETE, name, kind)
         return f"Deleted the {KINDS[kind]} {name}."
 
-    async def apply_rule(
-        self, name: str, message_ids: list[int], account: str, mailbox: str
-    ) -> str:
-        """Runs the rule `name` on the named messages and returns a line naming them."""
-        await self._app.ask(APPLY, account, mailbox, json.dumps(message_ids), name)
-        return f"Ran the rule {name} on messages {', '.join(map(str, message_ids))}."
+    async def apply_rule(self, name: str, messages: list[tuple[str, str, int]]) -> str:
+        """Runs the rule `name` on messages and returns a line naming them.
+
+        Args:
+            name: The rule.
+            messages: Each message as its account, mailbox and id.
+        """
+        await self._app.ask(APPLY, json.dumps(messages), name)
+        return f"Ran the rule {name} on messages {', '.join(str(m[2]) for m in messages)}."
 
 
 def _camel(name: str) -> str:

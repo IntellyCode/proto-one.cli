@@ -401,7 +401,7 @@ class SafariTools:
             ref = ref or (await self._app.tab("")).ref
             return await self._approval.send(
                 "safari_click",
-                {"confirm": args.confirm},
+                args.model_dump(),
                 f"Click «{element['text']}» on {element['host']}, which submits its form.",
                 lambda: self._click_now(ref, selector, words, n),
             )
@@ -433,7 +433,7 @@ class SafariTools:
         )
         return await self._approval.send(
             "safari_submit",
-            {"confirm": args.confirm},
+            args.model_dump(),
             preview,
             lambda: self._submit_now(ref, selector, words, n),
         )

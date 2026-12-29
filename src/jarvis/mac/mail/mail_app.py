@@ -24,8 +24,16 @@ return mail[k];}
 const a=mail.accounts.byName(acc);
 if(!a.exists())throw new Error("JARVIS:No account named "+acc+".");
 return find(a.mailboxes,acc,name);}
-function message(b,id){const m=b.messages.byId(parseInt(id));
-if(!m.exists())throw new Error("JARVIS:No message "+id+" in that mailbox.");return m;}
+function place(mail,acc,name){
+if(name!=="sent"||!acc||acc==="On My Mac"){return box(mail,acc,name);}
+const a=mail.accounts.byName(acc);
+if(!a.exists())throw new Error("JARVIS:No account named "+acc+".");
+try{if(a.sentMailbox.exists()){return a.sentMailbox;}}catch(e){}
+const i=a.mailboxes.name().findIndex(function(n){return /^sent/i.test(n)});
+if(i<0)throw noBox(acc,name);return a.mailboxes[i];}
+function message(mail,acc,name,id){const m=place(mail,acc,name).messages.byId(parseInt(id));
+if(!m.exists())throw new Error("JARVIS:No message "+id+" in "+(acc?acc+"/":"")+name+
+"; list or search again to see where it is.");return m;}
 """
 
 TO_BOX = """function toBox(mail,acc,name){const special={inbox:"inbox",sent:"sentMailbox",

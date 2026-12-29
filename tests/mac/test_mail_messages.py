@@ -11,7 +11,7 @@ from jarvis.mac.mail.mail_messages import (
     UNREAD,
     MailMessages,
 )
-from jarvis.mac.mail.message_args import Listing, Search
+from jarvis.mac.mail.message_args import Listing, Message, Search
 from jarvis.mac.osa_error import OsaError
 from tests.mac.script_fake import ScriptedMac, mail_app
 
@@ -286,7 +286,7 @@ async def test_messages_passes_the_page_and_the_filters_and_returns_the_total():
     assert [(h.message_id, h.read, h.flagged, h.mailbox) for h in headers] == [
         (5, False, True, "inbox")
     ]
-    assert mail_messages.places == {5: ("", "inbox")}
+    assert mail_messages.find(5, Message(message_id=5)) == ("", "inbox")
 
 
 async def test_thread_links_messages_by_their_headers_oldest_first():
@@ -338,11 +338,8 @@ async def test_thread_links_messages_by_their_headers_oldest_first():
     thread, skipped = await mail_messages.thread(7, "", "inbox")
     assert [(h.message_id, h.mailbox) for h in thread] == [(7, "inbox"), (3, "inbox"), (9, "sent")]
     assert skipped == 0
-    assert mail_messages.places == {
-        7: ("iCloud", "inbox"),
-        3: ("iCloud", "inbox"),
-        9: ("iCloud", "sent"),
-    }
+    places = [mail_messages.find(i, Message(message_id=i)) for i in (7, 3, 9)]
+    assert places == [("iCloud", "inbox"), ("iCloud", "inbox"), ("iCloud", "sent")]
     assert [args for _, args in mac.scripts[1:]] == [
         ("iCloud", "inbox", "robot track"),
         ("iCloud", "sent", "robot track"),

@@ -38,7 +38,8 @@ Tool("reminder_flag", "Flags a reminder.", Flag, Act.CHANGE, self._flag, agents=
 ```
 
 Raise `ValueError` for a refusal; ask `readable`/`writable` for every path argument. A `SEND` tool
-passes its preview and its send to `SendApproval.send` and gets a row in `SENDS`
+passes its preview, its send and every argument that shapes it (`args.model_dump()`) to
+`SendApproval.send`, which binds the code to them all, and gets a row in `SENDS`
 (`tests/mac/test_mac_tools.py`). Give every served tool a row in
 `tests/scenarios/test_permissions.py`.
 

@@ -52,7 +52,7 @@ MOVE_MAILBOX = (
     LOCATE
     + TO_BOX
     + """function run(a){const mail=Application("com.apple.mail");
-mail.move(box(mail,a[0],a[1]),{to:toBox(mail,a[3],a[4])});return "ok"}"""
+mail.move(box(mail,a[0],a[1]),{to:toBox(mail,a[2],a[3])});return "ok"}"""
 )
 
 IMPORT_MAILBOX = """function run(a){const mail=Application("com.apple.mail");
@@ -120,7 +120,7 @@ class MailMailboxes:
 
     async def move_mailbox(self, account: str, name: str, to_account: str, to_mailbox: str) -> str:
         """Moves a mailbox into another mailbox and returns a line naming where it went."""
-        await self._app.ask(MOVE_MAILBOX, account, name, "", to_account, to_mailbox)
+        await self._app.ask(MOVE_MAILBOX, account, name, to_account, to_mailbox)
         return f"Moved the mailbox {name} of {account} into {to_account}/{to_mailbox}."
 
     async def import_mailbox(self, path: str) -> str:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from jarvis.mac.mail.draft_tools import DraftTools
 from jarvis.mac.mail.mail_drafts import SEND_DRAFT, MailDrafts
+from jarvis.mac.mail.mail_messages import MailMessages
 from jarvis.tools import SendApproval, Tool
 from tests.mac.mail_tools_fake import A_MOMENT, call
 from tests.mac.script_fake import ScriptedMac, mail_app
@@ -51,6 +52,7 @@ def draft_tools(
     app, mac = mail_app(*outputs)
     tools = DraftTools(
         MailDrafts(app),
+        MailMessages(app),
         typer or FakeTyper(),
         SendApproval(),
         datetime.fromtimestamp,

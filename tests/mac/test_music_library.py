@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.mac.access_error import AccessError
+from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.music import BUNDLE, NAME
 from jarvis.mac.music.music_library import (
     ADD_TO_PLAYLIST,
@@ -58,10 +59,11 @@ class FakeLauncher:
         return self._starts
 
 
-class FakeKeeper:
+class FakeKeeper(FocusKeeper):
     """Stand-in for `FocusKeeper` that records the front reads and the restores."""
 
     def __init__(self, front: tuple[int, str] | None = (501, "com.apple.Terminal")):
+        super().__init__(None)
         self._front = front
         self.fronts: list[tuple[int, str] | None] = []
         self.restores: list[tuple[tuple[int, str] | None, str]] = []
@@ -207,3 +209,32 @@ def test_a_script_refuses_with_a_sentence_that_names_what_exists(script, args, s
     call = f"{MUSIC_STUB}{script}\nrun({json.dumps(args)})"
     out = subprocess.run(["node", "-e", call], capture_output=True, text=True, check=False)
     assert f"Error: JARVIS:{sentence}" in out.stderr
+
+
+ADD_UNDER_NODE = """
+const added=[];const have=["A","B"];
+const list=[{}];list.length=1;
+const app={playlists:{whose:()=>list},
+tracks:{whose:q=>have.includes(q.persistentID)?[{id:q.persistentID}]:[]},
+duplicate:t=>added.push(t.id)};
+const Application=()=>app;
+%s
+let error="";try{run(["Mix",JSON.stringify(%s)])}catch(e){error=e.message}
+console.log(JSON.stringify({added:added,error:error}))
+"""
+
+
+def add_under_node(ids: list[str]) -> dict:
+    script = ADD_UNDER_NODE % (ADD_TO_PLAYLIST, json.dumps(ids))
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+def test_tracks_are_added_in_the_order_given():
+    assert add_under_node(["B", "A"]) == {"added": ["B", "A"], "error": ""}
+
+
+def test_an_unknown_id_adds_nothing_and_is_named():
+    result = add_under_node(["A", "Z9", "B"])
+    assert result["added"] == []
+    assert result["error"].startswith("JARVIS:") and "Z9" in result["error"]

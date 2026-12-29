@@ -83,3 +83,12 @@ async def test_a_code_belongs_to_its_tool():
     code = code_of(reply(await approval.send("mail_send", {}, "p", sender.run)))
     result = await approval.send("whatsapp_send", {"confirm": code}, "p", sender.run)
     assert "differs" in reply(result) and sender.sent == 0
+
+
+async def test_a_code_is_bound_to_every_argument_of_its_call():
+    approval, sender = SendApproval(), Sender()
+    call = {"message_id": 7, "to": ["kim@example.com"]}
+    code = code_of(reply(await approval.send("mail_redirect", call, "p", sender.run)))
+    other = {**call, "message_id": 17, "confirm": code}
+    result = await approval.send("mail_redirect", other, "p", sender.run)
+    assert "differs" in reply(result) and sender.sent == 0

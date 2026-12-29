@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from jarvis.mac.mail.mail_log import logged
-from jarvis.mac.mail.mail_messages import TRASH_NAMES
+from jarvis.mac.mail.mail_messages import TRASH_NAMES, MailMessages
 from jarvis.mac.mail.mail_settings import (
     ACCOUNT_PROPS,
     CONDITION_KEYS,
@@ -40,8 +40,9 @@ class SettingsTools:
     `GATED_ACCOUNT` log a line naming the change and one with its outcome.
     """
 
-    def __init__(self, settings: MailSettings):
+    def __init__(self, settings: MailSettings, messages: MailMessages):
         self._settings = settings
+        self._messages = messages
 
     def tools(self) -> list[Tool]:
         """Returns a fresh list holding the `mail_settings` tool."""
@@ -157,11 +158,10 @@ class SettingsTools:
     async def _apply_rule(self, args: Settings) -> str:
         name = args.name
         rule = _find(await self._settings.items("rule"), name)
+        messages = [(*self._messages.find(i, args), i) for i in args.message_ids]
 
         async def run() -> str:
-            return await self._settings.apply_rule(
-                name, args.message_ids, args.account, args.mailbox
-            )
+            return await self._settings.apply_rule(name, messages)
 
         if not _outward(rule):
             return await run()

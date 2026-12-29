@@ -31,16 +31,16 @@ class SendApproval:
     """The two-step check of every send tool, shared by Jarvis and the stdio server.
 
     `send(tool, args, preview, run)` answers a call without `args["confirm"]` with `preview`
-    and a one-time code bound to `tool` and exactly that preview, valid for `ttl_s` seconds.
-    A call with a code that matches the preview of the same tool runs `run()` once and answers
-    its outcome; an unknown, used, expired or mismatched code answers a refusal and the code
-    is spent. Staged codes live in memory.
+    and a one-time code bound to `tool`, that preview and every other argument, valid for
+    `ttl_s` seconds. A call with a code that matches all three runs `run()` once and answers its
+    outcome; an unknown, used, expired or mismatched code answers a refusal and the code is
+    spent. Staged codes live in memory.
     """
 
     def __init__(self, ttl_s: float = CODE_TTL_S, clock: Callable[[], float] = time.monotonic):
         self._ttl_s = ttl_s
         self._clock = clock
-        self._staged: dict[str, tuple[str, str, float]] = {}
+        self._staged: dict[str, tuple[tuple[str, str, dict[str, Any]], float]] = {}
 
     async def send(
         self,
@@ -52,29 +52,37 @@ class SendApproval:
     ) -> dict[str, Any]:
         """Stages the send, or runs it when `args["confirm"]` holds the matching code.
 
-        A code whose preview differs answers `changed` when given, else the generic refusal.
+        Args:
+            tool: The tool's name.
+            args: The call's arguments, all that shape the send, with `confirm`.
+            preview: What the owner says yes to.
+            run: Sends, and returns the reply.
+            changed: The answer to a code of another call or preview, the generic refusal when
+                None.
         """
         code = args.get("confirm")
+        call = (tool, preview, {key: value for key, value in args.items() if key != "confirm"})
         if not code:
-            return text(self._stage(tool, preview))
+            return text(self._stage(call))
         staged = self._staged.pop(code, None)
         if staged is None:
             logger.debug("Send code unknown: tool={} code={}", tool, code)
             return text(UNKNOWN.format(code=code, tool=tool))
-        staged_tool, staged_preview, expires = staged
+        staged_call, expires = staged
         if self._clock() > expires:
             logger.debug("Send code expired: tool={} code={}", tool, code)
             return text(EXPIRED.format(code=code, tool=tool))
-        if (staged_tool, staged_preview) != (tool, preview):
+        if staged_call != call:
             logger.debug("Send code mismatched: tool={} code={}", tool, code)
             return text(changed or CHANGED.format(code=code, tool=tool))
         logger.info("Send {} released by its code", tool)
         return text(await run())
 
-    def _stage(self, tool: str, preview: str) -> str:
+    def _stage(self, call: tuple[str, str, dict[str, Any]]) -> str:
+        tool, preview, _ = call
         now = self._clock()
-        self._staged = {k: v for k, v in self._staged.items() if v[2] >= now}
+        self._staged = {k: v for k, v in self._staged.items() if v[1] >= now}
         code = secrets.token_hex(3)
-        self._staged[code] = (tool, preview, now + self._ttl_s)
+        self._staged[code] = (call, now + self._ttl_s)
         logger.debug("Send staged: tool={} code={} ttl_s={:g}", tool, code, self._ttl_s)
         return STAGED.format(preview=preview, code=code, minutes=round(self._ttl_s / 60), tool=tool)

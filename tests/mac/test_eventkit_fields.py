@@ -3,7 +3,6 @@
 `eventkit_fields.json` holds, for each case of `CASES`, what reached the store and the reply.
 """
 
-import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +13,7 @@ from jarvis.config.automation_config import AutomationConfig
 from jarvis.mac.mac import Mac
 from jarvis.mac.mail.mail_mailboxes import MailMailboxes
 from jarvis.tools import Toolset
+from tests.mac.case_table import check, check_rows
 from tests.mac.eventkit_fake import install
 from tests.rig.permission import invoke
 
@@ -208,4 +208,8 @@ async def reached(monkeypatch, tool: str, args: dict) -> list[str]:
 
 @pytest.mark.parametrize("case", CASES)
 async def test_what_reaches_the_store(monkeypatch, case):
-    assert await reached(monkeypatch, *CASES[case]) == json.loads(EXPECTED.read_text())[case]
+    check(EXPECTED, CASES, case, await reached(monkeypatch, *CASES[case]))
+
+
+def test_the_table_holds_the_cases():
+    check_rows(EXPECTED, CASES)

@@ -20,6 +20,7 @@ from jarvis.config.automation_config import AutomationConfig
 from jarvis.mac import Mac
 from jarvis.mac.osa_runner import OsaRunner
 from jarvis.tools import Toolset, send_approval
+from tests.mac.case_table import check, check_rows
 from tests.rig.permission import invoke
 
 EXPECTED = Path(__file__).with_name("mail_safari_fields.json")
@@ -49,7 +50,7 @@ SCRIPTS = {
     "mail.move_mailbox": "mail.move(box(mail",
     "mail.redirect": "mail.redirect(m",
     "mail.send_draft": "draft(mail,a[0],a[1]).send()",
-    "mail.trash": "mail.delete(message(box",
+    "mail.trash": "mail.delete(message(mail",
     "mail.delete_mailbox": "mail.delete(b)",
     "mail.draft": "attachments:m.content.attachments.length",
     "mail.save_draft": "JSON.stringify({id:id,open:false})",
@@ -159,7 +160,7 @@ ANSWERS = {
         "forwarded": False,
         "redirected": False,
     },
-    "mail.header": {**HEADER, "received_by": "work", "to": [], "cc": []},
+    "mail.header": {**HEADER, "received_by": "work"},
     "mail.search": [{**HEADER, "account": "work", "mailbox": "INBOX"}],
     "mail.inboxes": [["work", "INBOX"]],
     "mail.headers": {**HEADER, "account": "work", "headers": "Message-ID: <a@example.com>\n"},
@@ -226,6 +227,8 @@ class World:
         self.calls: list[list] = []
         self.front = TERMINAL
         self.element = ELEMENT
+        # Answers one case gives in place of the standard ones, by script label.
+        self.answers: dict = {}
 
     async def run(self, *command: str) -> str:
         """Answers one command."""
@@ -254,6 +257,7 @@ class World:
         answer = ANSWERS.get(label, "ok")
         if label == "mail.settings_list":
             answer = SETTINGS.get(args[0], answer)
+        answer = self.answers.get(label, answer)
         return answer if isinstance(answer, str) else json.dumps(answer)
 
     def page(self, args: list[str]) -> str:
@@ -281,7 +285,7 @@ class World:
             "upload_chunk": 1,
             "upload_attach": {"kind": "input", "files": [{"name": "a.txt", "size": 5}]},
         }
-        return json.dumps(answers.get(kind, self.element))
+        return json.dumps(self.answers.get("page." + kind, answers.get(kind, self.element)))
 
 
 def call(tool: str, /, **args):
@@ -566,6 +570,31 @@ CASES = [
     [call("show_app", app="Safari")],
     [call("safari_open", url="https://shop.example.org/"), call("show_app", app="safari")],
     [call("show_app", app="Mail")],
+    [
+        ("world", {"mail.settings_list": [{"name": "News", "forward_message": "kim@example.com"}]}),
+        call("mail_settings", op="apply_rule", name="News", message_ids=[7]),
+    ],
+    [call("safari_read", tab="7:2", source=True, save_to="<tmp>/a.html")],
+    [
+        ("world", {"page.upload_attach": {"kind": "drop", "handled": True}}),
+        call("safari_upload", path="<tmp>/a.txt"),
+    ],
+    [
+        ("world", {"page.upload_attach": {"kind": "input", "files": []}}),
+        call("safari_upload", path="<tmp>/a.txt"),
+    ],
+    [
+        (
+            "world",
+            {
+                "mail.settings_list": [
+                    {"name": "News", "conditions": []},
+                    {"name": "Bills", "conditions": []},
+                ]
+            },
+        ),
+        call("mail_settings", op="rules"),
+    ],
 ]
 # Run with the element of the page a form's submit button.
 SUBMITS = [
@@ -628,6 +657,9 @@ async def outcome(world: World, steps: list, safe: bool, folder: str) -> dict:
     options = SimpleNamespace(mcp_servers={"jarvis": build(safe).server("jarvis")})
     world.calls, world.front, replies = [], TERMINAL, []
     for tool, args in steps:
+        if tool == "world":
+            world.answers.update(args)
+            continue
         reply, failed = await invoke(options, tool, fill(args, folder))
         replies.append(("ERROR " if failed else "") + reply)
     said = json.dumps({"calls": world.calls, "replies": replies})
@@ -671,20 +703,24 @@ def world(monkeypatch, tmp_path):
     time.tzset()
 
 
-async def test_each_argument_reaches_the_scripts_and_the_reply_as_recorded(world):
-    mac, folder = world
-    found = {}
+# Each case by its name, with the run's permission and the element of the page.
+BY_NAME = {
+    prefix + key(steps): (steps, safe, element)
     for cases, safe, element, prefix in (
         (CASES, False, ELEMENT, ""),
         (SUBMITS, False, BUTTON, "submit: "),
         (SAFE, True, ELEMENT, "safe: "),
-    ):
-        mac.element = element
-        for steps in cases:
-            Path(folder, "page.html").unlink(missing_ok=True)
-            found[prefix + key(steps)] = await outcome(mac, steps, safe, folder)
-    if os.environ.get("RECORD"):
-        EXPECTED.write_text(json.dumps(found, indent=1, sort_keys=True) + "\n")
-    expected = json.loads(EXPECTED.read_text())
-    assert {k for k in found if found[k] != expected.get(k)} == set()
-    assert found == expected
+    )
+    for steps in cases
+}
+
+
+@pytest.mark.parametrize("case", BY_NAME)
+async def test_each_argument_reaches_the_scripts_and_the_reply_as_recorded(world, case):
+    mac, folder = world
+    steps, safe, mac.element = BY_NAME[case]
+    check(EXPECTED, BY_NAME, case, await outcome(mac, steps, safe, folder))
+
+
+def test_the_table_holds_the_cases():
+    check_rows(EXPECTED, BY_NAME)

@@ -34,9 +34,9 @@ const cc=JSON.parse(a[1]);for(let i=0;i<cc.length;i++){
 msg.ccRecipients.push(mail.CcRecipient({address:cc[i]}));}
 const bcc=JSON.parse(a[2]);for(let i=0;i<bcc.length;i++){
 msg.bccRecipients.push(mail.BccRecipient({address:bcc[i]}));}
-if(a[5]){msg.sender=a[5];}
-if(a[7]){msg.messageSignature=mail.signatures.byName(a[7]);}
-const files=JSON.parse(a[6]);
+if(a[4]){msg.sender=a[4];}
+if(a[6]){msg.messageSignature=mail.signatures.byName(a[6]);}
+const files=JSON.parse(a[5]);
 for(let i=0;i<files.length;i++){msg.content.attachments.push(
 mail.Attachment({fileName:files[i]}));}
 return msg}
@@ -74,7 +74,7 @@ OPEN_REPLY = (
     + OPENED
     + UNIQUE
     + """function run(a){const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);const before=mail.outgoingMessages.length;
+const m=message(mail,a[0],a[1],a[2]);const before=mail.outgoingMessages.length;
 const r=mail.reply(m,{openingWindow:true,replyToAll:(a[3]==="true")});
 return unique(mail,r,before)}"""
 )
@@ -85,7 +85,7 @@ OPEN_FORWARD = (
     + UNIQUE
     + """function run(a){
 const mail=Application("com.apple.mail");
-const m=message(box(mail,a[0],a[1]),a[2]);const before=mail.outgoingMessages.length;
+const m=message(mail,a[0],a[1],a[2]);const before=mail.outgoingMessages.length;
 const r=mail.forward(m,{openingWindow:true});const to=JSON.parse(a[3]);
 for(let i=0;i<to.length;i++){r.toRecipients.push(mail.ToRecipient({address:to[i]}));}
 return unique(mail,r,before)}"""
@@ -218,7 +218,6 @@ class MailDrafts:
             json.dumps(new.cc),
             json.dumps(new.bcc),
             new.subject,
-            "",
             new.sender,
             json.dumps(attachments),
             new.signature,

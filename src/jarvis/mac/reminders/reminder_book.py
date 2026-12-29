@@ -171,49 +171,50 @@ class ReminderBook:
 
     def _edit(self, change: EditReminder) -> ReminderItem:
         reminder = self._reminder(change.reminder_id)
-        given = change.model_fields_set
-        if "time_zone" in given:
-            reminder.setTimeZone_(ns_zone(change.time_zone))
-        if "title" in given:
-            reminder.setTitle_(change.title)
-        if "notes" in given:
-            reminder.setNotes_(change.notes)
-        if "location" in given:
-            reminder.setLocation_(change.location)
-        if "list_name" in given:
-            reminder.setCalendar_(self._calendar(change.list_name, change.account))
-        standing_due = reminder.dueDateComponents()
-        if change.clear_start:
-            reminder.setStartDateComponents_(None)
-        elif change.start is not None:
-            reminder.setStartDateComponents_(date_components(change.start))
-        new_due = change.due is not None or change.due_date is not None
-        if change.clear_due:
-            reminder.setDueDateComponents_(None)
-        elif new_due:
-            reminder.setDueDateComponents_(due_components(change.due, change.due_date))
-        elif change.start is not None:
-            reminder.setDueDateComponents_(standing_due)
-        if change.clear_remind:
-            _set_alarms(reminder, [])
-        elif given & {"remind_at", "alarms_min", "alarm_place"}:
-            _set_alarms(reminder, self._alarms(change))
-        elif change.clear_due or new_due:
-            _set_alarms(reminder, self._due_alarms(change))
-        if "priority" in given:
-            reminder.setPriority_(PRIORITIES[change.priority])
-        if "url" in given:
-            url = Foundation.NSURL.URLWithString_(change.url) if change.url else None
-            reminder.setURL_(url)
-        if "completed" in given:
-            reminder.setCompleted_(change.completed)
-        if change.completed_at is not None:
-            reminder.setCompletionDate_(ns_date(self._parse(change.completed_at)))
-        if change.clear_recurrence:
-            reminder.setRecurrenceRules_(None)
-        if change.recurrence is not None:
-            reminder.setRecurrenceRules_([rule(change.recurrence, self._parse)])
-        self._save(reminder)
+        with self._door.editing(reminder):
+            given = change.model_fields_set
+            if "time_zone" in given:
+                reminder.setTimeZone_(ns_zone(change.time_zone))
+            if "title" in given:
+                reminder.setTitle_(change.title)
+            if "notes" in given:
+                reminder.setNotes_(change.notes)
+            if "location" in given:
+                reminder.setLocation_(change.location)
+            if "list_name" in given:
+                reminder.setCalendar_(self._calendar(change.list_name, change.account))
+            standing_due = reminder.dueDateComponents()
+            if change.clear_start:
+                reminder.setStartDateComponents_(None)
+            elif change.start is not None:
+                reminder.setStartDateComponents_(date_components(change.start))
+            new_due = change.due is not None or change.due_date is not None
+            if change.clear_due:
+                reminder.setDueDateComponents_(None)
+            elif new_due:
+                reminder.setDueDateComponents_(due_components(change.due, change.due_date))
+            elif change.start is not None:
+                reminder.setDueDateComponents_(standing_due)
+            if change.clear_remind:
+                _set_alarms(reminder, [])
+            elif given & {"remind_at", "alarms_min", "alarm_place"}:
+                _set_alarms(reminder, self._alarms(change))
+            elif change.clear_due or new_due:
+                _set_alarms(reminder, self._due_alarms(change))
+            if "priority" in given:
+                reminder.setPriority_(PRIORITIES[change.priority])
+            if "url" in given:
+                url = Foundation.NSURL.URLWithString_(change.url) if change.url else None
+                reminder.setURL_(url)
+            if "completed" in given:
+                reminder.setCompleted_(change.completed)
+            if change.completed_at is not None:
+                reminder.setCompletionDate_(ns_date(self._parse(change.completed_at)))
+            if change.clear_recurrence:
+                reminder.setRecurrenceRules_(None)
+            if change.recurrence is not None:
+                reminder.setRecurrenceRules_([rule(change.recurrence, self._parse)])
+            self._save(reminder)
         return reminder_record(reminder)
 
     async def complete(self, reminder_id: str) -> ReminderItem:

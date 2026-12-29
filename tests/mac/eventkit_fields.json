@@ -1,1240 +1,183 @@
 {
- "calendar_add nothing more": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add end='2026-11-20T11:00'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T11:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-11:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add all_day=True": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T09:00",
-  "AllDay True",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov all day Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add all_day=False": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add account='iCloud'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add location='Room 4'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location 'Room 4'",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), Room 4. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add location=''": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add notes='Slides.'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes 'Slides.'",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work) | Slides.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add notes=''": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add url='https://example.com/agenda'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "URL https://example.com/agenda",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add url=''": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add availability='free'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 1",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarms_min=[10, 60]": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add alarm(offset -600)",
-  "add alarm(offset -3600)",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarms_min=[]": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_kind='sound'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_sound='Glass'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_email='alex@example.com'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_email=''": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_at=['2026-11-19T18:00']": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add alarm(at 2026-11-19T18:00)",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_at=[]": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add alarm_on='leave'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add place={'title': 'Office', 'lat': 48.5, 'lon': 11.5, 'radius_m': 150}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "StructuredLocation place(Office, 48.5, 11.5, 150)",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add time_zone='Europe/Berlin'": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "TimeZone Europe/Berlin",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add time_zone=None": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add recurrence={'frequency': 'daily'}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add rule(0, 1, None, [None, None, None, None, None], None)",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), repeats daily. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add recurrence={'frequency': 'monthly', 'interval': 2, 'weekdays': ['2tue'], 'count': 6}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add rule(2, 2, ['2:3'], [None, None, None, None, None], end(None, 6))",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), repeats every 2 months, on 2tue, 6 times. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add recurrence={'frequency': 'yearly', 'months': [3], 'days_of_month': [-1], 'until': '2027-12-31'}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add rule(3, 1, None, [[-1], [3], None, None, None], end(2027-12-31T00:00, 0))",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), repeats yearly, days of month -1, months 3, until 2027-12-31. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add {'all_day': True, 'end': '2026-11-22'}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-22T00:00",
-  "AllDay True",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov all day Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add {'alarms_min': [5], 'alarm_kind': 'sound'}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add alarm(offset -300, sound Basso)",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add {'alarms_min': [5], 'alarm_kind': 'sound', 'alarm_sound': 'Glass'}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add alarm(offset -300, sound Glass)",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'Alex@Example.com'}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add alarm(offset -300, email Alex@Example.com)",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'x@evil.com'}": [
-  "error: Mail alerts go to the owner's own addresses: alex@example.com. x@evil.com is outside them."
- ],
- "calendar_add {'alarms_min': [5], 'alarm_kind': 'mail'}": [
-  "error: Mail alerts go to the owner's own addresses: alex@example.com.  is outside them."
- ],
- "calendar_add {'alarm_place': {'title': 'Office', 'lat': 48.5, 'lon': 11.5}, 'alarm_on': 'leave'}": [
-  "Title 'Review'",
-  "StartDate 2026-11-20T09:00",
-  "EndDate 2026-11-20T10:00",
-  "AllDay False",
-  "Location ''",
-  "Notes ''",
-  "Calendar Work (iCloud)",
-  "Availability 0",
-  "add alarm(offset 0, 2 of place(Office, 48.5, 11.5, 0))",
-  "save event, span 0",
-  "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."
- ],
- "calendar_add {'recurrence': {'frequency': 'daily', 'count': 2, 'until': '2027-01-01'}}": [
-  "error: Give count or until, one of them."
- ],
- "calendar_add {'time_zone': 'Mars/Olympus'}": [
-  "error: Mars/Olympus is no time zone; give an IANA name such as 'Europe/Berlin'."
- ],
- "calendar_add {'calendar': 'Nowhere'}": [
-  "error: No calendar is Nowhere; the calendars are Work (iCloud), Home (Google)."
- ],
- "calendar_add {'place': {'title': 'Office'}}": [
-  "error: refused"
- ],
- "calendar_add {'recurrence': {'frequency': 'weekly', 'weekdays': ['monday']}}": [
-  "error: refused"
- ],
- "calendar_edit nothing more": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit end='2026-11-20T11:00'": [
-  "EndDate 2026-11-20T11:00",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-11:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit all_day=True": [
-  "AllDay True",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov all day Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit all_day=False": [
-  "AllDay False",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit account='iCloud'": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit location='Room 4'": [
-  "Location 'Room 4'",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Room 4, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit location=''": [
-  "Location ''",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit notes='Slides.'": [
-  "Notes 'Slides.'",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Slides.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit notes=''": [
-  "Notes ''",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit notes=None": [
-  "error: refused"
- ],
- "calendar_edit url='https://example.com/agenda'": [
-  "URL https://example.com/agenda",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit url=''": [
-  "URL None",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit availability='free'": [
-  "Availability 1",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarms_min=[10, 60]": [
-  "remove alarm(offset -600)",
-  "add alarm(offset -600)",
-  "add alarm(offset -3600)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarms_min=[]": [
-  "remove alarm(offset -600)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_kind='sound'": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_sound='Glass'": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_email='alex@example.com'": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_email=''": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_at=['2026-11-19T18:00']": [
-  "remove alarm(offset -600)",
-  "add alarm(at 2026-11-19T18:00)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_at=[]": [
-  "remove alarm(offset -600)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": [
-  "remove alarm(offset -600)",
-  "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit alarm_on='leave'": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit place={'title': 'Office', 'lat': 48.5, 'lon': 11.5, 'radius_m': 150}": [
-  "StructuredLocation place(Office, 48.5, 11.5, 150)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit place=None": [
-  "StructuredLocation None",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit time_zone='Europe/Berlin'": [
-  "TimeZone Europe/Berlin",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit time_zone=None": [
-  "TimeZone None",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit recurrence={'frequency': 'daily'}": [
-  "RecurrenceRules [rule(0, 1, None, [None, None, None, None, None], None)]",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats daily | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit recurrence={'frequency': 'monthly', 'interval': 2, 'weekdays': ['2tue'], 'count': 6}": [
-  "RecurrenceRules [rule(2, 2, ['2:3'], [None, None, None, None, None], end(None, 6))]",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats every 2 months, on 2tue, 6 times | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit recurrence={'frequency': 'yearly', 'months': [3], 'days_of_month': [-1], 'until': '2027-12-31'}": [
-  "RecurrenceRules [rule(3, 1, None, [[-1], [3], None, None, None], end(2027-12-31T00:00, 0))]",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats yearly, days of month -1, months 3, until 2027-12-31 | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit title='Review, moved'": [
-  "Title 'Review, moved'",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Review, moved (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit title=''": [
-  "Title ''",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00  (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit start='2026-11-15T11:00'": [
-  "StartDate 2026-11-15T11:00",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T11:00 Sun 15 Nov 11:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit clear_recurrence=True": [
-  "remove rule(1, 1, None, [None, None, None, None, None], None)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit clear_recurrence=False": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit calendar='Home'": [
-  "Calendar Home (Google)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Home), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit occurrence='2026-11-15T09:00'": [
-  "search 2026-11-15T08:59 to 2026-11-15T09:01",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit span='future'": [
-  "save event, span 1",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit span='this'": [
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit span='all'": [
-  "error: refused"
- ],
- "calendar_edit {'alarms_min': [5], 'alarm_kind': 'sound'}": [
-  "remove alarm(offset -600)",
-  "add alarm(offset -300, sound Basso)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit {'alarm_at': ['2026-11-15T08:00'], 'alarm_on': 'leave'}": [
-  "remove alarm(offset -600)",
-  "add alarm(at 2026-11-15T08:00)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'alex@example.com'}": [
-  "remove alarm(offset -600)",
-  "add alarm(offset -300, email alex@example.com)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'x@evil.com'}": [
-  "error: Mail alerts go to the owner's own addresses: alex@example.com. x@evil.com is outside them."
- ],
- "calendar_edit {'clear_recurrence': True, 'recurrence': {'frequency': 'daily'}}": [
-  "remove rule(1, 1, None, [None, None, None, None, None], None)",
-  "RecurrenceRules [rule(0, 1, None, [None, None, None, None, None], None)]",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats daily | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit {'recurrence': {'frequency': 'daily', 'interval': 0}}": [
-  "error: refused"
- ],
- "calendar_edit {'calendar': 'Home', 'account': 'Google'}": [
-  "Calendar Home (Google)",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Home), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_edit {'start': '2026-11-16T09:00', 'end': '2026-11-16T10:00', 'all_day': True}": [
-  "StartDate 2026-11-16T09:00",
-  "EndDate 2026-11-16T10:00",
-  "AllDay True",
-  "save event, span 0",
-  "reply: Edited: id:e1 @ 2026-11-16T09:00 Mon 16 Nov all day Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add nothing more": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add due='2026-11-20T17:00'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "DueDateComponents 2026-11-20T17:00",
-  "add alarm(at 2026-11-20T17:00)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, due 2026-11-20T17:00, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add due_date='2026-11-20'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "DueDateComponents 2026-11-20",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, due 2026-11-20 all day, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add remind_at='2026-11-19T08:00'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "add alarm(at 2026-11-19T08:00)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, alerts 2026-11-19T08:00. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add remind_at=['2026-11-18T08:00', '2026-11-19T08:00']": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "add alarm(at 2026-11-18T08:00)",
-  "add alarm(at 2026-11-19T08:00)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, alerts 2026-11-18T08:00, 2026-11-19T08:00. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add remind_at=[]": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add alarms_min=[60]": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "add alarm(offset -3600)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, alerts 60 min before due. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add alarms_min=[]": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, alerts arrive Office. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add alarm_on='leave'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add start='2026-11-19'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "StartDateComponents 2026-11-19",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, starts 2026-11-19T00:00. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add start='2026-11-19T09:00'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "StartDateComponents 2026-11-19T09:00",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, starts 2026-11-19T09:00. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add location='Bank'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Location 'Bank'",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, at Bank. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add location=''": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add time_zone='Europe/Berlin'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "TimeZone Europe/Berlin",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add list='Shop'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Shop (Google)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Shop. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add account='Google'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add notes='Ask.'": [
-  "Title 'Pay rent'",
-  "Notes 'Ask.'",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add notes=''": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add priority='high'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 1",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add priority='none'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add url='https://example.com/lease'": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "URL https://example.com/lease",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add url=''": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add recurrence={'frequency': 'weekly', 'weekdays': ['mon']}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "Priority 0",
-  "add rule(1, 1, ['0:2'], [None, None, None, None, None], None)",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, repeats weekly, on mon. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add {'due': '2026-11-20T17:00', 'due_date': '2026-11-20'}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "error: Give due or due_date, one of them."
- ],
- "reminder_add {'due': '2026-11-20T17:00', 'alarms_min': [60]}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "DueDateComponents 2026-11-20T17:00",
-  "add alarm(offset -3600)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, due 2026-11-20T17:00, list Inbox, alerts 60 min before due. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add {'due': '2026-11-20T17:00', 'remind_at': []}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "DueDateComponents 2026-11-20T17:00",
-  "add alarm(at 2026-11-20T17:00)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, due 2026-11-20T17:00, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add {'alarm_place': {'title': 'Office', 'lat': 48.5, 'lon': 11.5}, 'alarm_on': 'leave'}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Inbox (iCloud)",
-  "add alarm(offset 0, 2 of place(Office, 48.5, 11.5, 0))",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Inbox, alerts leave Office. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add {'list': 'Shop', 'account': 'Google'}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "Calendar Shop (Google)",
-  "Priority 0",
-  "save reminder",
-  "reply: Added: id:new Pay rent, no due time, list Shop. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_add {'list': 'Nowhere'}": [
-  "Title 'Pay rent'",
-  "Notes ''",
-  "error: No reminder list is named Nowhere; the lists are Inbox, Shop."
- ],
- "reminder_edit nothing more": [
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit due='2026-11-20T17:00'": [
-  "DueDateComponents 2026-11-20T17:00",
-  "remove alarm(at 2026-11-15T17:00)",
-  "add alarm(at 2026-11-20T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-20T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit due_date='2026-11-20'": [
-  "DueDateComponents 2026-11-20",
-  "remove alarm(at 2026-11-15T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-20 all day, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit remind_at='2026-11-19T08:00'": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "add alarm(at 2026-11-19T08:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts 2026-11-19T08:00, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit remind_at=['2026-11-18T08:00', '2026-11-19T08:00']": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "add alarm(at 2026-11-18T08:00)",
-  "add alarm(at 2026-11-19T08:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts 2026-11-18T08:00, 2026-11-19T08:00, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit remind_at=[]": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit alarms_min=[60]": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "add alarm(offset -3600)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts 60 min before due, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit alarms_min=[]": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts arrive Office, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit alarm_on='leave'": [
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit start='2026-11-19'": [
-  "StartDateComponents 2026-11-19",
-  "DueDateComponents 2026-11-15T17:00",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, starts 2026-11-19T00:00, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit start='2026-11-19T09:00'": [
-  "StartDateComponents 2026-11-19T09:00",
-  "DueDateComponents 2026-11-15T17:00",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, starts 2026-11-19T09:00, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit location='Bank'": [
-  "Location 'Bank'",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, at Bank, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit location=''": [
-  "Location ''",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit time_zone='Europe/Berlin'": [
-  "TimeZone Europe/Berlin",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit list='Shop'": [
-  "Calendar Shop (Google)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Shop, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit account='Google'": [
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit notes='Ask.'": [
-  "Notes 'Ask.'",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit notes=''": [
-  "Notes ''",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit notes=None": [
-  "error: refused"
- ],
- "reminder_edit priority='high'": [
-  "Priority 1",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit priority='none'": [
-  "Priority 0",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit url='https://example.com/lease'": [
-  "URL https://example.com/lease",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit url=''": [
-  "URL None",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit recurrence={'frequency': 'weekly', 'weekdays': ['mon']}": [
-  "RecurrenceRules [rule(1, 1, ['0:2'], [None, None, None, None, None], None)]",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly, on mon. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit title='Call Maya'": [
-  "Title 'Call Maya'",
-  "save reminder",
-  "reply: Edited: id:r1 Call Maya, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit title=''": [
-  "Title ''",
-  "save reminder",
-  "reply: Edited: id:r1 , due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_due=True": [
-  "DueDateComponents None",
-  "remove alarm(at 2026-11-15T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, no due time, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_due=False": [
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_remind=True": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_remind=False": [
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_start=True": [
-  "StartDateComponents None",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, no due time, list Inbox, alerts 2026-11-15T17:00, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_start=False": [
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit completed=True": [
-  "Completed True",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly, done. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit completed=False": [
-  "Completed False",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit completed_at='2026-11-14T18:30'": [
-  "CompletionDate 2026-11-14T18:30",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_recurrence=True": [
-  "RecurrenceRules None",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit clear_recurrence=False": [
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit {'clear_due': True, 'due': '2026-11-20T17:00'}": [
-  "DueDateComponents None",
-  "remove alarm(at 2026-11-15T17:00)",
-  "add alarm(at 2026-11-20T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, no due time, list Inbox, alerts 2026-11-20T17:00, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit {'clear_start': True, 'start': '2026-11-19'}": [
-  "StartDateComponents None",
-  "DueDateComponents 2026-11-15T17:00",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit {'start': '2026-11-13', 'due_date': '2026-11-20'}": [
-  "StartDateComponents 2026-11-13",
-  "DueDateComponents 2026-11-20",
-  "remove alarm(at 2026-11-15T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-20 all day, list Inbox, starts 2026-11-13T00:00, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit {'clear_remind': True, 'alarms_min': [5]}": [
-  "remove alarm(at 2026-11-15T17:00)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit {'due': '2026-11-20T17:00', 'alarms_min': [5]}": [
-  "DueDateComponents 2026-11-20T17:00",
-  "remove alarm(at 2026-11-15T17:00)",
-  "add alarm(offset -300)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-20T17:00, list Inbox, alerts 5 min before due, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit {'clear_recurrence': True, 'recurrence': {'frequency': 'daily'}}": [
-  "RecurrenceRules None",
-  "RecurrenceRules [rule(0, 1, None, [None, None, None, None, None], None)]",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats daily. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_edit {'list': 'Shop', 'account': 'Google'}": [
-  "Calendar Shop (Google)",
-  "save reminder",
-  "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Shop, repeats weekly. You already said so; the reply ends here unless more was asked."
- ],
- "calendar_delete {'event_id': 'e1'}": [
-  "remove event, span 0",
-  "reply: Deleted Dentist, Work."
- ],
- "calendar_delete {'event_id': 'e1', 'span': 'future'}": [
-  "remove event, span 1",
-  "reply: Deleted Dentist, Work."
- ],
- "calendar_delete {'event_id': 'e1', 'occurrence': '2026-11-15T09:00'}": [
-  "search 2026-11-15T08:59 to 2026-11-15T09:01",
-  "search 2026-11-15T08:59 to 2026-11-15T09:01",
-  "remove event, span 0",
-  "reply: Deleted Dentist, Work."
- ],
- "calendar_delete {'event_id': 'e9'}": [
-  "error: No event has the identifier e9."
- ],
- "calendar_create {'name': 'Trips'}": [
-  "Title 'Trips'",
-  "Source iCloud",
-  "save calendar Trips (iCloud)",
-  "reply: Added the calendar Trips in iCloud."
- ],
- "calendar_create {'name': 'Trips', 'account': 'Google', 'color': 'red'}": [
-  "Title 'Trips'",
-  "Source Google",
-  "Color #FF2968",
-  "save calendar Trips (Google)",
-  "reply: Added the calendar Trips in Google."
- ],
- "calendar_rename {'name': 'Work', 'new_name': 'Job'}": [
-  "Title 'Job'",
-  "save calendar Job (iCloud)",
-  "reply: Renamed the calendar Work to Job."
- ],
- "calendar_rename {'name': 'Work', 'color': '#1BADF8', 'account': 'iCloud'}": [
-  "Color #1BADF8",
-  "save calendar Work (iCloud)",
-  "reply: The calendar Work is now #1BADF8."
- ],
- "calendar_rename {'name': 'Work'}": [
-  "error: Give new_name, color or both."
- ],
- "calendar_remove {'name': 'Home'}": [
-  "remove calendar Home (Google)",
-  "reply: Removed the calendar Home."
- ],
- "reminder_done {'reminder_id': 'r1'}": [
-  "Completed True",
-  "save reminder",
-  "reply: Done: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly, done. You already said so; the reply ends here unless more was asked."
- ],
- "reminder_delete {'reminder_id': 'r1'}": [
-  "remove reminder",
-  "reply: Deleted Call Kim, list Inbox."
- ],
- "reminders_list_add {'name': 'Trips'}": [
-  "Title 'Trips'",
-  "Source iCloud",
-  "save calendar Trips (iCloud)",
-  "reply: Added the list Trips, account iCloud."
- ],
- "reminders_list_add {'name': 'Trips', 'account': 'Google', 'color': 'red'}": [
-  "Title 'Trips'",
-  "Source Google",
-  "Color #FF2968",
-  "save calendar Trips (Google)",
-  "reply: Added the list Trips, account Google."
- ],
- "reminders_list_rename {'name': 'Shop', 'new_name': 'Buy'}": [
-  "Title 'Buy'",
-  "save calendar Buy (Google)",
-  "reply: Changed the list to Buy, account Google."
- ],
- "reminders_list_rename {'name': 'Shop', 'color': 'blue', 'account': 'Google'}": [
-  "Color #1BADF8",
-  "save calendar Shop (Google)",
-  "reply: Changed the list to Shop, account Google."
- ],
- "reminders_list_delete {'name': 'Shop'}": [
-  "remove calendar Shop (Google)",
-  "reply: Deleted the list Shop, account Google."
- ],
- "reminders_list_delete {'name': 'Nowhere'}": [
-  "error: No reminder list is named Nowhere; the lists are Inbox, Shop."
- ]
+"calendar_add account='iCloud'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_at=['2026-11-19T18:00']": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add alarm(at 2026-11-19T18:00)", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_at=[]": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_email=''": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_email='alex@example.com'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_kind='sound'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_on='leave'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarm_sound='Glass'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarms_min=[10, 60]": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add alarm(offset -600)", "add alarm(offset -3600)", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add alarms_min=[]": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add all_day=False": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add all_day=True": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T09:00", "AllDay True", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov all day Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add availability='free'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 1", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add end='2026-11-20T11:00'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T11:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-11:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add location=''": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add location='Room 4'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location 'Room 4'", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), Room 4. You already said so; the reply ends here unless more was asked."],
+"calendar_add notes=''": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add notes='Slides.'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes 'Slides.'", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work) | Slides.. You already said so; the reply ends here unless more was asked."],
+"calendar_add nothing more": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add place={'title': 'Office', 'lat': 48.5, 'lon': 11.5, 'radius_m': 150}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "StructuredLocation place(Office, 48.5, 11.5, 150)", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add recurrence={'frequency': 'daily'}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add rule(0, 1, None, [None, None, None, None, None], None)", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), repeats daily. You already said so; the reply ends here unless more was asked."],
+"calendar_add recurrence={'frequency': 'monthly', 'interval': 2, 'weekdays': ['2tue'], 'count': 6}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add rule(2, 2, ['2:3'], [None, None, None, None, None], end(None, 6))", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), repeats every 2 months, on 2tue, 6 times. You already said so; the reply ends here unless more was asked."],
+"calendar_add recurrence={'frequency': 'yearly', 'months': [3], 'days_of_month': [-1], 'until': '2027-12-31'}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add rule(3, 1, None, [[-1], [3], None, None, None], end(2027-12-31T00:00, 0))", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work), repeats yearly, days of month -1, months 3, until 2027-12-31. You already said so; the reply ends here unless more was asked."],
+"calendar_add time_zone='Europe/Berlin'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "TimeZone Europe/Berlin", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add time_zone=None": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add url=''": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add url='https://example.com/agenda'": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "URL https://example.com/agenda", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add {'alarm_place': {'title': 'Office', 'lat': 48.5, 'lon': 11.5}, 'alarm_on': 'leave'}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add alarm(offset 0, 2 of place(Office, 48.5, 11.5, 0))", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'Alex@Example.com'}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add alarm(offset -300, email Alex@Example.com)", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'x@evil.com'}": ["error: Mail alerts go to the owner's own addresses: alex@example.com. x@evil.com is outside them."],
+"calendar_add {'alarms_min': [5], 'alarm_kind': 'mail'}": ["error: Mail alerts go to the owner's own addresses: alex@example.com.  is outside them."],
+"calendar_add {'alarms_min': [5], 'alarm_kind': 'sound', 'alarm_sound': 'Glass'}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add alarm(offset -300, sound Glass)", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add {'alarms_min': [5], 'alarm_kind': 'sound'}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-20T10:00", "AllDay False", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "add alarm(offset -300, sound Basso)", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov 09:00-10:00 Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add {'all_day': True, 'end': '2026-11-22'}": ["Title 'Review'", "StartDate 2026-11-20T09:00", "EndDate 2026-11-22T00:00", "AllDay True", "Location ''", "Notes ''", "Calendar Work (iCloud)", "Availability 0", "save event, span 0", "reply: Added: id:new @ 2026-11-20T09:00 Fri 20 Nov all day Review (Work). You already said so; the reply ends here unless more was asked."],
+"calendar_add {'calendar': 'Nowhere'}": ["error: No calendar is Nowhere; the calendars are Work (iCloud), Home (Google)."],
+"calendar_add {'place': {'title': 'Office'}}": ["error: refused"],
+"calendar_add {'recurrence': {'frequency': 'daily', 'count': 2, 'until': '2027-01-01'}}": ["error: Give count or until, one of them."],
+"calendar_add {'recurrence': {'frequency': 'weekly', 'weekdays': ['monday']}}": ["error: refused"],
+"calendar_add {'time_zone': 'Mars/Olympus'}": ["error: Mars/Olympus is no time zone; give an IANA name such as 'Europe/Berlin'."],
+"calendar_create {'name': 'Trips', 'account': 'Google', 'color': 'red'}": ["Title 'Trips'", "Source Google", "Color #FF2968", "save calendar Trips (Google)", "reply: Added the calendar Trips in Google."],
+"calendar_create {'name': 'Trips'}": ["Title 'Trips'", "Source iCloud", "save calendar Trips (iCloud)", "reply: Added the calendar Trips in iCloud."],
+"calendar_delete {'event_id': 'e1', 'occurrence': '2026-11-15T09:00'}": ["search 2026-11-15T08:59 to 2026-11-15T09:01", "search 2026-11-15T08:59 to 2026-11-15T09:01", "remove event, span 0", "reply: Deleted Dentist, Work."],
+"calendar_delete {'event_id': 'e1', 'span': 'future'}": ["remove event, span 1", "reply: Deleted Dentist, Work."],
+"calendar_delete {'event_id': 'e1'}": ["remove event, span 0", "reply: Deleted Dentist, Work."],
+"calendar_delete {'event_id': 'e9'}": ["error: No event has the identifier e9."],
+"calendar_edit account='iCloud'": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_at=['2026-11-19T18:00']": ["remove alarm(offset -600)", "add alarm(at 2026-11-19T18:00)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_at=[]": ["remove alarm(offset -600)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_email=''": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_email='alex@example.com'": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_kind='sound'": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_on='leave'": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": ["remove alarm(offset -600)", "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarm_sound='Glass'": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarms_min=[10, 60]": ["remove alarm(offset -600)", "add alarm(offset -600)", "add alarm(offset -3600)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit alarms_min=[]": ["remove alarm(offset -600)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit all_day=False": ["AllDay False", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit all_day=True": ["AllDay True", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov all day Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit availability='free'": ["Availability 1", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit calendar='Home'": ["Calendar Home (Google)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Home), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit clear_recurrence=False": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit clear_recurrence=True": ["remove rule(1, 1, None, [None, None, None, None, None], None)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit end='2026-11-20T11:00'": ["EndDate 2026-11-20T11:00", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-11:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit location=''": ["Location ''", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit location='Room 4'": ["Location 'Room 4'", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Room 4, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit notes=''": ["Notes ''", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"calendar_edit notes='Slides.'": ["Notes 'Slides.'", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Slides.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit notes=None": ["error: refused"],
+"calendar_edit nothing more": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit occurrence='2026-11-15T09:00'": ["search 2026-11-15T08:59 to 2026-11-15T09:01", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit place=None": ["StructuredLocation None", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit place={'title': 'Office', 'lat': 48.5, 'lon': 11.5, 'radius_m': 150}": ["StructuredLocation place(Office, 48.5, 11.5, 150)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit recurrence={'frequency': 'daily'}": ["RecurrenceRules [rule(0, 1, None, [None, None, None, None, None], None)]", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats daily | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit recurrence={'frequency': 'monthly', 'interval': 2, 'weekdays': ['2tue'], 'count': 6}": ["RecurrenceRules [rule(2, 2, ['2:3'], [None, None, None, None, None], end(None, 6))]", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats every 2 months, on 2tue, 6 times | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit recurrence={'frequency': 'yearly', 'months': [3], 'days_of_month': [-1], 'until': '2027-12-31'}": ["RecurrenceRules [rule(3, 1, None, [[-1], [3], None, None, None], end(2027-12-31T00:00, 0))]", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats yearly, days of month -1, months 3, until 2027-12-31 | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit span='all'": ["error: refused"],
+"calendar_edit span='future'": ["save event, span 1", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit span='this'": ["save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit start='2026-11-15T11:00'": ["StartDate 2026-11-15T11:00", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T11:00 Sun 15 Nov 11:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit time_zone='Europe/Berlin'": ["TimeZone Europe/Berlin", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit time_zone=None": ["TimeZone None", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit title=''": ["Title ''", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00  (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit title='Review, moved'": ["Title 'Review, moved'", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Review, moved (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit url=''": ["URL None", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit url='https://example.com/agenda'": ["URL https://example.com/agenda", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit {'alarm_at': ['2026-11-15T08:00'], 'alarm_on': 'leave'}": ["remove alarm(offset -600)", "add alarm(at 2026-11-15T08:00)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'alex@example.com'}": ["remove alarm(offset -600)", "add alarm(offset -300, email alex@example.com)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit {'alarms_min': [5], 'alarm_kind': 'mail', 'alarm_email': 'x@evil.com'}": ["error: Mail alerts go to the owner's own addresses: alex@example.com. x@evil.com is outside them."],
+"calendar_edit {'alarms_min': [5], 'alarm_kind': 'sound'}": ["remove alarm(offset -600)", "add alarm(offset -300, sound Basso)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit {'calendar': 'Home', 'account': 'Google'}": ["Calendar Home (Google)", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Home), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit {'clear_recurrence': True, 'recurrence': {'frequency': 'daily'}}": ["remove rule(1, 1, None, [None, None, None, None, None], None)", "RecurrenceRules [rule(0, 1, None, [None, None, None, None, None], None)]", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-15T09:00 Sun 15 Nov 09:00-10:00 Dentist (Work), Main Street, repeats daily | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_edit {'recurrence': {'frequency': 'daily', 'interval': 0}}": ["error: refused"],
+"calendar_edit {'start': '2026-11-16T09:00', 'end': '2026-11-16T10:00', 'all_day': True}": ["StartDate 2026-11-16T09:00", "EndDate 2026-11-16T10:00", "AllDay True", "save event, span 0", "reply: Edited: id:e1 @ 2026-11-16T09:00 Mon 16 Nov all day Dentist (Work), Main Street, repeats weekly | Bring the card.. You already said so; the reply ends here unless more was asked."],
+"calendar_remove {'name': 'Home'}": ["remove calendar Home (Google)", "reply: Removed the calendar Home."],
+"calendar_rename {'name': 'Work', 'color': '#1BADF8', 'account': 'iCloud'}": ["Color #1BADF8", "save calendar Work (iCloud)", "reply: The calendar Work is now #1BADF8."],
+"calendar_rename {'name': 'Work', 'new_name': 'Job'}": ["Title 'Job'", "save calendar Job (iCloud)", "reply: Renamed the calendar Work to Job."],
+"calendar_rename {'name': 'Work'}": ["error: Give new_name, color or both."],
+"reminder_add account='Google'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add alarm_on='leave'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, alerts arrive Office. You already said so; the reply ends here unless more was asked."],
+"reminder_add alarms_min=[60]": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "add alarm(offset -3600)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, alerts 60 min before due. You already said so; the reply ends here unless more was asked."],
+"reminder_add alarms_min=[]": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add due='2026-11-20T17:00'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "DueDateComponents 2026-11-20T17:00", "add alarm(at 2026-11-20T17:00)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, due 2026-11-20T17:00, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add due_date='2026-11-20'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "DueDateComponents 2026-11-20", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, due 2026-11-20 all day, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add list='Shop'": ["Title 'Pay rent'", "Notes ''", "Calendar Shop (Google)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Shop. You already said so; the reply ends here unless more was asked."],
+"reminder_add location=''": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add location='Bank'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Location 'Bank'", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, at Bank. You already said so; the reply ends here unless more was asked."],
+"reminder_add notes=''": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add notes='Ask.'": ["Title 'Pay rent'", "Notes 'Ask.'", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add nothing more": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add priority='high'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 1", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add priority='none'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add recurrence={'frequency': 'weekly', 'weekdays': ['mon']}": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "add rule(1, 1, ['0:2'], [None, None, None, None, None], None)", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, repeats weekly, on mon. You already said so; the reply ends here unless more was asked."],
+"reminder_add remind_at='2026-11-19T08:00'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "add alarm(at 2026-11-19T08:00)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, alerts 2026-11-19T08:00. You already said so; the reply ends here unless more was asked."],
+"reminder_add remind_at=['2026-11-18T08:00', '2026-11-19T08:00']": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "add alarm(at 2026-11-18T08:00)", "add alarm(at 2026-11-19T08:00)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, alerts 2026-11-18T08:00, 2026-11-19T08:00. You already said so; the reply ends here unless more was asked."],
+"reminder_add remind_at=[]": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add start='2026-11-19'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "StartDateComponents 2026-11-19", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, starts 2026-11-19T00:00. You already said so; the reply ends here unless more was asked."],
+"reminder_add start='2026-11-19T09:00'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "StartDateComponents 2026-11-19T09:00", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, starts 2026-11-19T09:00. You already said so; the reply ends here unless more was asked."],
+"reminder_add time_zone='Europe/Berlin'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "TimeZone Europe/Berlin", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add url=''": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add url='https://example.com/lease'": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "Priority 0", "URL https://example.com/lease", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add {'alarm_place': {'title': 'Office', 'lat': 48.5, 'lon': 11.5}, 'alarm_on': 'leave'}": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "add alarm(offset 0, 2 of place(Office, 48.5, 11.5, 0))", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Inbox, alerts leave Office. You already said so; the reply ends here unless more was asked."],
+"reminder_add {'due': '2026-11-20T17:00', 'alarms_min': [60]}": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "DueDateComponents 2026-11-20T17:00", "add alarm(offset -3600)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, due 2026-11-20T17:00, list Inbox, alerts 60 min before due. You already said so; the reply ends here unless more was asked."],
+"reminder_add {'due': '2026-11-20T17:00', 'due_date': '2026-11-20'}": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "error: Give due or due_date, one of them."],
+"reminder_add {'due': '2026-11-20T17:00', 'remind_at': []}": ["Title 'Pay rent'", "Notes ''", "Calendar Inbox (iCloud)", "DueDateComponents 2026-11-20T17:00", "add alarm(at 2026-11-20T17:00)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, due 2026-11-20T17:00, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_add {'list': 'Nowhere'}": ["Title 'Pay rent'", "Notes ''", "error: No reminder list is named Nowhere; the lists are Inbox, Shop."],
+"reminder_add {'list': 'Shop', 'account': 'Google'}": ["Title 'Pay rent'", "Notes ''", "Calendar Shop (Google)", "Priority 0", "save reminder", "reply: Added: id:new Pay rent, no due time, list Shop. You already said so; the reply ends here unless more was asked."],
+"reminder_delete {'reminder_id': 'r1'}": ["remove reminder", "reply: Deleted Call Kim, list Inbox."],
+"reminder_done {'reminder_id': 'r1'}": ["Completed True", "save reminder", "reply: Done: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly, done. You already said so; the reply ends here unless more was asked."],
+"reminder_edit account='Google'": ["save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit alarm_on='leave'": ["save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit alarm_place={'title': 'Office', 'lat': 48.5, 'lon': 11.5}": ["remove alarm(at 2026-11-15T17:00)", "add alarm(offset 0, 1 of place(Office, 48.5, 11.5, 0))", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts arrive Office, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit alarms_min=[60]": ["remove alarm(at 2026-11-15T17:00)", "add alarm(offset -3600)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts 60 min before due, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit alarms_min=[]": ["remove alarm(at 2026-11-15T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_due=False": ["save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_due=True": ["DueDateComponents None", "remove alarm(at 2026-11-15T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, no due time, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_recurrence=False": ["save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_recurrence=True": ["RecurrenceRules None", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_remind=False": ["save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_remind=True": ["remove alarm(at 2026-11-15T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_start=False": ["save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit clear_start=True": ["StartDateComponents None", "save reminder", "reply: Edited: id:r1 Call Kim, no due time, list Inbox, alerts 2026-11-15T17:00, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit completed=False": ["Completed False", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit completed=True": ["Completed True", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly, done. You already said so; the reply ends here unless more was asked."],
+"reminder_edit completed_at='2026-11-14T18:30'": ["CompletionDate 2026-11-14T18:30", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly, done. You already said so; the reply ends here unless more was asked."],
+"reminder_edit due='2026-11-20T17:00'": ["DueDateComponents 2026-11-20T17:00", "remove alarm(at 2026-11-15T17:00)", "add alarm(at 2026-11-20T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-20T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit due_date='2026-11-20'": ["DueDateComponents 2026-11-20", "remove alarm(at 2026-11-15T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-20 all day, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit list='Shop'": ["Calendar Shop (Google)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Shop, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit location=''": ["Location ''", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit location='Bank'": ["Location 'Bank'", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, at Bank, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit notes=''": ["Notes ''", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit notes='Ask.'": ["Notes 'Ask.'", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit notes=None": ["error: refused"],
+"reminder_edit nothing more": ["save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit priority='high'": ["Priority 1", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit priority='none'": ["Priority 0", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit recurrence={'frequency': 'weekly', 'weekdays': ['mon']}": ["RecurrenceRules [rule(1, 1, ['0:2'], [None, None, None, None, None], None)]", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly, on mon. You already said so; the reply ends here unless more was asked."],
+"reminder_edit remind_at='2026-11-19T08:00'": ["remove alarm(at 2026-11-15T17:00)", "add alarm(at 2026-11-19T08:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts 2026-11-19T08:00, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit remind_at=['2026-11-18T08:00', '2026-11-19T08:00']": ["remove alarm(at 2026-11-15T17:00)", "add alarm(at 2026-11-18T08:00)", "add alarm(at 2026-11-19T08:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, alerts 2026-11-18T08:00, 2026-11-19T08:00, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit remind_at=[]": ["remove alarm(at 2026-11-15T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit start='2026-11-19'": ["StartDateComponents 2026-11-19", "DueDateComponents 2026-11-15T17:00", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, starts 2026-11-19T00:00, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit start='2026-11-19T09:00'": ["StartDateComponents 2026-11-19T09:00", "DueDateComponents 2026-11-15T17:00", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, starts 2026-11-19T09:00, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit time_zone='Europe/Berlin'": ["TimeZone Europe/Berlin", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit title=''": ["Title ''", "save reminder", "reply: Edited: id:r1 , due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit title='Call Maya'": ["Title 'Call Maya'", "save reminder", "reply: Edited: id:r1 Call Maya, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit url=''": ["URL None", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit url='https://example.com/lease'": ["URL https://example.com/lease", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit {'clear_due': True, 'due': '2026-11-20T17:00'}": ["DueDateComponents None", "remove alarm(at 2026-11-15T17:00)", "add alarm(at 2026-11-20T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, no due time, list Inbox, alerts 2026-11-20T17:00, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit {'clear_recurrence': True, 'recurrence': {'frequency': 'daily'}}": ["RecurrenceRules None", "RecurrenceRules [rule(0, 1, None, [None, None, None, None, None], None)]", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats daily. You already said so; the reply ends here unless more was asked."],
+"reminder_edit {'clear_remind': True, 'alarms_min': [5]}": ["remove alarm(at 2026-11-15T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit {'clear_start': True, 'start': '2026-11-19'}": ["StartDateComponents None", "DueDateComponents 2026-11-15T17:00", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Inbox, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit {'due': '2026-11-20T17:00', 'alarms_min': [5]}": ["DueDateComponents 2026-11-20T17:00", "remove alarm(at 2026-11-15T17:00)", "add alarm(offset -300)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-20T17:00, list Inbox, alerts 5 min before due, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit {'list': 'Shop', 'account': 'Google'}": ["Calendar Shop (Google)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-15T17:00, list Shop, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminder_edit {'start': '2026-11-13', 'due_date': '2026-11-20'}": ["StartDateComponents 2026-11-13", "DueDateComponents 2026-11-20", "remove alarm(at 2026-11-15T17:00)", "save reminder", "reply: Edited: id:r1 Call Kim, due 2026-11-20 all day, list Inbox, starts 2026-11-13T00:00, repeats weekly. You already said so; the reply ends here unless more was asked."],
+"reminders_list_add {'name': 'Trips', 'account': 'Google', 'color': 'red'}": ["Title 'Trips'", "Source Google", "Color #FF2968", "save calendar Trips (Google)", "reply: Added the list Trips, account Google."],
+"reminders_list_add {'name': 'Trips'}": ["Title 'Trips'", "Source iCloud", "save calendar Trips (iCloud)", "reply: Added the list Trips, account iCloud."],
+"reminders_list_delete {'name': 'Nowhere'}": ["error: No reminder list is named Nowhere; the lists are Inbox, Shop."],
+"reminders_list_delete {'name': 'Shop'}": ["remove calendar Shop (Google)", "reply: Deleted the list Shop, account Google."],
+"reminders_list_rename {'name': 'Shop', 'color': 'blue', 'account': 'Google'}": ["Color #1BADF8", "save calendar Shop (Google)", "reply: Changed the list to Shop, account Google."],
+"reminders_list_rename {'name': 'Shop', 'new_name': 'Buy'}": ["Title 'Buy'", "save calendar Buy (Google)", "reply: Changed the list to Buy, account Google."]
 }

@@ -94,8 +94,10 @@ async def test_a_send_answers_its_preview_and_a_code_before_anything_leaves(name
     parameters = inspect.signature(tool_set).parameters
     given = {key: AsyncMock() for key in parameters}
     given["approval"] = SendApproval()
+    if tool_set is WhatsAppTools:
+        given["app"], given["keeper"] = MagicMock(), MagicMock()
     if "messages" in given:
-        given["messages"].places = {}
+        given["messages"].find = lambda message_id, named: ("", "inbox")
     for check in ("readable", "writable"):
         given[check] = lambda path: None
     tools = served(built(tool_set, **given))

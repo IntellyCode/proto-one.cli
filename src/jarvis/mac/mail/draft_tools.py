@@ -10,6 +10,7 @@ from jarvis.mac.checked_path import given_path
 from jarvis.mac.mail.draft_args import Discard, NewDraft, OpenDraft, SavedDraft, Send, Text
 from jarvis.mac.mail.mail_drafts import MailDrafts, opened_line
 from jarvis.mac.mail.mail_log import logged
+from jarvis.mac.mail.mail_messages import MailMessages
 from jarvis.mac.mail.names import names
 from jarvis.tools import Act, SendApproval, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA
@@ -26,12 +27,14 @@ class DraftTools:
     def __init__(
         self,
         drafts: MailDrafts,
+        messages: MailMessages,
         typer: CaretTyper,
         approval: SendApproval,
         local: Callable[[float], datetime],
         readable: Callable[[str], str | None],
     ):
         self._drafts = drafts
+        self._messages = messages
         self._typer = typer
         self._approval = approval
         self._local = local
@@ -175,7 +178,7 @@ class DraftTools:
 
         reply = await self._approval.send(
             "mail_send",
-            {"confirm": args.confirm},
+            args.model_dump(exclude={"previous"}),
             readback,
             run,
             changed="The draft changed since the read-back; ask again.",
@@ -188,13 +191,11 @@ class DraftTools:
 
     async def _open(self, args: NewDraft) -> str:
         if args.reply_to is not None:
-            return await self._drafts.open_reply(
-                args.reply_to, args.account, args.mailbox, args.reply_all
-            )
+            place = self._messages.find(args.reply_to, args)
+            return await self._drafts.open_reply(args.reply_to, *place, args.reply_all)
         if args.forward_of is not None:
-            return await self._drafts.open_forward(
-                args.forward_of, args.account, args.mailbox, args.to
-            )
+            place = self._messages.find(args.forward_of, args)
+            return await self._drafts.open_forward(args.forward_of, *place, args.to)
         if not args.subject:
             return "mail_draft_open takes subject for a new message."
         attachments = [self._attachment(path) for path in args.attachments]

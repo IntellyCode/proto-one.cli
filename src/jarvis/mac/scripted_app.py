@@ -73,12 +73,9 @@ class ScriptedApp:
 
         The app in front before the block is in front after it, however the block ends.
         """
-        before = await self._keeper.front()
-        try:
+        async with self._keeper.visit(self.bundle):
             await self.start()
             yield
-        finally:
-            await self._keeper.restore(before, self.bundle)
 
     async def start(self):
         """Starts a closed app hidden and waits until it runs; the front stays as it falls."""
@@ -98,9 +95,9 @@ class ScriptedApp:
             return await call(script, *args, **limit)
         except OsaError as error:
             text = str(error)
-            if REFUSED in text:
-                raise AccessError(_AUTOMATION.format(name=self.name)) from error
             if MARKER in text:
                 line = re.sub(r"\s*\(-?\d+\)$", "", text.split(MARKER, 1)[1].strip())
                 raise ValueError(line) from error
+            if text.rstrip().endswith(f"({REFUSED})"):
+                raise AccessError(_AUTOMATION.format(name=self.name)) from error
             raise

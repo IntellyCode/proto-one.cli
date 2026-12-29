@@ -1,7 +1,8 @@
 import asyncio
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any, TypeVar
 
 import EventKit
@@ -61,6 +62,15 @@ class EventStore:
         self._status = (
             EventKit.EKEventStore.authorizationStatusForEntityType_ if status is None else status
         )
+
+    @contextmanager
+    def editing(self, item: Any) -> Iterator[None]:
+        """Returns `item` to what the store holds when the block that edits it raises."""
+        try:
+            yield
+        except Exception:
+            item.rollback()
+            raise
 
     async def call(
         self, kind: int, name: str, work: Callable[..., T], *args: Any, write: bool = False

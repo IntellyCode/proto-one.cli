@@ -2,6 +2,7 @@ import re
 
 import pytest
 
+from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.music.player_scripts import (
     MUSIC_ACT,
     MUSIC_ONLY,
@@ -74,10 +75,11 @@ class FakeLauncher:
         return self._starts
 
 
-class FakeKeeper:
+class FakeKeeper(FocusKeeper):
     """Stand-in for `FocusKeeper` that records the front reads and the restores."""
 
     def __init__(self, front: tuple[int, str] | None = (501, "com.apple.Terminal")):
+        super().__init__(None)
         self._front = front
         self.fronts: list[tuple[int, str] | None] = []
         self.restores: list[tuple[tuple[int, str] | None, str]] = []

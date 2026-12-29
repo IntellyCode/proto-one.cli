@@ -9,8 +9,7 @@ class MailHeader(BaseModel):
 
     `account` and `mailbox` name the address that reaches the message, the unified inbox by
     default. `read` and `flagged` carry the message's read and flagged state. `received_by`
-    names the account that received the message, and `to` and `cc` its recipients, when a
-    header read fills them.
+    names the account that received the message, when a header read fills it.
     """
 
     message_id: int
@@ -22,8 +21,6 @@ class MailHeader(BaseModel):
     read: bool = False
     flagged: bool = False
     received_by: str = ""
-    to: list[str] = []
-    cc: list[str] = []
 
     @classmethod
     def parse(cls, item: dict, account: str, mailbox: str) -> Self:
@@ -44,6 +41,4 @@ class MailHeader(BaseModel):
             read=bool(item.get("read", False)),
             flagged=bool(item.get("flagged", False)),
             received_by=item.get("received_by", ""),
-            to=list(item.get("to", [])),
-            cc=list(item.get("cc", [])),
         )

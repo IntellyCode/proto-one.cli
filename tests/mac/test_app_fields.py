@@ -7,7 +7,6 @@ replies.
 
 import json
 import os
-import re
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -27,7 +26,8 @@ from jarvis.mac.screen.window_finder import WindowFinder
 from jarvis.mac.screen.window_info import WindowInfo
 from jarvis.mac.whatsapp.whatsapp_app import WhatsAppApp
 from jarvis.tools import Access, Toolset, send_approval
-from tests.mac.test_books_tools import write_epub
+from tests.mac.case_table import check, check_rows
+from tests.mac.epub_fake import write_epub
 from tests.rig.permission import invoke
 
 EXPECTED = Path(__file__).with_name("app_fields.json")
@@ -45,7 +45,7 @@ SCRIPTS = {
     "music.tracks": "all=p[0].tracks()",
     "music.create": 'if(p.length)return "ok";',
     "music.rename": "p[0].name=a[1]",
-    "music.add": "app.duplicate(t[0],{to:p[0]})",
+    "music.add": "app.duplicate(t,{to:p[0]})",
     "music.remove": "const t=p[0].tracks.whose",
     "music.delete": "app.delete(p[0])",
     "music.rate": "t.favorited",
@@ -159,11 +159,13 @@ class World:
         self.errors: dict[str, str] = {}
         self.sent = "gone"
         self.playing = PLAYING
+        # Answers one case gives in place of the standard ones, by script label.
+        self.answers: dict = {}
 
     def reset(self):
         """Returns the Mac to its first state."""
         self.calls, self.front, self.running, self.errors = [], TERMINAL, True, {}
-        self.playing = PLAYING
+        self.playing, self.answers = PLAYING, {}
 
     async def run(self, command: tuple[str, ...], timeout_s: float | None) -> str:
         """Answers one command."""
@@ -206,7 +208,7 @@ class World:
             return self.playing
         if label == "keynote.edit" and args[2] != "play":
             return "1\t2"
-        answer = ANSWERS.get(label, "ok")
+        answer = self.answers.get(label, ANSWERS.get(label, "ok"))
         return answer if isinstance(answer, str) else json.dumps(answer)
 
 
@@ -613,6 +615,15 @@ CASES = [
         {"app": ["Books", "Calendar", "Keynote", "Notes", "Numbers", "Pages", "WhatsApp"]},
     ),
     *one("show_app", {"app": "music"}, {"app": "Chess"}, {"app": ""}, {}),
+    [
+        ("world", {"answers": {"whatsapp.call_available": False}}),
+        call("whatsapp_call", chat="Anna", kind="video"),
+    ],
+    [("world", {"answers": {}}), call("iwork_save", path=DOC, save_as="<tmp>/work/old.pages")],
+    [
+        ("world", {"answers": {"pages.read": {"sections": ["only"], "placeholders": []}}}),
+        call("iwork_read", path=DOC),
+    ],
 ]
 
 
@@ -679,7 +690,7 @@ def patch_whatsapp(monkeypatch, world: World):
             world.calls.append(["whatsapp." + name, *args])
             if args[:1] == ("Nobody",):
                 raise ValueError("No chat matches Nobody.")
-            return answer
+            return world.answers.get("whatsapp." + name, answer)
 
         monkeypatch.setattr(app, name, method)
 
@@ -812,16 +823,15 @@ def world(monkeypatch, tmp_path):
     time.tzset()
 
 
-async def test_each_argument_reaches_the_mac_and_the_reply_as_recorded(world):
+BY_NAME = {key(steps): steps for steps in CASES}
+
+
+@pytest.mark.parametrize("case", BY_NAME)
+async def test_each_argument_reaches_the_mac_and_the_reply_as_recorded(world, case):
     mac, folder = world
-    found = {}
-    for steps in CASES:
-        found[key(steps)] = await outcome(mac, steps, folder)
-    if os.environ.get("RECORD"):
-        lines = [
-            f"{json.dumps(k)}: {json.dumps(v, sort_keys=True)}" for k, v in sorted(found.items())
-        ]
-        EXPECTED.write_text("{\n" + ",\n".join(lines) + "\n}\n")
-    expected = json.loads(EXPECTED.read_text())
-    differing = {k for k in found if ordered(found[k]) != ordered(expected.get(k))}
-    assert differing == set() and set(found) == set(expected), re.sub(r"\s+", " ", str(differing))
+    found = await outcome(mac, BY_NAME[case], folder)
+    check(EXPECTED, BY_NAME, case, found, ordered)
+
+
+def test_the_table_holds_the_cases():
+    check_rows(EXPECTED, BY_NAME)

@@ -2047,6 +2047,24 @@ database, the logs and the keys. Over 200 synthetic speeches with passing punctu
 the two rules give the same text in 40; either rule for both costs batch passes on the `stt`
 thread or a sentence fixed 1.2 s later (`research/notes/r17_longspeech_trial.md`).
 
+## D-592 A Mac call acts on what the owner approved and was shown, and a stopped act says what left
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-292, D-488 and D-553.
+
+**Decision:** A send code is bound to the tool, the preview and every other argument.
+`MailMessages.find` is the one place that says where a listed mail is: the last listing that showed
+it, for every tool that takes its id. One WhatsApp act holds the window until its thread ends; a
+cancelled call stops it before its next step, and once the step that sends or calls is passed the
+answer says it may have left. `FocusKeeper.visit` gives the front back to the app he works in with
+several apps visited at once. A playlist add with an unknown id adds nothing; a calendar or
+reminder edit that fails rolls the object back.
+
+**Why:** these tools send, move and delete in his name. A thread cannot be cancelled, so the driver
+asks before each step.
+
+**Assumptions:** `EKObject.rollback` restores an item whose save was refused (the selector exists;
+its effect on a real store is unmeasured). A press that reports success has sent.
+
 ## D-593 A term is its written form, and a stop holds until his next message
 
 **Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-585, D-587 and D-589.

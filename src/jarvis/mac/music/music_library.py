@@ -81,14 +81,13 @@ p[0].name=a[1];return "ok"}"""
 )
 ADD_TO_PLAYLIST = (
     NO_PLAYLIST
-    + NO_TRACK
     + """function run(a){const app=Application("com.apple.Music");
 const p=app.playlists.whose({name:a[0]});
 if(!p.length)throw noPlaylist(app);
-const ids=JSON.parse(a[1]);
-for(let i=0;i<ids.length;i++){const t=app.tracks.whose({persistentID:ids[i]});
-if(!t.length)throw noTrack();app.duplicate(t[0],{to:p[0]})}
-return "ok"}"""
+const found=JSON.parse(a[1]).map(function(id){const t=app.tracks.whose({persistentID:id});
+if(!t.length)throw new Error("JARVIS:No track has the id "+id+
+"; nothing was added. music_search reads the ids of tracks.");return t[0]});
+found.forEach(function(t){app.duplicate(t,{to:p[0]})});return "ok"}"""
 )
 REMOVE_FROM_PLAYLIST = (
     NO_PLAYLIST

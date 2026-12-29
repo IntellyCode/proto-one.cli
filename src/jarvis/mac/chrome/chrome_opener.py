@@ -27,15 +27,14 @@ READY_S = 20.0
 class ChromeOpener:
     """Opens Chrome in the background before a browser call and waits for its extension.
 
-    `ready()` returns True at once when Chrome runs and a live native host of the Claude in
-    Chrome extension has its socket in the socket directory. A closed Chrome is launched through
-    `LAUNCH` with `bundle` after `keeper.front()` records the app in front; AppleScript's
-    `launch` opens the app in the background. The wait lasts up to `deadline_s` seconds with a
-    state read every `poll_s`, and `keeper.restore` gives the front back to `before` after it,
-    whatever the outcome, an error and a cancellation included. After the socket appears, the
-    wait continues until `bridge` lists the local browser, the condition the CLI's browser tools
-    connect on, within the same deadline. Concurrent calls share one launch under a lock. The
-    socket directory follows the bundled CLI's pattern over the account name.
+        `ready()` returns True at once when Chrome runs and a live native host of the Claude in
+        Chrome extension has its socket in the socket directory. A closed Chrome is launched through
+    `LAUNCH` with `bundle` inside one `keeper.visit`, which gives the front back however the wait
+        ends; AppleScript's `launch` opens the app in the background. The wait lasts up to
+        `deadline_s` seconds with a state read every `poll_s`. After the socket appears, the
+        wait continues until `bridge` lists the local browser, the condition the CLI's browser tools
+        connect on, within the same deadline. Concurrent calls share one launch under a lock. The
+        socket directory follows the bundled CLI's pattern over the account name.
     """
 
     def __init__(
@@ -67,10 +66,9 @@ class ChromeOpener:
             if await self._connected():
                 return True
             started = self._clock()
-            before = await self._keeper.front()
             ready = False
             socket_s = 0.0
-            try:
+            async with self._keeper.visit(self._bundle):
                 await self._runner.jxa(LAUNCH, self._bundle)
                 end = started + self._deadline_s
                 while self._clock() < end:
@@ -79,8 +77,6 @@ class ChromeOpener:
                         ready = await self._bridge.listed(end - self._clock())
                         break
                     await asyncio.sleep(self._poll_s)
-            finally:
-                await self._keeper.restore(before, self._bundle)
             if ready:
                 total = self._clock() - started
                 logger.info(

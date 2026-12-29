@@ -116,4 +116,4 @@ async def test_launch_shown_has_only_g():
 
 
 async def test_a_real_child_runs():
-    assert await OsaRunner(10).applescript("return 1+1") == "2"
+    assert await OsaRunner(10).run("node", "-e", "console.log(1+1)") == "2"

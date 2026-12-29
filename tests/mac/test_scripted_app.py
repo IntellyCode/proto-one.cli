@@ -103,3 +103,99 @@ async def test_run_alone_leaves_the_front_to_the_script():
     app, mac = build()
     await app.run(SCRIPT)
     assert restored(mac) == []
+
+
+async def test_a_refusal_that_quotes_1743_stays_itself():
+    sentence = "No mailbox named Invoices 2026-1743 in account Work."
+    app, _ = build(OsaError(f"execution error: Error: JARVIS:{sentence} (-2700)"))
+    with pytest.raises(ValueError) as error:
+        await app.ask(SCRIPT)
+    assert str(error.value) == sentence
+
+
+PIDS = {"one": 601, "two": 602}
+
+
+@pytest.mark.parametrize("first_to_finish", [0, 1])
+async def test_two_apps_asked_at_once_leave_his_app_in_front(first_to_finish):
+    mac = ScriptedMac()
+    front = [MINE]
+    holds = {name: (asyncio.Event(), asyncio.Event()) for name in ("one", "two")}
+
+    async def work(name: str) -> str:
+        front[0] = f"{PIDS[name]}\tcom.example.{name}"
+        started, go = holds[name]
+        started.set()
+        await go.wait()
+        return "ok"
+
+    async def read_front(*args: str) -> str:
+        return front[0]
+
+    async def give_back(pid: str) -> str:
+        apps_of = {"501": MINE} | {str(n): f"{n}\tcom.example.{a}" for a, n in PIDS.items()}
+        front[0] = apps_of[pid]
+        return "ok"
+
+    mac.rule("", work)
+    mac.rule(".running()", "true")
+    mac.rule(FRONT, read_front)
+    mac.rule("unixId:parseInt", give_back)
+    runner = ScriptedRunner(mac)
+    keeper = FocusKeeper(runner)
+    apps = [
+        ScriptedApp(n, f"com.example.{n}", runner, AppLauncher(runner), keeper)
+        for n in ("one", "two")
+    ]
+    asked = []
+    for app in apps:
+        asked.append(asyncio.create_task(app.ask(SCRIPT, app.name)))
+        await holds[app.name][0].wait()
+    order = [first_to_finish, 1 - first_to_finish]
+    for index in order:
+        holds[apps[index].name][1].set()
+        await asked[index]
+    assert front == [MINE]
+
+
+async def test_the_app_he_switches_to_during_a_slow_ask_keeps_the_front():
+    mac = ScriptedMac()
+    safari, finder = "501\tcom.apple.Safari", "600\tcom.apple.finder"
+    front, raised = [safari], []
+    started, go = asyncio.Event(), asyncio.Event()
+
+    async def slow() -> str:
+        started.set()
+        await go.wait()
+        return "ok"
+
+    async def quick() -> str:
+        front[0] = "900\tcom.example.quick"
+        return "ok"
+
+    async def read_front(*args: str) -> str:
+        return front[0]
+
+    async def give_back(pid: str) -> str:
+        raised.append(pid)
+        front[0] = finder
+        return "ok"
+
+    mac.rule(".running()", "true")
+    mac.rule("search the mailbox", slow)
+    mac.rule("play the song", quick)
+    mac.rule(FRONT, read_front)
+    mac.rule("unixId:parseInt", give_back)
+    runner = ScriptedRunner(mac)
+    keeper = FocusKeeper(runner)
+    one, two = (
+        ScriptedApp(n, f"com.example.{n}", runner, AppLauncher(runner), keeper)
+        for n in ("slow", "quick")
+    )
+    waiting = asyncio.create_task(one.ask("search the mailbox"))
+    await started.wait()
+    front[0] = finder
+    await two.ask("play the song")
+    go.set()
+    await waiting
+    assert raised == ["600"] and front == [finder]

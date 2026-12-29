@@ -55,7 +55,6 @@ async def test_open_draft_creates_a_message_without_a_body_in_a_window_in_front(
             json.dumps(["cc@example.com"]),
             json.dumps([]),
             "Plans",
-            "",
             "me@example.com",
             json.dumps(["/tmp/slides.pdf"]),
             "Work",

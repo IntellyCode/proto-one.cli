@@ -75,7 +75,11 @@ async def test_a_1743_error_raises_access_error_naming_automation():
         (LOCATE, 'box(mail,"work","Old")', "No account named work."),
         (LOCATE, 'box(mail,"","Old")', "No mailbox named Old in account ."),
         (LOCATE, 'box(mail,"On My Mac","Old")', "No mailbox named Old in account On My Mac."),
-        (LOCATE, 'message({messages:named},"12")', "No message 12 in that mailbox."),
+        (
+            LOCATE,
+            'mail.inbox={messages:named};message(mail,"","inbox","12")',
+            "No message 12 in inbox; list or search again to see where it is.",
+        ),
         (TO_BOX, 'toBox(mail,"work","Old")', "No destination account named work."),
         (
             TO_BOX,

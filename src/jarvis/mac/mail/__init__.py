@@ -46,15 +46,21 @@ def _tools(context: MacContext) -> list[Tool]:
     from jarvis.mac.mail.settings_tools import SettingsTools
 
     app = MailApp(context.app(NAME, BUNDLE))
+    messages = MailMessages(app)
     mailboxes = MailMailboxes(app)
     context.mail_addresses = mailboxes.addresses
     tools = [
-        *MessageTools(MailMessages(app), context.approval, context.local, context.writable).tools(),
+        *MessageTools(messages, context.approval, context.local, context.writable).tools(),
         *DraftTools(
-            MailDrafts(app), context.typer, context.approval, context.local, context.readable
+            MailDrafts(app),
+            messages,
+            context.typer,
+            context.approval,
+            context.local,
+            context.readable,
         ).tools(),
         *MailboxTools(mailboxes, context.readable).tools(),
-        *SettingsTools(MailSettings(app)).tools(),
+        *SettingsTools(MailSettings(app), messages).tools(),
     ]
     return sorted(
         tools, key=lambda tool: ORDER.index(tool.name) if tool.name in ORDER else len(ORDER)

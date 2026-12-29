@@ -27,10 +27,9 @@ class MessageTools:
     """The Mail message tools.
 
     Listing tools return one message per line, `id:<message id>` first. A tool that takes a
-    message id finds the message by the account and mailbox the call names, else where the last
-    listing saw it, else in the unified inbox. `mail_read` heads the body with the sender the
-    last listing gave. `mail_redirect` sends in the owner's name after
-    its preview and code.
+    message id asks `MailMessages.find` where the message is. `mail_read` heads the body with
+    the sender the last listing gave. `mail_redirect` sends in the owner's name after its
+    preview and code.
     """
 
     def __init__(
@@ -228,7 +227,7 @@ class MessageTools:
         return "\n".join([range_line, *map(self._list_line, headers)])
 
     async def _thread(self, args: Message) -> str:
-        headers, skipped = await self._messages.thread(args.message_id, *self._locate(args))
+        headers, skipped = await self._messages.thread(args.message_id, *self._find(args))
         self._remember(headers)
         lines = list(map(self._line, headers))
         if skipped:
@@ -265,7 +264,7 @@ class MessageTools:
         return "\n".join(lines)
 
     async def _read(self, args: Read) -> str:
-        account, mailbox = self._locate(args)
+        account, mailbox = self._find(args)
         folder = self._folder(args.save_attachments_to) if args.save_attachments_to else ""
         body = await self._messages.read(
             args.message_id,
@@ -287,10 +286,8 @@ class MessageTools:
             lines.append(f"[Saved: {names(saved)}]")
         return "\n".join(lines)
 
-    def _locate(self, args: Message) -> tuple[str, str]:
-        if args.model_fields_set & {"account", "mailbox"}:
-            return args.account, args.mailbox
-        return self._messages.places.get(args.message_id, ("", "inbox"))
+    def _find(self, args: Message) -> tuple[str, str]:
+        return self._messages.find(args.message_id, args)
 
     def _folder(self, path: str) -> str:
         real = given_path(path, self._writable, "Attachments are saved into the write folders")
@@ -299,18 +296,18 @@ class MessageTools:
         return real
 
     async def _mark(self, args: Mark) -> str:
-        return await self._messages.mark(args, *self._locate(args))
+        return await self._messages.mark(args, *self._find(args))
 
     async def _move(self, args: Filing) -> str:
         if await self._messages.is_trash(args.to_account, args.to_mailbox):
             return "That mailbox is a trash mailbox; mail_delete deletes a message."
         return await self._messages.move(
-            args.message_id, *self._locate(args), args.to_account, args.to_mailbox
+            args.message_id, *self._find(args), args.to_account, args.to_mailbox
         )
 
     async def _copy(self, args: Filing) -> str:
         return await self._messages.copy(
-            args.message_id, *self._locate(args), args.to_account, args.to_mailbox
+            args.message_id, *self._find(args), args.to_account, args.to_mailbox
         )
 
     async def _delete(self, args: Message) -> str:
@@ -338,10 +335,10 @@ class MessageTools:
                 ),
             )
 
-        return await self._approval.send("mail_redirect", {"confirm": args.confirm}, readback, run)
+        return await self._approval.send("mail_redirect", args.model_dump(), readback, run)
 
     async def _header(self, args: Message) -> MailHeader:
-        return await self._messages.header(args.message_id, *self._locate(args))
+        return await self._messages.header(args.message_id, *self._find(args))
 
     def _remember(self, headers: list[MailHeader]):
         for header in headers:
