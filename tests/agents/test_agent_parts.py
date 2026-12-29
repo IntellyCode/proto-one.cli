@@ -9,7 +9,6 @@ from jarvis.agents.agent_history import BEGIN, AgentHistory
 from jarvis.agents.agent_prompt import AgentPrompt
 from jarvis.agents.agent_store import AgentStore
 from jarvis.agents.escalate_tool import EscalateTool
-from jarvis.agents.process_rss import ProcessRss
 from jarvis.contracts import AgentQuestion, AgentRecord
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.skills.skills import Skills
@@ -139,18 +138,6 @@ async def test_history_rebuilds_entries_with_senders(monkeypatch, tmp_path):
         ("text", None, None),
     ]
     assert entries[2].text == "text" and entries[3].text == "also Y" and entries[0].ts == 5.0
-
-
-async def test_process_rss_lists_a_child_process():
-    import asyncio
-
-    child = await asyncio.create_subprocess_exec("sleep", "5")
-    try:
-        sizes = await ProcessRss().children()
-        assert child.pid in sizes and sizes[child.pid] > 0
-    finally:
-        child.kill()
-        await child.wait()
 
 
 def test_the_sender_tag_reads_the_assistants_configured_name(tmp_path):

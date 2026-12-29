@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import parakeet_mlx
 
 import jarvis.mac
-from jarvis.app import core_builder, mind_builder, reload_preflight
+from jarvis.app import mind_builder, reload_preflight
 from jarvis.audio import speech_input
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.bus import EventBus
@@ -27,7 +27,6 @@ from tests.rig.ears import Ears
 from tests.rig.fake_client import FakeClient
 from tests.rig.mouth import Mouth
 from tests.rig.vad import Vad
-from tests.rig.vectors import Vectors
 
 __all__ = ["VOCABULARY", "replace"]
 
@@ -83,7 +82,6 @@ def replace(monkeypatch, claude, voices, mac, faults: dict, gates: list, events:
     monkeypatch.setattr(
         claude_gateway, "ClaudeSDKClient", lambda options: FakeClient(claude, options)
     )
-    monkeypatch.setattr(core_builder, "Embedder", Vectors)
     monkeypatch.setattr(reload_preflight, "IMPORT_CHECK", "pass")
     monkeypatch.setattr(notices, "RETRY_S", RETRY_S)
     monkeypatch.setattr(usage_gate, "POLL_S", TICK_S)

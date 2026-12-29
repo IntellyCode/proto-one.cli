@@ -7,6 +7,7 @@ from jarvis.app.app_parts import AppParts
 from jarvis.app.core_builder import CoreBuilder
 from jarvis.config import JarvisConfig
 from jarvis.lexicon.ordinary_words import VOCABULARY
+from jarvis.machine.machine import Machine
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
 
@@ -20,9 +21,8 @@ async def opened(config: JarvisConfig, monkeypatch: pytest.MonkeyPatch) -> AppPa
     vocabulary.write_text(json.dumps({"joint": {"vocabulary": PIECES}}))
     gateway = FakeClaudeGateway()
     monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args, **kwargs: gateway)
-    monkeypatch.setattr(core_builder, "Embedder", lambda *args: FakeEmbedder())
     parts = AppParts()
-    core = CoreBuilder(config, False)
+    core = CoreBuilder(config, False, Machine(embedder=FakeEmbedder()))
     core.build(parts)
     await core.open(parts)
     return parts

@@ -5,7 +5,6 @@ import platform
 import sys
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from functools import partial
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -14,8 +13,8 @@ from loguru import logger
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import TurnRecord
-from jarvis.hotkeys import GlobalKeys
 from jarvis.ui.jarvis_tui import JarvisTui
+from jarvis.ui.keys import Keys
 from jarvis.ui.line_ui import LineUI
 from jarvis.ui.status_line import StatusLine
 from jarvis.ui.ui_sources import UiSources
@@ -39,9 +38,8 @@ class TerminalUI:
     `RESET`, the terminal mode saved at the start returns, and so does descriptor 2. The line
     UI runs with descriptor 2 on `native_log` too, returned to the terminal when its run ends
     on any path, and renders its status line from `sources`. `mute`, set in voice mode, is the brain
-    view's microphone mute. The global keys of `config.global_keys` run in both UIs, started by
-    `run` and ended by `close`; a helper that fails calls `report_failed(system, detail)` with the
-    system `hotkeys`.
+    view's microphone mute. The global `keys` run in both UIs, started by `run` and ended by
+    `close`.
     """
 
     def __init__(
@@ -52,18 +50,10 @@ class TerminalUI:
         native_log: Path,
         mute: Callable[[bool], Awaitable[None]] | None = None,
         *,
-        report_failed: Callable[[str, str], None],
+        keys: Keys | None = None,
     ) -> None:
         self._native_log = native_log
-        self._keys = (
-            GlobalKeys(
-                bus,
-                config.global_keys,
-                partial(report_failed, "hotkeys"),
-            )
-            if config.global_keys is not None
-            else None
-        )
+        self._keys = keys
         self._stack = ExitStack()
         self._app_run: asyncio.Task[Any] | None = None
         self._tty_mode: list[Any] | None = None

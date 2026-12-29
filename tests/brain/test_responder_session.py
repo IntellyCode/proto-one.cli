@@ -21,7 +21,7 @@ from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
 from jarvis.sdk.tool_started import ToolStarted
 from tests.fakes import FakeClaudeGateway
-from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, SlowTool
+from tests.fakes.fake_sdk_session import CallTool, Fail, Hold, Pause, SlowTool
 from tests.fakes.speak_call import speak
 
 RESULT = RunResult(
@@ -109,24 +109,22 @@ async def test_open_passes_the_responder_options(session, gateway, tools, tmp_pa
     assert options["job_id"] == "responder-1"
     assert options["system_prompt"] == tmp_path / "prompt.md"
     assert options["cwd"] == tmp_path
-    assert options["partial"] is True
     assert options["thinking"] == config.responder.thinking
-    assert options["auto_compact"] is False
     assert options["toolset"] is tools
 
 
 async def test_the_session_holds_the_read_tools_over_its_folder(session, gateway, tmp_path):
     [options] = gateway.opens
-    assert options["tools"] == ["Read", "Glob", "Grep"]
+    assert options["read_files"] is True
     assert options["add_dirs"] == []
     assert options["settings"] == tmp_path / "read.settings.json"
 
 
-async def test_read_files_off_opens_without_tools(gateway, tools, config, tmp_path):
+async def test_read_files_off_opens_without_the_read_tools(gateway, tools, config, tmp_path):
     gateway.script("responder", [RESULT])
     await opened(gateway, tools, config, tmp_path, read_files=False)
     [options] = gateway.opens
-    assert options["tools"] == []
+    assert options["read_files"] is False
 
 
 async def test_stream_yields_answer_sentences_and_releases_the_text_before_a_tool(session, gateway):
@@ -235,7 +233,7 @@ async def test_the_session_opens_with_the_commit_gate_over_its_cleared_callback(
         return True
 
     await opened(gateway, tools, config, tmp_path, cleared=cleared)
-    assert await gateway.opens[0]["gate"]() is True
+    assert await gateway.opens[0]["gate"]("t-1") is True
     assert verdicts == ["asked"]
 
 
@@ -613,6 +611,45 @@ async def test_interrupt_after_step_interrupts_when_the_call_never_answers(
     await asyncio.wait_for(session.interrupt_after_step(0.1), 2)
     await asyncio.wait_for(task, 2)
     assert gateway.sessions[0].interrupts == 1
+
+
+async def test_interrupt_after_step_waits_for_a_call_the_gate_passed_before_it_is_read(
+    gateway, tools, config, tmp_path
+):
+    release = asyncio.Event()
+    outcomes: list[ToolOutcome] = []
+    gateway.script(
+        "responder",
+        [
+            Pause(release),
+            ToolCall(name="mcp__jarvis__note", input={}, id="t-1"),
+            ToolOutcome(tool_use_id="t-1", text="noted", is_error=False),
+            Hold(),
+        ],
+    )
+    session = await opened(gateway, tools, config, tmp_path, on_outcome=outcomes.append)
+    task = await streamed(session)
+    assert await gateway.opens[0]["gate"]("t-1")
+    interrupt = asyncio.create_task(session.interrupt_after_step(5.0))
+    await asyncio.sleep(0.05)
+    assert gateway.sessions[0].interrupts == 0
+    release.set()
+    await asyncio.wait_for(interrupt, 2)
+    await asyncio.wait_for(task, 2)
+    assert [(outcome.text, outcome.is_error) for outcome in outcomes] == [("noted", False)]
+
+
+async def test_a_passed_call_with_no_outcome_holds_nothing_once_the_query_ends(
+    gateway, tools, config, tmp_path
+):
+    release = asyncio.Event()
+    gateway.script("responder", [Pause(release), RESULT])
+    session = await opened(gateway, tools, config, tmp_path)
+    task = await streamed(session)
+    assert await gateway.opens[0]["gate"]("t-1")
+    release.set()
+    await asyncio.wait_for(task, 2)
+    await asyncio.wait_for(session.interrupt_after_step(5.0), 1)
 
 
 async def test_a_speak_call_does_not_hold_interrupt_after_step(gateway, tools, config, tmp_path):

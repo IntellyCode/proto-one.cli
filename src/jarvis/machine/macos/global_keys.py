@@ -1,0 +1,94 @@
+import asyncio
+import time
+from collections.abc import Callable
+from typing import Any
+
+from loguru import logger
+
+from jarvis.bus.event_bus import EventBus
+from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
+from jarvis.contracts.events.stop_requested import StopRequested
+from jarvis.contracts.events.transcription_toggle_requested import TranscriptionToggleRequested
+from jarvis.helpers import Helper
+from jarvis.helpers.helper_error import HelperError
+from jarvis.machine.macos.key_combo import KeyCombo
+
+
+class GlobalKeys:
+    """Runs the hot-key helper and turns its key events into bus events.
+
+    `keys` maps each key's name to its combination. The helper registers them through Carbon and
+    reports `{"key": name}` per press: `interrupt` publishes `StopRequested` with source `hotkey`,
+    `mute` publishes `MuteToggleRequested` and `transcribe` publishes
+    `TranscriptionToggleRequested`. A key whose registration status
+    differs from `noErr` logs a WARNING naming the key and the status. `start`
+    launches the helper in the background and returns at once; when the helper fails to start,
+    one ERROR is logged, `on_failed(text)` is called and Jarvis runs on without keys. The helper
+    restarts when it dies, within the toolkit's budget, and `on_failed` is called when the
+    budget ends. `close` waits for the start to finish, then ends the helper; later calls
+    return.
+    """
+
+    def __init__(
+        self,
+        bus: EventBus,
+        keys: dict[str, str],
+        on_failed: Callable[[str], None],
+        helper_factory: Callable[..., Helper] = Helper,
+    ) -> None:
+        self._bus = bus
+        self._keys = keys
+        self._on_failed = on_failed
+        self._helper_factory = helper_factory
+        self._helper: Helper | None = None
+        self._starting: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        """Launches the helper in the background and returns."""
+        specs = []
+        for name, text in self._keys.items():
+            combo = KeyCombo.parse(text)
+            specs.append({"name": name, "modifiers": combo.modifiers, "code": combo.code})
+        self._helper = self._helper_factory(
+            name="hot-key",
+            module="jarvis.machine.macos.hotkey_host",
+            spec={"keys": specs},
+            on_ready=self._ready,
+            on_failed=self._on_failed,
+            on_event=self._event,
+        )
+        self._starting = asyncio.create_task(self._launch(self._helper), name="global_keys")
+
+    async def close(self) -> None:
+        """Waits for the start to finish and ends the helper; later calls return."""
+        helper, self._helper = self._helper, None
+        if helper is None:
+            return
+        await self._starting
+        await asyncio.to_thread(helper.close)
+
+    async def _launch(self, helper: Helper) -> None:
+        try:
+            await asyncio.to_thread(helper.start)
+        except HelperError as error:
+            logger.error("Global keys failed to start: {}", error)
+            self._on_failed(str(error))
+
+    def _ready(self, payload: dict[str, Any]) -> None:
+        if payload["handler"] != "noErr":
+            logger.warning("Global keys handler status {}", payload["handler"])
+        for name, status in payload["keys"].items():
+            if status != "noErr":
+                logger.warning("Global key {} registered with status {}", name, status)
+
+    def _event(self, payload: dict[str, Any]) -> None:
+        logger.debug("Hot key event: key={}", payload.get("key"))
+        match payload:
+            case {"key": "interrupt"}:
+                self._bus.publish_threadsafe(StopRequested(ts=time.time(), source="hotkey"))
+            case {"key": "mute"}:
+                self._bus.publish_threadsafe(MuteToggleRequested(ts=time.time()))
+            case {"key": "transcribe"}:
+                self._bus.publish_threadsafe(TranscriptionToggleRequested(ts=time.time()))
+            case other:
+                logger.warning("Global keys reported an unknown event {!r}", other)

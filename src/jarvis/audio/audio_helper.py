@@ -35,8 +35,8 @@ def main() -> None:
     """Runs the audio helper: Jarvis's speaker and microphone until Jarvis closes it.
 
     The spec names the four rings (`play`, `frames`, `anomalies`, `cue`, each with its capacity),
-    the devices, the blocksize, the duplex stream's `latency`, `echo_cancel`, `noise_suppression`
-    and the wake descriptor. The helper attaches the rings and opens one duplex `sounddevice.Stream`
+    the devices, the blocksize, the duplex stream's `latency`, `echo_cancel`, `noise_suppression`.
+    The helper attaches the rings and opens one duplex `sounddevice.Stream`
     at 24 kHz on a `DuplexChild` behind a `StreamGuard`, reporting ready with mode `duplex`. Each
     child runs on its own `EchoReset`, which holds the live `EchoCanceller` and a spare built ahead
     of time, and renews the canceller at the first reply after an audio slip. When PortAudio refuses

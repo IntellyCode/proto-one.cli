@@ -3,16 +3,19 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from huggingface_hub import constants
 
-from jarvis.app import model_fetcher
 from jarvis.app.initializer import Initializer
+from jarvis.app.model_fetcher import ModelFetcher
 from jarvis.config import JarvisConfig
+from jarvis.memory.embedder import Embedder
 from jarvis.skills.skills import BUNDLED_PLUGIN
+from tests.rig.computer import computer
 
 
 @pytest.fixture
 def rig(config: JarvisConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    monkeypatch.setattr(model_fetcher.constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
     rig = SimpleNamespace(config=config, granted=True)
 
     class Permissions:
@@ -22,19 +25,20 @@ def rig(config: JarvisConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         def automation_apps(self) -> list[str]:
             return ["Mail"]
 
+    embedder = Embedder(config.memory.embed_model, config.paths.models_dir)
+    machine = computer(config, permissions=Permissions(), embedder=embedder)
+    rig.machine = machine
     rig.initializer = lambda plugin=BUNDLED_PLUGIN: Initializer(
-        config, tmp_path / "CLAUDE.md", plugin, Permissions()
+        config, tmp_path / "CLAUDE.md", plugin, machine
     )
     rig.data = config.paths.data_dir
     return rig
 
 
-def install_models(config: JarvisConfig, tmp_path: Path) -> None:
-    models = config.paths.models_dir
-    for name in ("parakeet", "embedder", "pocket-tts"):
-        path, _ = model_fetcher.ModelFetcher(config)._target(name)
-        path.mkdir(parents=True)
-    assert models.is_dir()
+def install_models(rig: SimpleNamespace) -> None:
+    for weights in ModelFetcher(rig.config, rig.machine).weights:
+        if weights.needed:
+            weights.folder.mkdir(parents=True)
 
 
 async def run(initializer: Initializer) -> list[str]:
@@ -56,7 +60,7 @@ async def test_a_fresh_install_creates_the_folders_and_names_the_next_steps(rig,
 
 
 async def test_a_second_run_changes_nothing_and_says_so(rig, tmp_path):
-    install_models(rig.config, tmp_path)
+    install_models(rig)
     await run(rig.initializer())
     before = sorted(path for path in tmp_path.rglob("*"))
     lines = await run(rig.initializer())

@@ -25,13 +25,12 @@ def gone(pid: int) -> bool:
 class Run:
     """A `HelperProcess` over the stand-in that records its callbacks in order."""
 
-    def __init__(self, tmp_path: Path, act: str, wake: bool = False, **spec):
+    def __init__(self, tmp_path: Path, act: str, **spec):
         self.seen: queue.Queue = queue.Queue()
         self.process = HelperProcess(
             "stand-in",
             COMMAND,
             {"plan": [act], "counter": str(tmp_path / "counter"), **spec},
-            wake,
             lambda payload: self.seen.put(("ready", payload)),
             lambda payload: self.seen.put(("event", payload)),
             lambda: self.seen.put(("wake", None)),
@@ -59,7 +58,7 @@ def test_start_returns_after_ready_and_events_follow(tmp_path):
 
 
 def test_a_wake_byte_calls_on_wake(tmp_path):
-    run = Run(tmp_path, "wake", wake=True)
+    run = Run(tmp_path, "wake")
     run.process.start()
     try:
         assert run.next()[0] == "ready"

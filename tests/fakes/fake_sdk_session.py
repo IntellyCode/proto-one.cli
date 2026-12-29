@@ -24,6 +24,13 @@ class Hold:
         self.interval_s = interval_s
 
 
+class Pause:
+    """A script entry that holds the stream until a test sets `release`."""
+
+    def __init__(self, release: asyncio.Event):
+        self.release = release
+
+
 class CallTool:
     """A script entry for a tool call that runs at once.
 
@@ -110,7 +117,7 @@ class FakeSdkSession:
     step has completed in the query. `steps` lists a `SdkStep` for each time every issued call
     has answered (at a `CallTool` uuid, or `auto-<n>`) and for each `RunResult`, with the calls
     answered up to it; the calls of an ask's `injected` lines come first, and `keep_prompt()`
-    puts the prompt echo first. `tasks` holds the ids of the tasks a test sets running. A
+    puts the prompt echo first. A
     `SlowTool` entry waits for its `release` event between its call and its outcome.
     """
 
@@ -135,7 +142,6 @@ class FakeSdkSession:
         self._prompt: tuple[str, str] | None = None
         self._done: list[str] = []
         self._issued: set[str] = set()
-        self.tasks: set[str] = set()
 
     async def ask(
         self, prompt: str, injected: list[dict] | None = None
@@ -159,6 +165,9 @@ class FakeSdkSession:
             if isinstance(message, RunTool):
                 await message.handler(message.input)
                 yield ToolCall(name=message.name, input=message.input)
+                continue
+            if isinstance(message, Pause):
+                await message.release.wait()
                 continue
             if isinstance(message, CallTool):
                 yield ToolStarted(name=message.name)

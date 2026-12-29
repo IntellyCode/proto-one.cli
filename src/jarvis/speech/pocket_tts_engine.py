@@ -1,10 +1,16 @@
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 
 import numpy as np
+from huggingface_hub import constants
 from loguru import logger
 
+from jarvis.config.tts_config import TtsConfig
+from jarvis.contracts.records.weights import Weights
+
 SAMPLE_RATE = 24_000
+POCKET_REPO = "kyutai/pocket-tts-without-voice-cloning"
 ONSET_THRESHOLD = 10 ** (-45 / 20)
 ONSET_MARGIN_SAMPLES = SAMPLE_RATE * 20 // 1000
 
@@ -18,6 +24,19 @@ class PocketTtsEngine:
     its first raw sample above -45 dBFS; a clause with no such sample plays whole. Every method
     runs on the tts thread.
     """
+
+    NAME = "pocket-tts"
+
+    @classmethod
+    def weights(cls, config: TtsConfig) -> Weights:
+        """The model and voice that loading the engine puts in the Hugging Face hub cache."""
+        folder = "models--" + POCKET_REPO.replace("/", "--")
+        return Weights(
+            name=cls.NAME,
+            repo=POCKET_REPO,
+            folder=Path(constants.HF_HUB_CACHE) / folder,
+            load=lambda: cls(config.voice, config.frames_after_eos).load(),
+        )
 
     def __init__(self, voice: str, frames_after_eos: int | None):
         self._voice = voice

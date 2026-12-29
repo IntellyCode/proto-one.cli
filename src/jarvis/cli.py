@@ -15,11 +15,11 @@ from jarvis.app.data_folder import DataFolder
 from jarvis.app.initializer import Initializer
 from jarvis.app.jarvis_app import RELOAD_CODE
 from jarvis.app.log_setup import LogSetup
-from jarvis.app.mac_permissions import MacPermissions
 from jarvis.app.model_fetcher import MODEL_NAMES, ModelFetcher
 from jarvis.app.preflight import Preflight
 from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PathsConfig
+from jarvis.machine.this_machine import this_machine
 from jarvis.skills.skills import BUNDLED_PLUGIN
 
 PROJECT = Path(__file__).parents[2]
@@ -66,14 +66,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"jarvis: {exc}", file=sys.stderr)
             return 1
         return 0
+    machine = this_machine(config)
     if args.command == "init":
         path = args.claude_md.expanduser()
-        initializer = Initializer(
-            config,
-            path,
-            BUNDLED_PLUGIN,
-            MacPermissions(config),
-        )
+        initializer = Initializer(config, path, BUNDLED_PLUGIN, machine)
         try:
             print(initializer.claude_md(_consent(args.claude_md_section)))
         except (OSError, UnicodeError) as exc:
@@ -91,12 +87,12 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         return 0
     if args.command == "fetch-models" and args.list:
-        fetcher = ModelFetcher(config)
+        fetcher = ModelFetcher(config, machine)
         print("\n".join(fetcher.listing(args.names or fetcher.required())))
         return 0
     mode = "text" if args.text else "voice"
     if args.command is None:
-        errors = Preflight().check(config, mode)
+        errors = Preflight().check(config, mode, machine)
     else:
         errors = Preflight().check_writes(config)
     if errors:
@@ -105,14 +101,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     _log_to(config)
     if args.command == "fetch-models":
-        fetcher = ModelFetcher(config)
+        fetcher = ModelFetcher(config, machine)
         fetcher.fetch(args.names or fetcher.required())
         return 0
     if pending := DataFolder(config).pending():
         print(f"jarvis: init steps pending ({', '.join(pending)}); run `uv run jarvis init`")
     for warning in Preflight().warnings(config):
         print(f"jarvis: {warning}", file=sys.stderr)
-    app = JarvisApp(config, mode)
+    app = JarvisApp(config, mode, machine)
     code = asyncio.run(app.run())
     if code == RELOAD_CODE:
         logger.info("Reloading: {}", sys.orig_argv)

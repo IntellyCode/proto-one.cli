@@ -1,6 +1,7 @@
 # audio: hearing
 
-**Owns.** Everything from microphone to text. `SpeechInput` loads Parakeet and Silero VAD, opens
+**Owns.** Everything from microphone to text. `SpeechInput` loads its `Recognizer` (the machine's,
+Parakeet on a Mac) and Silero VAD, opens
 the microphone through the audio helper process (`DuplexAudio` over `helpers/`: one 24 kHz duplex
 stream, `DuplexChild`, or two streams aligned by DAC/ADC timestamps, `TwoStreamChild`), cleans
 each block against the block played in the same callback (`EchoCanceller`, livekit AEC3;
@@ -14,7 +15,7 @@ paste once). Dumps: `EchoSpans` groups the microphone blocks into playback spans
 span to disk; `UtteranceDump` writes each utterance.
 
 **Platform.** `StreamingTranscriber` imports `mlx` and `parakeet_mlx` where it calls them, so the
-module loads without them. `words.py` imports `AlignedToken` under `TYPE_CHECKING`.
+module loads without them; it names its `Weights`. `words.py` imports `AlignedToken` under `TYPE_CHECKING`.
 
 **Contract.** `SpeechInputPort` (`load`, `open`, `set_muted`, `flush`, `abandon`,
 `transcript()`, ...). Every voice heard is the owner's.

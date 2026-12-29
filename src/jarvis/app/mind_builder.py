@@ -11,7 +11,6 @@ from jarvis.app.shutdown_trigger import ShutdownTrigger
 from jarvis.audio.listening import Listening
 from jarvis.audio.text_listening import TextListening
 from jarvis.audio.transcription import Transcription
-from jarvis.badge import TranscriptionBadge
 from jarvis.brain import Brain
 from jarvis.brain.lexicon_tools import LexiconTools
 from jarvis.brain.owner_tools import OwnerTools
@@ -19,8 +18,7 @@ from jarvis.brain.record_tools import RecordTools
 from jarvis.brain.thread_tools import ThreadTools
 from jarvis.config import JarvisConfig
 from jarvis.intentions import Intentions
-from jarvis.mac.clipboard import Clipboard
-from jarvis.mac.text_typer import TextTyper
+from jarvis.machine.machine import Machine
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
 from jarvis.personality.preset import (
@@ -43,23 +41,23 @@ from jarvis.turns.notices import Notices
 class MindBuilder:
     """Builds the mind of a run: the brain with every tool System 1 holds.
 
-    It sets `Agents` over the run's `Access`, the intentions, the reload trigger, the
-    shutdown trigger, the `Reflex` when `reflex.enabled` (the head over the shipped weights and
-    the preset's phrases), the `Sessions` bridge when `sessions.enabled`, the voice-mode `Listening`
-    gate (or the `TextListening` port under `ui.typed_as_spoken`) and, when `ui.global_keys`
-    binds `transcribe`, transcription with its badge (over the Mac part's typer, or one of its
-    own), the `Notices`, and the brain, whose tools are the Mac tools,
-    the send gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`,
-    `lexicon_correct`, the intention tools, `recall_thread`, the agent tools of `Agents` and the
-    Claude Code session tools, and whose plugins are the owner's skills root
-    `owner_plugin_dir`; then it restores the brain from the saved state. It reads the
-    parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas read the brain, the turn
-    controller and the speech parts at call time.
+    It sets `Agents` over the run's `Access`, the intentions, the reload trigger, the shutdown
+    trigger, the `Reflex` when `reflex.enabled` and the machine has an embedder (the head over the
+    shipped weights and the preset's phrases), the `Sessions` bridge when `sessions.enabled`, the
+    voice-mode `Listening` gate (or the `TextListening` port under `ui.typed_as_spoken`) and, when
+    `ui.global_keys` binds `transcribe` and the machine has a typer, transcription over that typer,
+    with the machine's badge, the `Notices`, and the brain, whose tools are the Mac tools, the send
+    gate, the screen tools, `mute`, `reload` and `shut_down`, `off_record`, `lexicon_correct`, the
+    intention tools, `recall_thread`, the agent tools of `Agents` and the Claude Code session tools,
+    and whose plugins are the owner's skills root `owner_plugin_dir`; then it restores the brain
+    from the saved state. It reads the parts of `CoreBuilder` and `ToolsBuilder`; its wiring lambdas
+    read the brain, the turn controller and the speech parts at call time.
     """
 
-    def __init__(self, config: JarvisConfig, voice: bool):
+    def __init__(self, config: JarvisConfig, voice: bool, machine: Machine):
         self._config = config
         self._voice = voice
+        self._machine = machine
 
     def build(self, parts: AppParts):
         """Sets the mind's parts.
@@ -113,13 +111,15 @@ class MindBuilder:
                 lambda muted: parts.speech_in.set_user_muted(muted),
                 drop_listening_utterance,
             )
-            if "transcribe" in (config.ui.global_keys or {}):
+            machine = self._machine
+            if "transcribe" in (config.ui.global_keys or {}) and machine.typer is not None:
+                badge = machine.badge
                 parts.transcription = Transcription(
                     parts.bus,
                     lambda: parts.listening,
                     lambda: parts.speech_in,
-                    parts.mac.typer or _typer(),
-                    TranscriptionBadge(config.paths.data_dir / "badge.json"),
+                    machine.typer,
+                    None if badge is None else badge(config.paths.data_dir / "badge.json"),
                 )
         elif config.ui.typed_as_spoken:
             parts.listening = TextListening()
@@ -167,7 +167,7 @@ class MindBuilder:
                 config.reflex.class_threshold,
                 random.Random(),
             )
-            if config.reflex.enabled
+            if config.reflex.enabled and parts.embedder is not None
             else None
         )
         parts.brain = Brain(
@@ -211,13 +211,3 @@ class MindBuilder:
         parts.skills.log_loaded()
         if parts.resume is not None:
             parts.brain.restore(parts.resume.mind, parts.resume.conversation_id)
-
-
-def _typer() -> TextTyper:
-    import AppKit
-    import ApplicationServices
-    import Quartz
-
-    return TextTyper(
-        ApplicationServices, AppKit, Quartz, Clipboard(AppKit.NSPasteboard.generalPasteboard())
-    )

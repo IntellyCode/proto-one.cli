@@ -1,9 +1,11 @@
 import asyncio
+from pathlib import Path
 
 from jarvis.contracts.events import Notice
 from jarvis.contracts.records import ClaudeSession
 from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_watcher import NO_REPLY, SessionWatcher
+from tests.turns.fakes import drain
 
 
 class FakeBus:
@@ -11,35 +13,27 @@ class FakeBus:
 
     def __init__(self):
         self.events = []
+        self.published = asyncio.Event()
 
     def publish(self, event):
         """Stores the event."""
         self.events.append(event)
-
-
-class FakeEvents:
-    """Records the watched names; the wait blocks."""
-
-    def __init__(self):
-        self.files = set()
-
-    def set_files(self, names):
-        """Records the watched names."""
-        self.files = set(names)
-
-    async def wait(self, timeout):
-        """Blocks."""
-        await asyncio.Event().wait()
+        self.published.set()
 
 
 class FakeRegistry:
     """Lists one session with a settable status, or raises `error`."""
 
-    def __init__(self):
+    def __init__(self, folder=Path("/r")):
+        self.folder = folder
         self.status = "busy"
         self.error = None
         self.faults = []
         self.gone = False
+
+    def path(self, session):
+        """Returns the registry entry file."""
+        return self.folder / f"{session.pid}.json"
 
     async def list(self):
         """Returns the session."""
@@ -51,13 +45,14 @@ class FakeRegistry:
 class FakeTranscript:
     """Holds the latest report and its id."""
 
-    def __init__(self):
+    def __init__(self, folder=Path("/p")):
+        self.folder = folder
         self.report = "old"
         self.report_id = "u0"
 
     def path(self, session):
         """Returns the transcript path."""
-        return f"/p/{session.session_id}.jsonl"
+        return self.folder / f"{session.session_id}.jsonl"
 
     def final_report(self, session):
         """Returns the report."""
@@ -82,7 +77,7 @@ def session(status="busy"):
 def make(registry=None, transcript=None):
     registry, transcript = registry or FakeRegistry(), transcript or FakeTranscript()
     bus = FakeBus()
-    watcher = SessionWatcher(registry, transcript, bus, FakeEvents(), 1.0)
+    watcher = SessionWatcher(registry, transcript, bus, 1.0)
     return watcher, registry, transcript, bus
 
 
@@ -221,17 +216,27 @@ async def test_a_closed_session_publishes_a_done_notice():
     ]
 
 
-async def test_watched_files_cover_the_registry_entry_and_the_transcript():
-    events = FakeEvents()
-    registry, transcript = FakeRegistry(), FakeTranscript()
-    watcher = SessionWatcher(registry, transcript, FakeBus(), events, 1.0)
+async def test_a_watched_session_that_finishes_is_told_within_a_second(tmp_path):
+    registry, transcript = FakeRegistry(tmp_path), FakeTranscript(tmp_path)
+    bus = FakeBus()
+    watcher = SessionWatcher(registry, transcript, bus, 60.0)
+    entry = registry.path(session())
+    entry.write_text("busy")
+    watcher.watch(session(), "idle")
+    running = asyncio.create_task(watcher.run())
+    try:
+        await drain()
+        transcript.reply("final text", "u1")
+        registry.status = "idle"
+        entry.write_text("idle now")
+        async with asyncio.timeout(1.0):
+            await bus.published.wait()
+    finally:
+        running.cancel()
 
-    watcher.watch(session(), "reply")
-    assert events.files == {"1.json", "/p/abc.jsonl"}
-    transcript.reply("x", "u1")
-    await watcher.poll()
-
-    assert events.files == set()
+    assert [e.text for e in bus.events] == [
+        "[Session s1]: replied and finished all its work: final text"
+    ]
 
 
 async def test_a_format_fault_publishes_once_per_reason():

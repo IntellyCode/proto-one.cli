@@ -1,6 +1,6 @@
 from textual.screen import Screen
 
-from jarvis.mac.clipboard import Clipboard
+from jarvis.contracts.ports.clipboard_port import ClipboardPort
 from jarvis.ui.transcript_view import TranscriptView
 
 
@@ -13,7 +13,7 @@ class SelectionCopier:
     nothing is selected.
     """
 
-    def __init__(self, clipboard: Clipboard) -> None:
+    def __init__(self, clipboard: ClipboardPort) -> None:
         self._clipboard = clipboard
 
     def copy(self, screen: Screen) -> str | None:

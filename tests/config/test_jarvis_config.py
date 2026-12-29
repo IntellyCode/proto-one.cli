@@ -249,11 +249,9 @@ EXPECTED = {
         "registry_dir": Path.home() / ".claude" / "sessions",
         "projects_dir": Path.home() / ".claude" / "projects",
         "resync_s": 60.0,
-        "debounce_s": 0.2,
         "start_wait_s": 3.0,
         "read_max": 10,
     },
-    "budget": {"daily_usd": {"summary": 20.0}},
     "usage": {
         "pause_line_until": (
             "You've hit the Claude usage limit, {owner}. I'll start again after {when}."
@@ -355,7 +353,6 @@ def test_a_responder_thinking_outside_the_three_modes_is_refused(tmp_path):
     [
         "responder:\n  summary_budget_usd: 0\n",
         "usage:\n  probe_budget_usd: -1\n",
-        "budget:\n  daily_usd:\n    summary: 0\n",
         "turns:\n  step_wait_s: 0\n",
     ],
 )
@@ -364,6 +361,12 @@ def test_a_cap_at_or_below_zero_is_rejected(tmp_path, override):
     path.write_text(override)
     with pytest.raises(ValidationError):
         JarvisConfig.load(DEFAULTS, path)
+
+
+def test_an_override_that_still_holds_a_budget_section_loads(tmp_path):
+    override = tmp_path / "override.yaml"
+    override.write_text("budget:\n  daily_usd:\n    summary: 20.0\n")
+    assert JarvisConfig.load(DEFAULTS, override) == JarvisConfig.load(DEFAULTS)
 
 
 def test_the_step_wait_loads_from_the_defaults_and_an_override(tmp_path):

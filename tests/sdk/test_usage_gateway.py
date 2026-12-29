@@ -8,7 +8,6 @@ from claude_agent_sdk import ResultMessage
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.usage_paused_error import UsagePausedError
 from tests.fakes import FakeRunSink
 from tests.fakes.owner import owner
@@ -79,7 +78,6 @@ def config() -> JarvisConfig:
 def build(config: JarvisConfig, tmp_path: Path) -> ClaudeGateway:
     return ClaudeGateway(
         config.claude,
-        config.budget,
         FakeRunSink(),
         EventBus(asyncio.get_running_loop()),
         config.usage,
@@ -90,28 +88,20 @@ def build(config: JarvisConfig, tmp_path: Path) -> ClaudeGateway:
     )
 
 
-async def test_a_pause_refuses_open_and_the_budget_check(config, tmp_path):
+async def test_a_pause_refuses_every_opening(config, tmp_path):
     gateway = build(config, tmp_path)
     await gateway.usage.observe_limit(LIMIT.result)
     assert not gateway.available
-    assert not await gateway.allows("responder")
     with pytest.raises(UsagePausedError, match="start again after 3:15am"):
-        await gateway.open(
-            "responder",
-            "medium",
-            "J-1",
-            system_prompt=tmp_path / "prompt.md",
-            cwd=tmp_path,
+        await gateway.ask_once(
+            "summary",
+            "A question.",
+            tmp_path / "prompt.md",
+            tmp_path,
+            0.5,
+            effort="low",
+            job_id="J-1",
         )
-    session = await gateway.open(
-        "responder",
-        "medium",
-        "J-1",
-        bypass=True,
-        system_prompt=tmp_path / "prompt.md",
-        cwd=tmp_path,
-    )
-    assert isinstance(session, SdkSession)
 
 
 async def test_a_successful_probe_clears_the_pause(config, tmp_path, client):

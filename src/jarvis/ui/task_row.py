@@ -11,7 +11,6 @@ from jarvis.ui.palette import BAND, BAND_HI, BG, BRASS, FAILED, INK, INK_DIM, WA
 from jarvis.ui.status_marks import mark
 
 UNLAID_WIDTH = 80
-WAITING = "waiting for a core"
 GIST_LINES = 1
 HOVER = BAND
 SELECTED = BAND_HI
@@ -41,8 +40,7 @@ class TaskRow(Static):
     the right edge. Line 2 holds the gist of the result, its first sentence with the markdown
     rendered, dim and indented under the title; a blank line pads the item. Ctrl-O toggles
     `expanded`, which shows the whole result in place of the gist. The whole
-    item is the click target (while the agent's message waits for a core the gist reads
-    `waiting for a core`): a click posts `Clicked`, hover paints a faint band and the
+    item is the click target: a click posts `Clicked`, hover paints a faint band and the
     `-selected` class a brass bar at the left edge and the brighter band.
     """
 
@@ -81,9 +79,7 @@ class TaskRow(Static):
         record = self._record
         selected = self.has_class("-selected")
         when = finish_time(record.ended_ts or record.started_ts, self._now)
-        if record.waiting:
-            body = WAITING
-        elif self.expanded:
+        if self.expanded:
             body = self._summaries.full_result(record)
         else:
             body = self._summaries.result(record)

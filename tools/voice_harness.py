@@ -32,6 +32,7 @@ from jarvis.app.preflight import Preflight
 from jarvis.cli import DEFAULTS, _log_to
 from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PathsConfig
+from jarvis.machine.this_machine import this_machine
 from tools.clip_script import ClipScript
 from tools.file_mic import FileMic
 from tools.log_reader import LogReader
@@ -51,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.data_dir is not None:
         paths = PathsConfig.model_validate(config.paths.model_dump() | {"data_dir": args.data_dir})
         config = config.model_copy(update={"paths": paths})
-    errors = Preflight().check(config, "voice")
+    errors = Preflight().check(config, "voice", this_machine(config))
     if errors:
         for error in errors:
             print(f"voice_harness: {error}", file=sys.stderr)
@@ -100,6 +101,7 @@ async def _run(
     app = JarvisApp(
         config,
         "voice",
+        this_machine(config),
         heartbeat=args.heartbeat,
         input_stream=microphone,
         output_stream=SilentSink,

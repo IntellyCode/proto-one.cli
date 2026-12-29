@@ -5,8 +5,8 @@ from typing import Any
 
 from loguru import logger
 
+from jarvis.mac.caret_typer import CaretTyper
 from jarvis.mac.screen_shot import ScreenShot
-from jarvis.mac.text_typer import TextTyper
 from jarvis.mac.window_finder import WindowFinder
 from jarvis.mac.window_info import WindowInfo
 from jarvis.tools import Act, Tool
@@ -83,8 +83,8 @@ class ScreenTools:
     """The screen tools of System 1.
 
     `look_at_screen` shows his front window or its display with the app's name and the window's
-    title. `type_text` pastes at his caret through `TextTyper.put_front` into the app in front,
-    and `copy_text` fills his clipboard through `TextTyper.copy`. `tools()` builds fresh tool
+    title. `type_text` pastes at his caret through `CaretTyper.put_front` into the app in front,
+    and `copy_text` fills his clipboard through `CaretTyper.copy`. `tools()` builds fresh tool
     objects on each call.
     """
 
@@ -97,7 +97,7 @@ class ScreenTools:
         self,
         windows: WindowFinder,
         shot: ScreenShot,
-        typer: TextTyper,
+        typer: CaretTyper,
         owner_label: str,
     ):
         self._windows = windows

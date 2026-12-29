@@ -23,7 +23,7 @@ class MemoryStore:
         self.turns = TurnLog(self.database)
         self.persons = PersonStore(self.database)
         self.kv = KvStore(self.database)
-        self.runs = SdkRunLog(self.database, config.time.timezone)
+        self.runs = SdkRunLog(self.database)
         self.notices = NoticeStore(self.database)
         self.conversations = ConversationStore(self.database)
         self.lexicon = LexiconStore(self.database)

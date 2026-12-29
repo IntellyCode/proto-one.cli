@@ -321,7 +321,6 @@ sessions:
   registry_dir: ~/.claude/sessions
   projects_dir: ~/.claude/projects
   resync_s: 60.0  # seconds between safety reads of the session registry
-  debounce_s: 0.2  # seconds of quiet after a registry change before the watcher reads
   start_wait_s: 3.0  # seconds a sent message watches the receiver's status
   read_max: 10  # most messages one read_session call returns
 
@@ -335,10 +334,6 @@ agents:
   read_count: 5  # entries agent_read shows by default
   read_max: 30  # most entries one agent_read call shows
   read_chars: 2000  # characters of one entry agent_read shows
-
-budget:
-  daily_usd:
-    summary: 20.0
 
 usage:
   pause_line_until: "You've hit the Claude usage limit, {owner}. I'll start again after {when}."

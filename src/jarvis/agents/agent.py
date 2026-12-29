@@ -13,6 +13,7 @@ from jarvis.contracts import (
     AgentEntry,
     AgentFinished,
     AgentOutput,
+    AgentQuestion,
     AgentRecord,
     AgentSender,
     AgentStatus,
@@ -34,19 +35,18 @@ class Agent:
     Each entry is published as `AgentOutput` through `added`, and each change of the record
     reaches `changed`. `start()` opens the session and sends the opening message; the brief sits
     in the system prompt. `message()` sends a message; during a running query the Claude Code
-    process queues it behind that query, and to an `idle` agent it resumes the agent.
-    `interrupt()` cuts the query in flight. `stop()` interrupts and closes the process, status
-    `stopped`. `resume()` reopens a stopped, failed or idle agent from its persisted session id
-    and sends its message, and sends the message to a running agent. `close()` ends the process
-    and leaves the status as it is.
+    process queues it behind that query, and an agent that is not live reopens from its persisted
+    session id with it. `interrupt()` cuts the query in flight. `stop()` interrupts and closes
+    the process, status `stopped`. `close()` ends the process and leaves the status as it is.
 
     The session opens with replay, so the CLI echoes each prompt it takes up. A message sent
     while a turn runs is owed until its echo arrives: the CLI folds it into the running turn or
     runs it as a turn of its own, and either way the turn's result completes it. A message sent
     while the agent starts waits for the open and then goes in. A turn's result ends the turn: its
     final text becomes `record.report`, and `AgentFinished` and its `Notice` are published, unless
-    `interrupt()` cut the turn. Once the agent owes no echo its process closes and the status is
-    `idle`: the agent holds its persisted session and `resume()` reopens it. The agent is `running`
+    `interrupt()` cut the turn or the turn ends on a blocking question (`block()`) whose answer
+    has yet to reach the agent. Once the agent owes no echo its process closes and the status is
+    `idle`: the agent holds its persisted session and `message()` reopens it. The agent is `running`
     while a turn runs or an echo is owed. A stream that raises or ends while the agent is live sets
     status `failed` with the reason in `record.error` and a `Notice` of the failure.
     """
@@ -73,6 +73,7 @@ class Agent:
         self._reader: asyncio.Task[None] | None = None
         self._turn = False
         self._owed: list[str] = []
+        self._question: AgentQuestion | None = None
         self._opened = asyncio.Event()
         self._opened.set()
         self._cut = False
@@ -86,19 +87,31 @@ class Agent:
         await self._launch(BEGIN, resume=False)
 
     async def message(self, text: str, sender: AgentSender) -> None:
-        """Sends `text` from `sender` to the live agent.
+        """Sends `text` from `sender`, reopening the session first when the agent is not live.
+
+        Messages reach the agent in the order of the calls.
 
         Raises:
-            ValueError: The agent is stopped or failed.
+            ValueError: The agent holds no session to resume, or its open failed or was stopped
+                while the message waited.
         """
-        if self.record.status == "starting":
+        waited = self.record.status == "starting"
+        if waited:
             await self._opened.wait()
-        if self.record.status == "idle":
-            await self.resume(text, sender)
+        if self.record.live and self._session is not None:
+            await self._send(self._history.tagged(sender, text), sender, text)
             return
-        if self._session is None or not self.record.live:
+        if waited and self.record.status != "idle":
             raise ValueError(f"Agent {self.record.name} is {self.record.status}.")
-        await self._send(self._history.tagged(sender, text), sender, text)
+        if self.record.session_id is None:
+            raise ValueError(f"Agent {self.record.name} holds no session to resume.")
+        self.record.error = None
+        self.record.ended_ts = None
+        await self._launch(self._history.tagged(sender, text), resume=True, sender=sender, raw=text)
+
+    def block(self, question: AgentQuestion) -> None:
+        """Ends the running turn on `question`: the turn's text is no report until answered."""
+        self._question = question
 
     async def interrupt(self) -> None:
         """Cuts the query in flight; the agent stays alive.
@@ -119,18 +132,6 @@ class Agent:
         await self._shutdown(abort=True)
         self.record.ended_ts = self._clock()
         self._set("stopped")
-
-    async def resume(self, text: str, sender: AgentSender) -> None:
-        """Sends `text` from `sender`, reopening the session first when the agent is not live."""
-        if self.record.live and self._session is not None:
-            await self.message(text, sender)
-            return
-        if self.record.session_id is None:
-            raise ValueError(f"Agent {self.record.name} holds no session to resume.")
-        await self.load_entries()
-        self.record.error = None
-        self.record.ended_ts = None
-        await self._launch(self._history.tagged(sender, text), resume=True, sender=sender, raw=text)
 
     async def close(self) -> None:
         """Ends the process and leaves the record as it is."""
@@ -158,6 +159,8 @@ class Agent:
 
     async def _open(self, prompt: str, resume: bool, sender: AgentSender | None, raw: str) -> None:
         try:
+            if resume:
+                await self.load_entries()
             self._session = await self._opener.open(self.record, resume)
         except Exception as error:
             logger.exception("Agent {} failed to open", self.record.name)
@@ -236,9 +239,21 @@ class Agent:
 
     async def _ended(self, result: RunResult) -> None:
         cut, self._cut = self._cut, False
+        question, self._question = self._question, None
+        asking = question is not None and (question.answer is None or bool(self._owed))
         text, self._last_text = self._last_text, ""
         report = result.result or text
-        outcome = "cut" if cut else "error" if result.is_error else "report" if report else "empty"
+        outcome = (
+            "cut"
+            if cut
+            else "error"
+            if result.is_error
+            else "asked"
+            if asking
+            else "report"
+            if report
+            else "empty"
+        )
         logger.debug(
             "Agent finished: agent={} outcome={} duration_s={:.2f} cost_usd={}",
             self.record.name,
@@ -255,7 +270,7 @@ class Agent:
                         text=f"The query ended in an error: {report or result.subtype}",
                     )
                 )
-            elif report:
+            elif report and not asking:
                 self.record.report = report
                 self._changed(self.record)
                 self._report(report)
@@ -297,6 +312,7 @@ class Agent:
                 await session.close()
         self._turn = False
         self._owed = []
+        self._question = None
         self._cut = False
         if reader is not None and reader is not asyncio.current_task():
             reader.cancel()

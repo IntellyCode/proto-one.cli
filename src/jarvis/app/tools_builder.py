@@ -1,19 +1,25 @@
+from loguru import logger
+
 from jarvis.app.app_parts import AppParts
 from jarvis.config import JarvisConfig
 from jarvis.mac import Mac
+from jarvis.machine.machine import Machine
 from jarvis.skills.skills import BUNDLED_PLUGIN, Skills
 
 
 class ToolsBuilder:
     """Builds the hands of a run: the Mac part and the owner's skills.
 
-    The Mac part's sends take a `confirm` code; it reads and writes by the run's `Access`. Chrome
-    opens only under `claude.permissions: auto`. `Skills` holds the bundled plugin and the
+    The Mac part types and copies through the machine's typer and clipboard; a computer without a
+    typer starts without the Mail and screen tools, and one without a clipboard without the WhatsApp
+    tools. The Mac part's sends take a `confirm` code; it reads and writes by the run's `Access`.
+    Chrome opens only under `claude.permissions: auto`. `Skills` holds the bundled plugin and the
     owner's plugin root (`owner_plugin_dir`).
     """
 
-    def __init__(self, config: JarvisConfig):
+    def __init__(self, config: JarvisConfig, machine: Machine):
         self._config = config
+        self._machine = machine
 
     def build(self, parts: AppParts):
         """Sets the Mac part and the skills.
@@ -29,6 +35,14 @@ class ToolsBuilder:
         automation = config.automation
         if config.claude.permissions == "safe":
             automation = automation.model_copy(update={"chrome": False})
+        machine = self._machine
+        lacking = [
+            *(("mail", "screen") if machine.typer is None else ()),
+            *(("whatsapp",) if machine.clipboard is None else ()),
+        ]
+        if off := [area for area in lacking if getattr(automation, area)]:
+            logger.warning("Jarvis starts without the {} tools", ", ".join(off))
+            automation = automation.model_copy(update=dict.fromkeys(off, False))
         parts.mac = Mac(
             automation,
             parts.owner.label,
@@ -39,5 +53,7 @@ class ToolsBuilder:
             readable=parts.access.read_reason,
             writable=parts.access.write_reason,
             chrome_env=chrome_env,
+            typer=machine.typer,
+            clipboard=machine.clipboard,
         )
         parts.skills = Skills(BUNDLED_PLUGIN, config.owner_plugin_dir)

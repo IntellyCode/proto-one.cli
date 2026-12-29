@@ -6,6 +6,7 @@ import pytest
 from claude_agent_sdk import CLIConnectionError, ProcessError
 from loguru import logger
 
+from jarvis.brain import handover
 from jarvis.brain.context_assembler import ContextAssembler
 from jarvis.brain.conversation import PRIME
 from jarvis.brain.jarvis_tools import JarvisTools
@@ -30,7 +31,6 @@ from jarvis.contracts import (
     ToolCalled,
     TurnReceived,
 )
-from jarvis.sdk import rolling_handover
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.text_delta import TextDelta
@@ -436,19 +436,19 @@ async def test_an_error_result_without_text_raises_a_connection_trouble(responde
 
 
 async def test_a_connection_failure_at_startup_leaves_the_responder_ready(responder, gateway):
-    original = gateway.open
+    original = gateway.open_mind
 
     async def unreachable(*args, **kwargs):
         raise ConnectionTroubleError("connection dropped")
 
-    gateway.open = unreachable
+    gateway.open_mind = unreachable
     warnings = []
     sink = logger.add(warnings.append, level="WARNING")
     assert await responder.start() == "failed"
     logger.remove(sink)
     assert responder._conversation._handover.session is None
     assert any("Responder session stays closed" in warning for warning in warnings)
-    gateway.open = original
+    gateway.open_mind = original
     gateway.script("responder", reply("Fine."))
     assert await collect_mind(mind_of(responder, user_turn())) == ["Fine."]
 
@@ -492,7 +492,7 @@ async def test_a_notices_turn_reports_the_connection_when_the_open_fails(
     async def unreachable(*args, **kwargs):
         raise error
 
-    gateway.open = unreachable
+    gateway.open_mind = unreachable
     notices.add(*TASK)
     with pytest.raises(ConnectionTroubleError):
         await collect_mind(responder.answer("C-1", "U-reply"))
@@ -763,7 +763,7 @@ ELLSBERG = "What about the Ellsberg paper?"
 
 @pytest.fixture
 async def rolling(gateway, context, config, bus, monkeypatch):
-    monkeypatch.setattr(rolling_handover, "BACKOFF_S", 0.0)
+    monkeypatch.setattr(handover, "BACKOFF_S", 0.0)
     summarizer = FakeSummarizer()
     window = windowed(config)
     responder = make_responder(gateway, context, window, bus, summarizer=summarizer)
@@ -1166,7 +1166,7 @@ async def test_a_fresh_session_warms_at_start(gateway, context, config, bus):
 
 def held_open(gateway, release: asyncio.Event, fail: bool = False):
     """Makes the next fork open wait for `release`, then open or raise."""
-    opened = gateway.open
+    opened = gateway.open_mind
 
     async def slow(*args, **kwargs):
         await release.wait()
@@ -1174,7 +1174,7 @@ def held_open(gateway, release: asyncio.Event, fail: bool = False):
             raise ConnectionError("unreachable")
         return await opened(*args, **kwargs)
 
-    gateway.open = slow
+    gateway.open_mind = slow
 
 
 async def test_a_draft_cut_while_its_fork_opens_switches_to_the_fork(responder, gateway, bus):
@@ -1947,7 +1947,7 @@ async def test_a_stop_without_a_reply_does_nothing(responder, gateway):
 
 def failing_forks(gateway, count: int):
     """Makes the next `count` fork opens raise."""
-    opened = gateway.open
+    opened = gateway.open_mind
     left = [count]
 
     async def open_session(*args, **kwargs):
@@ -1956,7 +1956,7 @@ def failing_forks(gateway, count: int):
             raise ConnectionError("unreachable")
         return await opened(*args, **kwargs)
 
-    gateway.open = open_session
+    gateway.open_mind = open_session
 
 
 @pytest.mark.parametrize(("failures", "rewind"), [(1, ("fake", "u-0")), (2, None)])

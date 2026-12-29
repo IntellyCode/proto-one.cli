@@ -7,6 +7,7 @@ from loguru import logger
 
 from jarvis.brain.anchor import Anchor
 from jarvis.brain.context_assembler import ContextAssembler
+from jarvis.brain.handover import Handover
 from jarvis.brain.responder_session import ResponderSession
 from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.brain.speech_ledger import SpeechLedger
@@ -15,7 +16,6 @@ from jarvis.bus import EventBus
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.contracts import HandoverState, SessionHandedOver
 from jarvis.ids import new_id
-from jarvis.sdk.rolling_handover import RollingHandover
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import ConnectionTroubleError
 from jarvis.sdk.session_files import SessionFiles
@@ -78,7 +78,7 @@ class Conversation:
         self._resume_seed: tuple[str | None, list[str]] = (None, [])
         self._closed_point: tuple[str, str] | None = None
         self._inherited: str | None = None
-        self._handover: RollingHandover[ResponderSession, SessionPrompt] = RollingHandover(
+        self._handover = Handover(
             handover_at=config.handover_at,
             force_at=config.force_at,
             carry_verbatim=config.carry_verbatim,
@@ -88,7 +88,6 @@ class Conversation:
             prime=self._prime,
             install=self._install,
             lock=self.lock,
-            label="Responder",
         )
 
     @property

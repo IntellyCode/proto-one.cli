@@ -110,7 +110,7 @@ async def run_once(scenario: Scenario, data_dir: Path) -> tuple[str, list[str]]:
     owner = OwnerName(memory.persons)
     await owner.learn("Alex")
     listening = FakeListening(scenario.woken_by_name)
-    gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
+    gateway = ClaudeGateway(config.claude, memory.runs, bus, access=Access([], [], []))
     brain = Brain(
         config,
         gateway,

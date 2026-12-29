@@ -8,7 +8,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "src"
 INFO_CALLS = {
     (
         "jarvis.agents.agent_opener",
-        "Agent {} opened on {} at {} effort: {} new process, {:.0f} MiB resident",
+        "Agent {} opened on {} at {} effort",
     ),
     ("jarvis.app.app_lifecycle", "Garbage collector skips {} startup objects"),
     ("jarvis.app.app_lifecycle", "Jarvis started in {} mode"),
@@ -60,8 +60,8 @@ INFO_CALLS = {
     ("jarvis.memory.migrator", "Snapshot {} holds {} tables with equal row counts"),
     ("jarvis.personality.owner_name", "Owner's name: {}"),
     (
-        "jarvis.sdk.rolling_handover",
-        "{} handed over from {} to {}: {} lines summarised, {} carried, {} caught up",
+        "jarvis.brain.handover",
+        "Responder handed over from {} to {}: {} lines summarised, {} carried, {} caught up",
     ),
     ("jarvis.sdk.usage_gate", "Claude usage is available again"),
     ("jarvis.skills.skills", "Skills loaded: {} (plugin roots: {})"),

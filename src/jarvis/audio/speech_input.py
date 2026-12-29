@@ -2,7 +2,6 @@ import asyncio
 import time
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -14,9 +13,10 @@ from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.guard_stats import GuardStats
 from jarvis.audio.mic_stream import SAMPLE_RATE, MicStream
 from jarvis.audio.muted_name_search import MutedNameSearch
+from jarvis.audio.recognizer import Recognizer
 from jarvis.audio.sentence_fixer import SentenceFixer
 from jarvis.audio.silence_log import SilenceLog
-from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
+from jarvis.audio.streaming_transcriber import MIN_SILENCE_S
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.utterance_dump import UtteranceDump
 from jarvis.audio.vad_hysteresis import EDGE_FRAMES, VadHysteresis
@@ -36,7 +36,6 @@ from jarvis.contracts.records.word import Word
 from jarvis.ids import new_id
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 
-PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
 NEAR_TIMED_S = 2.0
 BARGE_WINDOW_S = 1.5
 """Sliding window of the barge-in sum; in echo dump 20261122-220226 the VAD marks the carved
@@ -95,7 +94,7 @@ class SpeechInput:
         self,
         config: AudioConfig,
         listen: ListenConfig,
-        models_dir: Path,
+        recognizer: Recognizer,
         bus: EventBus,
         lexicon: LexiconMatcher,
         names: LexiconMatcher,
@@ -138,13 +137,7 @@ class SpeechInput:
         self._silences = SilenceLog()
         self._fixer = SentenceFixer()
         self._fixing: tuple[Future[FinalTranscript], float] | None = None
-        self._transcriber = StreamingTranscriber(
-            models_dir / PARAKEET_DIR,
-            config.stt_chunk_s,
-            config.stt_context,
-            window_s=config.final_window_s,
-            overlap_s=config.final_overlap_s,
-        )
+        self._transcriber = recognizer
         self._search = MutedNameSearch(
             config,
             listen,
@@ -159,7 +152,7 @@ class SpeechInput:
         )
 
     async def load(self):
-        """Loads Parakeet on the `stt` thread; the VAD model loads with the instance."""
+        """Loads the recogniser on its thread; the VAD model loads with the instance."""
         self._loop = asyncio.get_running_loop()
         await asyncio.to_thread(self._transcriber.start, self._on_partial)
 
@@ -168,7 +161,7 @@ class SpeechInput:
         self._mic.start()
 
     async def stop(self):
-        """Closes the microphone, then ends the `stt` thread, which ends in every case."""
+        """Closes the microphone, then ends the recogniser's thread, which ends in every case."""
         try:
             self._mic.stop()
         finally:

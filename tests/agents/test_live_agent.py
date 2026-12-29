@@ -45,7 +45,6 @@ def rig(tmp_path: Path):
             paths,
             ClaudeGateway(
                 config.claude,
-                config.budget,
                 sink,
                 bus,
                 access=Access(

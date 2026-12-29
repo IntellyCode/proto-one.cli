@@ -70,3 +70,19 @@ def test_cli_imports_and_help_runs_without_platform_libraries() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "usage: jarvis" in result.stdout
+
+
+def test_another_system_gets_an_empty_machine_and_the_wiring_imports() -> None:
+    """`this_machine` answers `Machine()` there, and the app and its roots import."""
+    result = _run(
+        """
+        import jarvis.app.jarvis_app
+        import jarvis.app.initializer
+        from jarvis.machine.machine import Machine
+        from jarvis.machine.this_machine import this_machine
+
+        sys.platform = "win32"
+        assert this_machine(None) == Machine()
+        """
+    )
+    assert result.returncode == 0, result.stderr

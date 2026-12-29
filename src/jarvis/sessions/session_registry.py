@@ -53,6 +53,10 @@ class SessionRegistry:
         live.sort(key=lambda e: e.started, reverse=True)
         return [self._session(e) for e in live]
 
+    def path(self, session: ClaudeSession) -> Path:
+        """The registry entry file of `session`."""
+        return self._dir / f"{session.pid}.json"
+
     async def find(self, ref: str) -> ClaudeSession:
         """Finds one session.
 

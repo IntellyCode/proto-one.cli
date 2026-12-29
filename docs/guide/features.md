@@ -234,8 +234,7 @@ When you run Claude Code yourself, in the terminal or in an editor, Jarvis can r
   latest reply; a folder limits the list to one project. To continue one, he opens a Terminal in
   the session's folder and runs `claude --resume <id>` there.
 
-Asks for: `sessions.enabled` (on by default). `sessions.resync_s`, `sessions.debounce_s`,
-`sessions.start_wait_s` and
+Asks for: `sessions.enabled` (on by default). `sessions.resync_s`, `sessions.start_wait_s` and
 `sessions.read_max` tune it; see [Settings](settings.md).
 
 ## Skills
@@ -294,13 +293,13 @@ at once (`agents.max_running`), each holding one core (Core 1, Core 2, ...) and 
 deletes agents. An agent decides how to do its task when a wrong choice is cheap to undo and notes
 the assumption in its report. For a question that needs what Jarvis or you hold it calls
 `escalate`: a question that blocks nothing carries a default the agent continues on, and a
-blocking question waits for the answer. Agents and their reports and open questions are kept in
+blocking question ends the agent's turn, so the answer wakes it. Agents and their reports and open questions are kept in
 `data/agents/agents.json`. An agent holds its core while it runs and for ten minutes after it finishes
 (`agents.keep_s`), then moves to Recent on the Tasks page and frees the core; with every core held,
 a new agent takes the core of the finished agent idle longest. A message to an agent that finished, stopped,
 failed or sits in Recent wakes it, from you in its view or from Jarvis through `agent_message`: it
-takes the lowest free core, or, while every core runs an agent, waits for a core (the row reads
-`waiting for a core`) and wakes when one frees. Agents work in `data/run/agents`, so their Claude
+takes the lowest free core; while every core runs an agent, Jarvis says how many run, and you
+wait or stop one. Agents work in `data/run/agents`, so their Claude
 Code sessions stay out of your `claude --resume` lists, and they read anywhere under Jarvis's root. Every agent tool takes
 `Core 3`, the agent's name or its id, and `agent_list` shows the agents with a core as
 `Core N · title · status` and the recent ones as `recent · title · finished <time> ago`. A reload or restart stops the agents that were working; they return as stopped agents that
@@ -409,7 +408,7 @@ card to two slots, showing the last steps and the whole thought or result, which
 brightens on hover, turns brass while the agent asks and bright ink on the selected card. A click selects a card and a
 double-click or Enter opens the agent. The agents that finished more than ten minutes ago sit under the heading Recent as
 an inbox grouped by Earlier today, Yesterday, This week and Older, newest first; an item holds the status mark, the
-title, the finish time and the first sentence of the result (`waiting for a core` while a message to it waits), and
+title, the finish time and the first sentence of the result, and
 Ctrl-O shows the whole result. A click selects an item, a double-click or Enter opens it, and typing in its view wakes it.
 Esc moves focus between the prompt and the page; Up and Down select within a column of cards and then
 the items, Left and Right move to the card at the same height in the neighbouring column, Ctrl-X interrupts the

@@ -87,6 +87,8 @@ def make_mac(
         readable=readable,
         writable=readable,
         chrome_env={},
+        typer=object(),
+        clipboard=object(),
     )
 
 

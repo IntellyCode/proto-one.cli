@@ -1,7 +1,7 @@
 # brain: System 1 and what feeds it
 
 **Owns.** System 1, the one Claude session that is Jarvis's mind and voice: `Responder` (listen,
-answer, ended, stop) over `Conversation` (the session, rewind, handover and lines) and
+answer, ended, stop) over `Conversation` (the session, rewind, `Handover` and lines) and
 `ResponderSession` (the SDK session, Sonnet at `responder.effort`
 medium, thinking adaptive, auto-compaction off). Around it: the speak tool (`SpeakTools`,
 `SpeakStream`, `SpeechLedger`), drafts and the rewind (`Generation`, `Anchor`), context

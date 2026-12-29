@@ -5,6 +5,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from jarvis.mac.caret_typer import CaretTyper
 from jarvis.mac.mail_app import BUNDLE as MAIL_BUNDLE
 from jarvis.mac.mail_editor import BACKGROUND_COLORS, MailEditor, opened_line
 from jarvis.mac.mail_header import MailHeader
@@ -12,7 +13,6 @@ from jarvis.mac.mail_lister import MailLister
 from jarvis.mac.mail_log import logged
 from jarvis.mac.mail_reader import MailReader
 from jarvis.mac.mail_sender import MailSender
-from jarvis.mac.text_typer import TextTyper
 from jarvis.mac.tool_reply import N
 from jarvis.tools import Act, Tool
 from jarvis.tools.reply import EMPTY_SCHEMA, text
@@ -583,7 +583,7 @@ class MailTools:
     into another mailbox.
     Drafts are opened, written, saved or discarded through six tools: `mail_draft_open` opens a
     new message, a reply or a forward in a Mail window in front; `mail_draft_text` pastes text at
-    the caret of any draft through `TextTyper`, the one path every draft takes; `mail_draft_save`
+    the caret of any draft through `CaretTyper`, the one path every draft takes; `mail_draft_save`
     saves a draft in Drafts and closes it; `mail_draft_discard` closes one unsaved; `mail_drafts`
     lists the open and the saved drafts; `mail_draft_delete` deletes a saved draft by id. An open
     draft is addressed by its `draft:` number and its subject, a saved one by its `id:`.
@@ -613,7 +613,7 @@ class MailTools:
         lister: MailLister,
         editor: MailEditor,
         sender: MailSender,
-        typer: TextTyper,
+        typer: CaretTyper,
         approval: SendApproval,
         local: Callable[[float], datetime],
         readable: Callable[[str], str | None],

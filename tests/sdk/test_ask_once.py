@@ -39,7 +39,6 @@ LIMIT = replace(
     result="You've hit your 5-hour limit · resets 3:15am",
 )
 CAPPED = replace(RESULT, subtype="error_max_budget_usd", is_error=True, result=None)
-CONVERTED_ROLES = ["summary", "probe"]
 
 
 class StubClient:
@@ -104,7 +103,6 @@ def prompt(tmp_path: Path) -> Path:
 def build(config: JarvisConfig) -> ClaudeGateway:
     return ClaudeGateway(
         config.claude,
-        config.budget,
         FakeRunSink(),
         EventBus(asyncio.get_running_loop()),
         config.usage,
@@ -113,7 +111,7 @@ def build(config: JarvisConfig) -> ClaudeGateway:
     )
 
 
-async def ask(gateway: ClaudeGateway, prompt: Path, cwd: Path, **options):
+async def ask(gateway: ClaudeGateway, prompt: Path, cwd: Path):
     return await gateway.ask_once(
         "summary",
         "A question.",
@@ -122,7 +120,6 @@ async def ask(gateway: ClaudeGateway, prompt: Path, cwd: Path, **options):
         0.5,
         effort="medium",
         job_id="J-1",
-        **options,
     )
 
 
@@ -170,27 +167,3 @@ async def test_the_budget_cap_result_is_returned_and_the_session_closes(config, 
     assert result.subtype == "error_max_budget_usd"
     assert result.stop_reason == "end_turn"
     assert StubClient.instances[0].disconnected
-
-
-async def test_every_converted_role_keeps_the_sdk_session_invariants(config, prompt, tmp_path):
-    for role in CONVERTED_ROLES:
-        StubClient.messages = [RESULT]
-        StubClient.instances = []
-        gateway = build(config)
-        await gateway.ask_once(
-            role,
-            "A question.",
-            prompt,
-            tmp_path / "run",
-            0.5,
-            effort="low",
-            job_id="J-1",
-        )
-        options = StubClient.instances[0].options
-        assert options.model == config.claude.roles[role], role
-        assert options.strict_mcp_config is True, role
-        assert options.setting_sources == [], role
-        assert options.extra_args == {"no-session-persistence": None}, role
-        assert options.env["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false", role
-        assert Path(options.system_prompt["path"]).is_absolute(), role
-        assert Path(options.cwd).is_absolute(), role

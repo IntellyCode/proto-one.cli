@@ -8,8 +8,9 @@ from loguru import logger
 from jarvis.audio.foreground_gate import ForegroundGate
 from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.name_gate import NameGate
+from jarvis.audio.recognizer import Recognizer
 from jarvis.audio.silence_log import SilenceLog
-from jarvis.audio.streaming_transcriber import MIN_SILENCE_S, StreamingTranscriber
+from jarvis.audio.streaming_transcriber import MIN_SILENCE_S
 from jarvis.audio.utterance_buffer import UtteranceBuffer
 from jarvis.audio.vad_hysteresis import VadHysteresis
 from jarvis.audio.vad_model import VadModel
@@ -64,7 +65,7 @@ class MutedNameSearch:
         listen: ListenConfig,
         bus: EventBus,
         buffer: UtteranceBuffer,
-        transcriber: StreamingTranscriber,
+        transcriber: Recognizer,
         vad: VadModel,
         speech_hysteresis: VadHysteresis,
         lexicon: LexiconMatcher,

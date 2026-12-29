@@ -8,7 +8,8 @@
 `MemoryFolder` (`MEMORY.md`, the owned-skills list), `ThreadFolder` (`threads/open/<slug>.md`,
 `threads/closed/<slug>.md`, the `Thread` model, the index), `MemoryEdits` (the replace, append,
 delete, section operations of a reflector reply). And `Embedder`, the one worker thread that loads
-and runs EmbeddingGemma on MLX for the process.
+and runs EmbeddingGemma on MLX for the process; it implements `TextEmbedder` and names its
+`Weights`.
 
 **Contract.** The `turns` table holds one row per turn. An assistant row carries `source`
 (`system1`, `interjection` or `agent_report`) and `opener_text` (the reflex opener's words as

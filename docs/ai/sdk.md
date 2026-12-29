@@ -1,27 +1,28 @@
 # sdk: every Claude session
 
-**Owns.** `ClaudeGateway` (`open(role, effort, job_id)` for a long session, `ask_once` through
-`OneShot` for a pass), `ClientFactory` (the options of every session), `SdkSession` (query,
+**Owns.** `ClaudeGateway`, one opener for each kind of session (`open_mind` for System 1,
+`open_agent` for an agent, `ask_once` for one question), `ClientFactory` (what every session holds
+in common), `SdkSession` (query,
 interrupt, `point`/`steps`: the rewind point after the latest completed step), the hooks
 (`FolderPolicyHook` asks `Access` about each file-tool target, `CommitGateHook` holds System 1's
-tool calls until its turn commits, `ToolFence`, `ChromeHook`), `SessionFiles`, `RollingHandover`, `PromptEcho`,
-`BudgetLedger`, `UsageGate`, metering into `sdk_runs`.
+tool calls until its turn commits, `ToolFence`, `ChromeHook`), `SessionFiles`, `PromptEcho`, `UsageGate`,
+metering into `sdk_runs`.
 
 **Paths.** The rules live in `Access` ([tools](tools.md)). A session opened with a `settings` path
 gets `access.cli_rules()` written there (mode 0o600) at every open, and the folder-policy hook.
 
 **Invariants.** Every session opens through `ClientFactory` with
 `strict_mcp_config=True`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `--no-session-persistence` for every
-role but `responder` (its transcript persists for forks and rewinds, one on disk, D-492, D-508) and
-`agent` (resume, D-505), absolute paths for prompt and cwd, `FolderPolicyHook` on file tools.
-`claude.permissions` is decided in `ClientFactory` alone: under `safe` (shipped) sessions hold no
+kind but System 1 (its transcript persists for forks and rewinds, one on disk, D-492, D-508) and
+the agents (resume, D-505), absolute paths for prompt and cwd, `FolderPolicyHook` on file tools.
+`claude.permissions` is read in `ClaudeGateway` alone: under `safe` (shipped) sessions hold no
 shell, file write or tool above `LOOK`, and Chrome and external MCP servers stay closed; under
 `auto` System 1 opens in auto permission mode with Claude Code's default tools, `LOOK` and `CHANGE`
 tools approved, `JUDGED` and `SEND` tools judged by the classifier. `LONG_WORK_TOOLS` (subagents, workflows, scheduling,
 monitors, worktrees, cross-session messaging) are disallowed for System 1 and agents.
 
-**Roles.** `responder` Sonnet medium; `summary` Sonnet low (handover); `exchange` Haiku low;
-`probe` Haiku low (usage); `agent` per `agents.model`. Caps are runaway guards (D-040).
+**Roles** (`claude.roles`). `responder` Sonnet medium; `summary` Sonnet low (handover); `exchange` Haiku low;
+`probe` Haiku low (usage); an agent runs `agents.model`. Caps are runaway guards (D-040).
 
 **Example.** A barge-in at step 3 of a reply: `SdkSession.steps` lists step 1 (speak played),
 step 2 (`calendar_events` answered); `kept_point` is step 2's tool result; the next query resumes a

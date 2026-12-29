@@ -7,6 +7,7 @@ from collections.abc import Callable
 from loguru import logger
 
 from jarvis.agents.agent import Agent
+from jarvis.agents.agent_cores import AgentCores
 from jarvis.agents.agent_folders import AgentFolders
 from jarvis.agents.agent_history import AgentHistory
 from jarvis.agents.agent_notice import agent_notice
@@ -34,39 +35,22 @@ from jarvis.sdk.session_files import SessionFiles
 from jarvis.skills.skills import Skills
 from jarvis.tools import Access, Tool
 
-STOPPED = "The task was stopped"
-
-
-ANSWER_SHARE = 0.9
-
 
 class Agents:
     """Jarvis's agents: the component that starts, holds, persists and reaches them.
 
     `load()` reads `data/agents/agents.json`; the agents of the stored records that were live come
-    back `stopped` and resume from their session ids. `snapshot()` lists the records of every
-    agent not deleted, newest first. `start()` opens an agent on a task, refused
-    while `max_running` agents start or run. Every status change publishes `AgentChanged` and
-    writes the store. A finished query publishes `AgentFinished`, and an `escalate` call
-    `AgentAsked`, each with its `Notice`; `load()` publishes one for each agent it stops
-    mid-work. A blocking question holds a future that `answer()` resolves; `stop()` and
-    `delete()` resolve it with "The task was stopped". A blocking question waits nine tenths of
-    `tool_timeout_s`, inside the CLI's own tool limit, then its reply says Denis has yet to
-    answer. An answer to a question nobody waits on reaches the agent as a message. `message()`
-    sends to a live agent and wakes an idle, stopped,
-    failed or recent agent with the message, on the lowest free core; while every core runs an
-    agent the message is kept, `record.waiting` is set, and the agent wakes when a core frees.
-    `entries()` returns an
-    agent's conversation, rebuilt from its session transcript while the agent has none in memory.
-    A reload stops every working agent and a message continues it. `tools`
-    are the System 1 tools of `AgentTools`. An agent is named by its core (`Core 3` or `3`), its
-    id, the first 8 characters of its id or its name. An agent holds the lowest free core from its
-    start; it keeps the core while it runs and for `keep_s` seconds after it finishes, when it
-    becomes recent and the core is free (`snapshot` and every start and wake apply the expiry).
-    With every core held, a start moves the finished agent idle longest to recent and takes its
-    core; a recent agent takes the lowest free core when `message` or `answer` reopens
-    it, `load()` gives a core to each agent it stops mid-work. `close()` writes the store
-    and ends every process.
+    back `stopped` and resume from their session ids. `start()` opens an agent on a task. Every
+    status change publishes `AgentChanged` and writes the store. A finished query publishes
+    `AgentFinished`, and an `escalate` call `AgentAsked`, each with its `Notice`. An agent is
+    named by its core (`Core 3` or `3`), its id, the first characters of its id or its name.
+
+    An agent holds a core from its start (`AgentCores`): `max_running` cores in all, so at most
+    that many agents run. `message()` and `answer()` wake an agent that is idle, stopped, failed
+    or recent, on a core. `tools` are the System 1 tools of `AgentTools`.
+
+    A question stays in its record, open, until `answer()` gives it an answer. A blocking one
+    ends the agent's turn, and the answer reaches the agent as a message.
     """
 
     def __init__(
@@ -90,7 +74,6 @@ class Agents:
         self._bus = bus
         self._conversation = conversation
         self._clock = clock
-        self._tool_timeout_s = tool_timeout_s
         self._store = AgentStore(paths.data_dir / "agents" / "agents.json")
         run_dir = paths.data_dir / "run" / "agents"
         self._folders = AgentFolders(run_dir, paths.wiki_dir)
@@ -108,40 +91,39 @@ class Agents:
         )
         self._history = AgentHistory(owner, assistant, self._folders)
         self._agents: dict[str, Agent] = {}
-        self._announced: dict[str, tuple[AgentStatus, int | None, bool]] = {}
-        self._held: dict[str, list[tuple[str, AgentSender]]] = {}
-        self._draining = False
-        self._wakes: set[asyncio.Task[None]] = set()
-        self._waiting: dict[tuple[str, str], asyncio.Future[str]] = {}
+        self._announced: dict[str, tuple[AgentStatus, int | None]] = {}
+        self._cores = AgentCores(
+            lambda: [agent.record for agent in self._agents.values()],
+            config.max_running,
+            config.keep_s,
+            clock,
+            self._changed,
+        )
         self.tools = AgentTools(self, config).tools
 
     def load(self) -> None:
         """Reads the stored records; every live agent comes back `stopped`."""
         for record in self._store.load():
             was_live = record.live
-            record.waiting = False
             if record.live:
                 record.status = "stopped"
                 record.ended_ts = record.ended_ts or self._clock()
                 self._tell_stopped(record)
             self._agents[record.agent_id] = self._agent(record, loaded=False)
-            self._announced[record.agent_id] = (record.status, record.core, False)
-            if was_live and record.core is None:
-                self._take_core(record)
-        self._expire()
+            self._announced[record.agent_id] = (record.status, record.core)
+            if was_live:
+                self._cores.take(record)
+        self._cores.expire()
         self._save()
 
     async def close(self) -> None:
-        """Writes the store, resolves every waiting question and ends every process."""
+        """Writes the store and ends every process."""
         self._save()
-        for future in self._waiting.values():
-            if not future.done():
-                future.set_result(STOPPED)
         await asyncio.gather(*(agent.close() for agent in self._agents.values()))
 
     def snapshot(self) -> list[AgentRecord]:
         """Returns the records of every agent not deleted, newest first, after the expiry."""
-        self._expire()
+        self._cores.expire()
         return sorted(
             (agent.record for agent in self._agents.values()),
             key=lambda record: record.started_ts,
@@ -206,11 +188,6 @@ class Agents:
         Raises:
             ValueError: `max_running` agents already run or the name is taken.
         """
-        running = self._running()
-        if running >= self._config.max_running:
-            raise ValueError(
-                f"{running} of {self._config.max_running} agents run; wait or stop one"
-            )
         name = self._name(task, name)
         record = AgentRecord(
             agent_id=secrets.token_hex(16),
@@ -223,8 +200,7 @@ class Agents:
             started_ts=self._clock(),
             conversation_id=self._conversation(),
         )
-        self._expire()
-        self._take_core(record)
+        self._cores.take(record)
         agent = self._agent(record, loaded=True)
         self._agents[record.agent_id] = agent
         logger.debug("Agent starts: agent={} model={} effort={}", name, record.model, record.effort)
@@ -232,7 +208,11 @@ class Agents:
         return record
 
     async def message(self, agent_id: str, text: str, sender: AgentSender = "owner") -> None:
-        """Sends `text` from `sender` to agent `agent_id`; an agent not live wakes with it."""
+        """Sends `text` from `sender` to agent `agent_id`; an agent not live wakes with it.
+
+        Raises:
+            ValueError: The agent is finished and running agents hold every core.
+        """
         await self._deliver(self._get(agent_id), text, sender)
 
     async def interrupt(self, agent_id: str) -> None:
@@ -252,19 +232,14 @@ class Agents:
             SessionFiles(self._folders.of(session_id)).delete(session_id)
         del self._agents[agent_id]
         del self._announced[agent_id]
-        self._held.pop(agent_id, None)
-        agent.record.waiting = False
         self._save()
-        self._drain()
 
     async def answer(self, agent_id: str, question_id: str, answer: str) -> None:
-        """Answers question `question_id` of agent `agent_id`.
-
-        A waiting agent receives the answer as its `escalate` result; any other agent receives
-        it as a message from Jarvis, and a stopped agent resumes with it.
+        """Answers question `question_id` of agent `agent_id` with a message from Jarvis.
 
         Raises:
-            ValueError: The question is unknown or answered.
+            ValueError: The question is unknown or answered, or the message is refused; a refused
+                question stays open.
         """
         agent = self._get(agent_id)
         question = next(
@@ -272,16 +247,16 @@ class Agents:
         )
         if question is None or question.answer is not None:
             raise ValueError(f"Agent {agent.record.name} holds no open question {question_id!r}")
-        question.answer = answer
-        question.answered_ts = self._clock()
-        self._changed(agent.record)
-        waiter = self._waiting.get((agent_id, question.question_id))
-        if waiter is not None and not waiter.done():
-            waiter.set_result(f"Answer: {answer}")
-        else:
+        question.answer, question.answered_ts = answer, self._clock()
+        try:
             await self._deliver(
                 agent, f"Answer to your question {question.question!r}: {answer}", "jarvis"
             )
+        except ValueError:
+            question.answer = question.answered_ts = None
+            raise
+        finally:
+            self._changed(agent.record)
 
     async def ask(self, agent_id: str, question: str, blocking: bool, default: str) -> str:
         """Records an agent's `escalate` call, publishes it and returns the tool reply."""
@@ -294,6 +269,8 @@ class Agents:
             default=default,
         )
         agent.record.questions.append(asked)
+        if blocking:
+            agent.block(asked)
         self._changed(agent.record)
         logger.debug(
             "Agent asked: agent={} question_id={} blocking={}",
@@ -301,10 +278,6 @@ class Agents:
             asked.question_id,
             blocking,
         )
-        key = (agent_id, asked.question_id)
-        future = asyncio.get_running_loop().create_future() if blocking else None
-        if future is not None:
-            self._waiting[key] = future
         self._bus.publish(
             AgentAsked(
                 ts=asked.ts,
@@ -318,14 +291,9 @@ class Agents:
             f"question id {asked.question_id}, default: {default}): {question}"
         )
         self._bus.publish(agent_notice(agent.record.name, asked.question_id, news, asked.ts))
-        if future is None:
+        if not blocking:
             return f"Noted; continue on your default: {default}"
-        try:
-            return await asyncio.wait_for(future, self._tool_timeout_s * ANSWER_SHARE)
-        except TimeoutError:
-            return "Denis has yet to answer; his answer reaches you as a message."
-        finally:
-            self._waiting.pop(key, None)
+        return "Asked. End your turn now; the answer reaches you as a message."
 
     def _tell_stopped(self, record: AgentRecord) -> None:
         news = (
@@ -343,97 +311,9 @@ class Agents:
         return self._agents[agent_id]
 
     async def _deliver(self, agent: Agent, text: str, sender: AgentSender) -> None:
-        record = agent.record
-        if record.live:
-            await agent.message(text, sender)
-            return
-        if record.agent_id in self._held:
-            self._held[record.agent_id].append((text, sender))
-            return
-        try:
-            self._activate(record)
-        except ValueError:
-            self._held[record.agent_id] = [(text, sender)]
-            record.waiting = True
-            logger.debug(
-                "Agent waits for a core: agent={} running={} max_running={}",
-                record.name,
-                self._running(),
-                self._config.max_running,
-            )
-            self._changed(record)
-            return
-        await agent.resume(text, sender)
-
-    def _drain(self) -> None:
-        """Wakes the agents whose messages wait, in arrival order, while a core is free."""
-        if self._draining:
-            return
-        self._draining = True
-        try:
-            for agent_id in list(self._held):
-                agent = self._agents[agent_id]
-                try:
-                    self._activate(agent.record)
-                except ValueError:
-                    return
-                messages = self._held.pop(agent_id)
-                agent.record.waiting = False
-                self._changed(agent.record)
-                wake = asyncio.create_task(self._wake(agent, messages))
-                self._wakes.add(wake)
-                wake.add_done_callback(self._wakes.discard)
-        finally:
-            self._draining = False
-
-    async def _wake(self, agent: Agent, messages: list[tuple[str, AgentSender]]) -> None:
-        try:
-            for text, sender in messages:
-                await agent.resume(text, sender)
-        except Exception:
-            logger.exception("Agent {} failed to wake", agent.record.name)
-
-    def _activate(self, record: AgentRecord) -> None:
-        self._expire()
-        if record.core is None:
-            self._take_core(record)
-
-    def _take_core(self, record: AgentRecord) -> None:
-        """Gives `record` the lowest free core.
-
-        With every core held, the finished agent idle longest moves to recent and `record` takes
-        its core.
-
-        Raises:
-            ValueError: Every core belongs to a running agent.
-        """
-        held = {a.record.core for a in self._agents.values() if a.record.core is not None}
-        free = next((n for n in range(1, self._config.max_running + 1) if n not in held), None)
-        if free is None:
-            finished = [
-                a.record for a in self._agents.values() if a.record.core and not a.record.live
-            ]
-            if not finished:
-                limit = self._config.max_running
-                raise ValueError(f"{limit} of {limit} agents run; wait or stop one")
-            oldest = min(finished, key=lambda r: r.ended_ts or 0.0)
-            free, oldest.core = oldest.core, None
-            self._changed(oldest)
-        record.core = free
-
-    def _expire(self) -> None:
-        """Moves every agent finished `keep_s` seconds ago to recent, freeing its core."""
-        now = self._clock()
-        for agent in list(self._agents.values()):
-            record = agent.record
-            if (
-                record.core is not None
-                and not record.live
-                and record.ended_ts is not None
-                and now - record.ended_ts >= self._config.keep_s
-            ):
-                record.core = None
-                self._changed(record)
+        if not agent.record.live:
+            self._cores.take(agent.record)
+        await agent.message(text, sender)
 
     def _running(self) -> int:
         return sum(
@@ -453,9 +333,8 @@ class Agents:
 
     def _changed(self, record: AgentRecord) -> None:
         self._save()
-        waiting = record.waiting
-        if self._announced.get(record.agent_id) != (record.status, record.core, waiting):
-            self._announced[record.agent_id] = (record.status, record.core, waiting)
+        if self._announced.get(record.agent_id) != (record.status, record.core):
+            self._announced[record.agent_id] = (record.status, record.core)
             self._bus.publish(
                 AgentChanged(
                     ts=self._clock(),
@@ -465,11 +344,6 @@ class Agents:
                     running_count=self._running(),
                 )
             )
-        if not record.live:
-            for (agent_id, _), future in self._waiting.items():
-                if agent_id == record.agent_id and not future.done():
-                    future.set_result(STOPPED)
-            self._drain()
 
     def _save(self) -> None:
         self._store.save([agent.record for agent in self._agents.values()])

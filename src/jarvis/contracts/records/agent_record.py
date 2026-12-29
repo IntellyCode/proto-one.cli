@@ -13,7 +13,7 @@ class AgentRecord(BaseModel):
     question it asked, and `error` the reason of a `failed` status. An `idle` agent finished its
     query and closed its process; `session_id` resumes it. `core` is the core the agent holds, held
     while the agent runs and until `agents.keep_s` seconds after it finishes; an agent without a
-    core is recent; `waiting` is set while a message to a recent agent waits for a free core.
+    core is recent.
     `title` is a few words in the owner's terms on what the agent is for; `heading` is the title,
     or the humanised name for a record without one. `label` reads `Core N` for an agent with a
     core and the heading for a recent one.
@@ -34,7 +34,6 @@ class AgentRecord(BaseModel):
     questions: list[AgentQuestion] = []
     error: str | None = None
     title: str = ""
-    waiting: bool = False
 
     @property
     def label(self) -> str:

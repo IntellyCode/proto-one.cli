@@ -5,7 +5,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from claude_agent_sdk import (
-    TERMINAL_TASK_STATUSES,
     AssistantMessage,
     ClaudeSDKClient,
     CLIConnectionError,
@@ -15,9 +14,6 @@ from claude_agent_sdk import (
     ResultError,
     ResultMessage,
     StreamEvent,
-    TaskNotificationMessage,
-    TaskStartedMessage,
-    TaskUpdatedMessage,
     TextBlock,
     ThinkingBlock,
     ToolResultBlock,
@@ -109,8 +105,7 @@ class SdkSession:
     `abort()` leave it. `steps` lists the `SdkStep` of every step completed since the latest
     `ask()`, in order, each with the tool calls answered up to it (the calls an `ask()` injected
     come first); `point` is the last one. `keep_prompt()` puts the query's prompt echo first in
-    `steps`, and makes it `point` while no step has completed. `tasks` holds the ids of the tasks
-    the CLI process runs, from each task's start to its terminal status.
+    `steps`, and makes it `point` while no step has completed.
     """
 
     def __init__(
@@ -150,7 +145,6 @@ class SdkSession:
         self._run_usd: float | None = None
         self.point: tuple[str, str] | None = None
         self.steps: list[SdkStep] = []
-        self.tasks: set[str] = set()
 
     async def ask(
         self, prompt: str, injected: list[dict[str, Any]] | None = None
@@ -447,7 +441,7 @@ class SdkSession:
         self._echo = None
 
     def _observe(self, message: Message | None):
-        """Keeps `point` and `tasks` up to date with `message`."""
+        """Keeps `point` up to date with `message`."""
         match message:
             case (
                 StreamEvent(session_id=str() as session_id, parent_tool_use_id=None)
@@ -462,14 +456,6 @@ class SdkSession:
                     self._observe_assistant(message, session_id, uuid)
             case UserMessage(parent_tool_use_id=None, uuid=str() as uuid) if not self._cut:
                 self._observe_user(message, uuid)
-            case TaskStartedMessage():
-                self.tasks.add(message.task_id)
-            case TaskNotificationMessage():
-                self.tasks.discard(message.task_id)
-            case TaskUpdatedMessage() if (
-                message.status or message.patch.get("status")
-            ) in TERMINAL_TASK_STATUSES:
-                self.tasks.discard(message.task_id)
 
     def _observe_assistant(self, message: AssistantMessage, session_id: str, uuid: str):
         calls = {block.id for block in message.content if isinstance(block, ToolUseBlock)}

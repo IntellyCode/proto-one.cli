@@ -273,7 +273,7 @@ class MailEditor:
     `open_forward` open a window and return a line naming its position; `check_draft` checks the
     position and subject and
     `focus_body(subject)` raises the window titled with the subject, checks it is in front and
-    puts the caret in its body, so the text reaches it through `TextTyper`.
+    puts the caret in its body, so the text reaches it through `CaretTyper`.
     `save_draft` saves an open draft in Drafts and closes it, `discard_draft` closes it unsaved,
     `drafts()` lists the open and the saved drafts, `delete_draft` deletes a saved draft and
     `draft` saves a copy of an open draft, keeps its window open and reads the copy's body for

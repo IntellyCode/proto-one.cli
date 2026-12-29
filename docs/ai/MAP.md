@@ -2,7 +2,7 @@
 
 Jarvis is one Claude session (System 1, Sonnet) that hears the owner through local models, speaks
 through local TTS, acts on the Mac through tools, and remembers through files a background pass
-writes. About 50k lines of source and 50k of tests, in 27 packages under `src/jarvis/`. Each package
+writes. About 50k lines of source and 50k of tests, in 25 packages under `src/jarvis/`. Each package
 exports one composing class from its `__init__.py`; one class per file.
 
 **Before touching a package, read its dossier here. A commit that changes a package updates its
@@ -40,16 +40,17 @@ State:
 Claude and the outside:
 - [tools](tools.md) `Toolset`, `Access`: what a tool does (its act), how it is served, which paths
   are open.
-- [sdk](sdk.md) `ClaudeGateway`: every Claude session, its options, hooks, rewind points, budgets.
+- [sdk](sdk.md) `ClaudeGateway`: every Claude session, its options, hooks, rewind points.
 - [agents](agents.md) `Agents`: Claude Code sessions Jarvis starts for long work.
-- [sessions](sessions.md) `Sessions` + [watch](watch.md): the owner's own Claude Code sessions.
+- [sessions](sessions.md) `Sessions`: the owner's own Claude Code sessions.
 - [mac](mac.md) `Mac` + [mac_mcp](mac_mcp.md): the Mac apps as tools (14k lines, 28% of src).
 - [skills](skills.md) `Skills`: the bundled and owner plugins.
 
 Shell and plumbing:
 - [app](app.md) `JarvisApp`: builders, startup, shutdown, reload, init, logging. 2.5k.
 - [ui](ui.md) `TerminalUI`: the Textual brain view and the line UI. 5.2k.
-- [hotkeys](hotkeys.md), [badge](badge.md), [helpers](helpers.md): helper processes.
+- [machine](machine.md) `Machine`: the drivers that differ by computer. [helpers](helpers.md): helper
+  processes.
 - [bus](bus.md) `EventBus`, [contracts](contracts.md), [config](config.md), `ids.py`, `cli.py`.
 
 ## How they talk

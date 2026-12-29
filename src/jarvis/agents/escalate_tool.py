@@ -8,7 +8,8 @@ DESCRIPTION = (
     "Puts a question to the session that gave you the work, which holds the conversation, the "
     "owner's preferences and how this task fits his other work, and which reaches the owner for "
     "what only he can settle. blocking=false returns at once and the task continues on the "
-    "reversible default; blocking=true waits for the answer."
+    "reversible default; with blocking=true you end your turn and the answer reaches you as a "
+    "message."
 )
 SCHEMA = {
     "type": "object",
@@ -16,7 +17,7 @@ SCHEMA = {
         "question": {"type": "string", "description": "The question, with the context it needs."},
         "blocking": {
             "type": "boolean",
-            "description": "True waits for the answer; false continues on the default.",
+            "description": "True ends your turn until the answer; false continues on the default.",
         },
         "default": {
             "type": "string",

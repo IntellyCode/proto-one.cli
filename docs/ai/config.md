@@ -10,7 +10,7 @@ path to a missing file plays no cue, and `Preflight.warnings` names it at start.
 
 **Who reads what.** `paths`, `access`, `claude`, `audio`, `listen`, `speech`, `tts`, `turns`,
 `reflex`, `responder`, `automation`, `memory`, `memory_file`, `lexicon`, `skills`, `agents`,
-`logging`, `budget`, `usage`, `ui`, `time`: `docs/ARCHITECTURE.md` and the builders of `app/` name
+`logging`, `usage`, `ui`, `time`: `docs/ARCHITECTURE.md` and the builders of `app/` name
 each reader.
 
 **Tests.** `tests/config/` (11 files) load the real `config/jarvis.yaml`.

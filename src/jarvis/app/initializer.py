@@ -3,9 +3,9 @@ from pathlib import Path
 
 from jarvis.app.claude_md_section import ClaudeMdSection
 from jarvis.app.data_folder import DataFolder
-from jarvis.app.mac_permissions import MacPermissions
 from jarvis.app.model_fetcher import ModelFetcher
 from jarvis.config import JarvisConfig
+from jarvis.machine.machine import Machine
 
 BUNDLED_SKILLS = ("landau-thinking", "skill-template")
 
@@ -19,8 +19,8 @@ class Initializer:
     it, and a `consent` of None skips the section and names the flag `--claude-md-section`.
     `run` performs the remaining steps in order and returns one line per step: it creates the
     missing folders of `DataFolder`; lists the models missing for the configuration, the bundled
-    plugin at `plugin` when a skill or the manifest is missing, and the macOS permissions
-    `permissions` reports as not granted; and names the next command. The last two lines say
+    plugin at `plugin` when a skill or the manifest is missing, and, where `machine` has system
+    permissions, those it reports as not granted; and names the next command. The last two lines say
     whether anything changed. `step` names the step in progress.
     """
 
@@ -29,14 +29,14 @@ class Initializer:
         config: JarvisConfig,
         claude_md: Path,
         plugin: Path,
-        permissions: MacPermissions,
+        machine: Machine,
     ) -> None:
         self._config = config
         self._claude_md = claude_md
         self._plugin = plugin
-        self._permissions = permissions
+        self._permissions = machine.permissions
         self._data = DataFolder(config)
-        self._fetcher = ModelFetcher(config)
+        self._fetcher = ModelFetcher(config, machine)
         self._changed = False
         self.step = "the Jarvis section of CLAUDE.md"
 
@@ -63,7 +63,9 @@ class Initializer:
         lines = [self._folders()]
         self.step = "the checks"
         missing = [name for name in self._fetcher.required() if not self._fetcher.present(name)]
-        lines += [self._models(missing), self._skills(), self._macos()]
+        lines += [self._models(missing), self._skills()]
+        if self._permissions is not None:
+            lines.append(self._macos())
         lines.append("Init finished." if self._changed else "Nothing changed.")
         lines.append(
             "Next: run `uv run jarvis fetch-models`, then `uv run jarvis`."

@@ -80,8 +80,8 @@ ignore = ["D100", "D103", "D104", "D105", "D106", "D107"]
 
 [tool.ruff.lint.per-file-ignores]
 # AppKit names and documents the Cocoa methods these classes override.
-"src/jarvis/badge/badge_helper.py" = ["N802", "D102"]
-"src/jarvis/badge/badge_view.py" = ["N802", "D102"]
+"src/jarvis/machine/macos/badge_helper.py" = ["N802", "D102"]
+"src/jarvis/machine/macos/badge_view.py" = ["N802", "D102"]
 # The reflex data scripts keep definitions, personas and prompt text on one line each.
 "tools/reflex/*.py" = ["E501"]
 

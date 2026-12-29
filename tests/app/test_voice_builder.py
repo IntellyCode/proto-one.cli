@@ -14,6 +14,7 @@ from jarvis.app.voice_builder import VoiceBuilder
 from jarvis.audio.address_classifier import AddressClassifier
 from jarvis.audio.duplex_audio import DuplexAudio
 from jarvis.config import JarvisConfig
+from jarvis.machine.machine import Machine
 from jarvis.speech.text_speech_output import TextSpeechOutput
 from tests.app.test_core_builder import opened
 
@@ -25,9 +26,9 @@ async def test_a_text_mode_run_gets_the_text_output_and_a_controller_after_round
     output = PlainTextOutput(io.StringIO())
     try:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-            ToolsBuilder(config).build(parts)
-            MindBuilder(config, False).build(parts)
-            voice = VoiceBuilder(config, False, object, object)
+            ToolsBuilder(config, Machine()).build(parts)
+            MindBuilder(config, False, Machine()).build(parts)
+            voice = VoiceBuilder(config, False, Machine(), object, object)
             voice.build(parts)
             await voice.controller(parts)
     finally:
@@ -62,7 +63,7 @@ async def build_voice(
     monkeypatch.setattr(voice_builder, "SpeechOutput", speech_output)
     monkeypatch.setattr(voice_builder, "SpeechInput", speech_input)
     try:
-        VoiceBuilder(config, True, input_stream, output_stream).build(parts)
+        VoiceBuilder(config, True, Machine(), input_stream, output_stream).build(parts)
         await parts.startup.run()
     finally:
         await parts.memory.close()
@@ -116,7 +117,7 @@ async def test_load_vad_leaves_the_embedder_unloaded(
     monkeypatch.setattr(voice_builder, "SpeechOutput", lambda *a: SimpleNamespace())
     monkeypatch.setattr(voice_builder, "SpeechInput", lambda *a, **k: SimpleNamespace())
     try:
-        VoiceBuilder(config, True, object, object).build(parts)
+        VoiceBuilder(config, True, Machine(), object, object).build(parts)
         await parts.startup.run()
     finally:
         await parts.memory.close()

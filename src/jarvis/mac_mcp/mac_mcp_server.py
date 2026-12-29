@@ -5,6 +5,7 @@ from mcp.server.stdio import stdio_server
 
 from jarvis.mac import Mac
 from jarvis.mac_mcp.mac_mcp_config import MacMcpConfig
+from jarvis.machine.macos.caret import caret
 from jarvis.tools import Access, Toolset
 
 NAME = "jarvis-mac"
@@ -29,6 +30,7 @@ class MacMcpServer:
             moment = datetime.fromisoformat(value)
             return (moment if moment.tzinfo else moment.replace(tzinfo=zone)).timestamp()
 
+        clipboard, typer = caret()
         mac = Mac(
             config.automation,
             config.owner,
@@ -39,6 +41,8 @@ class MacMcpServer:
             readable=access.read_reason,
             writable=access.write_reason,
             chrome_env={},
+            typer=typer,
+            clipboard=clipboard,
         )
         self._tools = Toolset(mac.tools.tools(), None)
 

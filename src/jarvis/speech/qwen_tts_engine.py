@@ -1,16 +1,28 @@
 import threading
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import numpy as np
 from loguru import logger
 
 from jarvis.config.tts_config import TtsConfig
+from jarvis.contracts.records.weights import Weights
 from jarvis.speech.audio_player import SAMPLE_RATE
 
 WARM_TEXT = "Ready."
 LANGUAGE = "english"
 GIGABYTE = 1_000_000_000
+QWEN = {
+    "small": (
+        "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+        "50f45ef0047cde7e84c2ef04326acb8ada2436a7",
+    ),
+    "large": (
+        "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+        "e7dd0585652209fa0d7783659aad4e8a324de11c",
+    ),
+}
 
 
 class QwenTtsEngine:
@@ -23,6 +35,25 @@ class QwenTtsEngine:
     voice's words, one chunk per `tts.qwen_streaming_interval_s` seconds of audio, and ends at the
     next chunk once `stop` is set. Every method runs on the tts thread.
     """
+
+    NAME = "qwen"
+
+    @classmethod
+    def weights(cls, config: TtsConfig, cache: Path) -> Weights:
+        """The snapshot of `tts.qwen_size`, at the path `tts.qwen_model` names inside `cache`."""
+        repo, revision = QWEN[config.qwen_size]
+        return Weights(
+            name=cls.NAME,
+            repo=repo,
+            revision=revision,
+            folder=config.qwen_model,
+            cache=cache,
+            needed=config.engine == "qwen",
+            missing=f"the Qwen speech model {config.qwen_model} is missing and tts.engine is "
+            "qwen; run `uv run jarvis fetch-models qwen`"
+            if config.engine == "qwen"
+            else None,
+        )
 
     def __init__(self, config: TtsConfig):
         self._config = config

@@ -1,0 +1,209 @@
+import asyncio
+import threading
+import unicodedata
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from loguru import logger
+
+from jarvis.mac.access_error import AX_ACCESS
+from jarvis.mac.front_app import FrontApp
+from jarvis.machine.macos.clipboard import Clipboard
+
+V_KEY = 9
+CHUNK_UNITS = 20
+TYPED_UNITS = 2000
+CHUNK_PAUSE_S = 0.002
+TYPED_BROWSERS = {
+    "com.google.Chrome",
+    "org.chromium.Chromium",
+    "com.brave.Browser",
+    "com.microsoft.edgemac",
+    "company.thebrowser.Browser",
+    "company.thebrowser.dia",
+    "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera",
+    "ai.perplexity.comet",
+}
+LINE_BREAKS = "\n\r  \x85"
+
+
+class TextTyper:
+    """Puts text into the front app with native keyboard events and reports where it went.
+
+    The front app is the owner of the frontmost on-screen window, read through `quartz`. The text
+    goes onto the clipboard and in through Command-V, posted as Quartz keyboard events (the V key
+    with the Command flag, down and up, to the session tap), while the app named in the call holds
+    the front both before and after the clipboard write. A Chromium browser (`TYPED_BROWSERS`, its
+    channels and web apps included) gets a text with no line break or control character of at
+    most `TYPED_UNITS` UTF-16 units typed instead: keyboard events carrying the text in chunks of
+    whole characters of at most `CHUNK_UNITS` units, posted to the browser's own process. One
+    typing or copy runs at a time, and a call cancelled before its paste puts nothing in.
+
+    `paste(text)` puts `text` on the clipboard and presses Command-V once, whatever holds the
+    focus, for transcription; the text stays on the clipboard.
+    """
+
+    def __init__(self, ax: Any, apps: Any, quartz: Any, clipboard: Clipboard):
+        self._ax = ax
+        self._apps = apps
+        self._quartz = quartz
+        self._front = FrontApp(apps, quartz)
+        self._clipboard = clipboard
+        self._gate = asyncio.Lock()
+
+    async def put(self, text: str, app: str) -> str:
+        """Puts `text` into `app` and returns one line saying where it went."""
+        return (await self._put(text, app))[1]
+
+    async def put_front(self, text: str) -> str:
+        """Puts `text` into the app in front now and returns one line saying where it went."""
+        return (await self._put_front(text))[1]
+
+    async def _put_front(self, text: str) -> tuple[bool, str]:
+        front = self._front.current()
+        if front is None:
+            return False, self._answer("", "No app is in front, so nothing went in.")
+        return await self._put(text, front.localizedName())
+
+    async def _put(self, text: str, app: str) -> tuple[bool, str]:
+        front = self._front.current()
+        if front is None:
+            return False, self._answer(app, "No app is in front, so nothing went in.")
+        name = front.localizedName()
+        bundle = str(front.bundleIdentifier() or "")
+        if app.strip().casefold() not in (name.casefold(), bundle.casefold()):
+            return False, self._answer(
+                name,
+                f"The front app is now {name}, and the text was meant for {app}; nothing went in.",
+            )
+        if not self._ax.AXIsProcessTrusted():
+            return False, self._answer(name, AX_ACCESS)
+        pid = front.processIdentifier()
+        return await self._gated(lambda cancelled: self._paste(text, name, pid, bundle, cancelled))
+
+    async def paste(self, text: str):
+        """Puts `text` on the clipboard and presses Command-V once, in its turn at the gate."""
+        await self._gated(lambda cancelled: self._paste_any(text, cancelled))
+
+    async def _paste_any(self, text: str, cancelled: threading.Event):
+        if cancelled.is_set():
+            return
+        self._clipboard.put(text)
+        self._command_v()
+        logger.debug("Text pasted: chars={}", len(text))
+
+    async def copy(self, text: str):
+        """Puts `text` on the clipboard in its turn at the gate."""
+        await self._gated(lambda cancelled: self._copy(text, cancelled))
+
+    async def _copy(self, text: str, cancelled: threading.Event):
+        if not cancelled.is_set():
+            self._clipboard.put(text)
+
+    async def _gated(self, work: Callable[[threading.Event], Awaitable[Any]]) -> Any:
+        await self._gate.acquire()
+        cancelled = threading.Event()
+        task = asyncio.ensure_future(work(cancelled))
+        try:
+            result = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled.set()
+            task.add_done_callback(self._release)
+            raise
+        except BaseException:
+            self._gate.release()
+            raise
+        self._gate.release()
+        return result
+
+    def _release(self, work: asyncio.Future):
+        if not work.cancelled():
+            work.exception()
+        self._gate.release()
+
+    async def _paste(
+        self, text: str, name: str, pid: int, bundle: str, cancelled: threading.Event
+    ) -> tuple[bool, str]:
+        if cancelled.is_set():
+            return False, ""
+        self._clipboard.put(text)
+        now = self._front.current()
+        if now is None or now.processIdentifier() != pid:
+            changed = "no app" if now is None else now.localizedName()
+            return False, self._answer(
+                name, f"The front app changed to {changed} before the paste; nothing went in."
+            )
+        chunks = typing_chunks(text) if typed_browser(bundle) else None
+        if chunks is not None:
+            logger.debug("Text typed: chars={} chunks={}", len(text), len(chunks))
+            await self._type(chunks, pid)
+            return True, self._answer(name, f"Typed {len(text)} characters into {name}.")
+        logger.debug("Text pasted: chars={}", len(text))
+        self._command_v()
+        return True, self._answer(name, f"Pasted {len(text)} characters into {name}.")
+
+    def _command_v(self):
+        quartz = self._quartz
+        for down in (True, False):
+            event = quartz.CGEventCreateKeyboardEvent(None, V_KEY, down)
+            quartz.CGEventSetFlags(event, quartz.kCGEventFlagMaskCommand)
+            self._post(event, None)
+
+    async def _type(self, chunks: list[str], pid: int):
+        quartz = self._quartz
+        for chunk in chunks:
+            for down in (True, False):
+                event = quartz.CGEventCreateKeyboardEvent(None, 0, down)
+                quartz.CGEventSetFlags(event, 0)
+                quartz.CGEventKeyboardSetUnicodeString(event, _units(chunk), chunk)
+                self._post(event, pid)
+            await asyncio.sleep(CHUNK_PAUSE_S)
+
+    def _post(self, event: Any, pid: int | None):
+        quartz = self._quartz
+        if pid is None:
+            quartz.CGEventPost(quartz.kCGSessionEventTap, event)
+        else:
+            quartz.CGEventPostToPid(pid, event)
+
+    def _answer(self, name: str, line: str) -> str:
+        logger.debug("Text answer: app={} chars={}", name, len(line))
+        return line
+
+
+def typed_browser(bundle: str) -> bool:
+    """Returns whether `bundle` is a Chromium browser, its channels and web apps included."""
+    return any(bundle == known or bundle.startswith(f"{known}.") for known in TYPED_BROWSERS)
+
+
+def typing_chunks(text: str) -> list[str] | None:
+    """Returns `text` in chunks of whole characters to type, or None where Command-V fits it.
+
+    A text of one character, with a line break or a control character, or longer than
+    `TYPED_UNITS` UTF-16 units goes in by Command-V. Each chunk holds at most `CHUNK_UNITS`
+    units, and a single character left at the end joins the chunk before it.
+    """
+    if (
+        len(text) < 2
+        or _units(text) > TYPED_UNITS
+        or any(character in LINE_BREAKS for character in text)
+        or any(unicodedata.category(character) == "Cc" for character in text)
+    ):
+        return None
+    chunks: list[list[str]] = []
+    length = 0
+    for character in text:
+        size = _units(character)
+        if not chunks or length + size > CHUNK_UNITS:
+            chunks.append([])
+            length = 0
+        chunks[-1].append(character)
+        length += size
+    if len(chunks) > 1 and len(chunks[-1]) == 1 and len(chunks[-2]) > 1:
+        chunks[-1].insert(0, chunks[-2].pop())
+    return ["".join(chunk) for chunk in chunks]
+
+
+def _units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2

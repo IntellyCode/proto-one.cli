@@ -27,6 +27,7 @@ from jarvis.contracts import (
     UserTextSubmitted,
 )
 from jarvis.lexicon.ordinary_words import VOCABULARY
+from jarvis.machine.machine import Machine
 from jarvis.memory import MemoryStore
 from jarvis.sdk.run_result import RunResult
 from jarvis.ui import TerminalUI, terminal_ui
@@ -85,7 +86,6 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(core_builder, "EventBus", RecordingBus)
     monkeypatch.setattr(mind_builder, "Brain", RecordingBrain)
     monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args, **kwargs: rig.gateway)
-    monkeypatch.setattr(core_builder, "Embedder", lambda *args: AppEmbedder())
     return rig
 
 
@@ -112,7 +112,7 @@ async def test_text_mode_answers_and_ends_the_conversation_on_exit(
     rig.gateway.script("responder", [*speak("Hello ", "Alex."), RESULT])
     out = io.StringIO()
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=PlainTextOutput(out)):
-        run = asyncio.create_task(JarvisApp(config, "text").run())
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
         pipe.send_text("hello Jarvis\r")
         events = rig.buses[0].events
@@ -147,7 +147,7 @@ async def test_ctrl_d_during_speech_leaves_only_the_final_line(
 
     monkeypatch.setattr(voice_builder, "TerminalUI", RecordingUI)
     rig.gateway.script("responder", [*speak("It shows the pattern. "), Hold()])
-    run = asyncio.create_task(JarvisApp(config, "text").run())
+    run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
     await until(lambda: rig.brains and rig.gateway.opens and uis, app=run)
     tui = uis[0]._view
     assert isinstance(tui, JarvisTui)
@@ -248,7 +248,7 @@ async def test_shutdown_stops_every_component_when_earlier_steps_raise(
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "voice").run())
+        run = asyncio.create_task(JarvisApp(config, "voice", Machine(embedder=AppEmbedder())).run())
         await until(lambda: len(rig.gateway.opens) == 1, app=run)
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
@@ -292,7 +292,8 @@ async def test_startup_failure_shuts_down_every_started_component(
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
         with pytest.raises(RuntimeError, match="microphone failed to open"):
-            await asyncio.wait_for(JarvisApp(config, "voice").run(), 10.0)
+            app = JarvisApp(config, "voice", Machine(embedder=AppEmbedder()))
+            await asyncio.wait_for(app.run(), 10.0)
     assert stopped == ["brain", "speech_out", "speech_in", "database"]
     assert len(rig.gateway.opens) == 1
     assert all(session.closed for session in rig.gateway.sessions)
@@ -321,7 +322,7 @@ async def run_voice_app(config: JarvisConfig, rig: SimpleNamespace, monkeypatch)
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "voice").run())
+        run = asyncio.create_task(JarvisApp(config, "voice", Machine(embedder=AppEmbedder())).run())
         await until(lambda: len(rig.gateway.opens) == 1, app=run)
         pipe.send_text("\x04")
         assert await asyncio.wait_for(run, 10.0) == 0
@@ -364,17 +365,16 @@ async def test_startup_reports_each_system_and_a_line_typed_before_ready_waits_f
 ):
     rig.gateway.script("responder", [*speak("Hello Alex."), RESULT])
     release = asyncio.Event()
-    open_session = rig.gateway.open
+    open_session = rig.gateway.open_mind
 
-    async def held_mind(role, *args, **kwargs):
-        if role == "responder":
-            await release.wait()
-        return await open_session(role, *args, **kwargs)
+    async def held_mind(*args, **kwargs):
+        await release.wait()
+        return await open_session(*args, **kwargs)
 
-    rig.gateway.open = held_mind
+    rig.gateway.open_mind = held_mind
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "text").run())
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
         await until(
             lambda: rig.buses and "mind" in systems(rig.buses[0].events, "loading"), app=run
         )
@@ -430,7 +430,7 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
     script_reload_roles(rig)
     out = io.StringIO()
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=PlainTextOutput(out)):
-        run = asyncio.create_task(JarvisApp(config, "text").run())
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
         pipe.send_text("hello Jarvis\r")
         events = rig.buses[0].events
@@ -451,7 +451,7 @@ async def test_a_reload_saves_the_state_and_the_next_start_resumes_the_conversat
         create_pipe_input() as pipe,
         create_app_session(input=pipe, output=PlainTextOutput(resumed)),
     ):
-        run = asyncio.create_task(JarvisApp(config, "text").run())
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
         await until(
             lambda: len(rig.brains) == 2 and len(rig.buses) == 2 and rig.gateway.opens, app=run
         )
@@ -476,7 +476,7 @@ async def test_a_failing_preflight_keeps_the_running_jarvis_and_shows_the_error(
     reloads.errors.append("SyntaxError: invalid syntax")
     out = io.StringIO()
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=PlainTextOutput(out)):
-        run = asyncio.create_task(JarvisApp(config, "text").run())
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
         pipe.send_text("hello Jarvis\r")
         events = rig.buses[0].events

@@ -5,9 +5,10 @@ from typing import Literal
 from huggingface_hub import constants
 
 from jarvis.app.claude_login import ClaudeLogin
-from jarvis.audio.speech_input import PARAKEET_DIR
+from jarvis.app.model_fetcher import ModelFetcher
 from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
+from jarvis.machine.machine import Machine
 from jarvis.personality.preset import preset_path
 
 RUN_DIRS = ("responder", "policy", "summary", "probe", "prompts", "agents")
@@ -19,10 +20,11 @@ class Preflight:
     Errors: `ANTHROPIC_API_KEY` set in the environment (checked by name only), the folder
     missing, the character preset `config/presets/<preset>.md` missing, the Claude Code CLI
     logged out, a symlink under the data or models directory resolving outside both, a
-    hard-linked file there, the data directory unwritable, and in voice mode the Parakeet
-    directory missing under `models_dir`, the Qwen model folder missing when the engine is Qwen,
-    and the voice of the engine in use: the Qwen voice's clip or words missing from
-    `tts.voices_dir`, or a Pocket voice name outside Pocket TTS's own voice set.
+    hard-linked file there, the data directory unwritable, and in voice mode the missing weights
+    an engine in use names (`Weights.missing`) and the voice of that engine: the Qwen voice's
+    clip or words missing from `tts.voices_dir`, or a Pocket voice name outside Pocket TTS's own
+    voice set. Voice mode on a computer without a recogniser answers the one line that names
+    `--text`.
 
     `warnings` lists the settings Jarvis starts without, such as a missing `listen.wake_sound`
     file; they let the start go on.
@@ -32,8 +34,12 @@ class Preflight:
     included.
     """
 
-    def check(self, config: JarvisConfig, mode: Literal["voice", "text"]) -> list[str]:
-        """Returns one line per problem found, empty when Jarvis can start in `mode`."""
+    def check(
+        self, config: JarvisConfig, mode: Literal["voice", "text"], machine: Machine
+    ) -> list[str]:
+        """Returns one line per problem found, empty when `machine` can start Jarvis in `mode`."""
+        if mode == "voice" and machine.recognizer is None:
+            return ["this computer has no speech recogniser; start Jarvis with `--text`"]
         paths = config.paths
         errors = []
         if "ANTHROPIC_API_KEY" in os.environ:
@@ -59,14 +65,11 @@ class Preflight:
         if not os.access(existing, os.W_OK):
             errors.append(f"data directory {paths.data_dir} is unwritable")
         if mode == "voice":
-            parakeet = paths.models_dir / PARAKEET_DIR
-            if not parakeet.exists():
-                errors.append(f"{parakeet} is missing; run `uv run jarvis fetch-models`")
-            if config.tts.engine == "qwen" and not config.tts.qwen_model.exists():
-                errors.append(
-                    f"the Qwen speech model {config.tts.qwen_model} is missing and tts.engine is "
-                    "qwen; run `uv run jarvis fetch-models qwen`"
-                )
+            errors.extend(
+                weights.missing
+                for weights in ModelFetcher(config, machine).weights
+                if weights.missing is not None and not weights.folder.exists()
+            )
             errors.extend(self.check_voice(config.tts))
         return errors
 

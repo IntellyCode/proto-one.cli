@@ -11,8 +11,8 @@ from jarvis.app.startup import Startup
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.lexicon import Lexicon
+from jarvis.machine.machine import Machine
 from jarvis.memory import MemoryStore
-from jarvis.memory.embedder import Embedder
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
@@ -41,9 +41,10 @@ class CoreBuilder:
     and written too under `claude.permissions: auto`.
     """
 
-    def __init__(self, config: JarvisConfig, voice: bool):
+    def __init__(self, config: JarvisConfig, voice: bool, machine: Machine):
         self._config = config
         self._voice = voice
+        self._machine = machine
 
     def build(self, parts: AppParts):
         """Sets the parts every later builder reads, and the startup's declared systems.
@@ -67,7 +68,7 @@ class CoreBuilder:
             cwd=run_dir / "responder",
         )
         parts.bus = EventBus(asyncio.get_running_loop())
-        parts.embedder = Embedder(config.memory.embed_model, paths.models_dir)
+        parts.embedder = self._machine.embedder
         parts.memory = MemoryStore(config)
         parts.owner = OwnerName(parts.memory.persons)
         parts.time_sense = TimeSense(
@@ -82,7 +83,7 @@ class CoreBuilder:
             "database",
             "lexicon",
             *(("vad", "parakeet", SYSTEMS[config.tts.engine]) if self._voice else ()),
-            "embedder",
+            *(("embedder",) if parts.embedder is not None else ()),
             "mind",
             "input",
             *(("microphone",) if self._voice else ()),
@@ -116,7 +117,6 @@ class CoreBuilder:
         await parts.startup.run()
         parts.gateway = ClaudeGateway(
             config.claude,
-            config.budget,
             memory.runs,
             parts.bus,
             config.usage,

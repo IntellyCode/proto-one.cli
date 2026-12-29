@@ -9,11 +9,14 @@ from jarvis.app.mind_builder import MindBuilder
 from jarvis.app.tools_builder import ToolsBuilder
 from jarvis.app.voice_builder import VoiceBuilder
 from jarvis.config import JarvisConfig
+from jarvis.machine.machine import Machine
 
 
 class JarvisApp:
     """Builds and wires every component, runs the terminal UI and shuts everything down.
 
+    `machine` holds this computer's drivers, and Jarvis runs without what an empty field would
+    give; voice mode takes a machine with a recogniser.
     The builders of `app/` construct the parts and `AppLifecycle` runs them.
 
     `Startup` loads the systems and reports each one, in three rounds whose systems load together.
@@ -60,12 +63,14 @@ class JarvisApp:
         self,
         config: JarvisConfig,
         mode: Literal["voice", "text"],
+        machine: Machine,
         *,
         input_stream: Callable[..., Any] | None = None,
         output_stream: Callable[..., Any] | None = None,
     ):
         self._config = config
         self._voice = mode == "voice"
+        self._machine = machine
         self._input_stream = input_stream
         self._output_stream = output_stream
 
@@ -78,13 +83,17 @@ class JarvisApp:
         """
         config = self._config
         parts = AppParts()
-        core, lifecycle = CoreBuilder(config, self._voice), AppLifecycle(config, self._voice, parts)
+        machine = self._machine
+        core = CoreBuilder(config, self._voice, machine)
+        lifecycle = AppLifecycle(config, self._voice, parts)
         core.build(parts)
         try:
             await core.open(parts)
-            ToolsBuilder(config).build(parts)
-            MindBuilder(config, self._voice).build(parts)
-            voice = VoiceBuilder(config, self._voice, self._input_stream, self._output_stream)
+            ToolsBuilder(config, machine).build(parts)
+            MindBuilder(config, self._voice, machine).build(parts)
+            voice = VoiceBuilder(
+                config, self._voice, machine, self._input_stream, self._output_stream
+            )
             voice.build(parts)
             await voice.controller(parts)
             await lifecycle.start()

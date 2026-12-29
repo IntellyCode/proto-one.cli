@@ -12,10 +12,9 @@ from tests.fakes.fake_sdk_session import FakeSdkSession, Hold, RunTool
 class FakeClaudeGateway:
     """Stand-in for `ClaudeGateway` that opens scripted `FakeSdkSession`s per role.
 
-    `script(role, ...)` queues one session for `role`; each `open(role, ...)` takes the next
-    queued session, records its arguments in `opens` and the session in `sessions`. Roles in
-    `denied` fail the budget check. While `available` is False, `allows` is False and `open`
-    raises `UsagePausedError` with `refusal`.
+    `script(role, ...)` queues one session for `role`; each opening takes the next queued
+    session, records its arguments in `opens` and the session in `sessions`. While `available`
+    is False, every opening raises `UsagePausedError` with `refusal`.
     """
 
     def __init__(self):
@@ -24,7 +23,6 @@ class FakeClaudeGateway:
         )
         self.opens: list[dict[str, Any]] = []
         self.sessions: list[FakeSdkSession] = []
-        self.denied: set[Role] = set()
         self.available = True
         self.usage = None
         self.refusal = "Claude usage is spent."
@@ -33,16 +31,9 @@ class FakeClaudeGateway:
         """Queues one session for `role` that answers its `ask()` calls with `asks` in order."""
         self._scripts[role].append(list(asks))
 
-    async def open(
-        self, role: Role, effort: Effort, job_id: str, **option_kwargs: Any
-    ) -> FakeSdkSession:
-        """Records the arguments and returns the next scripted session of `role`."""
-        if not self.available:
-            raise UsagePausedError(self.refusal)
-        self.opens.append({"role": role, "effort": effort, "job_id": job_id, **option_kwargs})
-        session = FakeSdkSession(self._scripts[role].popleft())
-        self.sessions.append(session)
-        return session
+    async def open_mind(self, job_id: str, **options: Any) -> FakeSdkSession:
+        """Records the arguments and returns the next scripted `responder` session."""
+        return self._open("responder", job_id, options)
 
     async def ask_once(
         self,
@@ -50,34 +41,29 @@ class FakeClaudeGateway:
         prompt: str,
         system_prompt: Path,
         cwd: Path,
-        max_budget_usd: float | None,
+        max_budget_usd: float,
         *,
         effort: Effort,
         job_id: str,
-        **option_kwargs: Any,
     ) -> tuple[str, RunResult]:
         """Runs one scripted query and closes its session whatever the outcome."""
         cwd.mkdir(parents=True, exist_ok=True)
-        session = None
+        options = {
+            "effort": effort,
+            "system_prompt": system_prompt,
+            "cwd": cwd,
+            "max_budget_usd": max_budget_usd,
+        }
+        session = self._open(role, job_id, options)
         try:
-            session = await self.open(
-                role,
-                effort,
-                job_id,
-                system_prompt=system_prompt,
-                cwd=cwd,
-                max_budget_usd=max_budget_usd,
-                **option_kwargs,
-            )
             return await session.text(prompt)
         finally:
-            if session is not None:
-                await session.close()
+            await session.close()
 
-    async def allows(self, *roles: Role) -> bool:
-        """Returns whether usage is available and every role is absent from `denied`."""
-        return self.available and all(role not in self.denied for role in roles)
-
-    async def spent_today(self) -> float:
-        """Returns the USD spent today across every role."""
-        return 0.0
+    def _open(self, role: Role, job_id: str, options: dict[str, Any]) -> FakeSdkSession:
+        if not self.available:
+            raise UsagePausedError(self.refusal)
+        self.opens.append({"role": role, "job_id": job_id, **options})
+        session = FakeSdkSession(self._scripts[role].popleft())
+        self.sessions.append(session)
+        return session

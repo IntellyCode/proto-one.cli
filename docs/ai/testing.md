@@ -15,7 +15,8 @@ They run in real time and mostly wait: `uv run pytest -q -n 6 tests/scenarios` t
 less than one core.
 `rig.claude.mind` scripts System 1's turns (`say`, `use`, `wait`, `lose`), `rig.mac` answers
 `osascript`, the room decodes the words the speaker plays into `j.heard`. `tests/rig/seams.py`
-holds every name the rig replaces inside `jarvis`; `rig.events` lists what the
+holds every name the rig replaces inside `jarvis`; `tests/rig/computer.py` builds the `Machine` a
+run starts on (`rig.machine` replaces it); `rig.events` lists what the
 bus published, and `rig.faults["user_write"]` runs ahead of each write of a user turn. A wanted behaviour that today's code lacks is
 written in full and marked `xfail(strict=True)` with the step that delivers it.
 

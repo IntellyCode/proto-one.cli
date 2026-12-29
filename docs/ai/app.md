@@ -11,10 +11,13 @@ revisions, SHA-256), `Initializer` (`jarvis init`, safe to rerun), the Ctrl+R re
 `ReloadPreflight` runs `uv sync` and an import check first), `LoopWatch`, `LogSetup` (`jarvis.log`
 INFO health, `debug.log` DEBUG record, rotation and retention), `HealthBeat`.
 
+**Machine.** `cli` builds `this_machine(config)` and hands it to `JarvisApp`, `Preflight`,
+`ModelFetcher` and `Initializer`; see [machine](machine.md).
+
 **Platform.** `jarvis.cli` imports with Apple libraries, MLX, `termios` and `resource` absent;
 `tests/app/test_platform_imports.py` holds that boundary. Each Apple, MLX, `termios` and
 `resource` import sits at its use. The memory figure in `StatusPublisher` and `HealthBeat` is left
-out where `resource` is missing. `Preflight.check` requires the Parakeet folder in voice mode only,
+out where `resource` is missing. `Preflight.check` requires the weights of the engines in use in voice mode only,
 and `Preflight.warnings` lists settings Jarvis starts without.
 
 **Adding a component** touches each place once: the package and its tests, a contract in

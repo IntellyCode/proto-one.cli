@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 from loguru import logger
 
+from jarvis.contracts.records.weights import Weights
+
 EMBED_MODEL = "mlx-community/embeddinggemma-300m-bf16"
 EMBED_REVISION = "2f420efb007317a1ef2aa1608f87ef24226e6807"
 EMBED_SNAPSHOT = (
@@ -26,8 +28,10 @@ class Embedder:
     embedding of the process, one at a time. `embed(texts)` awaits the worker; `embed_texts(texts)`
     and `load()` wait for it from synchronous code and run inline when called on the worker itself.
     Each text is embedded as given, so the caller writes any task prefix, `CLASSIFICATION` for the
-    address classifier. `close()` stops the worker.
+    address classifier. `close()` stops the worker. Implements `TextEmbedder`.
     """
+
+    NAME = "embedder"
 
     def __init__(self, model_name: str, cache_dir: Path | None) -> None:
         self._model_name = model_name
@@ -37,6 +41,17 @@ class Embedder:
         self._worker: int | None = None
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="embedder", initializer=self._claim_worker
+        )
+
+    @property
+    def weights(self) -> Weights:
+        """EmbeddingGemma's snapshot in the Hugging Face cache at `cache_dir`."""
+        return Weights(
+            name=self.NAME,
+            repo=EMBED_MODEL,
+            revision=EMBED_REVISION,
+            folder=self._cache_dir / EMBED_SNAPSHOT,
+            cache=self._cache_dir,
         )
 
     def load(self) -> None:

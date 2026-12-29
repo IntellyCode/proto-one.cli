@@ -94,7 +94,6 @@ def run(act: str, spec: dict, readies: list[dict]) -> HelperProcess:
         "audio",
         [sys.executable, "-c", REFUSING, act],
         spec,
-        True,
         readies.append,
         lambda payload: None,
         lambda: None,

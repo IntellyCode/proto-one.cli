@@ -17,6 +17,7 @@ from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Event, ListeningChanged, TurnRecorded
 from jarvis.lexicon.ordinary_words import VOCABULARY
+from jarvis.machine.machine import Machine
 from tests.fakes import FakeClaudeGateway
 from tests.fakes.fake_embedder import FakeEmbedder
 from tests.memory.samples import turn
@@ -118,7 +119,6 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(core_builder, "EventBus", RecordingBus)
     monkeypatch.setattr(mind_builder, "Brain", RecordingBrain)
     monkeypatch.setattr(core_builder, "ClaudeGateway", lambda *args, **kwargs: rig.gateway)
-    monkeypatch.setattr(core_builder, "Embedder", lambda *args: AppEmbedder())
     return rig
 
 
@@ -158,7 +158,7 @@ async def test_voice_mode_builds_the_gate_and_the_mute_tool(
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "voice").run())
+        run = asyncio.create_task(JarvisApp(config, "voice", Machine(embedder=AppEmbedder())).run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
         await until(lambda: "mute" in rig.brains[0].tools.names(), app=run)
         tools = rig.brains[0].tools
@@ -187,7 +187,7 @@ async def test_text_mode_builds_no_gate_and_no_mute_tool(
     rig.gateway.script("responder", [])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "text").run())
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
         await until(lambda: rig.brains and rig.gateway.opens, app=run)
         assert "mute" not in rig.brains[0].tools.names()
         pipe.send_text("\x04")

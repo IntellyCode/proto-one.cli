@@ -171,7 +171,6 @@ responder:
 | `ui.global_keys` | `interrupt: option+cmd+grave`, `mute: ctrl+cmd+m` | Shortcuts that work from any app and under any keyboard layout, with no macOS permission. Modifiers `ctrl`, `option`, `cmd`, `shift`, then one key by physical position (letters, digits, `space`, `grave`). `grave` is the key left of Z on an ISO keyboard. `transcribe` has no default: binding it (for example `transcribe: ctrl+cmd+z`) switches transcription on. A map with some of the names registers those, and `null` switches all of them off. Control+Option is VoiceOver's modifier pair; the defaults leave it free. |
 | `sessions.enabled` | `true` | Jarvis reaches your Claude Code sessions |
 | `sessions.resync_s` | `60.0` | seconds between his regular checks of the session list |
-| `sessions.debounce_s` | `0.2` | seconds of quiet after the session list changes before he reads it |
 | `sessions.start_wait_s` | `3.0` | seconds a message you sent watches whether the session starts its turn |
 | `sessions.read_max` | `10` | the most messages he reads back from a session at once |
 | `agents.max_running` | `16` | the most agents that start or run at once, a guard against runaway parallelism, and the number of cores; each runs a Claude Code process of about 210 MB |

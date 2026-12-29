@@ -12,6 +12,7 @@ from loguru import logger
 
 from jarvis.audio import SpeechInput, speech_input
 from jarvis.audio.mic_stream import BLOCK_SIZE, SAMPLE_RATE
+from jarvis.audio.streaming_transcriber import StreamingTranscriber
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import (
@@ -66,17 +67,9 @@ class FakeVad:
 
 
 class FakeTranscriber:
-    """`StreamingTranscriber` that records its calls; `last` is the latest instance."""
+    """A `Recognizer` that records its calls; `last` is the latest instance."""
 
-    def __init__(
-        self,
-        model_dir: Path,
-        chunk_s: float,
-        context: tuple[int, int],
-        window_s: float = 30.0,
-        overlap_s: float = 2.0,
-    ):
-        self.model_dir = model_dir
+    def __init__(self):
         self.began: list[tuple[str, float]] = []
         self.fed: list[np.ndarray] = []
         self.abandoned = 0
@@ -232,13 +225,12 @@ def turn():
 async def setup(monkeypatch, config, matcher, playback, gate, turn):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
-    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     speech = SpeechInput(
         config.audio,
         config.listen,
-        Path("models"),
+        FakeTranscriber(),
         bus,
         matcher,
         matcher,
@@ -268,14 +260,13 @@ class FakeDump:
 async def dumped(monkeypatch, config, matcher, playback, gate):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
-    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     dump = FakeDump()
     speech = SpeechInput(
         config.audio,
         config.listen,
-        Path("models"),
+        FakeTranscriber(),
         bus,
         matcher,
         matcher,
@@ -497,7 +488,6 @@ async def test_echo_listening_activation_abandons_the_open_utterance(setup):
 async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, config, matcher):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
-    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     audio = config.audio.model_copy(
         update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0, "barge_in_ms": 100}
     )
@@ -507,7 +497,7 @@ async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, c
     speech = SpeechInput(
         audio,
         config.listen,
-        Path("models"),
+        FakeTranscriber(),
         bus,
         matcher,
         matcher,
@@ -538,7 +528,6 @@ async def test_a_voice_over_playback_publishes_one_voice_barge_in(monkeypatch, c
 async def _barging_speech(monkeypatch, config, matcher):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
-    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     audio = config.audio.model_copy(
         update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0, "barge_in_ms": 300}
     )
@@ -548,7 +537,7 @@ async def _barging_speech(monkeypatch, config, matcher):
     speech = SpeechInput(
         audio,
         config.listen,
-        Path("models"),
+        FakeTranscriber(),
         bus,
         matcher,
         matcher,
@@ -618,7 +607,6 @@ async def test_a_voice_at_the_opening_of_a_playback_span_publishes_a_voice_barge
 ):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
-    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     audio = config.audio.model_copy(
         update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0, "barge_in_ms": 100}
     )
@@ -628,7 +616,7 @@ async def test_a_voice_at_the_opening_of_a_playback_span_publishes_a_voice_barge
     speech = SpeechInput(
         audio,
         config.listen,
-        Path("models"),
+        FakeTranscriber(),
         bus,
         matcher,
         matcher,
@@ -651,14 +639,13 @@ async def test_a_voice_at_the_opening_of_a_playback_span_publishes_a_voice_barge
 async def gated(monkeypatch, config, matcher):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
-    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     audio = config.audio.model_copy(update={"foreground_margin_db": 10.0, "min_speech_dbfs": -55.0})
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     speech = SpeechInput(
         audio,
         config.listen,
-        Path("models"),
+        FakeTranscriber(),
         bus,
         matcher,
         matcher,
@@ -692,7 +679,7 @@ async def test_microphone_open_failure_leaves_no_stt_thread(monkeypatch, config,
     speech = SpeechInput(
         config.audio,
         config.listen,
-        Path("models"),
+        StreamingTranscriber(Path("models"), 0.5, (256, 256)),
         bus,
         matcher,
         matcher,

@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from jarvis.app.app_parts import AppParts
@@ -9,7 +10,7 @@ from jarvis.audio.echo_dump import EchoDump
 from jarvis.audio.utterance_dump import UtteranceDump
 from jarvis.config import JarvisConfig
 from jarvis.contracts import TypedMode
-from jarvis.mac.clipboard import Clipboard
+from jarvis.machine.machine import Machine
 from jarvis.speech import SpeechOutput
 from jarvis.speech.cues import Cues
 from jarvis.speech.speech_output import CHARS_PER_S
@@ -28,7 +29,8 @@ class VoiceBuilder:
     speech and text in voice mode, the text output in text mode), the terminal UI, and, in voice
     mode, the `Cues` when `listen.wake_sound` is set, and registers the VAD load that sets the
     speech input. `controller` runs the second startup round, then sets the conversation clock and
-    the turn controller. It reads the parts of `CoreBuilder`, `ToolsBuilder` and `MindBuilder`;
+    the turn controller. The recogniser, the clipboard and the global keys come from
+    `machine`. It reads the parts of `CoreBuilder`, `ToolsBuilder` and `MindBuilder`;
     its wiring lambdas read the UI, the turn controller and the speech output at call time.
     In voice mode with both stream factories `None`, `build` creates one `DuplexAudio` on
     `audio.input_device` and `tts.output_device`, with AEC3 set by `audio.echo_cancel`, and hands
@@ -42,11 +44,13 @@ class VoiceBuilder:
         self,
         config: JarvisConfig,
         voice: bool,
+        machine: Machine,
         input_stream: Callable[..., Any] | None,
         output_stream: Callable[..., Any] | None,
     ):
         self._config = config
         self._voice = voice
+        self._machine = machine
         self._input_stream = input_stream
         self._output_stream = output_stream
 
@@ -118,6 +122,12 @@ class VoiceBuilder:
             if self._voice and sound is not None and sound.is_file()
             else None
         )
+        machine = self._machine
+        keys = (
+            machine.keys(parts.bus, config.ui.global_keys, partial(parts.startup.fail, "hotkeys"))
+            if machine.keys is not None and config.ui.global_keys is not None
+            else None
+        )
         parts.ui = TerminalUI(
             parts.bus,
             config.ui,
@@ -128,11 +138,11 @@ class VoiceBuilder:
                 chars_per_s=CHARS_PER_S[config.tts.engine](config.speech),
                 systems=lambda: {**parts.startup.systems, **parts.shutdown.systems},
                 agents=parts.agents,
-                clipboard=_clipboard(),
+                clipboard=machine.clipboard,
             ),
             paths.data_dir / "logs" / "native.log",
             mute if self._voice else None,
-            report_failed=parts.startup.fail,
+            keys=keys,
         )
         parts.speech_in = None
         if self._voice:
@@ -147,7 +157,7 @@ class VoiceBuilder:
                 parts.speech_in = SpeechInput(
                     config.audio,
                     config.listen,
-                    paths.models_dir,
+                    machine.recognizer,
                     parts.bus,
                     parts.lexicon.matcher,
                     parts.lexicon.matcher,
@@ -187,11 +197,10 @@ class VoiceBuilder:
 
 
 def address_classifier(config: JarvisConfig, parts: AppParts) -> Callable[[str], bool]:
-    """The address classifier's judgement on the run's embedder, from the shipped weights."""
+    """The address classifier's judgement on the run's embedder, from the shipped weights.
+
+    A run without an embedder takes every sentence with the name as addressed.
+    """
+    if parts.embedder is None:
+        return lambda text: True
     return AddressClassifier(parts.embedder, WEIGHTS, config.listen.wake_threshold).addressed
-
-
-def _clipboard() -> Clipboard:
-    import AppKit
-
-    return Clipboard(AppKit.NSPasteboard.generalPasteboard())

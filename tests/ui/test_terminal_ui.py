@@ -30,12 +30,8 @@ LOG = Path("unused-native.log")
 IDLE = TurnView(state="idle")
 
 
-def report(system: str, detail: str) -> None:
-    return None
-
-
 def terminal(bus: EventBus, config: UiConfig, log: Path) -> TerminalUI:
-    return TerminalUI(bus, config, sources(), log, report_failed=report)
+    return TerminalUI(bus, config, sources(), log)
 
 
 def sources() -> UiSources:
@@ -133,15 +129,20 @@ async def test_the_line_ui_sends_native_writes_to_the_log_and_restores_fd_2(monk
     assert log.read_bytes() == b"onnxruntime: warning\n"
 
 
-async def test_a_failing_hot_key_helper_reports_the_hotkeys_system(tmp_path):
-    reports: list[tuple[str, str]] = []
-    config = PLATE.model_copy(update={"global_keys": {"mute": "ctrl+cmd+m"}})
-    ui = TerminalUI(
-        EventBus(asyncio.get_running_loop()),
-        config,
-        sources(),
-        tmp_path / "native.log",
-        report_failed=lambda system, detail: reports.append((system, detail)),
-    )
-    ui._keys._on_failed("hot-key helper stopped")
-    assert reports == [("hotkeys", "hot-key helper stopped")]
+async def test_the_global_keys_start_with_the_ui_and_end_with_it(monkeypatch, tmp_path):
+    tty(monkeypatch, False)
+    calls: list[str] = []
+
+    class FakeKeys:
+        async def start(self):
+            calls.append("start")
+
+        async def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(LineUI, "run", lambda self: asyncio.sleep(0))
+    bus = EventBus(asyncio.get_running_loop())
+    ui = TerminalUI(bus, PLATE, sources(), tmp_path / "native.log", keys=FakeKeys())
+    await ui.run()
+    await ui.close("Bye.")
+    assert calls == ["start", "close"]

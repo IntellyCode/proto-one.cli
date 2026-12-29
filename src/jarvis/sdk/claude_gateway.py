@@ -1,49 +1,60 @@
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from claude_agent_sdk import ClaudeSDKClient
+from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, HookMatcher
+from claude_agent_sdk.types import ToolsPreset
 from loguru import logger
 
 from jarvis.bus.event_bus import EventBus
-from jarvis.config.budget_config import BudgetConfig
 from jarvis.config.claude_config import ClaudeConfig
 from jarvis.config.usage_config import UsageConfig
-from jarvis.contracts.literals import Effort, Role
+from jarvis.contracts.literals import Effort, Role, Thinking
 from jarvis.memory.kv_store import KvStore
 from jarvis.personality.owner_name import OwnerName
-from jarvis.sdk.budget_ledger import BudgetLedger
-from jarvis.sdk.client_factory import ClientFactory
+from jarvis.sdk.chrome_hook import ChromeHook
+from jarvis.sdk.client_factory import LONG_WORK_TOOLS, ClientFactory
+from jarvis.sdk.commit_gate_hook import CommitGateHook
+from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.run_sink import RunSink
 from jarvis.sdk.sdk_session import SdkSession
+from jarvis.sdk.tool_fence import ToolFence
 from jarvis.sdk.usage_gate import UsageGate
 from jarvis.sdk.usage_paused_error import UsagePausedError
-from jarvis.tools import Access
+from jarvis.tools import Access, Act, Toolset
 
 PROBE_PROMPT = "Reply with the single word: ready."
+MUTATING_TOOLS = ["Write", "Edit", "Bash", "NotebookEdit"]
+DEFAULT_TOOLS: ToolsPreset = {"type": "preset", "preset": "claude_code"}
+AGENT_TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
+PREAPPROVED = ("Read", "Glob", "Grep", "ToolSearch", "Skill")
+"""The built-in tools an `auto` mode session runs without the permission classifier."""
+APPROVED_ACTS = {Act.LOOK, Act.CHANGE}
+COMMIT_WAIT_S = 600.0
 
 
 class ClaudeGateway:
-    """The single entry point to Claude: opens metered sessions and answers budget checks.
+    """The single entry point to Claude: opens the metered sessions of its three kinds.
 
-    `access` holds the path rules of the sessions with file tools.
+    `open_mind()` opens System 1's session, `open_agent()` an agent's and `ask_once()` asks one
+    question in a fresh session with no tools. `claude.permissions` decides what each holds, here
+    and nowhere else: under `safe` no session holds a shell, a file write or a tool above `LOOK`,
+    and the Chrome integration and the external MCP servers, whose tools state no act, stay
+    closed; under `auto` System 1 and the agents hold the mutating built-ins and every tool of
+    their `toolset`, with `LOOK` and `CHANGE` tools allowed and `JUDGED` and `SEND` tools judged
+    by the permission classifier. `LONG_WORK_TOOLS` are closed to both in every mode.
 
-    The gateway composes its `UsageGate` from the usage settings and a store. `open()` raises
-    `UsagePausedError` with the gate's refusal line while usage is spent, and a session opened with
-    `bypass=True` is the probe that checks whether usage returned. `ask_once()` runs one question
-    in a fresh session and closes the session whatever the outcome. `allows()` folds the
-    gate into the daily budget check, and `spent_today()` reports the day's spend across every
-    role. `probe()` asks the one-word question of the probe role, at
-    the configured budget and timeout, and returns whether Claude answered.
+    The gateway composes its `UsageGate` from the usage settings and a store. Every opening raises
+    `UsagePausedError` with the gate's refusal line while usage is spent; `probe()` asks past the
+    gate whether usage returned. `access` holds the path rules of the sessions with file tools.
     """
 
     def __init__(
         self,
         claude: ClaudeConfig,
-        budget: BudgetConfig,
         sink: RunSink,
         bus: EventBus,
         usage: UsageConfig | None = None,
@@ -55,8 +66,8 @@ class ClaudeGateway:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         access: Access | None = None,
     ):
+        self._claude = claude
         self._factory = ClientFactory(claude, access)
-        self._ledger = BudgetLedger(sink, budget)
         self._sink = sink
         self._bus = bus
         self._usage = usage
@@ -81,43 +92,198 @@ class ClaudeGateway:
         """Returns the gate's refusal line, empty when the gateway runs without a usage gate."""
         return "" if self._gate is None else self._gate.refusal()
 
-    async def open(
+    async def open_mind(
         self,
-        role: Role,
-        effort: Effort,
         job_id: str,
         *,
-        bypass: bool = False,
-        **option_kwargs: Any,
+        effort: Effort,
+        system_prompt: Path,
+        cwd: Path,
+        toolset: Toolset,
+        read_files: bool,
+        add_dirs: Sequence[Path],
+        settings: Path,
+        session_id: str,
+        prompt_context: Callable[[], Awaitable[str]],
+        gate: Callable[[str | None], Awaitable[bool]],
+        thinking: Thinking | None,
+        tool_search: bool,
+        plugins: Sequence[Path],
+        mcp_servers: Mapping[str, dict[str, Any]],
+        chrome: Callable[[], Awaitable[bool]] | None,
+        rewind: tuple[str, str] | None,
     ) -> SdkSession:
-        """Connects a client for `role` at `effort` and returns its session.
+        """Connects System 1's session and returns it.
+
+        The session is the `responder` role's model with partial messages, echoes of its queries
+        and no auto-compaction, keeps its transcript, and ends a request to an unreachable API
+        after `claude.request_timeout_s` and `claude.request_retries`. Under `auto` it opens in
+        auto permission mode with Claude Code's default tools; under `safe` it holds the read
+        tools alone.
 
         Args:
-            role: The role, which selects the model alias.
-            effort: The effort level of the client.
             job_id: The job the session's runs are metered under.
-            bypass: Whether the session skips the usage gate; the probe sets it.
-            **option_kwargs: The keyword arguments of `ClientFactory.options`.
-
-        Returns:
-            The connected session.
+            effort: The effort level.
+            system_prompt: The absolute path of the system prompt file.
+            cwd: The absolute working directory.
+            toolset: The tools of the `jarvis` server.
+            read_files: Whether the session holds `Read`, `Glob` and `Grep`.
+            add_dirs: Further folders the CLI process reads beside `cwd`.
+            settings: The file that receives the deny rules of the file tools.
+            session_id: The UUID the session (a rewind's fork included) takes as its own id.
+            prompt_context: Returns the `additionalContext` of each `UserPromptSubmit`.
+            gate: The verdict each tool call other than `speak` and `ToolSearch` waits for by its
+                tool-use id, up to
+                `COMMIT_WAIT_S` seconds; False denies the call.
+            thinking: The thinking mode; None uses the CLI default.
+            tool_search: Whether the tool schemas load on demand through `ToolSearch`.
+            plugins: The plugin roots, which bring the `Skill` tool.
+            mcp_servers: The external MCP server entries served beside `jarvis`, under `auto`.
+            chrome: The readiness check that opens Chrome on the first browser call, under
+                `auto`; None opens the session without the browser.
+            rewind: The session id and message uuid to resume up to, under a new session id.
 
         Raises:
-            UsagePausedError: When usage is spent and `bypass` is False.
+            UsagePausedError: When usage is spent.
         """
-        if not bypass and self._gate is not None and not self._gate.available:
-            raise UsagePausedError(self._gate.refusal())
-        client = ClaudeSDKClient(self._factory.options(role, effort, **option_kwargs))
-        await client.connect()
-        logger.debug("Session opened: role={} job={} bypass={}", role, job_id, bypass)
-        return SdkSession(
-            client,
-            role,
-            job_id,
-            self._sink,
-            self._bus,
-            gate=self._gate,
+        self._admit()
+        acting = self._claude.permissions == "auto"
+        tools = list(READ_TOOLS) if read_files else []
+        builtins, env = _optional_tools(tools, tool_search, plugins, writing=acting)
+        approved = [n for n in builtins if not acting or n in PREAPPROVED]
+        chrome = chrome if acting else None
+        timeout_ms = str(round(self._claude.request_timeout_s * 1000))
+        env |= {
+            "API_TIMEOUT_MS": timeout_ms,
+            "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS": timeout_ms,
+            "CLAUDE_CODE_MAX_RETRIES": str(self._claude.request_retries),
+            "DISABLE_AUTO_COMPACT": "1",
+        }
+
+        async def submit_context(input_data: Any, tool_use_id: str | None, context: Any):
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": "UserPromptSubmit",
+                    "additionalContext": await prompt_context(),
+                }
+            }
+
+        calls = []
+        if chrome is not None:
+            calls.append(
+                HookMatcher(
+                    matcher="mcp__claude-in-chrome__.*",
+                    hooks=[ChromeHook(chrome, CommitGateHook(gate))],
+                    on_failure="block",
+                )
+            )
+        calls.append(
+            HookMatcher(hooks=[CommitGateHook(gate)], timeout=COMMIT_WAIT_S, on_failure="block")
         )
+        flags: dict[str, str | None] = {"session-id": session_id, "replay-user-messages": None}
+        if chrome is not None:
+            flags["chrome"] = None
+        options = self._factory.options(
+            model=self._claude.roles["responder"],
+            effort=effort,
+            system_prompt=system_prompt,
+            cwd=cwd,
+            settings=settings,
+            env=env,
+            hooks={
+                "PreToolUse": calls,
+                "UserPromptSubmit": [HookMatcher(hooks=[submit_context])],
+            },
+            extra_args=flags,
+            tools=DEFAULT_TOOLS if acting else builtins,
+            allowed_tools=[*approved, *_allowed(toolset, acting)],
+            disallowed_tools=[*([] if acting else MUTATING_TOOLS), *LONG_WORK_TOOLS],
+            mcp_servers={
+                "jarvis": toolset.server("jarvis", *_served(acting)),
+                **(mcp_servers if acting else {}),
+            },
+            permission_mode="auto" if acting else "dontAsk",
+            add_dirs=list(add_dirs),
+            plugins=_local(plugins),
+            include_partial_messages=True,
+            thinking=None if thinking is None else {"type": thinking},
+            resume=None if rewind is None else rewind[0],
+            resume_session_at=None if rewind is None else rewind[1],
+            fork_session=rewind is not None,
+        )
+        return await self._connect("responder", job_id, options, toolset)
+
+    async def open_agent(
+        self,
+        job_id: str,
+        *,
+        model: str,
+        effort: Effort,
+        system_prompt: Path,
+        cwd: Path,
+        toolset: Toolset,
+        add_dirs: Sequence[Path],
+        settings: Path,
+        tool_search: bool,
+        plugins: Sequence[Path],
+        fenced_tools: Sequence[str],
+        resume: str | None,
+    ) -> SdkSession:
+        """Connects an agent's session and returns it.
+
+        The session opens in auto permission mode in every mode, with `AGENT_TOOLS` (and the
+        mutating built-ins under `auto`), echoes its queries and keeps its transcript.
+
+        Args:
+            job_id: The job the session's runs are metered under.
+            model: The model alias.
+            effort: The effort level.
+            system_prompt: The absolute path of the system prompt file.
+            cwd: The absolute working directory.
+            toolset: The tools of the `jarvis` server.
+            add_dirs: Further folders the CLI process reads beside `cwd`.
+            settings: The file that receives the deny rules of the file tools.
+            tool_search: Whether the tool schemas load on demand through `ToolSearch`.
+            plugins: The plugin roots, which bring the `Skill` tool.
+            fenced_tools: The tool names a `PreToolUse` hook denies under every MCP server.
+            resume: The id of a persisted session to continue under that id.
+
+        Raises:
+            UsagePausedError: When usage is spent.
+        """
+        self._admit()
+        acting = self._claude.permissions == "auto"
+        builtins, env = _optional_tools(list(AGENT_TOOLS), tool_search, plugins, writing=acting)
+        hooks = {}
+        if fenced_tools:
+            fence = HookMatcher(
+                matcher=f"mcp__.*__({'|'.join(sorted(fenced_tools))})",
+                hooks=[ToolFence(frozenset(fenced_tools))],
+                on_failure="block",
+            )
+            hooks["PreToolUse"] = [fence]
+        options = self._factory.options(
+            model=model,
+            effort=effort,
+            system_prompt=system_prompt,
+            cwd=cwd,
+            settings=settings,
+            env=env,
+            hooks=hooks,
+            extra_args={"replay-user-messages": None},
+            tools=builtins,
+            allowed_tools=[
+                *(n for n in builtins if n in PREAPPROVED),
+                *_allowed(toolset, acting),
+            ],
+            disallowed_tools=[*([] if acting else MUTATING_TOOLS), *LONG_WORK_TOOLS],
+            mcp_servers={"jarvis": toolset.server("jarvis", *_served(acting))},
+            permission_mode="auto",
+            add_dirs=list(add_dirs),
+            plugins=_local(plugins),
+            resume=resume,
+        )
+        return await self._connect("agent", job_id, options, toolset)
 
     async def ask_once(
         self,
@@ -125,17 +291,15 @@ class ClaudeGateway:
         prompt: str,
         system_prompt: Path,
         cwd: Path,
-        max_budget_usd: float | None,
+        max_budget_usd: float,
         *,
         effort: Effort,
         job_id: str,
-        **option_kwargs: Any,
     ) -> tuple[str, RunResult]:
         """Asks `role` one question in a fresh session and returns its text and result.
 
-        The call creates `cwd`, opens a session at `effort` metered under `job_id`, asks `prompt`
-        with `system_prompt`, and closes the session in a `finally` that runs on success, on an
-        exception, on cancellation and on `UsagePausedError`.
+        The call creates `cwd`, opens a session with no tools and no transcript, asks `prompt`
+        and closes the session on success, on an exception and on cancellation.
 
         Args:
             role: The role, which selects the model alias.
@@ -143,43 +307,20 @@ class ClaudeGateway:
             system_prompt: The absolute path of the system prompt file.
             cwd: The absolute working directory; created when absent.
             max_budget_usd: The USD cap of the session.
-            effort: The effort level of the session.
+            effort: The effort level.
             job_id: The job the session's runs are metered under.
-            **option_kwargs: Further keyword arguments of `ClientFactory.options`.
 
         Returns:
             The assistant text of the query and its `RunResult`.
 
         Raises:
-            UsagePausedError: When usage is spent during the query.
+            UsagePausedError: When usage is spent.
         """
-        cwd.mkdir(parents=True, exist_ok=True)
-        session = None
-        try:
-            session = await self.open(
-                role,
-                effort,
-                job_id,
-                system_prompt=system_prompt,
-                cwd=cwd,
-                max_budget_usd=max_budget_usd,
-                **option_kwargs,
-            )
-            return await session.text(prompt)
-        finally:
-            if session is not None:
-                await session.close()
-
-    async def allows(self, *roles: Role) -> bool:
-        """Returns whether every role is within its daily budget and usage is available."""
-        return self.available and await self._ledger.allows(*roles)
-
-    async def spent_today(self) -> float:
-        """Returns today's USD spend across every role."""
-        return await self._ledger.spent_today()
+        self._admit()
+        return await self._ask(role, prompt, system_prompt, cwd, max_budget_usd, effort, job_id)
 
     async def probe(self) -> bool:
-        """Asks one word of the probe role and returns whether Claude answered."""
+        """Asks one word of the probe role, past the usage gate; returns whether Claude answered."""
         if (
             self._gate is None
             or self._usage is None
@@ -187,33 +328,115 @@ class ClaudeGateway:
             or self._probe_cwd is None
         ):
             return False
-        self._probe_cwd.mkdir(parents=True, exist_ok=True)
-        session = None
         try:
-            session = await self.open(
+            _, result = await self._ask(
                 "probe",
+                PROBE_PROMPT,
+                self._probe_prompt,
+                self._probe_cwd,
+                self._usage.probe_budget_usd,
                 "low",
                 "usage-probe",
-                bypass=True,
-                system_prompt=self._probe_prompt,
-                cwd=self._probe_cwd,
-                max_budget_usd=self._usage.probe_budget_usd,
+                timeout_s=self._usage.probe_timeout_s,
             )
-            _, result = await asyncio.wait_for(
-                session.text(PROBE_PROMPT), self._usage.probe_timeout_s
-            )
-            answered = not result.is_error
-            logger.debug("Usage probe answered: answered={}", answered)
-            return answered
         except UsagePausedError:
             logger.debug("Usage probe met the limit")
             return False
         except Exception:
             logger.exception("Usage probe failed")
             return False
+        answered = not result.is_error
+        logger.debug("Usage probe answered: answered={}", answered)
+        return answered
+
+    async def _ask(
+        self,
+        role: Role,
+        prompt: str,
+        system_prompt: Path,
+        cwd: Path,
+        max_budget_usd: float,
+        effort: Effort,
+        job_id: str,
+        timeout_s: float | None = None,
+    ) -> tuple[str, RunResult]:
+        cwd.mkdir(parents=True, exist_ok=True)
+        options = self._factory.options(
+            model=self._claude.roles[role],
+            effort=effort,
+            system_prompt=system_prompt,
+            cwd=cwd,
+            persist=False,
+            tools=[],
+            disallowed_tools=list(MUTATING_TOOLS),
+            permission_mode="dontAsk",
+            max_budget_usd=max_budget_usd,
+        )
+        session = await self._connect(role, job_id, options)
+        try:
+            return await asyncio.wait_for(session.text(prompt), timeout_s)
         finally:
-            if session is not None:
-                try:
-                    await session.close()
-                except Exception:
-                    logger.exception("Usage probe close failed")
+            try:
+                await session.close()
+            except Exception:
+                logger.exception("Closing a one-question session failed")
+
+    def _admit(self):
+        if not self.available:
+            raise UsagePausedError(self.refusal)
+
+    async def _connect(
+        self, role: Role, job_id: str, options: ClaudeAgentOptions, toolset: Toolset | None = None
+    ) -> SdkSession:
+        logger.debug(
+            "Session opens: role={} job={} model={} effort={} permission_mode={} cwd={!r} "
+            "tools={!r} judged={!r}",
+            role,
+            job_id,
+            options.model,
+            options.effort,
+            options.permission_mode,
+            str(options.cwd),
+            options.tools,
+            []
+            if toolset is None or self._claude.permissions != "auto"
+            else toolset.names(Act.JUDGED, Act.SEND),
+        )
+        client = ClaudeSDKClient(options)
+        await client.connect()
+        return SdkSession(client, role, job_id, self._sink, self._bus, gate=self._gate)
+
+
+def _optional_tools(
+    tools: list[str], tool_search: bool, plugins: Sequence[Path], *, writing: bool
+) -> tuple[list[str], dict[str, str]]:
+    """Returns a session's built-in tools and the env they need.
+
+    `tool_search` adds `ToolSearch`, `plugins` add `Skill`, and the mutating built-ins are there
+    with `writing` alone.
+    """
+    env = {}
+    if tool_search:
+        env["ENABLE_TOOL_SEARCH"] = "true"
+        tools = [*tools, "ToolSearch"]
+    if plugins:
+        tools = [*tools, "Skill"]
+    if not writing:
+        return [name for name in tools if name not in MUTATING_TOOLS], env
+    return [*tools, *(name for name in MUTATING_TOOLS if name not in tools)], env
+
+
+def _local(plugins: Sequence[Path]) -> list[dict[str, str]]:
+    """Returns the SDK entries of the plugin roots."""
+    return [{"type": "local", "path": str(root)} for root in plugins]
+
+
+def _served(acting: bool) -> tuple[Act, ...]:
+    """Returns the acts of the tools a session's `jarvis` server holds."""
+    return tuple(Act) if acting else (Act.LOOK,)
+
+
+def _allowed(toolset: Toolset, acting: bool) -> list[str]:
+    """Returns the `jarvis` tools a session runs without the permission classifier."""
+    approved = APPROVED_ACTS & set(_served(acting))
+    return [f"mcp__jarvis__{name}" for name in toolset.names(*approved)]

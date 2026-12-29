@@ -5,10 +5,11 @@ each with a one-line `SUMMARY`; every tool states its act ([tools](tools.md)):
 Calendar and Reminders through EventKit; Mail through JXA (reader, lister, editor, drafts, sender);
 Music and Spotify; WhatsApp; Safari through JXA (tabs, page functions, bookmarks, upload); Terminal
 (`terminal_run` in a background tab, `terminal_read`); `show_app`; the screen set (`look_at_screen`,
-`type_text` pasting into the front app, `copy_text`, `TextTyper`, `Clipboard`). `OsaRunner` runs
+`type_text` pasting into the front app, `copy_text`, through a `CaretTyper`). `OsaRunner` runs
 one script with `--` before argv (D-301); `FocusKeeper` gives the front back (D-292).
 
-**Contract.** `Mac` takes the owner's label, the time parser and formatter, the album queue's
+**Contract.** The typer and clipboard are the machine's ([machine](machine.md)); `mac/` names the
+`CaretTyper` it needs and imports no driver. `Mac` takes the owner's label, the time parser and formatter, the album queue's
 name and file, `readable`, `writable` (the two answers of `Access`) and the Chrome environment. `MacTools.tools()` returns every
 tool of every switched-on set in set order. A tool description
 is one sentence then `- ` bullets of operational facts. A path refusal and an adapter error answer their

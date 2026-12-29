@@ -1,10 +1,12 @@
 import asyncio
 import time
 from collections.abc import Callable, Coroutine
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from loguru import logger
 
+from jarvis.audio.badge import Badge
+from jarvis.audio.typer import Typer
 from jarvis.bus import EventBus
 from jarvis.contracts import (
     ListeningChanged,
@@ -13,10 +15,6 @@ from jarvis.contracts import (
     VadFrame,
 )
 from jarvis.contracts.literals import TranscriptionSource
-
-if TYPE_CHECKING:
-    from jarvis.badge import TranscriptionBadge
-    from jarvis.mac.text_typer import TextTyper
 
 
 class Transcription:
@@ -30,8 +28,8 @@ class Transcription:
     text stays on the clipboard and the badge settles and hides, unless a newer recording has
     started, whose badge stays. A recording with no words pastes nothing. The gate stays closed.
     Each start and end publishes `TranscriptionChanged`. `run()`
-    starts the badge's helper, toggles the mode at each `TranscriptionToggleRequested`, ends it
-    with source `unmute` at every opening of the gate, feeds the badge, and closes the helper as
+    starts the badge, toggles the mode at each `TranscriptionToggleRequested`, ends it
+    with source `unmute` at every opening of the gate, feeds the badge, and closes the badge as
     it ends.
     """
 
@@ -40,8 +38,8 @@ class Transcription:
         bus: EventBus,
         listening: Callable[[], Any],
         speech_in: Callable[[], Any],
-        typer: "TextTyper",
-        badge: "TranscriptionBadge | None" = None,
+        typer: Typer,
+        badge: Badge | None = None,
     ):
         self._bus = bus
         self._listening = listening
@@ -82,7 +80,7 @@ class Transcription:
     async def run(self):
         """Toggles the mode at the owner's key, follows the gate and feeds the badge."""
         if self._badge is not None:
-            self._badge.start()
+            await self._badge.start()
         subscription = self._bus.subscribe(TranscriptionToggleRequested, ListeningChanged, VadFrame)
         try:
             async for event in subscription:
@@ -99,7 +97,7 @@ class Transcription:
         finally:
             subscription.close()
             if self._badge is not None:
-                self._badge.close()
+                await self._badge.close()
 
     async def _finish(self, run: int, pending: Coroutine[Any, Any, str]):
         try:

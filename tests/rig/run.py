@@ -11,6 +11,7 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from jarvis.app import JarvisApp
+from tests.rig.computer import computer
 from tests.rig.room import BLOCK, RATE, Room
 
 PATIENCE_S = 8.0
@@ -25,6 +26,7 @@ class Run:
 
     def __init__(self, rig, config, mode: str):
         self.claude, self.mac, self._config, self._mode = rig.claude, rig.mac, config, mode
+        self._machine = rig.machine or computer(config)
         self._gates = rig.gates
         self.room = Room(rig.voices)
         self.code: int | None = None
@@ -38,6 +40,7 @@ class Run:
         app = JarvisApp(
             self._config,
             self._mode,
+            self._machine,
             input_stream=self.room.microphone,
             output_stream=self.room.loudspeaker,
         )

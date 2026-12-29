@@ -89,7 +89,8 @@ class AppLifecycle:
             parts.shutdown_trigger.run(lambda: parts.controller.idle),
             name="shut_down",
         )
-        parts.startup.register("embedder", parts.embedder.load_async, parts.embedder.close)
+        if parts.embedder is not None:
+            parts.startup.register("embedder", parts.embedder.load_async, parts.embedder.close)
         if parts.speech_in is not None:
             parts.startup.register("parakeet", parts.speech_in.load, parts.speech_in.stop)
             parts.startup.register(SYSTEMS[config.tts.engine], parts.tts.start, parts.tts.close)

@@ -18,7 +18,6 @@ from jarvis.brain.turn_context import TurnContext
 from jarvis.config.responder_config import ResponderConfig
 from jarvis.contracts import AnswerUnit
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.read_tools import READ_TOOLS
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.sdk_session import SdkSession
 from jarvis.sdk.session_files import SessionFiles
@@ -60,7 +59,8 @@ class ResponderSession:
     the query started, and each tool outcome its time since the tool call started. `cleared`
     answers each tool call other than `speak` and `ToolSearch` before it runs: True lets it run
     and False denies it; the session's
-    `PreToolUse` hook (`CommitGateHook`) awaits it. `on_tool` receives the name of each tool call
+    `PreToolUse` hook (`CommitGateHook`) awaits it. A call `cleared` lets through is open from
+    that moment to its outcome. `on_tool` receives the name of each tool call
     as it starts, after the sentence written before it, and `on_tool_done` hears each tool
     outcome. `on_action` receives the name, input and result of each built-in tool call System 1
     makes (the `jarvis` tools report through `JarvisTools`). `on_call` receives each tool call of
@@ -129,6 +129,7 @@ class ResponderSession:
         self._on_outcome = on_outcome
         self._on_received = on_received
         self._open: dict[str, ToolCall] = {}
+        self._passed: set[str | None] = set()
         self._calls_done = asyncio.Event()
         self._calls_done.set()
         self._calls: dict[str, ToolCall] = {}
@@ -159,24 +160,20 @@ class ResponderSession:
             self._config.effort,
             len(self._tools.names(Act.JUDGED, Act.SEND)),
         )
-        self._session = await self._gateway.open(
-            "responder",
-            self._config.effort,
+        self._session = await self._gateway.open_mind(
             self._job_id,
+            effort=self._config.effort,
             system_prompt=prompt.path,
             cwd=self._cwd,
             toolset=self._tools,
-            tools=READ_TOOLS if self._config.read_files else [],
+            read_files=self._config.read_files,
             add_dirs=self._write_roots,
             chrome=self._chrome,
             tool_search=self._config.tool_search,
             settings=self._settings,
             prompt_context=self._context,
-            gate=self._cleared,
-            partial=True,
+            gate=self._passes,
             thinking=self._config.thinking,
-            auto_compact=False,
-            replay=True,
             mcp_servers=self._config.mcp_servers,
             plugins=self._plugins,
             rewind=rewind,
@@ -361,8 +358,10 @@ class ResponderSession:
                         call.written,
                     )
             self._ledger.abandon()
+            self._passed.clear()
             for call in list(self._open.values()):
                 self._answered(ToolOutcome(tool_use_id=call.id, text="Interrupted", is_error=True))
+            self._calls_done.set()
         if self._tools_running:
             self._tools_running = 0
             self._on_tool_done()
@@ -475,8 +474,16 @@ class ResponderSession:
     def _answered(self, outcome: ToolOutcome):
         if outcome.agent is None and self._open.pop(outcome.tool_use_id, None) is not None:
             self._on_outcome(outcome)
-        if not self._open:
+        self._passed.discard(outcome.tool_use_id)
+        if not self._open and not self._passed:
             self._calls_done.set()
+
+    async def _passes(self, tool_use_id: str | None) -> bool:
+        cleared = await self._cleared()
+        if cleared:
+            self._passed.add(tool_use_id)
+            self._calls_done.clear()
+        return cleared
 
     async def _context(self) -> str:
         return self._pending

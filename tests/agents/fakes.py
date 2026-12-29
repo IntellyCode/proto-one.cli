@@ -1,7 +1,6 @@
 import asyncio
 from typing import Any
 
-from jarvis.contracts.literals import Effort, Role
 from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.prompt_echo import PromptEcho
 from jarvis.sdk.run_result import RunResult
@@ -140,11 +139,9 @@ class FakeAgentGateway:
         """Queues one session that serves `queries` in order."""
         self._queue.append(FakeAgentSession(list(queries)))
 
-    async def open(
-        self, role: Role, effort: Effort, job_id: str, **option_kwargs: Any
-    ) -> FakeAgentSession:
+    async def open_agent(self, job_id: str, **options: Any) -> FakeAgentSession:
         """Records the arguments and returns the next queued session."""
-        self.opens.append({"role": role, "effort": effort, "job_id": job_id, **option_kwargs})
+        self.opens.append({"job_id": job_id, **options})
         session = self._queue.pop(0)
         self.sessions.append(session)
         return session

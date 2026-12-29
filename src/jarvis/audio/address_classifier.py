@@ -3,7 +3,8 @@ from pathlib import Path
 import numpy as np
 from loguru import logger
 
-from jarvis.memory.embedder import CLASSIFICATION, Embedder
+from jarvis.memory.embedder import CLASSIFICATION
+from jarvis.memory.text_embedder import TextEmbedder
 
 PLACEHOLDER = "[NAME]"
 PREFIX = CLASSIFICATION
@@ -66,7 +67,7 @@ class AddressClassifier:
     ships in the repository); `addressed(text)` compares it with `threshold`.
     """
 
-    def __init__(self, embedder: Embedder, path: Path, threshold: float):
+    def __init__(self, embedder: TextEmbedder, path: Path, threshold: float):
         weights = np.load(path)
         self._coef = weights["coef"].astype(np.float32)
         self._intercept = float(weights["intercept"])

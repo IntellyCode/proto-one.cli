@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from jarvis.hotkeys.key_combo import KeyCombo
+from jarvis.config.key_combination import KeyCombination
 
 GLOBAL_KEY_NAMES = ("interrupt", "mute", "transcribe")
 GLOBAL_KEYS = {
@@ -43,5 +43,5 @@ class UiConfig(BaseModel):
         if not set(keys) <= set(GLOBAL_KEY_NAMES):
             raise ValueError("global_keys holds interrupt, mute and transcribe")
         for text in keys.values():
-            KeyCombo.parse(text)
+            KeyCombination.parse(text)
         return keys

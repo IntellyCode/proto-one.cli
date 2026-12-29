@@ -20,7 +20,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     rig = SimpleNamespace(apps=[], fetched=[], errors=[], warnings=[])
 
     class FakeApp:
-        def __init__(self, config, mode, **options):
+        def __init__(self, config, mode, machine, **options):
             app = SimpleNamespace(config=config, mode=mode, options=options)
             rig.apps.append(app)
 
@@ -28,7 +28,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
             return 0
 
     class FakePreflight:
-        def check(self, config, mode) -> list[str]:
+        def check(self, config, mode, machine) -> list[str]:
             return rig.errors
 
         def check_writes(self, config) -> list[str]:
@@ -38,7 +38,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
             return rig.warnings
 
     class FakeFetcher:
-        def __init__(self, config):
+        def __init__(self, config, machine):
             pass
 
         def required(self) -> list[str]:

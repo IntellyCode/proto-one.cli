@@ -27,9 +27,9 @@ class Helper:
     unplanned exit within `RESTART_WINDOW_S` seconds, counting a restart that fails to report
     ready, leaves it stopped: one ERROR is logged and `on_failed(text)` is called. `on_ready` runs
     before the first `on_event` and `on_wake` of each run, and all three run on the reader thread
-    except the first `on_ready`, which runs in `start`'s caller. `wake` set by `on_wake` gives
-    the child a wake pipe. The helper's stderr is logged at DEBUG. `failed` reports a
-    stopped helper. `close` returns with no child process and no reader thread left.
+    except the first `on_ready`, which runs in `start`'s caller. `on_wake` runs for the child's wake
+    bytes and `send` writes one record to it. The helper's stderr is logged at DEBUG. `failed`
+    reports a stopped helper. `close` returns with no child process and no reader thread left.
     """
 
     def __init__(
@@ -49,7 +49,6 @@ class Helper:
         self._on_failed = on_failed
         self._on_event = on_event or _ignore
         self._on_wake = on_wake or _ignore
-        self._wake = on_wake is not None
         self._lock = threading.Lock()
         self._run: HelperProcess | None = None
         self._retired: HelperProcess | None = None
@@ -67,6 +66,12 @@ class Helper:
         with self._lock:
             self._run = self._launch()
 
+    def send(self, record: dict[str, Any]) -> None:
+        """Writes `record` to the helper; a helper that is starting or gone drops it."""
+        run = self._run
+        if run is not None:
+            run.send(record)
+
     def close(self) -> None:
         """Ends the helper; later calls return."""
         with self._lock:
@@ -82,7 +87,6 @@ class Helper:
             self._name,
             self._command,
             self._spec,
-            self._wake,
             self._on_ready,
             self._on_event,
             self._on_wake,

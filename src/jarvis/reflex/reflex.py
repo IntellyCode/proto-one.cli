@@ -7,7 +7,7 @@ import numpy as np
 from loguru import logger
 
 from jarvis.contracts import Opener
-from jarvis.memory.embedder import Embedder
+from jarvis.memory.text_embedder import TextEmbedder
 from jarvis.reflex.reflex_features import ReflexFeatures
 from jarvis.reflex.reflex_head import ReflexHead
 from jarvis.reflex.reflex_input import ReflexInput
@@ -22,7 +22,7 @@ class Reflex:
     """Picks the content-free opener of a reply from the owner's words, in two stages.
 
     `opener(text, previous_line, utterance_id)` has `ReflexInput` cut the previous line and `text`
-    into embedding texts and embeds them in one awaited `Embedder.embed` call on the embedder's
+    into embedding texts and embeds them in one awaited `TextEmbedder.embed` call on the embedder's
     worker thread: the previous line first when there is one, then the owner's sentence segments.
     `ReflexFeatures` turns the vectors into the one vector both heads read. The gate head returns
     the probability that the utterance speaks; below `gate_threshold` the reflex is silent.
@@ -36,7 +36,7 @@ class Reflex:
 
     def __init__(
         self,
-        embedder: Embedder,
+        embedder: TextEmbedder,
         gate: ReflexHead,
         head: ReflexHead,
         input: ReflexInput,

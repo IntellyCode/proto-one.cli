@@ -4,17 +4,15 @@ import uuid
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import create_sdk_mcp_server, tool
 from claude_agent_sdk._internal.sessions import _canonicalize_path, _find_project_dir
 
-from jarvis.bus import EventBus
-from jarvis.config import JarvisConfig
-from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.text_delta import TextDelta
 from jarvis.sdk.tool_outcome import ToolOutcome
-from tests.fakes import FakeRunSink
+from jarvis.tools import Act, Tool
+from tests.sdk.live_mind import open_live_mind, passing
 
+TEXT = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
 PROMPT = (
     "When the person asks for the slow task, call the slow tool once with the text 'one', wait "
     "for its result, call it once with the text 'two', then reply done."
@@ -45,9 +43,7 @@ class Scratch:
 
     async def open(self, rewind: tuple[str, str] | None = None, session_id: str | None = None):
         """Opens a session, a fork of `rewind` when given."""
-        config = JarvisConfig.load(Path("config/jarvis.yaml"))
 
-        @tool("slow", "Runs a slow job.", {"text": str})
         async def slow(args: dict) -> dict:
             self.runs.append(args["text"])
             self.started.set()
@@ -58,31 +54,24 @@ class Scratch:
                 raise
             return {"content": [{"type": "text", "text": f"slow done {args['text']}"}]}
 
-        @tool("say", "Says a line aloud.", {"text": str})
         async def say(args: dict) -> dict:
             self.runs.append(f"say {args['text']}")
             return {"content": [{"type": "text", "text": "queued as S1"}]}
 
         prompt = self.tmp_path / "prompt.md"
         prompt.write_text(self.prompt)
-        gateway = ClaudeGateway(
-            config.claude, config.budget, FakeRunSink(), EventBus(asyncio.get_running_loop())
-        )
-        session = await gateway.open(
-            "responder",
-            "low",
-            "live-interrupt",
+        tools = [
+            Tool("slow", "Runs a slow job.", TEXT, Act.LOOK, slow),
+            Tool("say", "Says a line aloud.", TEXT, Act.LOOK, say),
+        ]
+        session = await open_live_mind(
+            self.tmp_path,
+            self.cwd,
+            prompt,
+            tools,
+            session_id or self.session_id,
             model="haiku",
-            system_prompt=prompt,
-            cwd=self.cwd,
-            mcp=create_sdk_mcp_server("jarvis", tools=[slow, say]),
-            mcp_tools=["slow", "say"],
-            gate=self.gate,
-            thinking="disabled",
-            max_budget_usd=0.5,
-            session_id=session_id or self.session_id,
-            partial=True,
-            replay=True,
+            gate=self.gate or passing,
             rewind=rewind,
         )
         self.sessions.append(session_id or self.session_id)
@@ -177,7 +166,7 @@ async def test_waiting_for_the_outcome_keeps_the_real_result_and_the_point_follo
 async def test_a_call_held_at_the_gate_is_cancelled_by_the_interrupt_and_never_runs(tmp_path):
     reached = asyncio.Event()
 
-    async def gate() -> bool:
+    async def gate(tool_use_id) -> bool:
         reached.set()
         await asyncio.Event().wait()
         return True
@@ -203,7 +192,7 @@ async def test_the_prompt_echo_carries_the_transcripts_prompt_uuid_and_keep_prom
 ):
     reached = asyncio.Event()
 
-    async def gate() -> bool:
+    async def gate(tool_use_id) -> bool:
         reached.set()
         await asyncio.Event().wait()
         return True

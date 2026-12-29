@@ -1,23 +1,20 @@
-import asyncio
 import json
 import uuid
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import create_sdk_mcp_server, tool
 from claude_agent_sdk._internal.sessions import _canonicalize_path, _find_project_dir
 
 from jarvis.brain.speak_stream import SpeakStream
-from jarvis.bus import EventBus
-from jarvis.config import JarvisConfig
-from jarvis.sdk import ClaudeGateway
 from jarvis.sdk.run_result import RunResult
 from jarvis.sdk.session_files import SessionFiles
 from jarvis.sdk.tool_call import ToolCall
 from jarvis.sdk.tool_input_delta import ToolInputDelta
 from jarvis.sdk.tool_started import ToolStarted
-from tests.fakes import FakeRunSink
+from jarvis.tools import Act, Tool
+from tests.sdk.live_mind import open_live_mind
 
+TEXT = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
 PROMPT = (
     "You speak to Alex only by calling the speak tool, one paragraph of at least three sentences "
     "per call. Text outside the tool is silent."
@@ -27,10 +24,8 @@ ASK = "Alex says: tell me about the sea, in one speak call."
 
 async def open_session(tmp_path: Path, model: str | None, system: str = PROMPT):
     """Opens a scratch responder session with an in-process `speak` tool."""
-    config = JarvisConfig.load(Path("config/jarvis.yaml"))
     calls: list[dict] = []
 
-    @tool("speak", "Says one paragraph aloud.", {"text": str})
     async def speak(args: dict) -> dict:
         calls.append(args)
         return {"content": [{"type": "text", "text": f"queued as S{len(calls)}"}]}
@@ -40,24 +35,8 @@ async def open_session(tmp_path: Path, model: str | None, system: str = PROMPT):
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     session_id = str(uuid.uuid4())
-    gateway = ClaudeGateway(
-        config.claude, config.budget, FakeRunSink(), EventBus(asyncio.get_running_loop())
-    )
-    session = await gateway.open(
-        "responder",
-        "low",
-        "live-speak",
-        model=model,
-        system_prompt=prompt,
-        cwd=cwd,
-        mcp=create_sdk_mcp_server("jarvis", tools=[speak]),
-        mcp_tools=["speak"],
-        partial=True,
-        thinking="disabled",
-        replay=True,
-        max_budget_usd=0.5,
-        session_id=session_id,
-    )
+    tools = [Tool("speak", "Says one paragraph aloud.", TEXT, Act.LOOK, speak)]
+    session = await open_live_mind(tmp_path, cwd, prompt, tools, session_id, model=model)
     return session, calls, cwd, session_id
 
 

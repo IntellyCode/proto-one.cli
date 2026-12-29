@@ -1,5 +1,6 @@
 import asyncio
 import time
+from pathlib import Path
 from typing import Literal
 
 from loguru import logger
@@ -12,10 +13,11 @@ from jarvis.sessions.session_format_error import SessionFormatError
 from jarvis.sessions.session_registry import SessionRegistry
 from jarvis.sessions.session_transcript import SessionTranscript
 from jarvis.signals.signal_renderer import SignalRenderer
-from jarvis.watch import DirectoryWatch
 
 NO_REPLY = "The session finished without a reply."
 NEWS_S = 1800.0
+LOOK_S = 0.5
+SETTLE_S = 0.2
 LEADS = {
     "reply": "replied",
     "done": "finished all its work",
@@ -46,8 +48,9 @@ class SessionWatcher:
     with no reply since the watch started publishes `NO_REPLY`. A watched session that closes
     publishes a `done` notice that says so.
 
-    The watcher polls the registry when `events` reports a change in a watched file and every
-    `resync_s` seconds while a session is watched. A format mismatch publishes one
+    `run` looks at the registry entry and the transcript of each watched session every `LOOK_S`
+    seconds, polls `SETTLE_S` seconds after one changes, and polls every `resync_s` seconds
+    besides; a `resync_s` under `LOOK_S` sets the pace of both. A format mismatch publishes one
     `[Status]` notice per distinct reason, and the watcher keeps polling.
     """
 
@@ -56,26 +59,28 @@ class SessionWatcher:
         registry: SessionRegistry,
         transcript: SessionTranscript,
         bus: EventBus,
-        events: DirectoryWatch,
         resync_s: float,
     ) -> None:
         self._registry = registry
         self._transcript = transcript
         self._bus = bus
-        self._events = events
         self._resync_s = resync_s
         self._watches: dict[str, _Watch] = {}
         self._fault: str | None = None
 
     async def run(self) -> None:
-        """Polls the registry on each change notice and every `resync_s` seconds until cancelled."""
-        try:
-            self._events.start()
-            while True:
+        """Looks at the watched files and polls until cancelled."""
+        seen: dict[Path, tuple[int, int, int] | None] = {}
+        due = 0.0
+        while True:
+            files = self._stamps()
+            changed = files != seen
+            if changed or time.monotonic() >= due:
+                seen, due = files, time.monotonic() + self._resync_s
+                if changed:
+                    await asyncio.sleep(SETTLE_S)
                 await self.poll()
-                await self._events.wait(self._resync_s)
-        finally:
-            self._events.stop()
+            await asyncio.sleep(min(LOOK_S, self._resync_s))
 
     def watch(self, session: ClaudeSession, until: Literal["reply", "idle"]) -> bool:
         """Starts the one watch of `session`, replacing its earlier watch.
@@ -98,7 +103,6 @@ class SessionWatcher:
             status=session.status,
         )
         logger.debug("Watch started: session={} until={} status={}", sid, until, session.status)
-        self._set_files()
         return False
 
     async def poll(self) -> None:
@@ -131,7 +135,22 @@ class SessionWatcher:
                 fresh = report and report_id != watch.baseline
                 self._publish(session, "both", report if fresh else NO_REPLY)
                 self._drop(session.session_id)
-        self._set_files()
+
+    def _stamps(self) -> dict[Path, tuple[int, int, int] | None]:
+        """The write time, size and inode of each watched file, None for an absent one."""
+        stamps: dict[Path, tuple[int, int, int] | None] = {}
+        for watch in self._watches.values():
+            for path in (
+                self._registry.path(watch.session),
+                self._transcript.path(watch.session),
+            ):
+                try:
+                    stat = path.stat()
+                except OSError:
+                    stamps[path] = None
+                else:
+                    stamps[path] = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        return stamps
 
     def _read(self, session: ClaudeSession) -> tuple[str, str]:
         return (
@@ -164,12 +183,6 @@ class SessionWatcher:
 
     def _drop(self, session_id: str) -> None:
         self._watches.pop(session_id, None)
-        self._set_files()
-
-    def _set_files(self) -> None:
-        files = {f"{w.session.pid}.json" for w in self._watches.values()}
-        files |= {str(self._transcript.path(w.session)) for w in self._watches.values()}
-        self._events.set_files(files)
 
     def _report(self, exc: SessionFormatError) -> None:
         if exc.reason != self._fault:

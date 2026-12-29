@@ -10,7 +10,6 @@ from jarvis.sessions.session_tools import SessionTools
 from jarvis.sessions.session_transcript import SessionTranscript
 from jarvis.sessions.session_watcher import SessionWatcher
 from jarvis.tools import Tool
-from jarvis.watch import DirectoryWatch
 
 
 class Sessions:
@@ -32,13 +31,7 @@ class Sessions:
         messenger = SessionMessenger(registry, owner_label, config.start_wait_s)
         projects_dir = claude_config_dir / "projects" if claude_config_dir else config.projects_dir
         transcript = SessionTranscript(projects_dir)
-        self._watcher = SessionWatcher(
-            registry,
-            transcript,
-            bus,
-            DirectoryWatch(config.registry_dir, config.debounce_s),
-            config.resync_s,
-        )
+        self._watcher = SessionWatcher(registry, transcript, bus, config.resync_s)
         tools = SessionTools(
             registry,
             messenger,

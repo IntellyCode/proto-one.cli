@@ -10,9 +10,6 @@ from claude_agent_sdk import (
     RateLimitInfo,
     ResultMessage,
     StreamEvent,
-    TaskNotificationMessage,
-    TaskStartedMessage,
-    TaskUpdatedMessage,
     TextBlock,
     ThinkingBlock,
     ToolResultBlock,
@@ -740,44 +737,6 @@ async def test_the_steps_of_a_query_with_injected_calls_start_with_their_ids():
     assert [(entry.point, entry.tool_use_ids) for entry in sdk_session.steps] == [
         (("s-1", "u-2"), ("t-inj",))
     ]
-
-
-async def test_tasks_hold_each_task_from_its_start_to_its_terminal_status():
-    def started(task_id: str) -> TaskStartedMessage:
-        return TaskStartedMessage(
-            subtype="task_started",
-            data={},
-            task_id=task_id,
-            description="d",
-            uuid="u",
-            session_id="s-1",
-        )
-
-    client = StubClient(
-        False,
-        [
-            started("a"),
-            started("b"),
-            started("c"),
-            TaskNotificationMessage(
-                subtype="task_notification",
-                data={},
-                task_id="a",
-                status="completed",
-                output_file="",
-                summary="",
-                uuid="u",
-                session_id="s-1",
-            ),
-            TaskUpdatedMessage(
-                subtype="task_updated", data={}, task_id="b", patch={"status": "killed"}
-            ),
-            RESULT,
-        ],
-    )
-    sdk_session = session(client)
-    [m async for m in sdk_session.ask("hi")]
-    assert sdk_session.tasks == {"c"}
 
 
 async def test_the_result_reports_the_output_tokens_of_the_query():

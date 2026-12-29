@@ -9,7 +9,7 @@ sentence with `is_error`, one `Tool returned:` log line; `server(name, *acts)`, 
 `for_agents()`. `Access(read, write, closed, data_dir, workspace, cwd)` answers
 `read_reason(path)` and `write_reason(path)` (None = open), `glob_reason` and `cli_rules()`.
 
-**The act** (D-580) decides what a session holds, in `ClientFactory` alone:
+**The act** (D-580) decides what a session holds, in `ClaudeGateway` alone:
 
 | act | does | `safe` | `auto` |
 |---|---|---|---|

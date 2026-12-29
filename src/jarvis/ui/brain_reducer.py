@@ -8,7 +8,6 @@ from jarvis.contracts import (
     MindActivity,
     NoticeTold,
     PlaybackChanged,
-    SdkRunRecorded,
     SpeechStarted,
     SpeechStopped,
     SystemStatusChanged,
@@ -88,8 +87,6 @@ class BrainReducer:
                 state.turn_state = new
             case TurnRecorded(record=record):
                 _turn(state, record, now)
-            case SdkRunRecorded(record=record):
-                state.runs.append(record)
             case NoticeTold():
                 state.pulses["voice"] = now
             case ConversationStarted():

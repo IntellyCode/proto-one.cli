@@ -158,15 +158,15 @@ spec, hears report ready and then events, restarts within a budget when it dies,
 Jarvis. `jarvis.helpers` holds the toolkit; each helper adds only its own work. The hot-key helper
 and the audio helper use it.
 
-Wire protocol, one JSON object per line. Jarvis to helper: the spec, once (`wake` in the spec holds
-the descriptor of a pipe the helper writes one byte to when it streams). Helper to Jarvis: first
-`{"ready": {...}}` or `{"failed": "text"}`, then `{"event": {...}}` and `{"error": "text"}`. The
-helper's descriptor 1 points at its stderr after the protocol copy is taken, so library prints
-reach the helper's log file.
+Wire protocol over stdin and stdout, one JSON object per line. Jarvis to helper: the spec first,
+then whatever the helper reads (`Helper.send`). Helper to Jarvis: first `{"ready": {...}}` or
+`{"failed": "text"}`, then `{"event": {...}}` and `{"error": "text"}`, and one zero byte between
+lines per wake. The helper keeps a private copy of descriptor 1 for the protocol and points
+descriptor 1 at its stderr, so library prints reach the helper's log.
 
 Lifecycle. `Helper.start` runs one `HelperProcess` and raises `HelperError` when the helper reports
 `failed`, exits before ready or misses `READY_S` (10 s). One reader thread (`helper-<name>`) waits
-on the helper's stdout and the wake pipe and calls `on_event` and `on_wake`; `on_ready` of a run
+on the helper's stdout and calls `on_event` and `on_wake`; `on_ready` of a run
 precedes that run's first event. An unplanned exit logs ERROR and restarts the helper on the reader
 thread; a restart that fails to report ready counts as one more exit; the third exit within 60 s
 leaves the helper stopped, logs one ERROR and calls `on_failed`, which reaches the status bar
@@ -175,13 +175,13 @@ through `Startup.fail` (any thread; `EventBus.call_soon` schedules the publish o
 dies or replaces its image with `os.execv` on Ctrl+R (the pipes are non-inheritable). `close`
 returns with no child process and no reader thread left.
 
-Hot keys. `GlobalKeys` runs `Helper("hot-key", "jarvis.hotkeys.hotkey_host", spec)` for the
+Hot keys. `GlobalKeys` runs `Helper("hot-key", "jarvis.machine.macos.hotkey_host", spec)` for the
 `interrupt`, `mute` and `transcribe` keys. The spec lists each key's name, Carbon modifiers and virtual key code. The host is `ctypes` and Carbon only
 (about 23 MB resident, 80 modules): it registers each key through `RegisterEventHotKey`, reports
 `ready(handler=..., keys={name: status})`, writes `event(key=name)` per press and runs
 `RunApplicationEventLoop` until stdin ends.
 
-Audio. `DuplexAudio` runs `Helper("audio", "jarvis.audio.audio_helper", spec)` with a wake pipe and
+Audio. `DuplexAudio` runs `Helper("audio", "jarvis.audio.audio_helper", spec)` with `on_wake` and
 four `SampleRing`s that belong to the main process: the spec names the rings, the devices, the
 blocksize, the latency, `echo_cancel` and `noise_suppression`. The helper opens one duplex stream
 (`DuplexChild`) and reports `ready(mode="duplex")`; when the devices refuse it, an output and an
@@ -269,7 +269,7 @@ no marker; a typed reply reads as the same words System 1 would speak.
 ### 2.7 Permission mode
 
 Each Jarvis instance has one root folder and one `claude.permissions` value, decided in
-`ClientFactory` from the act of each tool (D-580). `safe`, the shipped default, gives no session a
+`ClaudeGateway` from the act of each tool (D-580). `safe`, the shipped default, gives no session a
 shell, a file write or a tool above `Act.LOOK`; Chrome and external MCP servers stay closed, and
 Jarvis's memory, intentions and agents work. `auto`, set in a local config, serves every tool,
 opens System 1 at `permission_mode="auto"` with the write tools over the root outside the deny
@@ -389,7 +389,7 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `conversation_started.py` | `ConversationStarted` | `conversation_id` | ConversationClock -> Heartbeat, JarvisTui |
 | `conversation_ended.py` | `ConversationEnded` | `conversation_id`, `started_ts`, `ended_ts`, `n_turns` | ConversationClock -> Responder, Reflector, Heartbeat, MaintenanceRunner |
 | `session_handed_over.py` | `SessionHandedOver` | (`ts` only) | Responder -> ConversationClock |
-| `sdk_run_recorded.py` | `SdkRunRecorded` | `record: SdkRunRecord` | SdkSession -> JarvisTui |
+| `sdk_run_recorded.py` | `SdkRunRecorded` | `record: SdkRunRecord` | SdkSession -> bus |
 | `speech_segment.py` | `SpeechSegment` | `utterance_id`, `segment_id`, `start_ts`, `end_ts`, `samples: np.ndarray` (16 kHz float32) | SpeechInput, MutedNameSearch -> SpeakerLabeller |
 | `playback_changed.py` | `PlaybackChanged` | `playing: bool`, `utterance_id: str \| None` | AudioPlayer, TextSpeechOutput -> JarvisTui |
 | `system_status_changed.py` | `SystemStatusChanged` | `status: SystemStatus` | Startup, Shutdown -> JarvisTui |
@@ -505,13 +505,12 @@ the YAML defaults):
 | `AutomationConfig` | `chrome=False`, `chrome_bundle="com.google.Chrome"`, `chrome_ready_s=20.0`, `calendar=False`, `eventkit_timeout_s=10.0`, `mail=False`, `mail_model="haiku"`, `mail_timeout_s=480.0`, `mail_guard=40000`, `music=False`, `spotify=False`, `osa_timeout_s=15.0`, `library_timeout_s=60.0`, `poll_s=0.25`, `approval_s=600.0` (3.29) |
 | `MemoryConfig` | `embed_model="mlx-community/embeddinggemma-300m-bf16"`, `recall_k=8`, `recall_budget_tokens=900`, `recall_guard_items=450` (runaway guard on the tier-2 injections of one session), `core_budget_tokens=25000` (the size of tier 1), `past_min_cosine=0.68` (the relevance floor), `initial_stability_days=14.0` (FSRS's first stability for a Good rating; a new fact stays in the core this long), `stability_guard_days=36500.0` (the runaway guard on stability, FSRS's maximum interval), `core_min_retrievability=0.9` (a fact stays in the core while recalled at FSRS's target retention), `archive_below_retrievability=0.5` (a fact or episode archives once more likely forgotten than recalled), `gist_min_cosine=0.70`, `gists_per_turn=2`, `gist_budget_tokens=450`, `gist_margin=0.05`, `concept_gist_cap=40`, `work_gist_cap=160`, `gists_per_light_pass=3`, `pages_per_task=3`, `review_days=[1, 3, 9, 27, 81]`, `source_weight` (`owner` and `conversation` 1.0, `heartbeat`, `worker` and `reflection` 0.7), `injection_scan: InjectionScanConfig` (`enabled`, `untrusted_sources`, and the `patterns` of each category) |
 | `LexiconConfig` | `enabled=True`, `seed="config/lexicon.yaml"`, `max_window=3`, `min_chars=4`, `threshold=0.30`, `common_threshold=0.12`, `max_spelling=0.50`, `margin=0.04`, `w_spell=0.55`, `w_sound=0.45`, `same_first_sound=True`, `max_active=200`, `accept_conversations=2`, `accept_confidence=0.7`, `retire_undos=2`, `alias_max_words=3`, `alias_min_letters=3`, `alias_max_distance=0.65`, `terms_line_tokens=60`, `curate_budget_usd=0.50` |
-| `BudgetConfig` | `daily_usd: dict[Role, float]` = heartbeat 80, sleep_agent 50, sleep_light 40, lessons 5, verifier 10, personality 20, probe 2, worker 100, escalation 20; the responder is metered without a cap |
 | `UsageConfig` | `pause_line_until="You've hit the Claude usage limit, {owner}. I'll start again after {when}."`, `pause_line_unknown="Claude usage is spent, {owner}. I'll keep checking and start again when it returns."`, `probe_min_interval_s=600`, `probe_max_interval_s=3600`, `probe_grace_s=60.0`, `probe_timeout_s=120.0`, `probe_budget_usd=0.01` |
 | `UiConfig` | `show_partials=True`, `status_line=True`, `mode="plate"` (`plate` or `lines`), `fps=15` (1 to 15), `color_system="auto"` (`auto`, `truecolor` or `256`) |
 | `TimeConfig` | `timezone: str \| None = None` (system local zone when unset) |
 | `LoggingConfig` | `debug: bool` (`false` shipped), `keep_days`, `max_total_mb`, `file_mb`, `heartbeat_min`; `data/logs/jarvis.log` holds INFO and above, with ids, counts, states and timings, and `debug: true` adds `data/logs/debug.log`, which holds every DEBUG line: numbers, decisions, ids and timings, with the STT text the one body it carries |
 
-Every `*_budget_usd` key and every `budget.daily_usd` entry is a runaway guard, sized at ten
+Every `*_budget_usd` key is a runaway guard, sized at ten
 times or more the measured cost of a normal session and twenty times or more a normal day
 (D-040); `tests/config/test_jarvis_config.py` checks each against its measured basis.
 `RepeatBreakerHook` denies the third identical tool call, and each worker session carries the
@@ -628,9 +627,10 @@ restarts the stream, so a long pause keeps the recording bounded. The next press
 of the gate) ends the dictation at once, queueing its last batch pass and releasing the stream, and
 finishes in the background: the badge shows the last pass, the committed text, the cut passes and
 the last pass join with single spaces, the whole text goes on the clipboard and in with one
-Command-V through `TextTyper.paste`, wherever the focus is, and the badge settles and hides unless
+Command-V through the machine's typer (`paste`), wherever the focus is, and the badge settles and hides unless
 a newer recording has started. A cue during a recording leaves the dictation's stream alone. The
-`TranscriptionBadge` helper process draws the recording (`jarvis.badge`).
+machine's badge draws the recording (on a Mac the `TranscriptionBadge` helper process,
+`machine/macos/`).
 
 The muted path hears whole sentences. `MutedNameSearch` begins each muted generation on the
 retained audio from `listen.preroll_s` (1.0 s) before the VAD onset, so the first syllable
@@ -1080,7 +1080,7 @@ class Responder:                       # responder.py; implements ResponderPort
     @property
     def context_tokens(self) -> int | None: ...
 
-class RollingHandover:                 # jarvis.sdk.rolling_handover; the rolling context of a session
+class Handover:                        # brain/handover.py; the rolling context of System 1
     def watch(self, tokens: int | None) -> None: ...     # starts a handover at a threshold
     async def now(self) -> bool: ...                     # runs a forced handover; True on a swap
     async def close(self) -> None: ...
@@ -1273,8 +1273,8 @@ speaking path.
 #### 3.8.5 Rolling context handover
 
 Within one conversation the context rolls (D-039; research/notes/context_growth.md). Every
-exchange adds one line per speaker to the conversation's lines. `sdk/rolling_handover.py` owns
-the mechanism both long-lived sessions use. When a reply reports `context_tokens` (input plus
+exchange adds one line per speaker to the conversation's lines. `brain/handover.py` owns the
+mechanism. When a reply reports `context_tokens` (input plus
 cache-read plus cache-creation tokens of its last model call) of at least `handover_at`
 (500,000), a background task summarises the lines before the most recent `carry_verbatim`
 (128,000) tokens into the rolling summary with `ConversationSummarizer` (role `sleep_agent`,
@@ -1282,7 +1282,7 @@ Sonnet, effort `low`, `handover_summary.md`, cap `responder.summary_budget_usd`)
 session with the summary and the carried lines word for word, runs the caller's priming step, and
 swaps it in under the lock between two replies. The responder's session prompt ends in "## This
 conversation so far"; its lines exchanged meanwhile open the new session's first prompt.
-`ReflectionSession` rolls the same way with its own lines and cap. A reply at `force_at`
+A reply at `force_at`
 (800,000) starts a forced handover that keeps the
 previous summary and carries the recent lines without summarising the older ones. A handover
 whose source session was replaced or closed closes the session it opened.
@@ -1443,37 +1443,26 @@ class ChromeHook:                      # chrome_hook.py; PreToolUse on the Claud
 
 class RunSink(Protocol):               # run_sink.py; implemented by memory.SdkRunLog
     async def record(self, run: SdkRunRecord) -> None: ...
-    async def spent_today(self, role: Role) -> float: ...
 
-class BudgetLedger:                    # budget_ledger.py
-    async def allows(self, *roles: Role) -> bool: ...
-    async def spent_today(self) -> float: ...           # the day's total across every role
-
-class ClientFactory:                   # client_factory.py
+class ClientFactory:                   # client_factory.py; what every session holds in common
     def __init__(self, config: ClaudeConfig, access: Access | None = None): ...
-    def options(self, role: Role, effort: Effort, *, model: str | None = None,
-                system_prompt: Path, cwd: Path, tools: Sequence[str] = (),
-                toolset: Toolset | None = None,
-                prompt_context: Callable[[], Awaitable[str]] | None = None,
-                add_dirs: Sequence[Path] = (), settings: Path | None = None,
-                chrome: Callable[[], Awaitable[bool]] | None = None,
-                gate: Callable[[], Awaitable[bool]] | None = None, replay: bool = False,
-                max_budget_usd: float | None = None, partial: bool = False,
-                thinking: Thinking | None = None, auto_compact: bool = True,
-                tool_search: bool = False, plugins: Sequence[Path] = (),
-                mcp_servers: Mapping[str, dict[str, Any]] | None = None,
-                rewind: tuple[str, str] | None = None, resume: str | None = None,
-                session_id: str | None = None,
-                fenced_tools: Sequence[str] = ()) -> ClaudeAgentOptions: ...
+    def options(self, *, model: str, effort: Effort, system_prompt: Path, cwd: Path,
+                persist: bool = True, settings: Path | None = None,
+                env: Mapping[str, str] | None = None,
+                hooks: Mapping[str, list[HookMatcher]] | None = None,
+                extra_args: Mapping[str, str | None] | None = None,
+                **fields) -> ClaudeAgentOptions: ...
     # raises ValueError for a relative system_prompt or cwd
 
-class ClaudeGateway:                   # claude_gateway.py
-    async def open(self, role: Role, effort: Effort, job_id: str, **option_kwargs) -> SdkSession: ...
+class ClaudeGateway:                   # claude_gateway.py; one opener for each kind of session
+    async def open_mind(self, job_id, *, effort, system_prompt, cwd, toolset, read_files,
+                        add_dirs, settings, session_id, prompt_context, gate, thinking,
+                        tool_search, plugins, mcp_servers, chrome, rewind) -> SdkSession: ...
+    async def open_agent(self, job_id, *, model, effort, system_prompt, cwd, toolset, add_dirs,
+                         settings, tool_search, plugins, fenced_tools, resume) -> SdkSession: ...
     async def ask_once(self, role: Role, prompt: str, system_prompt: Path, cwd: Path,
-                       max_budget_usd: float | None, *, effort: Effort, job_id: str,
-                       **option_kwargs) -> tuple[str, RunResult]: ...
-    async def allows(self, *roles: Role) -> bool: ...
-    async def spent_today(self) -> float: ...
+                       max_budget_usd: float | None, *, effort: Effort,
+                       job_id: str) -> tuple[str, RunResult]: ...
 
 class OneShot:                         # one_shot.py; one question in a fresh session, its reply parsed
     def __init__(self, gateway: ClaudeGateway, role: Role, system_prompt: Callable[[], Path],
@@ -1485,20 +1474,18 @@ class OneShot:                         # one_shot.py; one question in a fresh se
 Every option set includes `setting_sources=[]`, `strict_mcp_config=True`, `max_buffer_size` of
 16 MiB (the largest JSON message the SDK reads from the CLI's stdout), and `env` with
 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` and
-`ENABLE_CLAUDEAI_MCP_SERVERS=false`; every role but `responder` and `agent` adds
-`no-session-persistence` and `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`. `rewind=(session_id, uuid)` opens
-a fork of that session resumed up to that message (D-492), `resume=<session_id>` reopens a session,
-`replay=True` adds `replay-user-messages` (D-170), and `ClaudeConfig.config_dir` adds
+`ENABLE_CLAUDEAI_MCP_SERVERS=false`; a one-question session adds `no-session-persistence` and
+`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`. System 1 and the agents add `replay-user-messages` (D-170).
+`rewind=(session_id, uuid)` opens a fork of System 1's session resumed up to that message
+(D-492), `resume=<session_id>` reopens an agent's session, and `ClaudeConfig.config_dir` adds
 `CLAUDE_CONFIG_DIR`. A session opened with a `settings` path gets `Access.cli_rules()` written
 there and `FolderPolicyHook` on `Read|Glob|Grep|Write|Edit|NotebookEdit`. The mode and the act of
-each tool in `toolset` decide what it holds (2.7). The `agent` role opens at
-`permission_mode="auto"`; `responder` does under `permissions: auto`; every other session is
-`dontAsk`.
-`auto_compact=False` adds `DISABLE_AUTO_COMPACT=1` (System 1's session and System 2's).
-`max_turns` caps the turns of each query and reaches `ClaudeAgentOptions.max_turns`; the
-heartbeat's read session passes `heartbeat.max_turns` and every other session keeps the CLI
-default (D-273). Thinking, when on, leaves `display` unset for every role. The model is the `model` given, or
-`ClaudeConfig.roles[role]` when it is None. System prompts are passed in file form
+each tool in `toolset` decide what it holds (2.7), read in `ClaudeGateway`. An agent opens at
+`permission_mode="auto"`; System 1 does under `permissions: auto`; a one-question session is
+`dontAsk` and holds no tool. System 1's session adds `DISABLE_AUTO_COMPACT=1`.
+Thinking, when on, leaves `display` unset. System 1's model is `claude.roles.responder`, a
+one-question session's is `claude.roles[role]`, and an agent's is the one its caller names.
+System prompts are passed in file form
 (`{"type": "file", "path": ...}`). `SdkSession.ask()` converts `StreamEvent` `text_delta` events to
 `TextDelta`, a thinking block's start and deltas to `ThinkingStarted` and `ThinkingDelta`,
 `ToolUseBlock`s to `ToolCall`, full text blocks to `AssistantText` when partial messages are off,
@@ -1513,11 +1500,8 @@ each `ask` and `text` (the prompt file renders at the call) and runs one `ask_on
 the reply with `JsonReply.parse`, which raises `ValueError` for a reply that holds no valid
 object. A site with a fixed role, prompt and folder builds one `OneShot` in its constructor;
 `GistWriter` and `SentenceCheck` take role, effort and prompt per call and build one at the call.
-`ProbeSuite._answer` opens its multi-ask session through `ClaudeGateway.open`. `BudgetLedger.allows(*roles)` compares each role's spend today with `budget.daily_usd`; a
-role without a key is allowed. `BudgetLedger.spent_today()` totals every role's spend over `SdkRunLog`'s day, the calendar day in
-`time.timezone`; the budget ledger guards the caps and the UI shows no spend.
 
-Chrome. `ClientFactory.options(..., chrome=...)` under `auto` adds `extra_args["chrome"]`, leaves
+Chrome. `ClaudeGateway.open_mind(..., chrome=...)` under `auto` adds `extra_args["chrome"]`, leaves
 each browser call to the classifier, and attaches `ChromeHook` on `mcp__claude-in-chrome__.*` through a `PreToolUse`
 `HookMatcher` with `on_failure="block"`. The hook awaits the readiness callable before every
 browser call: True passes the call, and False denies it with "Chrome is still opening; try the
@@ -1530,12 +1514,12 @@ with the tool's name, its outcome and `took_s`.
 Connection trouble. The CLI answers a request to an unreachable API with an ordinary
 `ResultMessage` whose `is_error` is true and whose subtype is `success`. `SdkSession` counts such
 a result as trouble: after yielding its `RunResult`, `ask()` raises `ConnectionTroubleError`
-unless `interrupt()` cut the query, so System 1 takes its connection-trouble line (3.8.4). The
-live role (`LIVE_ROLES`: the mind, `responder`) opens with `API_TIMEOUT_MS` and
+unless `interrupt()` cut the query, so System 1 takes its connection-trouble line (3.8.4).
+System 1's session opens with `API_TIMEOUT_MS` and
 `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` set to
 `claude.request_timeout_s` (5) in milliseconds and `CLAUDE_CODE_MAX_RETRIES` set to
 `claude.request_retries` (1), so the trouble line follows an unreachable API within about 5 s.
-Every other role runs with the CLI's defaults for these variables.
+Every other session runs with the CLI's defaults for these variables.
 
 Tests use `tests/fakes/fake_gateway.py` (`FakeClaudeGateway`) and `tests/fakes/fake_sdk_session.py`
 (`FakeSdkSession`), which replay scripted message lists per role and record prompts.
@@ -1950,11 +1934,13 @@ systems still loading, and a presence segment when a human state exists.
 
 ```python
 class Preflight:                       # preflight.py
-    def check(self, config: JarvisConfig, mode: Literal["voice", "text"]) -> list[str]: ...
+    def check(self, config: JarvisConfig, mode: Literal["voice", "text"],
+              machine: Machine) -> list[str]: ...
     def check_voice(self, tts: TtsConfig) -> list[str]: ...
     def check_writes(self, config: JarvisConfig) -> list[str]: ...
     def write_locations(self, config: JarvisConfig) -> dict[str, Path]: ...  # the one write list (D-043)
-class ModelFetcher:                    # model_fetcher.py; pinned snapshot_download revisions and SHA-256 checks on direct downloads
+class ModelFetcher:                    # model_fetcher.py; downloads the Weights each engine names, at pinned revisions
+    def __init__(self, config: JarvisConfig, machine: Machine): ...
     def fetch(self, names: list[str]) -> None: ...
 class StatusPublisher:                 # status_publisher.py; publishes each system's phase and keeps the latest status
     def __init__(self, bus: EventBus): ...
@@ -2473,8 +2459,8 @@ test passes a plain fake and reaches no window, field or clipboard.
 | `window_info.py` | `WindowInfo` | the front app and its front window: name, bundle id, pid, title, window id, bounds |
 | `window_finder.py` | `WindowFinder` | finds the front app's front window through `FocusKeeper` and the Quartz window list |
 | `screen_shot.py` | `ScreenShot` | captures a window or a display with `screencapture` and returns a JPEG sized for a model |
-| `clipboard.py` | `Clipboard` | puts text on the general pasteboard |
-| `text_typer.py` | `TextTyper` | writes text at the caret through accessibility behind one gate, checks it landed, falls back to the clipboard, and fills the clipboard for `copy_text` behind the same gate |
+| `machine/macos/clipboard.py` | `Clipboard` | puts text on the general pasteboard |
+| `machine/macos/text_typer.py` | `TextTyper` | writes text at the caret through accessibility behind one gate, checks it landed, falls back to the clipboard, and fills the clipboard for `copy_text` behind the same gate |
 | `screen_tools.py` | `ScreenTools` | the tools `look_at_screen`, `type_text` and `copy_text` |
 
 The look. `WindowFinder.front()` reads the front process through `FocusKeeper` and takes the first
@@ -2920,8 +2906,7 @@ navigations stay inside that folder through `LocalOnly`.
 Under `safe` (the shipped default of `claude.permissions`, 2.7) every role disallows the four
 mutating built-ins; common to all in both modes: `strict_mcp_config=True`, `--no-session-persistence` (System 1's session persists, D-492), `env` as in 3.11, absolute
 paths for the system prompt and `cwd`, model alias from `ClaudeConfig.roles`, cost metered into
-`sdk_runs` with role and job id, and the daily cap of the role from `budget.daily_usd` (D-034,
-D-040). Effort is fixed per client, so a different effort means a different client.
+`sdk_runs` with role and job id (D-034). Effort is fixed per client, so a different effort means a different client.
 
 ### 5.1 Responder system prompt (`SessionPrompt`, assembled once per session)
 

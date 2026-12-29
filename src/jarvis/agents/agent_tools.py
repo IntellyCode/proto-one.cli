@@ -105,7 +105,7 @@ class AgentTools:
             Tool(
                 "agent_message",
                 "Sends a message to an agent. An idle, finished, stopped, failed or recent agent "
-                "wakes with it on a free core, or waits for one while every core runs.",
+                "wakes with it on a free core.",
                 _MESSAGE_SCHEMA,
                 Act.LOOK,
                 self._message,
@@ -173,8 +173,6 @@ class AgentTools:
         async def run() -> str:
             agent_id = self._agents.resolve(args["agent"])
             await self._agents.message(agent_id, args["text"], "jarvis")
-            if self._agents.record(agent_id).waiting:
-                return "Sent; the agent waits for a free core."
             return "Sent."
 
         return text(await run())
@@ -208,10 +206,11 @@ class AgentTools:
 
 
 def _line(record: AgentRecord, now: float) -> str:
-    if record.core is None:
-        return f"recent · {record.heading} · finished {_ago(now - (record.ended_ts or now))} ago"
     open_questions = sum(question.answer is None for question in record.questions)
     questions = f"; {open_questions} open question(s)" if open_questions else ""
+    if record.core is None:
+        ago = _ago(now - (record.ended_ts or now))
+        return f"recent · {record.heading} · finished {ago} ago{questions}"
     return f"{record.label} · {record.heading} · {record.status} · {record.task[:80]}{questions}"
 
 

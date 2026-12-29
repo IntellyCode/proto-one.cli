@@ -9,6 +9,7 @@ from pathlib import Path
 from claude_agent_sdk import AssistantMessage, TextBlock, query
 
 from jarvis.config.claude_config import ClaudeConfig
+from jarvis.sdk.claude_gateway import MUTATING_TOOLS
 from jarvis.sdk.client_factory import ClientFactory
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -77,9 +78,15 @@ async def ask(system: Path, prompt: str, model: str, effort: str = "low", sem=No
     scratch = system.parent / "scratch_cwd"
     scratch.mkdir(parents=True, exist_ok=True)
     options = factory().options(
-        "summary", effort, model=model, system_prompt=system, cwd=scratch, tools=()
+        model=model,
+        effort=effort,
+        system_prompt=system,
+        cwd=scratch,
+        persist=False,
+        tools=[],
+        disallowed_tools=list(MUTATING_TOOLS),
+        permission_mode="dontAsk",
     )
-    options.tools = []
 
     async def run() -> str:
         text = []

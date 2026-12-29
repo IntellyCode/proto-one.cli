@@ -16,8 +16,10 @@ from jarvis.config import JarvisConfig
 from jarvis.config.tts_config import TtsConfig
 from jarvis.contracts import TurnRecorded
 from jarvis.lexicon.ordinary_words import VOCABULARY
-from tests.app.test_jarvis_app import RESULT, of_type, rig, until
+from jarvis.machine.machine import Machine
+from tests.app.test_jarvis_app import RESULT, AppEmbedder, of_type, rig, until
 from tests.fakes.speak_call import speak
+from tests.rig.computer import computer
 
 __all__ = ["rig"]
 
@@ -47,23 +49,27 @@ def escape(config: JarvisConfig, link: Path, target: Path) -> str:
 
 def test_clean_environment_passes_both_modes(config: JarvisConfig):
     assert config.claude.config_dir is None
-    assert Preflight().check(config, "voice") == []
-    assert Preflight().check(config, "text") == []
+    assert Preflight().check(config, "voice", computer(config)) == []
+    assert Preflight().check(config, "text", computer(config)) == []
 
 
 def test_reports_an_api_key_in_the_environment(
     config: JarvisConfig, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
-    assert [error for error in Preflight().check(config, "text") if "ANTHROPIC_API_KEY" in error]
+    assert [
+        error
+        for error in Preflight().check(config, "text", computer(config))
+        if "ANTHROPIC_API_KEY" in error
+    ]
 
 
 def test_reports_missing_parakeet_in_voice_mode_only(config: JarvisConfig, parakeet: Path):
-    assert Preflight().check(config, "text") == []
+    assert Preflight().check(config, "text", computer(config)) == []
     parakeet.rmdir()
     missing = [f"{parakeet} is missing; run `uv run jarvis fetch-models`"]
-    assert Preflight().check(config, "text") == []
-    assert Preflight().check(config, "voice") == missing
+    assert Preflight().check(config, "text", computer(config)) == []
+    assert Preflight().check(config, "voice", computer(config)) == missing
 
 
 def test_warns_about_a_wake_sound_file_that_is_missing(config: JarvisConfig, tmp_path: Path):
@@ -78,7 +84,7 @@ def test_warns_about_a_wake_sound_file_that_is_missing(config: JarvisConfig, tmp
 
 def test_reports_a_missing_folder(config: JarvisConfig, tmp_path: Path):
     paths = config.paths.model_copy(update={"wiki_dir": tmp_path / "absent"})
-    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
+    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text", computer(config))
     assert errors == [
         f"the folder Jarvis reads, {tmp_path / 'absent'}, is missing; set paths.wiki_dir in "
         "config/local.yaml to a folder on this Mac"
@@ -89,7 +95,7 @@ def test_reports_a_missing_preset(config: JarvisConfig, tmp_path: Path):
     empty = tmp_path / "empty-config"
     empty.mkdir()
     paths = config.paths.model_copy(update={"config_dir": empty})
-    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
+    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text", computer(config))
     preset = empty / "presets" / "jarvis.md"
     assert errors == [
         f"the character preset {preset} is missing; set personality.preset in "
@@ -101,7 +107,7 @@ def test_reports_a_logged_out_claude(config: JarvisConfig, monkeypatch: pytest.M
     monkeypatch.setattr(
         preflight_module.ClaudeLogin, "is_logged_in", lambda self, config_dir: False
     )
-    assert Preflight().check(config, "text") == [
+    assert Preflight().check(config, "text", computer(config)) == [
         "Claude is logged out; run `claude` in a terminal and log in"
     ]
 
@@ -115,14 +121,14 @@ def test_reports_the_qwen_model_when_the_engine_is_qwen(config: JarvisConfig, tm
         f"the Qwen speech model {tts.qwen_model} is missing and tts.engine is qwen; "
         "run `uv run jarvis fetch-models qwen`"
     )
-    assert missing in Preflight().check(config, "voice")
-    assert missing not in Preflight().check(config, "text")
+    assert missing in Preflight().check(config, "voice", computer(config))
+    assert missing not in Preflight().check(config, "text", computer(config))
 
 
 def test_reports_a_symlinked_log_dir_into_the_wiki(config: JarvisConfig):
     config.paths.data_dir.mkdir()
     (config.paths.data_dir / "logs").symlink_to(config.paths.wiki_dir)
-    errors = Preflight().check(config, "text")
+    errors = Preflight().check(config, "text", computer(config))
     logs = config.paths.data_dir / "logs"
     wiki = config.paths.wiki_dir
     assert errors == [escape(config, logs, wiki)]
@@ -135,7 +141,7 @@ def test_reports_any_symlink_under_the_data_dir_leaving_it(config: JarvisConfig,
     deep.mkdir(parents=True)
     (deep / "J-1.md").symlink_to(elsewhere / "J-1.md")
     (deep / "inside").symlink_to(config.paths.data_dir / "run")
-    errors = Preflight().check(config, "text")
+    errors = Preflight().check(config, "text", computer(config))
     assert errors == [escape(config, deep / "J-1.md", elsewhere / "J-1.md")]
 
 
@@ -145,7 +151,7 @@ def test_reports_a_hard_linked_file_under_the_data_dir(config: JarvisConfig):
     logs = config.paths.data_dir / "logs"
     logs.mkdir(parents=True)
     (logs / "native.log").hardlink_to(page)
-    errors = Preflight().check(config, "text")
+    errors = Preflight().check(config, "text", computer(config))
     assert errors == [f"file {logs / 'native.log'} has a second hard link"]
 
 
@@ -153,7 +159,7 @@ def test_reports_an_unwritable_data_dir(config: JarvisConfig, tmp_path: Path):
     locked = tmp_path / "locked"
     locked.mkdir(mode=0o500)
     paths = config.paths.model_copy(update={"data_dir": locked / "data"})
-    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text")
+    errors = Preflight().check(config.model_copy(update={"paths": paths}), "text", computer(config))
     locked.chmod(0o700)
     assert errors == [f"data directory {locked / 'data'} is unwritable"]
 
@@ -194,7 +200,7 @@ async def test_every_path_a_fake_run_creates_is_a_write_location(
     rig.gateway.script("responder", [*speak("Hello."), RESULT])
     output = PlainTextOutput(io.StringIO())
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=output):
-        run = asyncio.create_task(JarvisApp(config, "text").run())
+        run = asyncio.create_task(JarvisApp(config, "text", Machine(embedder=AppEmbedder())).run())
         await until(lambda: rig.gateway.opens)
         pipe.send_text("hello Jarvis\r")
         await until(lambda: len(of_type(rig.buses[0].events, TurnRecorded)) == 2)

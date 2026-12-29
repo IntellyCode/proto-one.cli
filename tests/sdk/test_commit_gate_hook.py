@@ -11,7 +11,7 @@ def verdict(answer: bool):
     """Returns an async `wait` answering `answer` and the list of its calls."""
     asked: list[bool] = []
 
-    async def wait() -> bool:
+    async def wait(tool_use_id) -> bool:
         asked.append(answer)
         return answer
 
@@ -48,7 +48,7 @@ async def test_speak_and_tool_search_pass_without_waiting():
 async def test_a_call_waits_until_the_verdict_arrives():
     release = asyncio.Event()
 
-    async def wait() -> bool:
+    async def wait(tool_use_id) -> bool:
         await release.wait()
         return True
 

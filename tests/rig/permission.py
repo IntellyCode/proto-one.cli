@@ -50,7 +50,9 @@ def standing(options: Any, name: str) -> str:
     return "judged" if options.permission_mode == "auto" else "closed"
 
 
-async def denial(options: Any, name: str, args: dict, cwd: str | None = None) -> str | None:
+async def denial(
+    options: Any, name: str, args: dict, cwd: str | None = None, call: str = "toolu_check"
+) -> str | None:
     """Runs the session's `PreToolUse` hooks and returns the reason of a denial."""
     reason = None
     data = {
@@ -63,7 +65,7 @@ async def denial(options: Any, name: str, args: dict, cwd: str | None = None) ->
         if matcher.matcher and not re.fullmatch(matcher.matcher, name):
             continue
         for hook in matcher.hooks:
-            answer = await hook(data, "toolu_check", None)
+            answer = await hook(data, call, None)
             output = answer.get("hookSpecificOutput") or {}
             if output.get("permissionDecision") == "deny":
                 reason = output.get("permissionDecisionReason")

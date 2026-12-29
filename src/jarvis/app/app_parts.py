@@ -19,7 +19,7 @@ from jarvis.intentions import Intentions
 from jarvis.lexicon import Lexicon
 from jarvis.mac import Mac
 from jarvis.memory import MemoryStore
-from jarvis.memory.embedder import Embedder
+from jarvis.memory.text_embedder import TextEmbedder
 from jarvis.personality.owner_name import OwnerName
 from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.time_sense import TimeSense
@@ -47,7 +47,7 @@ class AppParts:
 
     loop_watch: LoopWatch
     bus: EventBus
-    embedder: Embedder
+    embedder: TextEmbedder | None
     memory: MemoryStore
     owner: OwnerName
     time_sense: TimeSense

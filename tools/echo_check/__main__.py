@@ -13,7 +13,7 @@ from pathlib import Path
 
 import objc
 
-from jarvis.audio.speech_input import PARAKEET_DIR
+from jarvis.audio.streaming_transcriber import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.config.paths_config import PathsConfig
 from tools.echo_check import EchoCheck

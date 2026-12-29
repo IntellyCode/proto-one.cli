@@ -70,12 +70,12 @@ class FakeBadge:
         self.calls: list[str] = []
         self.levels: list[float] = []
 
-    def start(self):
-        """Records the helper's start."""
+    async def start(self):
+        """Records the badge's start."""
         self.calls.append("start")
 
-    def close(self):
-        """Records the helper's end."""
+    async def close(self):
+        """Records the badge's end."""
         self.calls.append("close")
 
     def state(self, name: str):

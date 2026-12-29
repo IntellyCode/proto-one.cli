@@ -1,5 +1,3 @@
-import asyncio
-
 from tests.agents.conftest import Rig
 from tests.agents.fakes import HOLD, query
 from tests.agents.test_agents import until
@@ -58,16 +56,13 @@ async def test_read_shows_open_questions_and_answer_closes_them(rig: Rig):
     rig.gateway.script([HOLD])
     await call(rig, "agent_start", task="Task", title="A task", name="tea")
     record = rig.agents.snapshot()[0]
-    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Delete it?", True, "keep"))
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
+    await rig.agents.ask(record.agent_id, "Delete it?", True, "keep")
     read = await call(rig, "agent_read", agent="tea")
     question_id = record.questions[0].question_id
     assert f"Question {question_id} (blocking): Delete it? Default: keep" in read
     assert await call(rig, "agent_answer", agent="tea", question_id=question_id, answer="no") == (
         "Answered."
     )
-    assert await waiting == "Answer: no"
     assert "Question" not in await call(rig, "agent_read", agent="tea")
 
 

@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, PositiveFloat, SkipValidation
 
 from jarvis.agents import Agents
 from jarvis.contracts import SystemStatus, TurnView
-from jarvis.mac.clipboard import Clipboard
+from jarvis.contracts.ports.clipboard_port import ClipboardPort
 
 
 class UiSources(BaseModel):
@@ -28,4 +28,4 @@ class UiSources(BaseModel):
     chars_per_s: PositiveFloat
     systems: Callable[[], dict[str, SystemStatus]]
     agents: Annotated[Agents | None, SkipValidation] = None
-    clipboard: Annotated[Clipboard | None, SkipValidation] = None
+    clipboard: Annotated[ClipboardPort | None, SkipValidation] = None

@@ -49,7 +49,7 @@ async def test_a_held_gate_keeps_chrome_closed_until_the_commit():
     ready, calls = fake_ready(True)
     verdict: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
 
-    async def wait() -> bool:
+    async def wait(tool_use_id) -> bool:
         return await verdict
 
     pending = asyncio.create_task(ChromeHook(ready, CommitGateHook(wait))(call(), None, None))
@@ -63,7 +63,7 @@ async def test_a_held_gate_keeps_chrome_closed_until_the_commit():
 async def test_a_gate_that_denies_never_opens_chrome():
     ready, calls = fake_ready(True)
 
-    async def wait() -> bool:
+    async def wait(tool_use_id) -> bool:
         return False
 
     output = await ChromeHook(ready, CommitGateHook(wait))(call(), None, None)

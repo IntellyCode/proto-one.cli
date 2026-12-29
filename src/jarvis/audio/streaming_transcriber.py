@@ -14,11 +14,15 @@ from jarvis.audio.mic_stream import SAMPLE_RATE
 from jarvis.audio.words import tokens_from_aligned, words_from_tokens
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.records.token import Token
+from jarvis.contracts.records.weights import Weights
 from jarvis.contracts.records.word import Word
 
 if TYPE_CHECKING:
     from parakeet_mlx import BaseParakeet, StreamingParakeet
 
+PARAKEET_DIR = "parakeet-tdt-0.6b-v3"
+PARAKEET_REPO = "mlx-community/parakeet-tdt-0.6b-v3"
+PARAKEET_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
 STOP_TIMEOUT_S = 5.0
 MIN_SILENCE_S = 0.2
 ENCODER_FRAME_S = 0.08
@@ -36,7 +40,10 @@ class StreamingTranscriber:
     the utterance in bounded windows, after closing a stream of an earlier generation; the final
     carries every token with its confidence, and `mean_confidence` is the mean token confidence.
     A stream's partial words hold the utterance clock over its first `timed_s` seconds.
+    Implements `Recognizer`.
     """
+
+    NAME = "parakeet"
 
     def __init__(
         self,
@@ -60,6 +67,17 @@ class StreamingTranscriber:
         self._stream_generation = -1
         self._stream_samples = 0
         self._thread: threading.Thread | None = None
+
+    @property
+    def weights(self) -> Weights:
+        """Parakeet's snapshot, which fills `model_dir`; voice mode needs it."""
+        return Weights(
+            name=self.NAME,
+            repo=PARAKEET_REPO,
+            revision=PARAKEET_REVISION,
+            folder=self._model_dir,
+            missing=f"{self._model_dir} is missing; run `uv run jarvis fetch-models`",
+        )
 
     def start(self, on_partial: Callable[[str, list[Word], list[Token], float], None]):
         """Starts the `stt` thread and blocks until the model has loaded.

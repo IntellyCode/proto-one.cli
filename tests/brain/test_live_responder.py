@@ -42,7 +42,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
     bus = EventBus(asyncio.get_running_loop())
     memory = MemoryStore(config)
     await memory.open()
-    gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
+    gateway = ClaudeGateway(config.claude, memory.runs, bus, access=Access([], [], []))
     brain = Brain(
         config,
         gateway,
@@ -66,7 +66,7 @@ async def test_a_hard_question_through_the_responder(tmp_path: Path):
         if isinstance(event, AnswerUnit)
     ]
     result = brain.responder.last_result
-    mind_usd = await memory.runs.spent_today("responder")
+    mind_usd = result.cost_usd or 0.0
     await brain.close(False)
     await memory.close()
     answer = "".join(chunk for _, chunk in timeline)
@@ -120,7 +120,7 @@ async def live_brain(tmp_path: Path, model: str, extra=()):
     bus = EventBus(asyncio.get_running_loop())
     memory = MemoryStore(config)
     await memory.open()
-    gateway = ClaudeGateway(config.claude, config.budget, memory.runs, bus)
+    gateway = ClaudeGateway(config.claude, memory.runs, bus, access=Access([], [], []))
     brain = Brain(
         config,
         gateway,

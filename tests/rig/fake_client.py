@@ -217,7 +217,7 @@ class FakeClient:
         self.open_calls.append(call)
         self._assistant(ToolUseBlock(id=call, name=name, input=args), "call", call, name, args)
         short = name.removeprefix(PREFIX)
-        refused = await denial(self.options, name, args)
+        refused = await denial(self.options, name, args, call=call)
         if refused is None and standing(self.options, name) == "closed":
             refused = f"{name} is closed to this session."
         if refused is not None:

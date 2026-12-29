@@ -58,17 +58,9 @@ class FakeVad:
 
 
 class FakeTranscriber:
-    """`StreamingTranscriber` that records its generations; `last` is the latest instance."""
+    """A `Recognizer` that records its generations; `last` is the latest instance."""
 
-    def __init__(
-        self,
-        model_dir: Path,
-        chunk_s: float,
-        context: tuple[int, int],
-        window_s: float = 30.0,
-        overlap_s: float = 2.0,
-    ):
-        self.model_dir = model_dir
+    def __init__(self):
         self.began: list[tuple[str, float]] = []
         self.fed: list[np.ndarray] = []
         self.abandoned = 0
@@ -187,14 +179,13 @@ def config() -> JarvisConfig:
 async def setup(monkeypatch, config):
     monkeypatch.setattr(speech_input, "MicStream", FakeMic)
     monkeypatch.setattr(speech_input, "VadModel", FakeVad)
-    monkeypatch.setattr(speech_input, "StreamingTranscriber", FakeTranscriber)
     bus = EventBus(asyncio.get_running_loop())
     events = Recorder(bus)
     gate = Gate()
     speech = SpeechInput(
         config.audio,
         config.listen,
-        Path("models"),
+        FakeTranscriber(),
         bus,
         FakeMatcher(),
         FakeMatcher(),

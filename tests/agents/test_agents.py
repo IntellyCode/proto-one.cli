@@ -4,9 +4,8 @@ import time
 
 import pytest
 
-from jarvis.agents.agent_opener import SESSION_TOOLS
 from jarvis.config.agents_config import AgentsConfig
-from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput
+from jarvis.contracts import AgentAsked, AgentChanged, AgentFinished, AgentOutput, Notice
 from jarvis.sdk.assistant_text import AssistantText
 from tests.agents.conftest import Rig
 from tests.agents.fakes import FOLD, HOLD, SESSION_ID, FakeAgentGateway, query, tool_query
@@ -48,14 +47,13 @@ async def test_a_started_agent_runs_reports_and_idles(rig: Rig):
     assert rig.gateway.sessions[0].closed and record.ended_ts is not None
 
 
-async def test_the_session_opens_with_the_agent_role_the_fence_and_no_send_tool(rig: Rig):
+async def test_the_session_opens_with_the_fence_and_no_send_tool(rig: Rig):
     rig.gateway.script(query("ok"))
     record = await rig.agents.start("Research tea")
     await until(lambda: record.status == "idle")
     [opened] = rig.gateway.opens
-    assert (opened["role"], opened["effort"], opened["model"]) == ("agent", "medium", "sonnet")
+    assert (opened["effort"], opened["model"]) == ("medium", "sonnet")
     assert opened["toolset"].names() == ["calendar_events", "mail_read", "escalate"]
-    assert opened["tools"] == SESSION_TOOLS
     assert opened["fenced_tools"] == ["mail_send", "safari_click"]
     assert opened["resume"] is None
     assert opened["cwd"] == rig.paths.data_dir / "run" / "agents"
@@ -134,14 +132,14 @@ async def test_a_message_the_process_folds_into_the_running_turn_leaves_the_agen
 
 async def test_a_message_to_a_starting_agent_waits_for_the_open_and_goes_in(rig: Rig):
     opening = asyncio.Event()
-    real_open = FakeAgentGateway.open
+    real_open = FakeAgentGateway.open_agent
 
     async def slow_open(self, *args, **kwargs):
         await opening.wait()
         return await real_open(self, *args, **kwargs)
 
     rig.gateway.script([HOLD, *query("one")], query("two"))
-    rig.gateway.open = slow_open.__get__(rig.gateway)
+    rig.gateway.open_agent = slow_open.__get__(rig.gateway)
     starting = asyncio.create_task(rig.agents.start("Task"))
     await settle()
     [record] = rig.agents.snapshot()
@@ -310,40 +308,85 @@ async def test_a_non_blocking_escalate_returns_the_default_at_once(rig: Rig):
     assert record.questions[0].answer is None
 
 
-async def test_a_blocking_escalate_waits_for_the_answer(rig: Rig):
-    rig.gateway.script([HOLD])
+END_TURN = "Asked. End your turn now; the answer reaches you as a message."
+
+
+async def ask(rig: Rig, record, question: str = "Delete it?"):
+    """The agent's blocking `escalate` call; returns the reply and the recorded question."""
+    reply = await rig.agents.ask(record.agent_id, question, True, "keep")
+    return reply, record.questions[-1]
+
+
+async def test_a_turn_that_ends_on_a_blocking_question_tells_the_question_alone(rig: Rig):
+    found = events(rig, AgentFinished, AgentAsked, Notice)
+    rig.gateway.script([HOLD, *query("I end my turn.")])
+    rig.gateway.script(query("The draft stays."))
     record = await rig.agents.start("Task")
-    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Delete it?", True, "keep"))
     await settle()
-    assert not waiting.done()
-    question = record.questions[0]
+    reply, question = await ask(rig, record)
+    assert reply == END_TURN
+    rig.gateway.sessions[0].release()
+    await until(lambda: record.status == "idle")
+    assert record.report is None
+    assert [type(e) for e in found] == [AgentAsked, Notice]
+    await rig.agents.answer(record.agent_id, question.question_id, "keep it")
+    assert rig.gateway.sessions[1].prompts == [
+        "[Jarvis] Answer to your question 'Delete it?': keep it"
+    ]
+    await until(lambda: record.report == "The draft stays.")
+    assert question.answer == "keep it"
+
+
+async def test_an_answer_taken_into_the_asking_turn_leaves_its_report(rig: Rig):
+    rig.gateway.script([HOLD, *query("Done as answered.")], FOLD)
+    record = await rig.agents.start("Task")
+    await settle()
+    _, question = await ask(rig, record)
     await rig.agents.answer(record.agent_id, question.question_id, "yes")
-    assert await waiting == "Answer: yes"
-    assert question.answer == "yes"
-    assert rig.gateway.sessions[0].prompts == ["Begin the task in your brief."]
+    rig.gateway.sessions[0].release()
+    await until(lambda: record.status == "idle")
+    assert record.report == "Done as answered."
 
 
-async def test_a_blocking_escalate_past_the_tool_timeout_replies_and_the_answer_is_a_message(
-    rig: Rig,
-):
-    rig.tool_timeout_s = 0.05
-    rig.make()
-    rig.gateway.script([HOLD])
+async def test_an_answer_queued_behind_the_asking_turn_yields_one_report(rig: Rig):
+    found = events(rig, AgentFinished)
+    rig.gateway.script([HOLD, *query("I end my turn.")], query("Done."))
     record = await rig.agents.start("Task")
-    reply = await rig.agents.ask(record.agent_id, "Delete it?", True, "keep")
-    assert reply == "Denis has yet to answer; his answer reaches you as a message."
-    await rig.agents.answer(record.agent_id, record.questions[0].question_id, "yes")
-    prompts = rig.gateway.sessions[0].prompts
-    assert prompts[1] == "[Jarvis] Answer to your question 'Delete it?': yes"
-
-
-async def test_stop_resolves_a_waiting_question(rig: Rig):
-    rig.gateway.script([HOLD])
-    record = await rig.agents.start("Task")
-    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Delete it?", True, "keep"))
     await settle()
+    _, question = await ask(rig, record)
+    await rig.agents.answer(record.agent_id, question.question_id, "yes")
+    rig.gateway.sessions[0].release()
+    await until(lambda: record.status == "idle")
+    assert [e.report for e in found] == ["Done."]
+
+
+@pytest.mark.parametrize("ending", ["stopped", "failed"])
+async def test_the_question_of_a_stopped_or_failed_agent_stays_open_and_wakes_it(rig: Rig, ending):
+    rig.gateway.script([AssistantText(text="working"), HOLD])
+    rig.gateway.script(query("two"))
+    record = await rig.agents.start("Task")
+    record.session_id = SESSION_ID
+    await settle()
+    _, question = await ask(rig, record)
+    if ending == "stopped":
+        await rig.agents.stop(record.agent_id)
+    else:
+        rig.gateway.sessions[0].end_stream()
+    await until(lambda: record.status == ending)
+    assert question.answer is None
+    await rig.agents.answer(record.agent_id, question.question_id, "yes")
+    assert rig.gateway.opens[1]["resume"] == SESSION_ID
+    await until(lambda: record.report == "two")
+
+
+async def test_an_answer_an_agent_without_a_session_cannot_take_leaves_the_question(rig: Rig):
+    rig.gateway.script([HOLD])
+    record = await rig.agents.start("Task")
+    _, question = await ask(rig, record)
     await rig.agents.stop(record.agent_id)
-    assert await waiting == "The task was stopped"
+    with pytest.raises(ValueError, match="holds no session"):
+        await rig.agents.answer(record.agent_id, question.question_id, "yes")
+    assert question.answer is None and question.answered_ts is None
 
 
 async def test_an_answer_nobody_waits_for_reaches_the_agent_as_a_message(rig: Rig):
@@ -401,14 +444,13 @@ async def test_a_live_agent_comes_back_stopped_after_a_reload(rig: Rig):
     assert loaded.status == "stopped" and loaded.ended_ts is not None
 
 
-async def test_close_stops_every_process_and_resolves_waiting_questions(rig: Rig):
+async def test_close_stops_every_process_and_keeps_open_questions(rig: Rig):
     rig.gateway.script([HOLD])
     record = await rig.agents.start("Task")
-    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Which?", True, "a"))
-    await settle()
+    _, question = await ask(rig, record)
     await rig.agents.close()
     assert rig.gateway.sessions[0].closed
-    assert await waiting == "The task was stopped"
+    assert question.answer is None
 
 
 async def test_snapshot_lists_every_agent_not_deleted_newest_first(rig: Rig):
@@ -437,16 +479,34 @@ async def test_a_question_open_across_a_reload_is_answered_by_resuming_the_agent
     rig.gateway.script(query("one"))
     record = await rig.agents.start("Task")
     await until(lambda: record.status == "idle")
-    waiting = asyncio.create_task(rig.agents.ask(record.agent_id, "Which?", True, "a"))
-    await settle()
+    await ask(rig, record)
     await rig.agents.close()
-    assert await waiting == "The task was stopped"
     rig.make()
     [loaded] = rig.agents.snapshot()
     rig.gateway.script(query("two"))
     await rig.agents.answer(loaded.agent_id, loaded.questions[0].question_id, "b")
     assert rig.gateway.opens[1]["resume"] == SESSION_ID
     await until(lambda: loaded.report == "two")
+
+
+async def test_two_messages_to_a_waking_agent_arrive_in_order(rig: Rig, monkeypatch):
+    rig.gateway.script(query("one"))
+    rig.gateway.script([HOLD, *query("two")], query("three"))
+    record = await rig.agents.start("Task")
+    await until(lambda: record.status == "idle")
+    reading = asyncio.Event()
+
+    async def slow_entries(self, session_id, ts):
+        await reading.wait()
+        return []
+
+    monkeypatch.setattr("jarvis.agents.agent_history.AgentHistory.entries", slow_entries)
+    first = asyncio.create_task(rig.agents.message(record.agent_id, "first"))
+    second = asyncio.create_task(rig.agents.message(record.agent_id, "second"))
+    await settle()
+    reading.set()
+    await asyncio.gather(first, second)
+    assert rig.gateway.sessions[1].prompts == ["[Alex] first", "[Alex] second"]
 
 
 async def test_cores_take_the_lowest_free_number_and_delete_frees_it(rig: Rig):
@@ -530,29 +590,23 @@ async def test_a_start_with_every_core_held_takes_the_core_of_the_longest_idle_a
     assert (first.core, second.core, third.core) == (1, None, 2)
 
 
-async def test_every_core_running_refuses_the_start_and_a_message_to_a_recent_agent_waits(
-    tmp_path,
-):
+async def test_every_core_running_refuses_a_start_a_message_and_an_answer(tmp_path):
     rig = Rig(tmp_path, max_running=1)
     rig.gateway.script(query("a"))
     rig.gateway.script([HOLD, *query("b")])
-    rig.gateway.script(query("woken"))
-    rig.gateway.script(query("woken"))
     first = await rig.agents.start("First", name="first")
     await until(lambda: first.status == "idle")
-    first.core = None
-    second = await rig.agents.start("Second", name="second")
-    assert second.core == 1
-    with pytest.raises(ValueError, match="1 of 1 agents run"):
+    _, question = await ask(rig, first)
+    await rig.agents.start("Second", name="second")
+    full = "1 of 1 agents run; wait or stop one"
+    with pytest.raises(ValueError, match=full):
         await rig.agents.start("Third")
-    await rig.agents.message(first.agent_id, "go")
-    assert first.waiting and first.core is None and first.status == "idle"
-    await rig.agents.message(first.agent_id, "and this")
-    assert len(rig.gateway.opens) == 2
+    with pytest.raises(ValueError, match=full):
+        await rig.agents.message(first.agent_id, "go")
+    with pytest.raises(ValueError, match=full):
+        await rig.agents.answer(first.agent_id, question.question_id, "yes")
+    assert question.answer is None and first.status == "idle" and len(rig.gateway.opens) == 2
     rig.gateway.sessions[1].release()
-    await until(lambda: first.report == "woken")
-    assert not first.waiting and first.core == 1
-    assert rig.gateway.sessions[2].prompts[0] == "[Alex] go"
 
 
 async def test_a_message_gives_a_recent_agent_the_lowest_free_core(rig: Rig):

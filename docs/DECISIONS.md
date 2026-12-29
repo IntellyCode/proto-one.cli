@@ -1980,3 +1980,37 @@ stop came too late to undo it.
 
 **Assumptions:** The guard's verdict ends a wordless sound within `turns.silent_close_s`, and the
 first words of a sound arrive within `audio.stt_chunk_s`. Both are unmeasured on his microphone.
+
+## D-582 What differs by computer is one record
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-470 and D-559.
+
+**Decision:** `machine.Machine` holds the recogniser, embedder, clipboard, typer, keys, badge and
+permissions, each empty by default. `this_machine(config)` is the one reader of `sys.platform`,
+and composition roots alone import `machine`. Voice mode needs a recogniser; every other empty
+field leaves its feature out. An engine names its own weights. A process builds one typer. The
+badge runs on `Helper`, the helper protocol uses stdin and stdout alone, and `SessionWatcher`
+looks at watched files on a timer. Sound and voice engines stay as built.
+
+**Why:** Another system starts Jarvis in text mode and gains one driver per file written, while
+the Mac behaves as before.
+
+**Assumptions:** Audio pump wake-up over stdout equals the wake pipe (measured on a synthetic
+stream, 1480 wakes, p99 0.04 ms in both). The global keys, the badge on screen and typing through
+the shared typer are tried with fakes only.
+
+## D-583 Agents answer at once and Claude is opened three ways
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-040, D-505 and D-516.
+
+**Decision:** A message or answer to a finished agent takes a core now or is refused with how many run.
+`escalate` returns at once: on a blocking question the agent ends its turn, the question is its
+whole notice, and the answer wakes it. `ClaudeGateway` offers `open_mind`, `open_agent` and
+`ask_once` over one builder; System 1's `Handover` lives in `brain/`. The per-role daily budget
+leaves; each session's `max_budget_usd` guard stays. A tool call the commit gate lets through
+counts as running from that moment, so a stop waits for its result (D-570).
+
+**Why:** An agent does what is expected at once, and each kind of session is read on one page.
+
+**Assumptions:** An agent ends its turn when the tool answer says so (unmeasured with a live
+model).

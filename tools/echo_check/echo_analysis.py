@@ -8,7 +8,7 @@ from parakeet_mlx import BaseParakeet, from_pretrained
 
 from jarvis.audio.address_classifier import WEIGHTS, AddressClassifier
 from jarvis.audio.name_gate import NameGate
-from jarvis.audio.speech_input import PARAKEET_DIR
+from jarvis.audio.streaming_transcriber import PARAKEET_DIR
 from jarvis.config import JarvisConfig
 from jarvis.lexicon.lexicon_matcher import LexiconMatcher
 from jarvis.lexicon.ordinary_words import OrdinaryWords

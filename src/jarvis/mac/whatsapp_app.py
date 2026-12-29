@@ -5,10 +5,10 @@ from typing import Any
 
 from loguru import logger
 
-from jarvis.mac.clipboard import Clipboard
+from jarvis.contracts.ports.clipboard_port import ClipboardPort
+from jarvis.mac.access_error import AX_ACCESS
 from jarvis.mac.front_app import FrontApp
 from jarvis.mac.running_app import RunningApp
-from jarvis.mac.text_typer import AX_ACCESS
 
 BUNDLE = "net.whatsapp.WhatsApp"
 WAIT_S = 5.0
@@ -65,7 +65,7 @@ class WhatsAppApp:
         ax: Any,
         apps: Any,
         quartz: Any,
-        clipboard: Clipboard,
+        clipboard: ClipboardPort,
         poll_s: float,
         timeout_s: float,
     ):

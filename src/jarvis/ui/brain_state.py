@@ -2,7 +2,6 @@ from pydantic import BaseModel, Field
 
 from jarvis.contracts import (
     ListenReason,
-    SdkRunRecord,
     SystemStatus,
     TurnState,
 )
@@ -18,8 +17,8 @@ class BrainState(BaseModel):
     mute, set by the brain view and by `ListeningChanged`, and `listen_reason` is the gate's
     cause. `connection_trouble` is set while the mind reports a lost connection on the latest
     turn.
-    `pulses` maps a function to the time an event last entered it. `spent_today` is the pulled
-    spend of the day. `closing` is set while Jarvis shuts down. `systems` holds the latest
+    `pulses` maps a function to the time an event last entered it. `closing` is set while Jarvis
+    shuts down. `systems` holds the latest
     status of every registered system, `reported_at` the monotonic time each system last left
     the waiting and loading phases, `playing` is whether audio reaches the device or a reply is
     written, `typing` whether that reply is written, and
@@ -44,9 +43,7 @@ class BrainState(BaseModel):
     latency_ms: float | None = None
     user_ts: float | None = None
     spoke_ts: float | None = None
-    runs: list[SdkRunRecord] = []
     pulses: dict[str, float] = {}
-    spent_today: float = 0.0
     closing: bool = False
     systems: dict[str, SystemStatus] = {}
     reported_at: dict[str, float] = {}
@@ -71,7 +68,8 @@ class BrainState(BaseModel):
     @property
     def working_count(self) -> int:
         """The running agents that wait for no answer, plus one while a tool runs."""
-        return max(self.agents - len(self.asking), 0) + int(self.tool_running)
+        waiting = len(set(self.asking) & set(self.running_agents))
+        return max(self.agents - waiting, 0) + int(self.tool_running)
 
     @property
     def lit_titles(self) -> list[str]:

@@ -8,7 +8,7 @@ import numpy as np
 from loguru import logger
 
 from jarvis.audio.mic_stream import SAMPLE_RATE
-from jarvis.audio.streaming_transcriber import StreamingTranscriber
+from jarvis.audio.recognizer import Recognizer
 from jarvis.contracts.events.final_transcript import FinalTranscript
 from jarvis.contracts.records.word import Word
 from jarvis.ids import new_id
@@ -46,7 +46,7 @@ class Dictation:
 
     def __init__(
         self,
-        transcriber: StreamingTranscriber,
+        transcriber: Recognizer,
         correct: Callable[[list[Word]], str],
     ):
         self._transcriber = transcriber

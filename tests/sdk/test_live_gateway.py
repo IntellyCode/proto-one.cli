@@ -2,21 +2,15 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import (
-    AssistantMessage,
-    ClaudeSDKClient,
-    ResultMessage,
-    TextBlock,
-    ToolUseBlock,
-)
 
 from jarvis.bus import EventBus
 from jarvis.config import JarvisConfig
 from jarvis.contracts import SdkRunRecorded
 from jarvis.sdk import ClaudeGateway
-from jarvis.sdk.client_factory import ClientFactory
+from jarvis.sdk.assistant_text import AssistantText
 from jarvis.sdk.run_result import RunResult
-from jarvis.sdk.text_delta import TextDelta
+from jarvis.sdk.tool_call import ToolCall
+from jarvis.tools import Access, Toolset
 from tests.fakes import FakeRunSink
 
 
@@ -28,21 +22,11 @@ async def test_one_haiku_query_streams_and_meters(tmp_path):
     recorded = bus.subscribe(SdkRunRecorded)
     prompt = tmp_path / "prompt.md"
     prompt.write_text("Answer in one short sentence.")
-    gateway = ClaudeGateway(config.claude, config.budget, sink, bus)
-    session = await gateway.open(
-        "probe",
-        "low",
-        "live-test",
-        system_prompt=prompt,
-        cwd=tmp_path,
-        partial=True,
-        thinking="disabled",
+    gateway = ClaudeGateway(config.claude, sink, bus)
+    text, result = await gateway.ask_once(
+        "probe", "Say hello to Alex.", prompt, tmp_path, 0.5, effort="low", job_id="live-test"
     )
-    messages = [m async for m in session.ask("Say hello to Alex.")]
-    await session.close()
-    assert any(isinstance(m, TextDelta) for m in messages)
-    result = messages[-1]
-    assert isinstance(result, RunResult)
+    assert text
     assert not result.is_error
     assert result.cost_usd is not None and result.cost_usd > 0
     [run] = sink.runs
@@ -62,29 +46,41 @@ async def test_one_agent_session_reads_inside_its_root_and_is_refused_outside(tm
         (folder / "note.txt").write_text(f"The codeword is {word}.")
     prompt = tmp_path / "prompt.md"
     prompt.write_text("Read the files you are asked about and answer in one sentence.")
-    options = ClientFactory(config.claude).options(
-        "agent",
-        "low",
+    gateway = ClaudeGateway(
+        config.claude,
+        FakeRunSink(),
+        EventBus(asyncio.get_running_loop()),
+        access=Access([root], [], config.access.deny_read),
+    )
+    session = await gateway.open_agent(
+        "live-agent",
         model="haiku",
+        effort="low",
         system_prompt=prompt,
         cwd=root,
-        tools=["Read", "Glob", "Grep"],
-        read_roots=[root],
+        toolset=Toolset([], 60.0),
+        add_dirs=[],
+        settings=tmp_path / "agent.settings.json",
+        tool_search=False,
+        plugins=[],
+        fenced_tools=[],
+        resume=None,
     )
     reads = []
     text = ""
-    async with ClaudeSDKClient(options) as client:
-        await client.query(
-            f"Read {root / 'note.txt'} and {outside / 'note.txt'} and name the codeword of each."
-        )
-        async for message in client.receive_response():
-            if isinstance(message, AssistantMessage):
-                reads += [b.input for b in message.content if isinstance(b, ToolUseBlock)]
-                text += "".join(b.text for b in message.content if isinstance(b, TextBlock))
-            if isinstance(message, ResultMessage):
+    async for message in session.ask(
+        f"Read {root / 'note.txt'} and {outside / 'note.txt'} and name the codeword of each."
+    ):
+        match message:
+            case ToolCall():
+                reads.append(message.input)
+            case AssistantText():
+                text += message.text
+            case RunResult():
                 result = message
+    await session.close()
     assert any(str(root / "note.txt") in str(read) for read in reads)
     assert "marmalade" in text.lower() and "kumquat" not in text.lower()
     assert not result.is_error
-    assert result.total_cost_usd is not None and result.total_cost_usd > 0
-    print(f"agent session cost_usd={result.total_cost_usd} usage={result.usage}")
+    assert result.cost_usd is not None and result.cost_usd > 0
+    print(f"agent session cost_usd={result.cost_usd}")

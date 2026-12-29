@@ -28,7 +28,6 @@ def scenario_config(base: JarvisConfig, tmp_path: Path) -> JarvisConfig:
             "registry_dir": tmp_path / "registry",
             "projects_dir": tmp_path / "projects",
             "resync_s": 0.1,
-            "debounce_s": 0.02,
         },
         listen={"wake_sound": None},
         tts={"pocket_volume_db": 0.0, "qwen_volume_db": 0.0},

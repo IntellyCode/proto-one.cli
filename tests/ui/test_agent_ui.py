@@ -368,11 +368,17 @@ async def test_a_double_click_on_a_recent_row_opens_it():
         assert app.tasks.query_one("#agent-page").display
 
 
-async def test_a_waiting_recent_agent_reads_waiting_for_a_core():
+async def test_a_finished_agent_with_an_open_question_is_counted_as_asking():
     agents = five()
-    agents.records[3].waiting = True
-    async with running(agents, size=(100, 60)) as (_, app, pilot, _):
-        assert "waiting for a core" in str(row_of(app, agents.records[3].agent_id).render())
+    old = agents.records[3]
+    old.questions = [
+        AgentQuestion(question_id="q", ts=0.0, question="Which?", blocking=True, default="a")
+    ]
+    async with running(agents) as (_, app, pilot, _):
+        await quiet(app, pilot)
+        assert app.state.asking == [old.agent_id]
+        state = BrainState(agents=1, running_agents=["other"], asking=app.state.asking)
+        assert state.working_count == 1
 
 
 async def test_a_speaker_block_of_tool_lines_opens_on_the_label_row():

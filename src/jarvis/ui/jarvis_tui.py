@@ -23,7 +23,6 @@ from jarvis.contracts import (
     ConversationStarted,
     MindActivity,
     NoticeTold,
-    SdkRunRecorded,
     SpeechStarted,
     SpeechStopped,
     StopRequested,
@@ -66,7 +65,6 @@ EVENTS = (
     VadFrame,
     TurnStateChanged,
     MindActivity,
-    SdkRunRecorded,
     NoticeTold,
     ConversationStarted,
     SpeechStarted,
@@ -605,7 +603,7 @@ class JarvisTui(App[None]):
             return
         records = self._agents.snapshot()
         self.state.titles = {r.agent_id: r.heading for r in records}
-        self.state.asking = [r.agent_id for r in records if r.live and asking(r)]
+        self.state.asking = [r.agent_id for r in records if asking(r)]
         self.tasks.table.show(records, self._summaries, time.time())
         if self._confirm and self._confirm not in {record.agent_id for record in records}:
             self._confirm = None

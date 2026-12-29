@@ -4,7 +4,9 @@ from pathlib import Path
 from typing import Any
 
 from jarvis.config.automation_config import AutomationConfig
+from jarvis.contracts.ports.clipboard_port import ClipboardPort
 from jarvis.mac.app_launcher import AppLauncher
+from jarvis.mac.caret_typer import CaretTyper
 from jarvis.mac.focus_keeper import FocusKeeper
 from jarvis.mac.mac_tools import MacTools
 from jarvis.mac.osa_runner import OsaRunner
@@ -15,8 +17,9 @@ class Mac:
     """Jarvis's hands on the Mac: the app classes, the Chrome opener and the tools.
 
     `tools` is the `MacTools`; `chrome` is the `ChromeOpener` when `chrome` is on, else None;
-    `typer` is the `TextTyper` when `mail` or `screen` is on, else None. `summary()` returns one
-    line per tool set switched on, and Chrome's line while `chrome` is set.
+    `summary()` returns one line per tool set switched on, and Chrome's line while `chrome` is set.
+    `typer` is the run's typer, which `mail` and `screen` need; `clipboard` is its clipboard,
+    which `whatsapp` needs.
     The app classes of the areas switched off stay unbuilt, which keeps EventKit unloaded.
     The sends of Mail, WhatsApp and Safari take a `confirm` code through one `SendApproval`: a
     call without it answers the preview and a code, a call with it sends; every other tool runs
@@ -45,28 +48,16 @@ class Mac:
         readable: Callable[[str], str | None],
         writable: Callable[[str], str | None],
         chrome_env: Mapping[str, str],
+        typer: CaretTyper | None,
+        clipboard: ClipboardPort | None,
     ):
         approval = SendApproval()
         runner = OsaRunner(config.osa_timeout_s)
         launcher = AppLauncher(runner, config.poll_s, config.osa_timeout_s)
         keeper = FocusKeeper(runner)
         sets: list[Any] = []
-        mail = player = typer = safari = terminal = None
+        mail = player = safari = terminal = None
         bundles: dict[str, str] = {}
-        if config.mail or config.screen:
-            import AppKit
-            import ApplicationServices
-            import Quartz
-
-            from jarvis.mac.clipboard import Clipboard
-            from jarvis.mac.text_typer import TextTyper
-
-            typer = TextTyper(
-                ApplicationServices,
-                AppKit,
-                Quartz,
-                Clipboard(AppKit.NSPasteboard.generalPasteboard()),
-            )
 
         async def addresses() -> set[str]:
             return set() if mail is None else await mail.addresses()
@@ -165,7 +156,6 @@ class Mac:
             import ApplicationServices
             import Quartz
 
-            from jarvis.mac.clipboard import Clipboard
             from jarvis.mac.whatsapp_app import WhatsAppApp
             from jarvis.mac.whatsapp_tools import WhatsAppTools
 
@@ -175,7 +165,7 @@ class Mac:
                         ApplicationServices,
                         AppKit,
                         Quartz,
-                        Clipboard(AppKit.NSPasteboard.generalPasteboard()),
+                        clipboard,
                         config.poll_s,
                         config.osa_timeout_s,
                     ),
@@ -306,7 +296,6 @@ class Mac:
 
             bundles["Notes"] = "com.apple.Notes"
             sets.append(AppFrontTools(AppFront(runner, launcher, bundles, safari, terminal)))
-        self.typer = typer
         self.tools = MacTools(sets)
 
     def summary(self) -> list[str]:
