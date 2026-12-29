@@ -70,7 +70,7 @@ async def opened(
         on_received=on_received,
         plugins=[],
     )
-    await session.open(SessionPrompt(path=tmp_path / "prompt.md", injected_ids=[], opened_ts=0.0))
+    await session.open(SessionPrompt(path=tmp_path / "prompt.md"))
     return session
 
 

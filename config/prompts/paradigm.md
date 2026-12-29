@@ -7,7 +7,7 @@ a person said or typed arrives this way. Signal lines carry the context of the m
 work of {name}'s parts:
 
 - `[Context]`: the time, the channel (spoken or typed), and what {name} perceives.
-- `[Said aloud]`: what {name} spoke, earliest first; after {owner}'s words stopped a reply, the words he heard of it.
+- `[Said aloud]`: words the room heard from {name}; after {owner}'s words stopped a reply, the words he heard of it, `(nothing)` for none.
 - `[Hearing]`: words heard with low confidence.
 - `[Status]`: news from {name}'s own work.
 - `[Agent <name>]`: news from one of {name}'s agents: its report or a question.

@@ -143,24 +143,23 @@ class Conversation:
         caught_up, self._catch_up = self._catch_up, []
         return caught_up
 
-    def join(self, lines: list[str], session: ResponderSession | None):
+    def join(self, lines: list[str], session: ResponderSession | None, unknown: list[str]):
         """Adds the `lines` of a reply that is over, whose query went to `session`, or None.
 
-        The query stands. A session handed over since then gets the lines with its next message,
-        and the live session's context size starts the next handover.
+        The query stands. `unknown` are the lines that session cannot know by itself; they open
+        its next message. A session handed over since then gets all of `lines` there, and the
+        live session's context size starts the next handover.
         """
         self._handover.lines.extend(lines)
         if session is None:
             return
         self._anchor.lose("the reply stands")
-        if self.job_id and self.job_id != session.job_id:
+        if self.job_id == session.job_id:
+            self._catch_up.extend(unknown)
+            if session is self.session and session.result is not None:
+                self._handover.watch(session.result.context_tokens)
+        elif self.job_id:
             self._catch_up.extend(lines)
-        elif session is self.session and session.result is not None:
-            self._handover.watch(session.result.context_tokens)
-
-    def add(self, line: str):
-        """Adds one line that no query carries."""
-        self._handover.lines.append(line)
 
     def put_back(self, session: ResponderSession | None, caught_up: list[str]):
         """Returns the catch-up lines of a query sent to `session` that nothing came of."""
@@ -168,22 +167,18 @@ class Conversation:
             self._catch_up[:0] = caught_up
 
     async def withdraw(
-        self,
-        session: ResponderSession | None,
-        caught_up: list[str],
-        gone: list[str],
-        unsaid: list[str],
+        self, session: ResponderSession | None, caught_up: list[str], gone: list[str]
     ):
         """Takes a query sent to `session` out of it, with its speech lines `gone`.
 
-        `caught_up` open the next message again and the turns `unsaid` get their `[Said aloud]`
-        lines again. A query that was never sent, with `session` None, leaves nothing to take.
+        `caught_up` open the next message again. A query that was never sent, with `session`
+        None, leaves nothing to take.
         """
         self.put_back(session, caught_up)
         live = self.session
         if session is None or live is None or not self._anchor.holds(live):
             return
-        await self._rewind(live, self._anchor.point, gone, unsaid)
+        await self._rewind(live, self._anchor.point, gone)
 
     async def keep(self, session: ResponderSession, played: set[str], lines: dict[str, str]):
         """Rewinds `session` to the latest step of its stopped query that happened.
@@ -196,7 +191,7 @@ class Conversation:
         point = session.kept_point(played)
         kept = set() if point is None else session.kept_calls(point)
         gone = [line for call, line in lines.items() if call not in kept]
-        await self._rewind(session, point, gone, [])
+        await self._rewind(session, point, gone)
 
     async def drop(self, session: ResponderSession):
         """Discards a failed `session`; the next query opens one from the lines."""
@@ -229,7 +224,7 @@ class Conversation:
         self._resume_seed = (state.seed_summary, list(state.seed_lines))
 
     def carry(self, lines: list[str]):
-        """Adds `lines` the session lacks, ahead of a close: the next message opens with them."""
+        """Adds `lines` the session lacks: the next message or session prompt holds them."""
         self._handover.lines.extend(lines)
         self._catch_up.extend(lines)
 
@@ -260,11 +255,7 @@ class Conversation:
             self._anchor.prepare(self.session)
 
     async def _rewind(
-        self,
-        session: ResponderSession,
-        point: tuple[str, str] | None,
-        gone: list[str],
-        unsaid: list[str],
+        self, session: ResponderSession, point: tuple[str, str] | None, gone: list[str]
     ):
         """Takes everything after `point` out of System 1's session.
 
@@ -280,8 +271,6 @@ class Conversation:
                     self._anchor.retire(fork)
                 return
             self._anchor.lose("the session is rewound")
-            if self.prompt is not None:
-                self.prompt.said.difference_update(unsaid)
             if fork is not None:
                 self._handover.attach(fork, self.job_id)
         logger.debug(

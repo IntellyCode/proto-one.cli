@@ -20,11 +20,11 @@ class Generation:
 
     A draft answers an utterance ahead of its commit and has its `utterance_id`; a typed or held
     turn has its `lines` alone, and the turn about the notices has neither. `lines` are the owner's
-    words the query answers and `earlier` his committed words the session has yet to hold. `news`,
-    `caught_up` (the catch-up lines) and `said_ids` (the turns whose `[Said aloud]` lines it holds)
-    are the rest of what the query carries, and `session` is where it went, None until it is sent;
-    `mark` is the speech ledger's mark ahead of its `speak` calls. `reply_id` names the reply on its
-    tool events, empty while it is a draft.
+    words the query answers and `earlier` his committed words the session has yet to hold. `news`
+    and `caught_up` (the catch-up lines) are the rest of what the query carries, and `session` is
+    where it went, None until it is sent; `mark` is the speech ledger's mark ahead of its `speak`
+    calls. `reply_id` names the reply on its tool events, empty while it is a draft. `usage_line`
+    is the line said for a query refused while usage is spent, empty when none is said.
 
     The answer's sentences go into `queue`, closed by `END`, and into `units`. `outcome` names what
     the query does, None until it shows: `words`, `nothing` (`<|nothing|>`), `tool`, or `ended`.
@@ -54,7 +54,6 @@ class Generation:
         self.earlier: list[Line] = []
         self.news: list[Notice] = []
         self.caught_up: list[str] = []
-        self.said_ids: list[str] = []
         self.session: ResponderSession | None = None
         self.mark = 0
         self.task: asyncio.Task[None] | None = None
@@ -65,6 +64,7 @@ class Generation:
         self.opened = False
         self.acted = False
         self.failed = False
+        self.usage_line = ""
         self.cut = False
         self.committed = False
         self.decided = asyncio.Event()

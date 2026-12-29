@@ -26,6 +26,12 @@ session returns to the point before its query, and the next query carries what i
 continues the session from a point, on a fork (tried twice) or a fresh session. `expect_more`
 opens the fork early; `drop_draft` takes his words back.
 
+**What he heard (D-577).** The session reads its `speak` calls as heard. A cut reply, a speak
+line kept for a later action and a reply the voice failed on put `[Said aloud]: <heard>` (or
+`(nothing)`) at the head of the next message. A usage or connection line joins `Conversation`'s
+lines and reaches System 1 in the next session prompt. `TurnContext.previous_line` feeds the
+reflex opener from the turn log.
+
 **Example.** The owner says "what's on my calendar". At the pause `Responder.listen` sends the
 utterance as a draft on a session fork; the reflex injects "Let me check, sir." as a queued speak call;
 Sonnet calls `calendar_events` (held at the commit gate until the turn commits), then
@@ -40,7 +46,7 @@ D-507 agents in place of the CLI `Agent` tool; D-508 one transcript on disk; D-5
 tree; D-515 every tool call records its action; D-525 prompt rework; D-533 conversation lasts as
 long as the session; D-546 the memory pass reads exchange summaries; D-550 three kinds of turn;
 D-557 the reflector keeps threads; D-558 the speak tool; D-563 every submission is a draft, tools
-wait for the commit; D-574 a draft is the whole utterance; D-565 the reflector keeps agreed text and closes threads by the next step;
+wait for the commit; D-574 a draft is the whole utterance; D-577 `[Said aloud]` only where the session cannot know; D-565 the reflector keeps agreed text and closes threads by the next step;
 D-569, D-570 a stop keeps exactly what happened.
 
 **Mistakes made here.** Dropping System 1's sentence before a tool call (rounds 7 and 9): that

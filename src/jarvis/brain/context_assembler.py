@@ -13,7 +13,6 @@ from jarvis.contracts import (
     ListeningPort,
     SignalLine,
     SignalTag,
-    TurnRecord,
 )
 from jarvis.memory.memory_folder import MemoryFolder
 from jarvis.memory.thread_folder import ThreadFolder
@@ -78,25 +77,16 @@ class ContextAssembler:
             ),
             Skills(BUNDLED_PLUGIN, config.owner_plugin_dir),
         )
-        self._said: tuple[str, dict[str, SignalLine]] = ("", {})
 
-    async def for_turn(
-        self,
-        conversation_id: str,
-        before: float,
-        session: SessionPrompt | None,
-        lines: list[Line],
-    ) -> TurnContext:
+    async def for_turn(self, conversation_id: str, before: float, lines: list[Line]) -> TurnContext:
         """Returns the context of the responder turn that starts at `before`.
 
-        The context holds one `[Said aloud]` line per earlier assistant turn the session lacks,
-        the `[Context]` time block, and a `[Hearing]` line naming the unsure words of `lines`.
+        The context holds the `[Context]` time block and a `[Hearing]` line naming the unsure
+        words of `lines`.
 
         Args:
             conversation_id: The conversation of the turn.
             before: The turn's start; the turns of the conversation before it are its past.
-            session: The prompt of the session the turn goes to, or None to send every earlier
-                assistant turn.
             lines: The speech lines the turn answers.
         """
         now = time.time()
@@ -113,28 +103,14 @@ class ContextAssembler:
             ingested_ts=None,
             captured_ts=None,
         )
-        lacking = [
-            record
-            for record in earlier
-            if record.speaker == "assistant"
-            and (
-                session is None
-                or (record.t_start >= session.opened_ts and record.turn_id not in session.said)
-            )
-        ]
-        signals = self._said_aloud(conversation_id, lacking)
-        signals.append(_line("Context", await self._personality.time.block(now, conversation)))
+        signals = [_line("Context", await self._personality.time.block(now, conversation))]
         unsure = [f'"{word}"' for line in lines for word in line.unsure]
         if unsure:
             signals.append(_line("Hearing", "heard poorly: " + ", ".join(unsure)))
         previous = next(
             (record.text for record in reversed(earlier) if record.speaker == "assistant"), None
         )
-        return TurnContext(
-            text=RENDERER.render(signals),
-            said_ids=[record.turn_id for record in lacking],
-            previous_line=previous,
-        )
+        return TurnContext(text=RENDERER.render(signals), previous_line=previous)
 
     def speakers(self, channel: Channel) -> list[str]:
         """Returns the `[Context]` lines of how a turn on `channel` reached System 1."""
@@ -160,21 +136,6 @@ class ContextAssembler:
         ]
         return [RENDERER.render([signal]) for signal in signals]
 
-    def _said_aloud(self, conversation_id: str, replies: list[TurnRecord]) -> list[SignalLine]:
-        """Returns the spoken words of each assistant turn of `replies`, one line per turn.
-
-        Each turn's line is built once per conversation and held by turn id; a turn of another
-        conversation starts a new set of lines.
-        """
-        if self._said[0] != conversation_id:
-            self._said = (conversation_id, {})
-        lines = self._said[1]
-        for turn in replies:
-            if turn.turn_id not in lines:
-                words = " ".join(part for part in (turn.bridge_text, turn.text) if part)
-                lines[turn.turn_id] = _line("Said aloud", words)
-        return [lines[turn.turn_id] for turn in replies]
-
     async def session_prompt(
         self, job_id: str, summary: str | None, carried: list[str]
     ) -> SessionPrompt:
@@ -196,7 +157,7 @@ class ContextAssembler:
             carried: The most recent lines of the conversation, one speaker line each.
 
         Returns:
-            The file and the time it was written.
+            The file and what it holds of the conversation.
         """
         responder = self._prompts.text("responder").strip()
         brief = responder.replace("{tool_summary}", self._tool_summary)
@@ -226,9 +187,7 @@ class ContextAssembler:
         if summary is not None or carried:
             text += "\n" + _conversation(summary, carried)
         path.write_text(text)
-        return SessionPrompt(
-            path=path, opened_ts=time.time(), summary=summary, carried=list(carried)
-        )
+        return SessionPrompt(path=path, summary=summary, carried=list(carried))
 
     def constitution(self) -> str:
         """Returns the whole character essay."""

@@ -105,6 +105,11 @@ def asked(text: str = "How are you?", owner: str = "Alex") -> str:
     return f"[Context]: Channel: spoken.\n[Person: {owner}]: {text}"
 
 
+def cut_head(heard: str) -> str:
+    """Returns the head of the message after a cut: what he heard of the reply."""
+    return f"Before this message, the conversation went on:\n{SAID}{heard}\n\n"
+
+
 class FakeSummarizer:
     """`ConversationSummarizer` stand-in that records each call and waits for `release`.
 
@@ -1126,7 +1131,7 @@ async def test_a_fork_with_no_piece_is_discarded_when_the_reply_plays(responder,
     assert await collect_mind(mind_of(responder, user_turn("T-2", "go on"))) == ["Sure."]
     assert len(live.prompts) == 1 and live.closed
     assert fork.prompts == []
-    assert gateway.sessions[2].prompts == [asked("go on")]
+    assert gateway.sessions[2].prompts == [cut_head("Fine.") + asked("go on")]
 
 
 async def test_an_onset_after_a_tool_call_opens_a_fork(responder, gateway, bus):
@@ -1863,7 +1868,7 @@ async def test_a_stop_keeps_the_played_line_and_drops_the_cut_and_the_unplayed_o
     assert f"{SAID}One. Two three" in responder._conversation._handover.lines
     assert not any("Five" in line for line in responder._conversation._handover.lines)
     await collect_mind(mind_of(responder, user_turn("T-2", "go on")))
-    assert gateway.sessions[1].prompts == [asked("go on")]
+    assert gateway.sessions[1].prompts == [cut_head("One. Two three") + asked("go on")]
     assert "task-notification" not in gateway.sessions[1].prompts[0]
 
 
@@ -2131,4 +2136,4 @@ async def test_a_stop_returns_while_the_tool_executes_and_the_next_query_waits_f
     release.set()
     await asyncio.wait_for(following, 2.0)
     assert session.interrupts == 1
-    assert gateway.sessions[1].prompts == [asked("go on")]
+    assert gateway.sessions[1].prompts == [cut_head("On it.") + asked("go on")]

@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 RENDERER = SignalRenderer()
 SCHEMA_TOOL = "ToolSearch"
 ENTRY = re.compile(r"\n(?=\[[A-Z])")
-OWN_LINES = ("[Said aloud]",)
+NOTHING_HEARD = "(nothing)"
 FAILURES = (UsagePausedError, ConnectionTroubleError)
 
 
@@ -75,6 +75,11 @@ class Responder:
     completed actions, the speech he heard and the notices that reached him. A reply stopped
     before any sound or finished action leaves the session, and what it carried goes with the next
     query. `drop_draft()` takes his words back.
+
+    The session holds its `speak` calls as heard. Where he heard something else (a cut reply, a
+    speak line kept for a later action, a reply the voice failed on), the next message carries
+    `[Said aloud]` with what he heard. A usage or connection line joins the conversation's lines
+    and reaches System 1 with them.
 
     A query refused while Claude usage is spent raises `UsagePausedError`, and a connection
     failure raises `ConnectionTroubleError`; the next one opens a fresh session. `learn` runs at
@@ -268,7 +273,7 @@ class Responder:
         self._line_index += 1
         line = lines[(self._line_index - 1) % len(lines)].format(owner=self._owner.label)
         self._trouble = True
-        self._conversation.add(_said_aloud(line)[0])
+        self._conversation.carry(_said_aloud(line))
         return line
 
     def record_action(self, name: str, args: dict[str, Any], result: str):
@@ -373,7 +378,9 @@ class Responder:
             return
         said = "".join(unit for unit in reply.units if NOTHING not in unit)
         told = bool(played_ids) or not reply.failed
-        await self._tell(self._stand(reply, told=told, said=said))
+        heard = "" if said.strip() and not played_ids else None
+        await self._tell(self._stand(reply, told=told, said=said, heard=heard))
+        self._conversation.carry(_said_aloud(reply.usage_line))
 
     async def stop(self, cut: PlaybackCut | None = None):
         """Stops the open draft and reply at a barge-in and returns at once.
@@ -445,11 +452,12 @@ class Responder:
                 if channel is not None:
                     before = time.time() if turn is None else turn.t_start
                     context = await self._context.for_turn(
-                        generation.conversation_id or "", before, self._conversation.prompt, words
+                        generation.conversation_id or "", before, words
                     )
                 generation.news = self._news()
                 news = [notice.text for notice in generation.news]
-                generation.exchange.context = [*news, *speakers, *speech, *_shown(context.text)]
+                shown = [line for line in ENTRY.split(context.text) if line]
+                generation.exchange.context = [*news, *speakers, *speech, *shown]
                 if generation.unprompted:
                     ref = generation.news[0].key
                     generation.exchange.bind(generation.conversation_id, ref)
@@ -470,6 +478,9 @@ class Responder:
                 logger.opt(exception=error).error("Query failed: gen={}", generation.gen)
                 return
             logger.warning("Query failed (role responder): {}", error)
+            quiet = generation.unprompted and self._failing
+            if isinstance(error, UsagePausedError) and not generation.units and not quiet:
+                generation.usage_line = str(error)
             self._failing = True
             if session is not None:
                 await self._conversation.drop(session)
@@ -484,9 +495,6 @@ class Responder:
         opener: str | None,
     ):
         """Sends `lines` with `context` to `session` and queues the answer's sentences."""
-        if self._conversation.prompt is not None:
-            self._conversation.prompt.said.update(context.said_ids)
-        generation.said_ids = list(context.said_ids)
         generation.caught_up = self._conversation.begin(session)
         head = ""
         if generation.caught_up:
@@ -582,16 +590,15 @@ class Responder:
             calls = {line.tool_use_id: line.id for line in self._lines(reply)}
             await self._conversation.keep(reply.session, played, calls)
         said = "" if cut is None else cut.spoken_prefix
-        await self._tell(self._stand(reply, told=cut is not None, said=said))
+        heard = said if unfinished and (said or self._lines(reply)) else None
+        await self._tell(self._stand(reply, told=cut is not None, said=said, heard=heard))
 
     async def _withdraw(self, generation: Generation):
         """Takes a query nothing came of out of the session; what it carried goes again."""
         await self._halt(generation)
         gone = [line.id for line in self._lines(generation)]
         self._keep_words(generation)
-        await self._conversation.withdraw(
-            generation.session, generation.caught_up, gone, generation.said_ids
-        )
+        await self._conversation.withdraw(generation.session, generation.caught_up, gone)
 
     def _set_aside(self, generation: Generation):
         """Carries what a query nothing came of held, the session staying closed."""
@@ -603,16 +610,24 @@ class Responder:
         own = generation.lines if generation.committed else []
         self._unsent[:0] = [*generation.earlier, *own]
 
-    def _stand(self, reply: Generation, told: bool, said: str) -> list[Notice]:
+    def _stand(
+        self, reply: Generation, told: bool, said: str, heard: str | None = None
+    ) -> list[Notice]:
         """Adds the lines of `reply`, which is over, and returns the notices it has told.
 
-        The lines are its notices when `told`, his words and what was `said` aloud.
+        The lines are its notices when `told`, his words and what was `said` aloud. `heard` is
+        what he heard where the session holds something else, empty for none of it, and None
+        where the session is right.
         """
         self._opener_played = False
         news = reply.news if told else []
         speech = self._context.speech([*reply.earlier, *reply.lines])
         aloud = _said_aloud(said)
-        self._conversation.join([*(notice.text for notice in news), *speech, *aloud], reply.session)
+        self._conversation.join(
+            [*(notice.text for notice in news), *speech, *aloud],
+            reply.session,
+            [] if heard is None else _said_aloud(heard or NOTHING_HEARD),
+        )
         if reply.session is None:
             return news
         exchange, drafted = reply.exchange, reply.utterance_id is not None
@@ -804,8 +819,3 @@ def _said_aloud(said: str) -> list[str]:
     if not said.strip():
         return []
     return [RENDERER.render([SignalLine(tag="Said aloud", label=None, text=said.rstrip())])]
-
-
-def _shown(context: str) -> list[str]:
-    """Returns the lines of a turn context the exchange shows, one entry per paradigm line."""
-    return [line for line in ENTRY.split(context) if line and not line.startswith(OWN_LINES)]

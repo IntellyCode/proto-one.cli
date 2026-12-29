@@ -6,7 +6,6 @@ import pytest
 
 from jarvis.brain import context_assembler
 from jarvis.brain.context_assembler import ContextAssembler
-from jarvis.brain.session_prompt import SessionPrompt
 from jarvis.config import JarvisConfig
 from jarvis.contracts import Line, TurnRecord
 from jarvis.memory import MemoryStore
@@ -19,8 +18,6 @@ from jarvis.personality.prompt_library import PromptLibrary
 from jarvis.personality.standing_sections import StandingSections
 from tests.fakes.owner import owner
 from tests.memory.samples import turn
-
-SAID = "[Said aloud]: "
 
 
 @pytest.fixture(autouse=True)
@@ -55,28 +52,11 @@ def assembler(
 
 
 async def answer(context: ContextAssembler, current: TurnRecord):
-    return await context.for_turn(current.conversation_id, current.t_start, None, [])
+    return await context.for_turn(current.conversation_id, current.t_start, [])
 
 
 def tags(text: str) -> list[str]:
     return re.findall(r"^\[([^\]]+)\]: ", text, flags=re.MULTILINE)
-
-
-async def seed_conversation(memory: MemoryStore, now: float) -> TurnRecord:
-    await memory.conversations.open("C-1", now - 600)
-    await memory.turns.append(
-        turn("T-1", "C-1", now - 500, "Tell me about Ellsberg.", speaker="user")
-    )
-    await memory.turns.append(
-        turn("T-2", "C-1", now - 490, "It is about urns.", was_interrupted=False)
-    )
-    await memory.turns.append(
-        turn("T-3", "C-1", now - 100, "There are two urns.", was_interrupted=True)
-    )
-    current = turn("T-4", "C-1", now - 5, "What about the urns?", speaker="user")
-    current = current.model_copy(update={"was_interrupted": False})
-    await memory.turns.append(current)
-    return current
 
 
 async def spoken(
@@ -99,73 +79,6 @@ async def spoken(
     current = turn(f"{conversation_id}-u", conversation_id, now - 5, "And then?", speaker="user")
     await memory.turns.append(current)
     return current
-
-
-async def test_turn_context_reads_said_aloud_then_the_time(config, memory):
-    current = await seed_conversation(memory, time.time())
-    context = await answer(assembler(config, memory), current)
-    assert tags(context.text) == ["Said aloud", "Said aloud", "Context"]
-    assert context.said_ids == ["T-2", "T-3"]
-
-
-async def test_an_interrupted_answer_is_a_said_aloud_line_with_its_cut_mark_and_no_note(
-    config, memory
-):
-    now = time.time()
-    await memory.conversations.open("C-1", now - 60)
-    await memory.turns.append(
-        turn("T-1", "C-1", now - 50, "Tell me about urns.", speaker="user", was_interrupted=False)
-    )
-    cut = turn("T-2", "C-1", now - 40, "Urns hold balls.…", was_interrupted=True)
-    await memory.turns.append(
-        cut.model_copy(update={"raw_text": "Urns hold balls. Some are red. Some are black."})
-    )
-    current = turn("T-3", "C-1", now - 2, "Wait.", speaker="user", was_interrupted=False)
-    context = await answer(assembler(config, memory), current)
-    assert "Urns hold balls.…" in context.text
-    assert "interrupted" not in context.text
-
-
-async def test_said_aloud_lines_follow_each_earlier_assistant_turn_with_its_bridge_text(
-    config, memory
-):
-    current = await spoken(
-        memory,
-        "C-1",
-        time.time(),
-        ("T-a1", "The urn holds more.", "Right, two urns."),
-        ("T-a2", "The second urn is ambiguous.", None),
-    )
-    block = await answer(assembler(config, memory), current)
-    assert block.text.startswith(
-        f"{SAID}Right, two urns. The urn holds more.\n{SAID}The second urn is ambiguous.\n"
-    )
-
-
-async def test_the_session_reads_each_spoken_line_once_after_its_prompt(config, memory):
-    now = time.time()
-    await memory.conversations.open("C-1", now - 600)
-    for index, text in enumerate(("Carried sentence.", "Sent sentence.", "New sentence."), 1):
-        await memory.turns.append(
-            turn(
-                f"T-a{index}",
-                "C-1",
-                now - 40 + 10 * index,
-                text,
-                speaker="assistant",
-                bridge_text=None,
-                was_interrupted=False,
-            )
-        )
-    current = turn("T-b", "C-1", now - 5, "And then?", speaker="user")
-    await memory.turns.append(current)
-    session = SessionPrompt(
-        path=config.paths.data_dir / "prompt.md", opened_ts=now - 25, said={"T-a2"}
-    )
-    block = await assembler(config, memory).for_turn("C-1", current.t_start, session, [])
-    assert tags(block.text).count("Said aloud") == 1
-    assert block.text.startswith(f"{SAID}New sentence.\n")
-    assert block.said_ids == ["T-a3"]
 
 
 async def test_the_previous_line_is_the_stored_text_of_the_last_assistant_turn_or_none(
@@ -198,7 +111,7 @@ async def test_each_line_is_one_speech_line_of_the_owner_by_how_it_came(config, 
 async def test_the_unsure_words_of_every_line_are_named_in_one_hearing_line(config, memory):
     current = await spoken(memory, "C-1", time.time())
     lines = [Line(text="Book Kim.", unsure=["Kim"]), Line(text="At noon.", unsure=["noon"])]
-    context = await assembler(config, memory).for_turn("C-1", current.t_start, None, lines)
+    context = await assembler(config, memory).for_turn("C-1", current.t_start, lines)
     assert context.text.endswith('\n[Hearing]: heard poorly: "Kim", "noon"')
 
 
