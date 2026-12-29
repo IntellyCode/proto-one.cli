@@ -229,11 +229,11 @@ class Agents:
     async def delete(self, agent_id: str) -> None:
         """Stops agent `agent_id`, drops its record and entries and deletes its transcript."""
         agent = self._get(agent_id)
+        del self._agents[agent_id]
         await agent.stop()
         session_id = agent.record.session_id
         if session_id is not None:
             SessionFiles(self._folders.of(session_id)).delete(session_id)
-        del self._agents[agent_id]
         del self._announced[agent_id]
         self._save()
 

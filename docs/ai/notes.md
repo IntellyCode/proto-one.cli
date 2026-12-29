@@ -30,5 +30,4 @@ in place, the guard sits far above working size.
 **Complexity leaks.** The formats also stand in `config/prompts/reflector.md` and
 `memory_shape.md`, which the model reads.
 
-**Tests.** `tests/notes/`; `tests/reflector/test_characterisation.py` records, byte for byte, what
-each kind of reply leaves in the files.
+**Tests.** `tests/notes/`; `tests/reflector/test_reflector.py` runs replies into the files.

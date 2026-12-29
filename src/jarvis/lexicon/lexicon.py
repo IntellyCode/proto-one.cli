@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -22,8 +23,10 @@ class Lexicon:
     format of the shipped file, and `lexicon_known.txt`, one protected spelling per line: a word
     that stays as heard and is never a fuzzy target. An entry of the owner's file whose term is
     also listed there keeps its aliases without being a fuzzy target. The shipped file
-    (`config.seed`) reads first, then his. Entries of one term add up, and of two entries that
-    disagree about a spelling the later one wins; within one entry `blocked` wins.
+    (`config.seed`) reads first, then his. A term is the same term in any case, spacing and
+    accents, and terms that differ in a digit or a sign are two. Heard forms compare by the
+    letters the matcher hears (`PhoneticKey.spelling`). Entries of one term add up, and of two
+    entries that disagree about a spelling the later one wins; within one entry `blocked` wins.
 
     `matcher` corrects every transcript, and the name search reads it before a turn exists.
     `start` loads it, and each change adds to the owner's files and loads it again. `faults`
@@ -51,11 +54,11 @@ class Lexicon:
         parts = name.split()
         words = [name, *parts] if len(parts) > 1 else [name]
         own = self._own.read().entries
-        have = {_key(e.term) for e in [*self._shipped.read().entries, *own]}
-        have -= {_key(k) for k in self._read_known()}
-        missing = [word for word in words if _key(word) not in have]
+        have = {_term_key(e.term) for e in [*self._shipped.read().entries, *own]}
+        have -= {_term_key(k) for k in self._read_known()}
+        missing = [word for word in words if _term_key(word) not in have]
         for word in missing:
-            if _key(word) in {_key(e.term) for e in own}:
+            if _term_key(word) in {_term_key(e.term) for e in own}:
                 continue
             if refusal := self._own.append(LexiconEntry(term=word, kind="name")):
                 logger.warning("The name is not added: {}", refusal)
@@ -78,14 +81,14 @@ class Lexicon:
             return f"Not saved: {own.broken}"
         entries = [*self._shipped.read().entries, *own.entries]
         terms, aliases = _merge(entries)[:2]
-        terms |= {_key(k): k for k in self._read_known()}
-        if _key(heard) in terms:
+        terms |= {_term_key(k): k for k in self._read_known()}
+        if _heard_key(heard) in {_heard_key(term) for term in terms.values()}:
             return f"{heard} is a stored term; it stays as heard. {ALREADY_SAID}"
         if len(heard.split()) == 1 and self._ordinary.contains(heard):
             return f"{heard} is an ordinary word; it stays as heard. {ALREADY_SAID}"
-        key = _key(meant)
+        key = _term_key(meant)
         term = terms.get(key, meant)
-        if aliases.get(_key(heard), ("", ""))[1] != key:
+        if aliases.get(_heard_key(heard), ("", ""))[1] != key:
             kind = "phrase" if " " in term else "term"
             if refusal := self._own.append(LexiconEntry(term=term, kind=kind, aliases=[heard])):
                 return f"Not saved: {refusal}"
@@ -97,9 +100,9 @@ class Lexicon:
         """Drops the lines of `lexicon_known.txt` that spell one of `words`."""
         if not self._known.is_file():
             return
-        keys = {_key(word) for word in words}
+        keys = {_term_key(word) for word in words}
         lines = self._known.read_text(encoding="utf-8").splitlines(keepends=True)
-        kept = [line for line in lines if _key(line) not in keys]
+        kept = [line for line in lines if _term_key(line) not in keys]
         if kept != lines:
             atomic_write(self._known, "".join(kept))
 
@@ -113,7 +116,7 @@ class Lexicon:
         shipped, own = self._shipped.read().entries, self._own.read().entries
         known = self._read_known()
         terms, aliases, blocked = _merge([*shipped, *own])
-        protected = {_key(k) for k in known} - {_key(entry.term) for entry in shipped}
+        protected = {_term_key(k) for k in known} - {_term_key(entry.term) for entry in shipped}
         self.matcher.load(
             [term for key, term in terms.items() if key not in protected],
             known,
@@ -125,25 +128,33 @@ class Lexicon:
 def _merge(
     entries: Iterable[LexiconEntry],
 ) -> tuple[dict[str, str], dict[str, tuple[str, str]], dict[str, str]]:
-    """Returns the entries as one, each map keyed by spelling key, later entries winning.
+    """Returns the entries as one, later entries winning.
 
     Returns:
-        The term of each term key; `(heard, term key)` of each alias; each blocked form.
+        The term of each term key, in the order each was last written; `(heard, term key)` of
+        each alias and each blocked form, both by the heard key.
     """
     terms: dict[str, str] = {}
     aliases: dict[str, tuple[str, str]] = {}
     blocked: dict[str, str] = {}
     for entry in entries:
-        key = _key(entry.term)
+        key = _term_key(entry.term)
+        terms.pop(key, None)
         terms[key] = entry.term
         for heard in entry.aliases:
-            aliases[_key(heard)] = (heard, key)
-            blocked.pop(_key(heard), None)
+            aliases[_heard_key(heard)] = (heard, key)
+            blocked.pop(_heard_key(heard), None)
         for heard in entry.blocked:
-            blocked[_key(heard)] = heard
-            aliases.pop(_key(heard), None)
+            blocked[_heard_key(heard)] = heard
+            aliases.pop(_heard_key(heard), None)
     return terms, aliases, blocked
 
 
-def _key(text: str) -> str:
+def _term_key(term: str) -> str:
+    """Returns what makes `term` one term: its text without case, accents and spacing."""
+    decomposed = unicodedata.normalize("NFKD", term)
+    return "".join("".join(c for c in decomposed if not unicodedata.combining(c)).lower().split())
+
+
+def _heard_key(text: str) -> str:
     return PhoneticKey.spelling(text)

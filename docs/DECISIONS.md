@@ -2046,3 +2046,20 @@ subcommands take none; a system or disk without `flock` starts without it. `Dict
 database, the logs and the keys. Over 200 synthetic speeches with passing punctuation (q = 0.02)
 the two rules give the same text in 40; either rule for both costs batch passes on the `stt`
 thread or a sentence fixed 1.2 s later (`research/notes/r17_longspeech_trial.md`).
+
+## D-593 A term is its written form, and a stop holds until his next message
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending. Amends D-585, D-587 and D-589.
+
+**Decision:** Two word-list entries are one term when their text matches without case, accents and
+spacing; digits and signs count. The matcher hears by letters: each spoken form reads as its own
+term, terms of one letter key are one fuzzy target (the later one), and the bare key stays as
+heard. A message to an agent that is stopping wakes it once its process has closed; a later stop
+keeps it stopped, and a deleted agent takes no message. A `Toolset` with two tools of one name
+refuses to build. The reflector's byte-for-byte record of D-587 leaves; its behaviours are tests
+of the reflector.
+
+**Why:** GPT-4 and GPT-5 are two things he names, what is said to an agent arrives, and an approval
+by name covers one tool.
+
+**Assumptions:** None of his terms differ only in spacing while meaning two things.

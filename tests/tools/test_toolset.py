@@ -145,3 +145,9 @@ def test_always_loaded_tools_carry_the_flag_and_the_others_carry_none():
         [made(answered, "a"), made(answered, "b")], 5.0, always_loaded=frozenset({"a", "gone"})
     )
     assert served_meta(toolset) == {"a": {ALWAYS_LOADED: True}, "b": None}
+
+
+def test_two_tools_of_one_name_refuse_to_build():
+    tools = [made(answered), made(answered, act=Act.SEND)]
+    with pytest.raises(ValueError, match="probe"):
+        Toolset(tools, None)

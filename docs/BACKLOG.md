@@ -17,6 +17,9 @@ B10. **The large Qwen voice.** The 1.7B model loads at 3.18 GB of MLX memory wit
     and runs at real-time factor 1.11 on this Mac (HANDS live check, 2026-11-15); `tts.qwen_size:
     small` stays the setting while live speech needs real time and the 6 GB local ceiling holds.
 
+B18. **The values of a Safari form.** `safari_submit` shows the values of a form in its preview,
+    passwords hidden.
+
 ### Vision and presence
 
 V1. **The camera as a tool.** Models call one tool to see the world through the camera, beside

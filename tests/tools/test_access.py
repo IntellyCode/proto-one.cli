@@ -1,11 +1,13 @@
 """Which paths are read and written, as a table of the ways a path can escape."""
 
+import os
 import unicodedata
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
 from jarvis.tools import Access
+from jarvis.tools.access import _matches
 
 CLOSED = ["~/.ssh/**", "**/.env", "**/.env.*", "C:/Users/a/.ssh/**"]
 
@@ -104,6 +106,11 @@ def test_the_data_folder_is_judged_at_each_call(home: Path):
         ("memory/*", "{home}/data"),
         ("data/*", ""),
         ("{home}/link_out/*", ""),
+        ("**/../../*.txt", ""),
+        ("notes/../../outside/*", ""),
+        ("/{{a,b}}/**", ""),
+        ("{home}/../{{home,outside}}", ""),
+        ("{home}/.. /*", ""),
     ],
 )
 def test_a_glob_that_searches_a_closed_folder_is_refused(home: Path, pattern, folder):
@@ -112,10 +119,47 @@ def test_a_glob_that_searches_a_closed_folder_is_refused(home: Path, pattern, fo
 
 
 @pytest.mark.parametrize(
-    "pattern", ["**/*.md", "notes/*", "data/workspace/*", "{home}/notes/{{a,b}}/*"]
+    "pattern",
+    [
+        "*.md",
+        "**/*.md",
+        "notes/*",
+        "data/workspace/*",
+        "{home}/notes/{{a,b}}/*",
+        "{home}/not*/a.md",
+        "{{..,sub}}/*",
+        "{{..}}/outside/*",
+        "[.][.]/outside/*",
+    ],
 )
 def test_a_glob_over_an_open_folder_passes(home: Path, pattern):
     assert rules(home).glob_reason(pattern.format(home=home), "", str(home)) is None
+
+
+@pytest.mark.parametrize(
+    "padded",
+    [" {out}", "{out}\t", "\n {out}\r\n", "\xa0{out}\ufeff", "\u3000~/"],
+)
+def test_a_padded_path_outside_is_refused(home: Path, padded: str):
+    path = padded.format(out=home.parent / "outside")
+    assert rules(home).read_reason(path, str(home)) is not None
+
+
+@pytest.mark.parametrize("padded", [" notes", "\t{home}/ "])
+def test_a_padded_path_inside_is_read(home: Path, padded: str):
+    assert rules(home).read_reason(padded.format(home=home), str(home)) is None
+
+
+def test_dot_dot_is_resolved_as_written_past_a_link(tmp_path: Path):
+    root = tmp_path.resolve() / "root"
+    (root / "a" / "b" / "c").mkdir(parents=True)
+    (root / "deep").symlink_to(root / "a" / "b" / "c")
+    access = Access([root], [root], [])
+    assert os.path.realpath(root / "deep/../../..") == str(root)
+    assert access.read_reason("deep/../../../secret.txt", str(root)) is not None
+    assert access.glob_reason("*", "deep/../../..", str(root)) is not None
+    assert access.read_reason("deep/..", str(root)) is None
+    assert access.glob_reason("deep/*", "", str(root)) is None
 
 
 def test_the_cli_rules_close_each_data_entry_but_the_workspace(home: Path):
@@ -161,3 +205,21 @@ def test_the_cli_rules_name_a_linked_data_folder_by_both_spellings(tmp_path: Pat
     for folder in (data, real):
         for name in ("memory", "echo_dumps"):
             assert f"Read(//{str(folder).lstrip('/')}/{name}/**)" in rules
+
+
+@pytest.mark.parametrize(
+    ("spelling", "pattern", "matched"),
+    [
+        (str(PureWindowsPath(r"C:\Users\a\.ssh\id")), "C:/Users/a/.ssh/**", True),
+        (str(PureWindowsPath(r"C:\Users\a\.ssh\id")), r"C:\Users\a/.ssh/**", True),
+        (str(PureWindowsPath(r"C:\Users\a\proj\.env")), "**/.env", True),
+        (str(PureWindowsPath(r"C:\Users\a\proj\notes.md")), "**/.env", False),
+        (str(PureWindowsPath(r"C:\Users\a\other\id")), "C:/Users/a/.ssh/**", False),
+        (str(PurePosixPath("/Users/a/.ssh/id")), "/Users/a/.ssh/**", True),
+        (str(PurePosixPath("/Users/a/proj/.env")), "**/.env", True),
+        (str(PurePosixPath("/Users/a/proj/notes.md")), "**/.env", False),
+        (str(PurePosixPath("/Users/a/.ssh/id")), "C:/Users/a/.ssh/**", False),
+    ],
+)
+def test_deny_patterns_match_posix_and_windows_spellings(spelling, pattern, matched):
+    assert _matches(spelling, pattern) is matched

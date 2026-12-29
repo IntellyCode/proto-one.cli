@@ -860,3 +860,69 @@ async def test_no_task_or_process_outlives_an_end(rig: Rig, act: str, moment: st
     await settle()
     assert all(session.closed for session in rig.gateway.sessions)
     assert asyncio.all_tasks() - before - {asyncio.current_task()} == set()
+
+
+@pytest.mark.parametrize("working", [True, False])
+async def test_a_message_sent_while_an_agent_stops_wakes_it_once_closed(rig: Rig, working: bool):
+    record, first, closing, closed = await closing_agent(rig)
+    rig.gateway._queue.clear()
+    rig.gateway.script(query("Report two."), query("Report three."))
+    if not working:
+        first.release()
+        await asyncio.wait_for(closing.wait(), 2)
+    await until(lambda: first.prompts)
+    stopping = asyncio.create_task(rig.agents.stop(record.agent_id))
+    await settle()
+    await rig.agents.message(record.agent_id, "do Y as well")
+    closed.set()
+    await stopping
+    await until(lambda: "[Alex] do Y as well" in sent(rig)[1:])
+    await until(lambda: record.status == "idle")
+    assert record.inbox == [] and first.closed
+
+
+async def test_a_stop_after_a_message_is_a_stop_until_his_next_message(rig: Rig):
+    record, first, closing, closed = await closing_agent(rig)
+    await until(lambda: first.prompts)
+    stopping = asyncio.create_task(rig.agents.stop(record.agent_id))
+    await settle()
+    await rig.agents.message(record.agent_id, "do Y as well")
+    again = asyncio.create_task(rig.agents.stop(record.agent_id))
+    await settle()
+    closed.set()
+    await asyncio.gather(stopping, again)
+    await settle()
+    assert record.status == "stopped" and len(rig.gateway.opens) == 1
+
+
+@pytest.mark.parametrize("act", ["delete", "close"])
+async def test_a_message_during_a_stop_leaves_nothing_behind_a_later_end(rig: Rig, act: str):
+    before = asyncio.all_tasks()
+    record, first, closing, closed = await closing_agent(rig)
+    await until(lambda: first.prompts)
+    stopping = asyncio.create_task(rig.agents.stop(record.agent_id))
+    await settle()
+    await rig.agents.message(record.agent_id, "do Y as well")
+    ending = asyncio.create_task(
+        rig.agents.close() if act == "close" else rig.agents.delete(record.agent_id)
+    )
+    await settle()
+    closed.set()
+    await asyncio.gather(stopping, ending)
+    for unopened in rig.gateway._queue:
+        await unopened.close()
+    await settle()
+    assert len(rig.gateway.opens) == 1 and first.closed
+    assert asyncio.all_tasks() - before - {asyncio.current_task()} == set()
+
+
+async def test_a_message_to_an_agent_being_deleted_is_refused(rig: Rig):
+    record, first, closing, closed = await closing_agent(rig)
+    await until(lambda: first.prompts)
+    deleting = asyncio.create_task(rig.agents.delete(record.agent_id))
+    await settle()
+    with pytest.raises(ValueError, match="No agent"):
+        await rig.agents.message(record.agent_id, "do Y as well")
+    closed.set()
+    await deleting
+    assert rig.agents.snapshot() == [] and first.closed

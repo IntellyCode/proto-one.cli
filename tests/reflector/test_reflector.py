@@ -1,5 +1,6 @@
 import datetime
 import shutil
+import subprocess
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -781,3 +782,67 @@ async def test_a_reminder_with_an_impossible_date_leaves_the_held_one_open(
     (held,) = await IntentionStore(memory.database).open()
     assert held.text == "Ask about the quote."
     assert await memory.kv.get(LAST_TS) == "1004.0"
+
+
+async def test_a_reminder_without_a_due_time_is_skipped_and_the_next_one_is_held(
+    learner, gateway, memory
+):
+    reply = (
+        "=== intentions/flour-order.md\nsoon\nAsk the mill.\n"
+        "=== intentions/compost-bin.md\ndue: 2026-03-11 08:00\nTurn the compost."
+    )
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    (held,) = await IntentionStore(memory.database).open()
+    assert held.text == "Turn the compost."
+    assert await memory.kv.get(LAST_TS) == "1004.0"
+
+
+async def test_edits_of_an_absent_skill_write_no_file_and_the_rest_is_written(
+    learner, gateway, folder, memory
+):
+    reply = (
+        f"=== MEMORY.md\n{memory_file()}=== skills/absent/SKILL.md\n--- append ## Mistakes\nshort\n"
+    )
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    assert folder.skill("absent") == "" and folder.owned() == []
+    assert folder.memory() == memory_file()
+    assert await memory.kv.get(LAST_TS) == "1004.0"
+
+
+def history(skills: Path) -> list[str]:
+    """The commit messages of the skills folder, newest first."""
+    log = ["git", "-C", str(skills), "log", "--format=%an|%s"]
+    return subprocess.run(log, capture_output=True, text=True, check=True).stdout.splitlines()
+
+
+@pytest.fixture
+def repository(folder, config) -> Path:
+    """The owner's skills folder under git, his skills committed."""
+    skills = config.owner_skills_dir
+    for args in (
+        ("init", "-q"),
+        ("config", "user.name", "Alex"),
+        ("config", "user.email", "alex@example.com"),
+        ("add", "-A"),
+        ("commit", "-qm", "Initial"),
+    ):
+        subprocess.run(["git", "-C", str(skills), *args], check=True)
+    return skills
+
+
+async def test_a_failed_run_has_committed_the_owners_skill_edits_before_asking(
+    repository, learner, gateway
+):
+    (repository / "writing-style" / "SKILL.md").write_text(OWNERS + "edited\n")
+    gateway.script("memory", [RESULT.model_copy(update={"is_error": True})])
+    await learner.run()
+    assert history(repository) == ["Alex|Owner edits", "Alex|Initial"]
+
+
+async def test_the_summary_of_a_skill_block_is_its_commit_message(repository, learner, gateway):
+    reply = f"=== skills/supplier-emails/SKILL.md summary: supplier emails: first names\n{SKILL}\n"
+    gateway.script("memory", [TextDelta(text=reply), RESULT])
+    await learner.run()
+    assert history(repository)[0] == "Jarvis|supplier emails: first names"

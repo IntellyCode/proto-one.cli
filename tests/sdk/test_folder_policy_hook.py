@@ -1,327 +1,43 @@
-import os
-from pathlib import Path, PurePosixPath, PureWindowsPath
+"""What the folder-policy hook asks `Access` about a file tool's call."""
+
+from pathlib import Path
 
 import pytest
 
 from jarvis.sdk.folder_policy_hook import FolderPolicyHook
 from jarvis.tools import Access
-from jarvis.tools.access import _matches
 
 
 @pytest.fixture
-def wiki(tmp_path):
-    root = tmp_path / "wiki"
-    (root / "AmbiguityWiki").mkdir(parents=True)
-    (root / "AmbiguityWiki" / "page.md").write_text("ambiguity")
-    (tmp_path / "secret.txt").write_text("secret")
-    os.symlink(tmp_path / "secret.txt", root / "link.md")
+def root(tmp_path: Path) -> Path:
+    """A readable folder with a writable folder `out` inside."""
+    root = tmp_path / "root"
+    (root / "out").mkdir(parents=True)
     return root
 
 
-def hook_for(root, deny=()):
-    return FolderPolicyHook(Access([root], [], list(deny)))
-
-
-async def call(hook: FolderPolicyHook, tool_name: str, cwd, **tool_input) -> dict:
-    input_data = {
-        "hook_event_name": "PreToolUse",
-        "session_id": "s-1",
-        "cwd": str(cwd),
-        "tool_name": tool_name,
-        "tool_input": tool_input,
-    }
-    return await hook(input_data, "t-1", None)
-
-
-async def decide(hook: FolderPolicyHook, tool_name: str, cwd, **tool_input) -> str | None:
-    output = await call(hook, tool_name, cwd, **tool_input)
+async def decide(root: Path, tool_name: str, cwd: Path, **tool_input) -> str | None:
+    hook = FolderPolicyHook(Access([root], [root / "out"], []))
+    call = {"tool_name": tool_name, "tool_input": tool_input, "cwd": str(cwd)}
+    output = await hook(call, "t-1", None)
     return output.get("hookSpecificOutput", {}).get("permissionDecision")
 
 
-async def reason(hook: FolderPolicyHook, tool_name: str, cwd, **tool_input) -> str | None:
-    output = await call(hook, tool_name, cwd, **tool_input)
-    return output.get("hookSpecificOutput", {}).get("permissionDecisionReason")
-
-
-async def test_allows_paths_inside_a_root(wiki):
-    hook = hook_for(wiki)
-    page = wiki / "AmbiguityWiki" / "page.md"
-    assert await decide(hook, "Read", wiki, file_path=str(page)) is None
-    assert await decide(hook, "Read", wiki, file_path="AmbiguityWiki/page.md") is None
-    assert await decide(hook, "Grep", wiki, pattern="aversion", path="AmbiguityWiki") is None
-    assert await decide(hook, "Glob", wiki, pattern="AmbiguityWiki/**/*.md") is None
-
-
-async def test_allows_path_less_calls_in_the_cwd(wiki):
-    hook = hook_for(wiki)
-    assert await decide(hook, "Grep", wiki, pattern="aversion") is None
-    assert await decide(hook, "Glob", wiki, pattern="**/*.md") is None
-
-
-async def test_allows_every_root(wiki, tmp_path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    hook = FolderPolicyHook(Access([repo, wiki], [], []))
-    assert await decide(hook, "Read", wiki, file_path=str(repo / "README.md")) is None
-    assert await decide(hook, "Read", repo, file_path=str(wiki / "x.md")) is None
-
-
-async def test_denies_dotdot_escapes(wiki):
-    hook = hook_for(wiki)
-    nested = f"{wiki}/AmbiguityWiki/../../secret.txt"
-    assert await decide(hook, "Read", wiki, file_path="../secret.txt") == "deny"
-    assert await decide(hook, "Read", wiki, file_path=nested) == "deny"
-    assert await decide(hook, "Grep", wiki, pattern="x", path="..") == "deny"
-    assert await decide(hook, "Glob", wiki, pattern="../*.txt") == "deny"
-    assert await decide(hook, "Glob", wiki, pattern="**/../../*.txt") == "deny"
-
-
-async def test_denies_absolute_and_home_paths(wiki):
-    hook = hook_for(wiki)
-    assert await decide(hook, "Read", wiki, file_path="/etc/hosts") == "deny"
-    assert await decide(hook, "Read", wiki, file_path="~/notes.txt") == "deny"
-    assert await decide(hook, "Glob", wiki, pattern="/etc/*") == "deny"
-    assert await decide(hook, "Glob", wiki, pattern="~/**/*") == "deny"
-
-
-GLOB_DECISIONS = [
-    ("*.md", None),
-    ("AmbiguityWiki/**/*.md", None),
-    ("{WIKI}/**/*.md", None),
-    ("{WIKI}/Amb*/page.md", None),
-    ("{..,sub}/*", None),
-    ("{..}/outside/*", None),
-    ("[.][.]/outside/*", None),
-    ("/U*/alex/.ssh/*", "deny"),
-    ("/*", "deny"),
-    ("/{a,b}/**", "deny"),
-    ("{WIKI_PARENT}/{wiki,secret.txt}", "deny"),
-]
-
-
-@pytest.mark.parametrize(("pattern", "decision"), GLOB_DECISIONS)
-async def test_confines_every_glob_to_its_search_directory(wiki, pattern, decision):
-    hook = hook_for(wiki)
-    pattern = pattern.replace("{WIKI}", str(wiki)).replace("{WIKI_PARENT}", str(wiki.parent))
-    assert await decide(hook, "Glob", wiki, pattern=pattern) == decision
-
-
-async def test_denies_symlinks_pointing_outside(wiki):
-    hook = hook_for(wiki)
-    assert await decide(hook, "Read", wiki, file_path=str(wiki / "link.md")) == "deny"
-
-
-async def test_denies_path_less_calls_outside_the_roots(wiki, tmp_path):
-    hook = hook_for(wiki)
-    assert await decide(hook, "Grep", tmp_path, pattern="secret") == "deny"
-
-
-PADDED_PATHS = [
-    " {OUTSIDE}",
-    "{OUTSIDE}\t",
-    "\n {OUTSIDE}\r\n",
-    " {OUTSIDE}﻿",
-    "　~/",
-]
-PADDED_CALLS = [
-    ("Read", "file_path", {}),
-    ("Grep", "path", {"pattern": "x"}),
-    ("Glob", "path", {"pattern": "*"}),
-]
-
-
-@pytest.mark.parametrize("padded", PADDED_PATHS)
-@pytest.mark.parametrize(("tool_name", "key", "extra"), PADDED_CALLS)
-async def test_denies_whitespace_padded_paths_outside(wiki, padded, tool_name, key, extra):
-    hook = hook_for(wiki)
-    path = padded.replace("{OUTSIDE}", str(wiki.parent))
-    assert await decide(hook, tool_name, wiki, **{key: path}, **extra) == "deny"
-
-
-@pytest.mark.parametrize("padded", [" AmbiguityWiki", "\t{WIKI}/ "])
-@pytest.mark.parametrize(("tool_name", "key", "extra"), PADDED_CALLS)
-async def test_allows_whitespace_padded_paths_inside(wiki, padded, tool_name, key, extra):
-    hook = hook_for(wiki)
-    path = padded.replace("{WIKI}", str(wiki))
-    assert await decide(hook, tool_name, wiki, **{key: path}, **extra) is None
-
-
-async def test_denies_whitespace_padded_glob_search_directory(wiki):
-    hook = hook_for(wiki)
-    assert await decide(hook, "Glob", wiki, pattern=f"{wiki.parent} /*") == "deny"
-    assert await decide(hook, "Glob", wiki, pattern=f"{wiki}/Amb*/page.md") is None
-
-
-@pytest.fixture
-def deep(tmp_path):
-    root = tmp_path / "root"
-    (root / "a" / "b" / "c").mkdir(parents=True)
-    os.symlink(root / "a" / "b" / "c", root / "deep")
-    return root
-
-
-DEEP_CALLS = [
-    ("Read", {"file_path": "deep/../../../secret.txt"}),
-    ("Grep", {"pattern": "x", "path": "deep/../../.."}),
-    ("Glob", {"pattern": "*", "path": "deep/../../.."}),
-]
-
-
-@pytest.mark.parametrize(("tool_name", "tool_input"), DEEP_CALLS)
-async def test_resolves_dotdot_lexically_past_symlinks(deep, tool_name, tool_input):
-    hook = hook_for(deep)
-    assert os.path.realpath(deep / "deep/../../..") == os.path.realpath(deep)
-    assert await decide(hook, tool_name, deep, **tool_input) == "deny"
-
-
-async def test_allows_symlinks_inside_the_root(deep):
-    hook = hook_for(deep)
-    assert await decide(hook, "Grep", deep, pattern="x", path="deep/..") is None
-    assert await decide(hook, "Glob", deep, pattern="deep/*") is None
-
-
-TWO_KEY_CALLS = [
-    ("Read", {"file_path": "AmbiguityWiki/page.md", "path": "{OUTSIDE}"}),
-    ("Read", {"file_path": "{OUTSIDE}", "path": "AmbiguityWiki"}),
-    ("Grep", {"pattern": "x", "file_path": "AmbiguityWiki", "path": "{OUTSIDE}"}),
-    ("Grep", {"pattern": "x", "file_path": "{OUTSIDE}", "path": "AmbiguityWiki"}),
-    ("Glob", {"pattern": "*", "file_path": "AmbiguityWiki", "path": "{OUTSIDE}"}),
-    ("Glob", {"pattern": "*", "file_path": "{OUTSIDE}", "path": "AmbiguityWiki"}),
-]
-
-
-@pytest.mark.parametrize(("tool_name", "tool_input"), TWO_KEY_CALLS)
-async def test_denies_when_any_path_key_is_outside(wiki, tool_name, tool_input):
-    hook = hook_for(wiki)
-    outside = str(wiki.parent)
-    tool_input = {key: value.replace("{OUTSIDE}", outside) for key, value in tool_input.items()}
-    assert await decide(hook, tool_name, wiki, **tool_input) == "deny"
-
-
-async def test_allows_grep_file_path_inside(wiki):
-    hook = hook_for(wiki)
-    assert await decide(hook, "Grep", wiki, pattern="x", file_path="AmbiguityWiki") is None
-
-
-async def test_a_read_of_a_credential_stays_denied(tmp_path):
-    (tmp_path / "a").mkdir()
-    target = tmp_path / "a" / ".env"
-    target.write_text("TOKEN=OSPREY")
-    hook = hook_for(tmp_path, ["**/.env"])
-    assert await decide(hook, "Read", tmp_path, file_path=str(target)) == "deny"
-    assert await reason(hook, "Read", tmp_path, file_path=str(target)) == (
-        f"{target} lies in a folder or file closed to every session"
-    )
-
-
-async def test_a_read_in_the_data_folder_is_denied_and_one_in_the_repository_passes(tmp_path):
-    data = tmp_path / "data"
-    data.mkdir()
-    target = data / "jarvis.db"
-    target.write_text("")
-    hook = FolderPolicyHook(Access([tmp_path], [], [str(data), f"{data}/**"]))
-    assert await decide(hook, "Read", tmp_path, file_path=str(target)) == "deny"
-    assert await reason(hook, "Read", tmp_path, file_path=str(target)) == (
-        f"{target} lies in a folder or file closed to every session"
-    )
-    assert await decide(hook, "Glob", tmp_path, path=str(data), pattern="*") == "deny"
-    repo = tmp_path / "repo" / "config"
-    repo.mkdir(parents=True)
-    (repo / "local.yaml").write_text("")
-    models = tmp_path / "models"
-    models.mkdir()
-    (models / "x.bin").write_text("")
-    assert await call(hook, "Read", tmp_path, file_path=str(repo / "local.yaml")) == {}
-    assert await call(hook, "Read", tmp_path, file_path=str(models / "x.bin")) == {}
-
-
-async def test_a_tilde_pattern_matches_the_home_directory(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    (home / ".ssh").mkdir(parents=True)
-    (home / ".ssh" / "id_rsa").write_text("key")
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook(Access([home], [], ["~/.ssh/**"]))
-    assert await decide(hook, "Read", home, file_path=str(home / ".ssh" / "id_rsa")) == "deny"
-
-
-async def test_a_write_inside_a_write_root_passes(tmp_path):
-    root = tmp_path / "root"
-    (root / "out").mkdir(parents=True)
-    hook = FolderPolicyHook(Access([root], [root / "out"], []))
-    assert await decide(hook, "Write", root, file_path=str(root / "out" / "a.md")) is None
-    assert await decide(hook, "Edit", root, file_path=str(root / "out" / "a.md")) is None
-    notebook = root / "out" / "a.ipynb"
-    assert await decide(hook, "NotebookEdit", root, notebook_path=str(notebook)) is None
-
-
-async def test_a_write_outside_the_write_roots_is_denied(tmp_path):
-    root = tmp_path / "root"
-    (root / "out").mkdir(parents=True)
-    hook = FolderPolicyHook(Access([root], [root / "out"], []))
-    target = root / "a.md"
-    assert await decide(hook, "Edit", root, file_path=str(target)) == "deny"
-    assert await reason(hook, "Edit", root, file_path=str(target)) == (
-        f"{target} is outside the folders this session may write"
-    )
-
-
-async def test_a_write_to_a_credential_is_denied_even_in_a_write_root(tmp_path):
-    hook = FolderPolicyHook(Access([tmp_path], [tmp_path], ["**/.env"]))
-    assert await decide(hook, "Write", tmp_path, file_path=str(tmp_path / ".env")) == "deny"
-
-
-async def test_a_symlink_into_a_credential_is_denied(tmp_path):
-    (tmp_path / ".ssh").mkdir()
-    key = tmp_path / ".ssh" / "key"
-    key.write_text("key")
-    os.symlink(key, tmp_path / "x")
-    hook = hook_for(tmp_path, ["**/.ssh/**"])
-    assert await decide(hook, "Read", tmp_path, file_path=str(tmp_path / "x")) == "deny"
-
-
-async def test_a_pathless_glob_at_the_home_folder_passes(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    hook = FolderPolicyHook(Access([home], [], ["~/.ssh/**"]))
-    assert await call(hook, "Glob", home, pattern="**/*.pdf") == {}
-
-
-async def test_a_grep_aimed_at_a_credential_file_is_denied(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    (home / "p").mkdir()
-    (home / "p" / ".env").write_text("TOKEN=OSPREY")
-    hook = FolderPolicyHook(Access([home], [], ["**/.env", "~/.ssh/**"]))
-    assert await decide(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == "deny"
-    assert await reason(hook, "Grep", home, pattern="x", path=str(home / "p" / ".env")) == (
-        f"{home / 'p' / '.env'} lies in a folder or file closed to every session"
-    )
-
-
-async def test_a_grep_inside_a_credential_folder_passes_the_hook(monkeypatch, tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    (home / ".ssh").mkdir()
-    hook = FolderPolicyHook(Access([home], [], ["**/.env", "~/.ssh/**"]))
-    assert await call(hook, "Grep", home, pattern="x", path=str(home / ".ssh")) == {}
-
-
 @pytest.mark.parametrize(
-    ("spelling", "pattern", "matched"),
-    [
-        (str(PureWindowsPath(r"C:\Users\a\.ssh\id")), "C:/Users/a/.ssh/**", True),
-        (str(PureWindowsPath(r"C:\Users\a\.ssh\id")), r"C:\Users\a/.ssh/**", True),
-        (str(PureWindowsPath(r"C:\Users\a\proj\.env")), "**/.env", True),
-        (str(PureWindowsPath(r"C:\Users\a\proj\notes.md")), "**/.env", False),
-        (str(PureWindowsPath(r"C:\Users\a\other\id")), "C:/Users/a/.ssh/**", False),
-        (str(PurePosixPath("/Users/a/.ssh/id")), "/Users/a/.ssh/**", True),
-        (str(PurePosixPath("/Users/a/proj/.env")), "**/.env", True),
-        (str(PurePosixPath("/Users/a/proj/notes.md")), "**/.env", False),
-        (str(PurePosixPath("/Users/a/.ssh/id")), "C:/Users/a/.ssh/**", False),
-    ],
+    ("tool_name", "key"),
+    [("Write", "file_path"), ("Edit", "file_path"), ("NotebookEdit", "notebook_path")],
 )
-def test_deny_patterns_match_posix_and_windows_spellings(spelling, pattern, matched):
-    assert _matches(spelling, pattern) is matched
+async def test_a_write_is_held_to_the_write_folders(root: Path, tool_name: str, key: str):
+    assert await decide(root, tool_name, root, **{key: str(root / "out" / "a.md")}) is None
+    assert await decide(root, tool_name, root, **{key: str(root / "a.md")}) == "deny"
+
+
+async def test_a_call_without_a_path_is_judged_at_its_folder(root: Path):
+    assert await decide(root, "Grep", root, pattern="x") is None
+    assert await decide(root, "Grep", root.parent, pattern="x") == "deny"
+
+
+@pytest.mark.parametrize("outside", ["file_path", "path"])
+async def test_each_path_key_of_a_call_is_judged(root: Path, outside: str):
+    keys = {"file_path": "out", "path": "out"} | {outside: str(root.parent)}
+    assert await decide(root, "Grep", root, pattern="x", **keys) == "deny"

@@ -29,12 +29,13 @@ class LexiconMatcher:
     spelling or a blocked form protects its words; one equal to an alias maps to its term at cost
     0; any other window is scored against the terms of its bucket (first sound symbol and key
     length) as `w_spell * spelling distance + w_sound * sound distance`, both normalised
-    Levenshtein. A fuzzy match needs both keys of at least `min_chars` letters, a length
-    difference of at most max(2, 34 %), the same first sound symbol, a spelling distance of at most
-    `max_spelling`, a runner-up at least `margin` costlier, and a cost of at most `threshold`, or
-    `common_threshold` when every word of the window is ordinary. Matches apply cheapest first,
-    longer windows first at equal cost, without overlap; each replaced window keeps its trailing
-    punctuation.
+    Levenshtein. Terms that share a spelling key, such as GPT-4 and GPT-5, are one fuzzy target,
+    the last of them; the shared key itself stays as heard. A fuzzy match needs both keys of at
+    least `min_chars` letters, a length difference of at most max(2, 34 %), the same first sound
+    symbol, a spelling distance of at most `max_spelling`, a runner-up at least `margin` costlier,
+    and a cost of at most `threshold`, or `common_threshold` when every word of the window is
+    ordinary. Matches apply cheapest first, longer windows first at equal cost, without overlap;
+    each replaced window keeps its trailing punctuation.
 
     Each window that reaches scoring logs one DEBUG line with its best term, its scores, its
     threshold, its margin and its verdict.
@@ -55,7 +56,8 @@ class LexiconMatcher:
         """Replaces the snapshot.
 
         Args:
-            terms: The spellings that are protected and are fuzzy targets.
+            terms: The spellings that are protected and are fuzzy targets, the later one
+                winning among those of one spelling key.
             known: The spellings that are protected only.
             aliases: `(heard, term)` pairs, the later pair winning; one whose term is neither a
                 term nor known takes no part.
@@ -70,8 +72,8 @@ class LexiconMatcher:
         }
         self._blocked = {PhoneticKey.spelling(heard) for heard in blocked}
         self._buckets: defaultdict[tuple[str, int], list[Target]] = defaultdict(list)
-        for term in targets:
-            spelling, sound = PhoneticKey.spelling(term), PhoneticKey.sound(term)
+        for spelling, term in {PhoneticKey.spelling(term): term for term in targets}.items():
+            sound = PhoneticKey.sound(term)
             self._buckets[self._bucket(sound), len(spelling)].append((term, spelling, sound))
 
     def correct(self, final: FinalTranscript) -> FinalTranscript:

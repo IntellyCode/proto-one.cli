@@ -53,8 +53,8 @@ class Agent:
     `record.error` and a `Notice`; the inbox keeps what the session did not take, and the next
     post sends it along.
 
-    `stop()` interrupts and closes, status `stopped`. `close()` ends the process and leaves the
-    status as it is.
+    `stop()` interrupts and closes, status `stopped`; a message posted while it closes then wakes
+    the agent. `close()` ends the process and leaves the status as it is.
     """
 
     def __init__(
@@ -78,7 +78,8 @@ class Agent:
         self._tasks: set[asyncio.Task[None]] = set()
         self._events: asyncio.Queue = asyncio.Queue()
         self._session: SdkSession | None = None
-        self._aborting = False
+        self._stops = 0
+        self._wake_after_stop = False
         self._question: AgentQuestion | None = None
         self._cut = False
         self._last_text = ""
@@ -98,6 +99,8 @@ class Agent:
     ) -> None:
         """Accepts `text` from `sender` into the inbox and starts an agent that is not live.
 
+        An agent that is stopping starts again once its process is closed.
+
         Messages reach the agent in the order of the calls. With `question_id`, the message
         carries `answer` to that question and takes the place of an earlier answer to it.
         """
@@ -109,7 +112,10 @@ class Agent:
         mail = AgentMail(sender=sender, text=text, question_id=question_id, answer=answer)
         self.record.inbox.append(mail)
         self._add(self._message_entry(mail))
-        if self.record.live:
+        if self._stops:
+            self._wake_after_stop = True
+            self._changed(self.record)
+        elif self.record.live:
             self._events.put_nowait(POSTED)
             self._changed(self.record)
         else:
@@ -133,17 +139,22 @@ class Agent:
     async def stop(self) -> None:
         """Interrupts the query in flight, closes the process and sets status `stopped`."""
         was_live = self.record.live
-        self._aborting = True
+        self._stops += 1
         try:
             await self.close()
         finally:
-            self._aborting = False
+            self._stops -= 1
+        if self._stops:
+            return
         if was_live:
             self.record.ended_ts = self._clock()
             self._set("stopped")
+        if self._wake_after_stop:
+            self._wake()
 
     async def close(self) -> None:
         """Ends the process and its task, and leaves the record as it is."""
+        self._wake_after_stop = False
         tasks = list(self._tasks)
         for task in tasks:
             if not task.cancelling():
@@ -212,7 +223,7 @@ class Agent:
                 if isinstance(event, RunResult) and not self.record.inbox:
                     return True
         except asyncio.CancelledError:
-            if self._aborting and session is not None:
+            if self._stops and session is not None:
                 with contextlib.suppress(Exception):
                     await session.abort()
             raise

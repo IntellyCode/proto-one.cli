@@ -143,11 +143,8 @@ class AgentTools:
         ]
 
     async def _start(self, args: dict[str, Any]) -> dict[str, Any]:
-        async def run() -> str:
-            record = await self._agents.start(args["task"], args.get("name"), args["title"])
-            return f"{record.label} (id {record.agent_id}) runs: {record.heading}"
-
-        return text(await run())
+        record = await self._agents.start(args["task"], args.get("name"), args["title"])
+        return text(f"{record.label} (id {record.agent_id}) runs: {record.heading}")
 
     async def _list(self, args: dict[str, Any]) -> dict[str, Any]:
         records = self._agents.snapshot()
@@ -156,41 +153,32 @@ class AgentTools:
         return text("\n".join(_line(record, self._agents.now()) for record in records))
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
-        async def run() -> str:
-            agent_id = self._agents.resolve(args["agent"])
-            count = min(args.get("count") or READ_COUNT, READ_MAX)
-            record = self._agents.record(agent_id)
-            entries = (await self._agents.entries(agent_id))[-count:]
-            lines = [_line(record, self._agents.now())]
-            if record.report:
-                lines.append(f"Report: {record.report}")
-            lines += [
-                f"Question {q.question_id}{' (blocking)' if q.blocking else ''}: {q.question} "
-                f"Default: {q.default}"
-                for q in record.questions
-                if q.answer is None
-            ]
-            lines += [_entry(entry, READ_CHARS) for entry in entries]
-            return "\n".join(lines)
-
-        return text(await run())
+        agent_id = self._agents.resolve(args["agent"])
+        count = min(args.get("count") or READ_COUNT, READ_MAX)
+        record = self._agents.record(agent_id)
+        entries = (await self._agents.entries(agent_id))[-count:]
+        lines = [_line(record, self._agents.now())]
+        if record.report:
+            lines.append(f"Report: {record.report}")
+        lines += [
+            f"Question {q.question_id}{' (blocking)' if q.blocking else ''}: {q.question} "
+            f"Default: {q.default}"
+            for q in record.questions
+            if q.answer is None
+        ]
+        lines += [_entry(entry, READ_CHARS) for entry in entries]
+        return text("\n".join(lines))
 
     async def _message(self, args: dict[str, Any]) -> dict[str, Any]:
-        async def run() -> str:
-            agent_id = self._agents.resolve(args["agent"])
-            await self._agents.message(agent_id, args["text"], "jarvis")
-            return "Sent."
-
-        return text(await run())
+        agent_id = self._agents.resolve(args["agent"])
+        await self._agents.message(agent_id, args["text"], "jarvis")
+        return text("Sent.")
 
     async def _answer(self, args: dict[str, Any]) -> dict[str, Any]:
-        async def run() -> str:
-            await self._agents.answer(
-                self._agents.resolve(args["agent"]), args["question_id"], args["answer"]
-            )
-            return "Answered."
-
-        return text(await run())
+        await self._agents.answer(
+            self._agents.resolve(args["agent"]), args["question_id"], args["answer"]
+        )
+        return text("Answered.")
 
     async def _interrupt(self, args: dict[str, Any]) -> dict[str, Any]:
         return await self._act(args, self._agents.interrupt, "Interrupted.")
@@ -204,11 +192,8 @@ class AgentTools:
     async def _act(
         self, args: dict[str, Any], act: Callable[[str], Awaitable[None]], reply: str
     ) -> dict[str, Any]:
-        async def run() -> str:
-            await act(self._agents.resolve(args["agent"]))
-            return reply
-
-        return text(await run())
+        await act(self._agents.resolve(args["agent"]))
+        return text(reply)
 
 
 def _line(record: AgentRecord, now: float) -> str:

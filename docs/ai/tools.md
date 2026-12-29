@@ -21,7 +21,8 @@ sentence with `is_error`, one `Tool returned:` log line; `server(name, *acts)`, 
 `agents=True` puts a `LOOK` or `CHANGE` tool in the agents' hands. `reads=True` marks a `LOOK`
 tool whose calls may run side by side (the CLI reads `readOnlyHint` as concurrency-safe, so a tool
 that moves a view or writes memory leaves it unset). A tool above `CHANGE` with `agents=True`, and
-a `SEND` tool whose schema lacks `confirm`, refuse to build.
+a `SEND` tool whose schema lacks `confirm`, refuse to build, and so does a `Toolset` with two tools
+of one name.
 
 **Arguments.** `schema` is an `Args` subclass or a JSON schema dict. An `Args` class states each
 field once (description, default, limits); the model reads `served_schema()`, `run` receives the

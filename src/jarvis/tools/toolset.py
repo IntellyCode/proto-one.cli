@@ -1,5 +1,6 @@
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
@@ -28,6 +29,7 @@ class Toolset:
     name= outcome= took_s=`, with the outcome `ok`, `failed` or `stopped`. `heard` receives the
     name, arguments and text of each call that answered: every outcome except a stop and an
     unexpected exception. `wrapped` holds the SDK tools as served, in the order of `tools`.
+    A name belongs to one tool, since servers and approvals go by name.
     """
 
     def __init__(
@@ -45,8 +47,13 @@ class Toolset:
             heard: Receives each answered call.
             always_loaded: The names whose schemas load with every session; a name served by no
                 tool is logged and skipped.
+
+        Raises:
+            ValueError: Two tools share a name.
         """
         self.tools = list(tools)
+        if shared := sorted(name for name, n in Counter(self.names()).items() if n > 1):
+            raise ValueError(f"Two tools are named {', '.join(shared)}")
         self._timeout_s = timeout_s
         self._heard = heard
         for name in sorted(always_loaded - set(self.names())):

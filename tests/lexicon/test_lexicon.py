@@ -187,3 +187,34 @@ async def test_a_correction_is_on_the_disk_when_it_is_said(
     monkeypatch.setattr(os, "fsync", lambda fd: (synced.append(fd), real(fd)))
     await lexicon.correct_now("quorble", "Quarbel")
     assert synced
+
+
+async def test_two_terms_that_differ_in_a_number_keep_their_own_spoken_forms(
+    lexicon: Lexicon, folder: Path
+):
+    folder.mkdir()
+    (folder / "lexicon.yaml").write_text(
+        "- term: GPT-4\n  aliases: [gibbity four]\n- term: GPT-5\n  aliases: [gibbity five]\n"
+    )
+    await lexicon.start()
+    assert heard(lexicon, "gibbity four") == "GPT-4"
+    assert heard(lexicon, "gibbity five") == "GPT-5"
+    assert heard(lexicon, "gpt is down") == "gpt is down"
+
+
+async def test_a_new_spoken_form_reads_as_the_term_he_named(lexicon: Lexicon, folder: Path):
+    folder.mkdir()
+    (folder / "lexicon.yaml").write_text("- term: GPT-5\n")
+    await lexicon.start()
+    assert "reads as GPT-4" in await lexicon.correct_now("gibbity four", "GPT-4")
+    assert heard(lexicon, "gibbity four") == "GPT-4"
+
+
+async def test_a_misheard_word_of_two_numbered_terms_reads_as_the_later_one(
+    lexicon: Lexicon, folder: Path
+):
+    folder.mkdir()
+    (folder / "lexicon.yaml").write_text("- term: Quarbel 3\n- term: Quarbel 4\n")
+    await lexicon.start()
+    assert heard(lexicon, "ask Quarble") == "ask Quarbel 4"
+    assert heard(lexicon, "ask Quarbel") == "ask Quarbel"

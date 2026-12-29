@@ -68,9 +68,9 @@ READ_MAX = 10
 class SessionTools:
     """The tools that reach the owner's Claude Code sessions.
 
-    `read_tools` list, read and watch sessions and list the recent stored ones; `send_tools`
-    message and interrupt them, and `tools` holds both. A message or interrupt goes out when
-    called; `watch_session` starts the session's one watch in the watcher.
+    `tools` list, read, watch, message and interrupt sessions and list the recent stored ones. A
+    message or interrupt goes out when called; `watch_session` starts the session's one watch in
+    the watcher.
     """
 
     SUMMARY = (
@@ -93,7 +93,7 @@ class SessionTools:
         self._read_max = read_max
         self._messenger = messenger
         self._watcher = watcher
-        self.read_tools: list[Tool] = [
+        self.tools: list[Tool] = [
             Tool(
                 "list_sessions",
                 "Lists the owner's open Claude Code sessions with id, name, folder and status.",
@@ -151,8 +151,6 @@ class SessionTools:
                 self._watch,
                 reads=True,
             ),
-        ]
-        self.send_tools: list[Tool] = [
             Tool(
                 "message_session",
                 "Sends a message to one of the owner's Claude Code sessions; it runs after the "
@@ -170,7 +168,6 @@ class SessionTools:
                 self._interrupt,
             ),
         ]
-        self.tools: list[Tool] = [*self.read_tools, *self.send_tools]
 
     async def _list(self, args: dict[str, Any]) -> dict[str, Any]:
         try:

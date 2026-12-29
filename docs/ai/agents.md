@@ -12,7 +12,8 @@ is a runaway guard; with every core running, `start`, `message` and `answer` ref
 session has yet to take; the CLI's prompt echo takes one out. While an agent is live, one task
 owns its process: open, hand the inbox over in order (also during a running turn), read, close
 when a turn ends with the inbox empty, open again when something arrived meanwhile. A post to an
-agent that is not live starts the task. A fresh session (no `session_id`) opens with `BEGIN`.
+agent that is not live starts the task; a post to one that is stopping starts it once its process
+has closed, and a later `stop` keeps it stopped. A fresh session (no `session_id`) opens with `BEGIN`.
 `start`, `message` and `answer` return once the message is accepted; a failure arrives as a notice.
 A restart keeps the inbox, the stopped notice counts it, and the next message sends it first.
 
@@ -27,7 +28,7 @@ an `[Agent <name>]` line; Jarvis never breaks
 the owner's flow (chime, ask when free, or wait).
 
 **Decisions.** D-505, D-506, D-507, D-511, D-514, D-516, D-523, D-528 (work kept in
-`data/workspace`), D-580, D-583, D-589.
+`data/workspace`), D-580, D-583, D-589, D-593.
 
 **Mistake.** The cap was set to 2 after Denis asked for fewer agents (round 13): a cap is a guard;
 the prompt carries how many agents a task deserves.

@@ -49,5 +49,5 @@ passes them through.
 **Open.** Reflector quality on the replayed conversations since 2026-12-05 (the acceptance run of
 the repair). Whether the thread format holds for practical threads with few sections.
 
-**Tests.** `tests/reflector/` (`test_reflector.py`, `test_characterisation.py`,
+**Tests.** `tests/reflector/` (`test_reflector.py`,
 `test_transcript_lines.py`). Prompt: `config/prompts/reflector.md`.
