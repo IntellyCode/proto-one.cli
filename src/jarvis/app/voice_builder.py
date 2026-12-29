@@ -99,11 +99,11 @@ class VoiceBuilder:
         parts.speech_out = (
             SpeechRouter(
                 parts.tts,
-                TextSpeechOutput(lambda line: parts.ui.write(line), parts.bus),
+                TextSpeechOutput(parts.bus),
                 parts.typed,
             )
             if self._voice
-            else TextSpeechOutput(lambda line: parts.ui.write(line), parts.bus)
+            else TextSpeechOutput(parts.bus)
         )
         sound = config.listen.wake_sound
         parts.cues = (
@@ -123,7 +123,6 @@ class VoiceBuilder:
             config.ui,
             UiSources(
                 turn=lambda: parts.controller.view,
-                clause=lambda: parts.speech_out.current_clause_text(),
                 connection_trouble=lambda: parts.brain.responder.connection_trouble,
                 playing=lambda: parts.speech_out.is_playing(),
                 chars_per_s=CHARS_PER_S[config.tts.engine](config.speech),

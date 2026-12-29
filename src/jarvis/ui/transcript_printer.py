@@ -1,48 +1,21 @@
 import math
 
-from jarvis.contracts import Correction, Event, TurnRecord, TurnRecorded
+from jarvis.contracts import Correction
 from jarvis.speech.joined_text import joined_text
 
 PARTIAL_PREFIX = "  ... "
-USER_LABEL = "You"
-ASSISTANT_LABEL = "Jarvis"
 ROWS = 3
 SENTENCE_MARKS = ".?!"
 
 
 class TranscriptPrinter:
-    """Formats bus events, spoken text and the live partial as terminal lines.
+    """Shapes spoken text and the live partial into lines.
 
-    The owner's turns, spoken and typed, print under `user_label`, a spoken one with each corrected
-    span in the `corrected` class, and so does the utterance still being heard (`live_label`).
-    Jarvis's turns print under `Jarvis`, as written by the text speech output. `revealed` returns
-    the words of Jarvis's reply spoken so far. `live_segments` drops the sentence mark that ends
+    `revealed` returns the words of Jarvis's reply spoken so far. `segments` styles each
+    corrected span in the `corrected` class. `live_segments` drops the sentence mark that ends
     the live partial. `partial_segments` cuts the live partial to one line of the terminal width
     and `partial_rows` wraps it over the latest rows.
     """
-
-    def __init__(self, user_label: str = USER_LABEL) -> None:
-        self._user_label = user_label
-
-    def format(self, event: Event) -> str | None:
-        """Returns the lines of `event`, or None for an event that prints nothing."""
-        match event:
-            case TurnRecorded(record=record) if record.channel == "voice":
-                text = _plain(self.segments(record.text, record.corrections))
-                return f"{self.speaker(record)}: {text}"
-        return None
-
-    def speaker(self, record: TurnRecord) -> str:
-        """Returns the label of the speaker of `record`."""
-        return self._user_label if record.speaker == "user" else ASSISTANT_LABEL
-
-    def live_label(self, utterance_id: str | None) -> str:
-        """Returns the label of the utterance still being heard, the owner's."""
-        return self._user_label
-
-    def spoken(self, text: str) -> str:
-        """Returns the line of one clause of Jarvis's speech."""
-        return f"{ASSISTANT_LABEL}: {text}"
 
     def revealed(
         self, reply: list[tuple[str, float, float | None]], now: float, chars_per_s: float
@@ -153,10 +126,6 @@ def _group(line: list[tuple[str, str]]) -> list[tuple[str, str]]:
         else:
             grouped.append((style, char))
     return grouped
-
-
-def _plain(segments: list[tuple[str, str]]) -> str:
-    return "".join(text for _, text in segments)
 
 
 def _length(segments: list[tuple[str, str]]) -> int:

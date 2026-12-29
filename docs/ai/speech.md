@@ -11,7 +11,7 @@ paces the speak tool; `Cues` (on and off sounds); `WindowedPass`; `TextSpeechOut
 
 **Contract.** `SpeechOutputPort`: `say`, `keep`, `stop`, `hold` (no clause starts while held;
 `is_playing` then reads the sounding clause alone), `is_playing`, `speaking`,
-`audio_started`, `unplayed_s`, `current_clause_text`. `speaking()` is
+`audio_started`, `unplayed_s`. `speaking()` is
 the one predicate for "Jarvis is speaking" (D-427).
 
 **Decisions in force.** D-077 Pocket TTS unchanged after the listening test; D-098; D-427;

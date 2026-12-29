@@ -4,9 +4,12 @@ from textual.app import App, ComposeResult
 from textual.containers import Vertical
 from textual.widgets import Static
 
+from jarvis.contracts import TurnReceived, TurnWithdrawn
+from jarvis.ui.palette import INK, INK_DIM
 from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.turn_block import STAMP_WIDTH
-from tests.ui.test_jarvis_tui import relayout
+from tests.ui.test_jarvis_tui import TS, relayout
+from tests.ui.test_transcript import clause, heard, record
 
 LONG = "word " * 40
 
@@ -36,29 +39,15 @@ async def test_a_long_turn_wraps_under_its_words():
     assert view.printed[0].startswith("Alex: word")
 
 
-async def test_relabel_redraws_every_line_of_a_corrected_turn():
-    app = Host()
-    async with app.run_test(size=(60, 20)) as pilot:
-        view = app.query_one(TranscriptView)
-        view.add_turn("Guest 3", "first", "t1")
-        view.add_turn("Jarvis", "reply", "t2")
-        view.add_turn("Guest 3", "second", "t3")
-        view.add("[task] note", dim=True)
-        view.relabel(["t1", "t3"], "Alex")
-        await pilot.pause()
-    assert view.printed == ["Alex: first", "Jarvis: reply", "Alex: second", "[task] note"]
-
-
 async def test_turns_of_one_speaker_under_five_seconds_apart_join_into_one_entry():
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:
         view = app.query_one(TranscriptView)
-        view.add_turn("Alex", "one", "t1", (0.0, 1.0))
-        view.add_turn("Alex", "two", "t2", (3.0, 4.0))
-        view.add_turn("Alex", "three", "t3", (11.0, 12.0))
-        view.relabel(["t1"], "Guest 1")
+        view.add_turn("Alex", "one", (0.0, 1.0))
+        view.add_turn("Alex", "two", (3.0, 4.0))
+        view.add_turn("Alex", "three", (11.0, 12.0))
         await pilot.pause()
-    assert view.printed == ["Guest 1: one two", "Alex: three"]
+    assert view.printed == ["Alex: one two", "Alex: three"]
 
 
 class Stacked(App[None]):
@@ -159,34 +148,44 @@ async def test_a_resize_at_the_bottom_stays_at_the_bottom():
         assert view.max_scroll_y - view.scroll_y <= 1
 
 
+def take(view: TranscriptView, *events) -> None:
+    for event in events:
+        view.conversation.apply(event, 0.0)
+        view.conversation.reveal(1.0)
+        view.sync()
+
+
 async def test_a_provisional_turn_gives_way_in_place_to_the_recorded_turn():
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:
         view = app.query_one(TranscriptView)
-        view.add_turn("Jarvis", "before", "t0")
-        view.add_provisional("U-1", "You", "what is ris")
+        view.add_turn("Jarvis", "before")
+        take(view, heard("U-1", "what is ris"))
         view.add("held note", dim=True)
         assert view.printed == ["Jarvis: before", "You: what is ris", "held note"]
-        view.add_turn("You", "what is risk", "t1", (0.0, 1.0), "U-1")
+        take(view, record("user", "what is risk", "U-1"))
         await pilot.pause()
         assert view.printed == ["Jarvis: before", "You: what is risk", "held note"]
-        view.add_provisional("U-2", "You", "and")
-        view.remove_provisional("U-2")
+        take(view, heard("U-2", "and"), TurnWithdrawn(ts=TS, utterance_id="U-2", dropped=True))
         await pilot.pause()
     assert view.printed == ["Jarvis: before", "You: what is risk", "held note"]
+
+
+def ink(view: TranscriptView) -> str:
+    return next(s.style.color.name for s in view.lines[0] if "what" in s.text)
 
 
 async def test_a_provisional_turn_turns_full_colour_on_receipt_and_dim_on_a_newer_one():
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:
         view = app.query_one(TranscriptView)
-        view.add_provisional("U-1", "You", "what is ris")
-        assert view._entries[view._provisional_index("U-1")][4] is False
-        view.mark_received("U-1")
-        assert view._entries[view._provisional_index("U-1")][4] is True
-        view.add_provisional("U-1", "You", "what is risk")
-        assert view._entries[view._provisional_index("U-1")][4] is False
+        take(view, heard("U-1", "what is ris"))
         await pilot.pause()
+        assert ink(view) == INK_DIM.lower()
+        take(view, TurnReceived(ts=TS, utterance_id="U-1"))
+        assert ink(view) == INK.lower()
+        take(view, heard("U-1", "what is risk"))
+        assert ink(view) == INK_DIM.lower()
 
 
 async def test_a_tool_block_draws_on_one_line_and_opens_to_its_result():
@@ -342,14 +341,11 @@ async def test_a_reply_entry_grows_in_place_and_gives_way_to_the_recorded_turn()
     app = Host()
     async with app.run_test(size=(60, 20)) as pilot:
         view = app.query_one(TranscriptView)
-        view.add_turn("You", "hello", "t0")
-        view.show_reply("U-9", "Jarvis", "Hello")
-        view.show_reply("U-9", "Jarvis", "Hello there.")
+        view.add_turn("You", "hello")
+        take(view, clause("U-9", "Hello"), clause("U-9", "there."))
         await pilot.pause()
         assert view.printed == ["You: hello", "Jarvis: Hello there."]
-        view.remove_provisional()
-        assert view.printed == ["You: hello", "Jarvis: Hello there."]
-        view.add_turn("Jarvis", "Hello there. Fine?", "t1", None, "U-9")
+        take(view, record("assistant", "Hello there. Fine?", "U-9"))
         await pilot.pause()
         assert view.printed == ["You: hello", "Jarvis: Hello there. Fine?"]
 
@@ -359,7 +355,7 @@ async def test_the_pane_follows_a_reply_entry_that_grows_while_following():
     async with app.run_test(size=(60, 12)) as pilot:
         view = await fill(app, pilot)
         for k in range(1, 6):
-            view.show_reply("U-9", "Jarvis", " ".join(["a long spoken line"] * k * 3))
+            take(view, clause("U-9", " ".join(["a long spoken line"] * k * 3)))
             await relayout(pilot)
             assert view.following
             assert view.max_scroll_y - view.scroll_y <= 1

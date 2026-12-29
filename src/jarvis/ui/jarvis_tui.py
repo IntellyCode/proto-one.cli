@@ -1,6 +1,4 @@
 import asyncio
-import json
-import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -51,7 +49,6 @@ from jarvis.contracts import (
     VadFrame,
 )
 from jarvis.contracts.events.mute_toggle_requested import MuteToggleRequested
-from jarvis.contracts.literals import SPEAKING_STATES as SPEAKING
 from jarvis.ui.agent_summary import AgentSummaries
 from jarvis.ui.agent_view import header
 from jarvis.ui.brain_reducer import BrainReducer
@@ -62,7 +59,7 @@ from jarvis.ui.die_plate import DiePlate
 from jarvis.ui.layout_keys import KEY_M, LayoutKeys
 from jarvis.ui.live_text import ROWS, LiveText
 from jarvis.ui.message_box import MessageBox
-from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, STEEL, WARM
+from jarvis.ui.palette import BG, BRASS, INK, INK_DIM, INK_FAINT, WARM
 from jarvis.ui.selection_copier import SelectionCopier
 from jarvis.ui.snap_tabs import SnapTabs
 from jarvis.ui.status_bar import MARGIN, StatusBar, margin_for
@@ -71,14 +68,13 @@ from jarvis.ui.status_marks import asking
 from jarvis.ui.system_layouts import SystemLayouts
 from jarvis.ui.task_picker import TaskPicker
 from jarvis.ui.tasks_pane import TasksPane
-from jarvis.ui.tool_frame import RUNNING
-from jarvis.ui.transcript_printer import ASSISTANT_LABEL, TranscriptPrinter
-from jarvis.ui.transcript_view import JARVIS, LABEL_WIDTH, TranscriptView
+from jarvis.ui.transcript import OWNER, Transcript
+from jarvis.ui.transcript_printer import TranscriptPrinter
+from jarvis.ui.transcript_view import LABEL_WIDTH, TranscriptView
 from jarvis.ui.turn_block import GAP
 from jarvis.ui.ui_sources import UiSources
 
 VIEWS = ["brain", "transcript", "tasks"]
-OWNER = "You"
 FUNCTION_VIEWS = {"voice": "transcript", "ear": "transcript"}
 EVENTS = (
     VadFrame,
@@ -139,7 +135,7 @@ class JarvisTui(App[None]):
     The header carries the name, the view tabs and the date and time; under it the `StatusBar`
     shows the state and the muted indicator on every view. Clicking the voice or ear block opens
     the transcript view. The transcript view ends in the live text: the owner's words as the
-    speech-to-text transcribes them, and in text mode Jarvis's reply as it is written, wrapped over
+    speech-to-text transcribes them, wrapped over
     at most three rows, the newest at the bottom, with the transcript scrolling up as the rows
     grow. No other view shows spoken or transcribed text.
     The brain view opens first, to the left of the transcript view. Turns draw under `You` and
@@ -172,9 +168,9 @@ class JarvisTui(App[None]):
     plate's frame timer and every event apart from `VadFrame` redraws the open view and those of
     the captions, the live text and the status bar whose content changed. A timer at the plate's
     fps redraws the status bar and the clock, which carry the spinner. A poll every `POLL_S`
-    seconds reads the clause being spoken and the mind's connection trouble, and redraws when
-    either changed. Frames go to `terminal`, the process's stderr unless the caller sets
-    another stream on the terminal before the run.
+    seconds reads the mind's connection trouble and redraws when it changed. Frames go to
+    `terminal`, the process's stderr unless the caller sets another stream on the terminal before
+    the run.
     """
 
     CSS = f"""
@@ -246,18 +242,12 @@ class JarvisTui(App[None]):
         self._seed_systems()
         self.state.playing = sources.playing()
         self.plate = DiePlate(self.state, config.fps, id="plate")
-        self.transcript = TranscriptView(id="log")
+        conversation = Transcript(sources.chars_per_s, config.show_partials, sources.agents)
+        self.transcript = TranscriptView(conversation, id="log")
         self.live = LiveText(id="live")
         self.tasks = TasksPane(id="tasks")
         self.agent_view = self.tasks.agent_view
         self._summaries = AgentSummaries()
-        self._blocks: dict[str, int] = {}
-        self._calls: dict[str, tuple[int, str, str]] = {}
-        self._current = False
-        self._pending = False
-        self._reply: str | None = None
-        self._earlier: list[str] = []
-        self._outcomes: dict[str, str] = {}
         self._agents = sources.agents
         self._open: str | None = None
         self._brief_open = False
@@ -267,11 +257,9 @@ class JarvisTui(App[None]):
         self._fps = config.fps
         self._bus = bus
         self._subscription: Subscription | None = None
-        self._reducer = BrainReducer(config.show_partials)
-        self._printer = TranscriptPrinter(OWNER)
-        self._voice_turns: dict[str, TurnRecord] = {}
-        self._turn_labels: dict[str, str] = {}
-        self._polled: tuple[bool, str | None] | None = None
+        self._reducer = BrainReducer()
+        self._printer = TranscriptPrinter()
+        self._polled: bool | None = None
         self._clock = ""
         self._margin = MARGIN
 
@@ -319,10 +307,6 @@ class JarvisTui(App[None]):
         if self._subscription is not None:
             self._subscription.close()
 
-    def write(self, text: str) -> None:
-        """Records one clause of Jarvis's speech in the transcript."""
-        self.transcript.add_turn(ASSISTANT_LABEL, text)
-
     async def action_quit(self) -> None:
         """Sets `quit_requested`; the app runs on until its owner exits it."""
         self.quit_requested.set()
@@ -365,10 +349,8 @@ class JarvisTui(App[None]):
 
     def show_history(self, records: list[TurnRecord]) -> None:
         """Records the earlier turns of the conversation in the transcript, oldest first."""
-        for record in records:
-            words = self._marked(record) if record.channel == "voice" else record.text
-            span = (record.t_start, record.t_end) if record.channel == "voice" else None
-            self.transcript.add_turn(self._printer.speaker(record), words, record.turn_id, span)
+        self.transcript.conversation.history(records)
+        self.transcript.sync()
 
     def show_closing(self) -> None:
         """Shows the brain view in its closing state; the input line closes."""
@@ -475,12 +457,15 @@ class JarvisTui(App[None]):
             if event.value.strip():
                 self._act(self._agents.message(self._open, event.value.strip(), "owner"))
             return
-        self.transcript.add_turn(OWNER, event.value)
         event.box.clear()
         text = event.value.strip()
         if text:
-            self._bus.publish(UserTextSubmitted(ts=time.time(), text=text))
+            line = UserTextSubmitted(ts=time.time(), text=text)
+            self.transcript.conversation.apply(line, time.monotonic())
+            self.transcript.sync()
+            self._bus.publish(line)
         else:
+            self.transcript.add_turn(OWNER, event.value)
             self._bus.publish(StopRequested(ts=time.time(), source="key"))
 
     def action_agent(self, operation: str) -> None:
@@ -584,167 +569,31 @@ class JarvisTui(App[None]):
             keys.update(self._keys(event.size.width))
             self._redraw()
 
-    def _tool_called(self, event: ToolCalled) -> None:
-        """Draws the running block of a tool call; an agent tool names its core in the header."""
-        _, core = self._agent_of(event.name, event.args, "")
-        name = event.name if core is None else f"{event.name} · Core {core}"
-        label = ""
-        if self._reply is not None:
-            self._current = True
-        elif not self._current:
-            label = JARVIS
-            self._current = True
-            self._pending = True
-        number = self.transcript.add_tool(name, event.args, RUNNING, label)
-        self._calls[event.call_id] = (number, event.name, event.args)
-
-    def _tool_answered(self, event: ToolAnswered) -> None:
-        """Completes the block of a tool call with its result; an agent start keeps its outcome."""
-        if event.call_id not in self._calls:
-            return
-        number, name, args = self._calls.pop(event.call_id)
-        shown = event.result
-        if event.failed and not shown.lower().startswith("error"):
-            shown = f"Error: {shown}"
-        agent_id, core = self._agent_of(name, args, shown)
-        header = name if core is None else f"{name} · Core {core}"
-        if name == "agent_start" and agent_id:
-            self._blocks[agent_id] = number
-            shown = self._outcomes.get(agent_id, shown)
-        self.transcript.set_tool_result(number, shown, name=header)
-
-    def _agent_of(self, name: str, args: str, result: str) -> tuple[str | None, int | None]:
-        if not name.startswith("agent_") or self._agents is None:
-            return None, None
-        if name == "agent_start":
-            started = re.match(r"Core (\d+) \(id (\w+)\)", result)
-            return (started.group(2), int(started.group(1))) if started else (None, None)
-        try:
-            ref = str(json.loads(args)["agent"])
-        except (ValueError, KeyError, TypeError):
-            return None, None
-        try:
-            record = self._agents.record(self._agents.resolve(ref))
-            return record.agent_id, record.core
-        except ValueError:
-            named = re.fullmatch(r"(?:core\s*)?(\d+)", ref.strip(), re.IGNORECASE)
-            return None, int(named.group(1)) if named else None
-
-    def _outcome(self, event: AgentChanged | AgentFinished | AgentAsked) -> str | None:
-        try:
-            label = self._agents.record(event.agent_id).label
-        except ValueError:
-            return None
-        match event:
-            case AgentChanged(status="starting"):
-                return f"{label} runs"
-            case AgentChanged(status="stopped" | "failed" as status):
-                return f"{label} {status}"
-            case AgentFinished():
-                return f"{label} finished"
-            case AgentAsked():
-                return f"{label} asks"
-        return None
-
     async def _follow(self) -> None:
         async for event in self._subscription:
-            was_generating = self.state.generating
             self._reducer.apply(self.state, event, time.monotonic())
-            if self.state.generating and not was_generating:
-                self._current = False
-                self._pending = False
             self.plate.wake()
             if isinstance(event, VadFrame):
                 continue
-            if isinstance(event, SystemStatusChanged):
-                self.plate.restyle()
             match event:
-                case TurnRecorded(record=record) if record.channel == "voice":
-                    self._voice_turns[record.turn_id] = record
-                    self._turn_labels[record.turn_id] = self._printer.speaker(record)
-                    if record.speaker == "assistant" and self._reply is not None:
-                        for earlier in self._earlier:
-                            self.transcript.remove_reply(earlier)
-                        self._earlier.clear()
-                        self.transcript.add_turn(
-                            "" if self._pending else self._turn_labels[record.turn_id],
-                            self._marked(record),
-                            record.turn_id,
-                            None if self._pending else (record.t_start, record.t_end),
-                            self._reply,
-                            "" if self._pending else None,
-                        )
-                        self._reply = None
-                        self._pending = False
-                    elif record.speaker == "assistant" and self._pending:
-                        self.transcript.add_turn(
-                            "", self._marked(record), record.turn_id, None, None, ""
-                        )
-                        self._pending = False
-                    else:
-                        self.transcript.add_turn(
-                            self._turn_labels[record.turn_id],
-                            self._marked(record),
-                            record.turn_id,
-                            (record.t_start, record.t_end),
-                            record.utterance_id,
-                        )
-                    if record.speaker == "assistant":
-                        self._current = True
-                    self.transcript.remove_provisional()
-                case ClauseStarted() if not self.state.typing:
-                    if self._reply not in (None, event.utterance_id):
-                        self._earlier.append(self._reply)
-                    self._reply = event.utterance_id
-                    self._show_reply()
-                case TurnProvisional(utterance_id=utterance_id) if (
-                    utterance_id in self.state.dictated
-                ):
-                    pass
-                case TurnProvisional(utterance_id=utterance_id, text=text):
-                    label = self._printer.live_label(utterance_id)
-                    self.transcript.add_provisional(utterance_id, label, text)
-                case TurnReceived(utterance_id=utterance_id):
-                    self.transcript.mark_received(utterance_id)
-                case ToolCalled():
-                    self._tool_called(event)
-                case ToolAnswered():
-                    self._tool_answered(event)
-                case QueueNoted():
-                    pass
+                case SystemStatusChanged():
+                    self.plate.restyle()
                 case AgentOutput(agent_id=agent_id, entry=entry):
                     self._summaries.note(agent_id, entry)
                     if agent_id == self._open:
                         self.agent_view.add_entry(entry)
-                case AgentChanged() | AgentFinished() | AgentAsked():
-                    self._note_outcome(event)
                 case MuteToggleRequested():
                     if self._mute is not None:
                         await self.action_toggle_mute()
-                case TranscriptionChanged():
-                    self.transcript.remove_provisional()
-                case _:
-                    line = self._printer.format(event)
-                    if line is not None:
-                        self.transcript.add(line)
+            self.transcript.conversation.apply(event, time.monotonic())
+            self.transcript.conversation.reveal(time.monotonic())
+            self.transcript.sync()
             self._redraw()
-
-    def _note_outcome(self, event: AgentChanged | AgentFinished | AgentAsked) -> None:
-        """Shows the outcome of an agent in its start block, now or when the block appears."""
-        outcome = self._outcome(event)
-        if outcome is None:
-            return
-        self._outcomes[event.agent_id] = outcome
-        if event.agent_id in self._blocks:
-            self.transcript.set_tool_result(self._blocks[event.agent_id], outcome)
 
     def _poll(self) -> None:
         self.state.connection_trouble = self._sources.connection_trouble()
-        if self.state.turn_state in SPEAKING:
-            self.state.clause = self._sources.clause() or self.state.clause
-        polled = (self.state.connection_trouble, self.state.clause)
-        if polled != self._polled:
-            self._polled = polled
+        if self.state.connection_trouble != self._polled:
+            self._polled = self.state.connection_trouble
             self._redraw()
 
     def _tick(self) -> None:
@@ -754,18 +603,8 @@ class JarvisTui(App[None]):
         self._show_agents()
         if self._copier is not None and self.screen_stack:
             self._copier.shade(self.screen)
-        if self.state.reply:
-            self._show_reply()
-
-    def _show_reply(self) -> None:
-        """Shows the words of Jarvis's reply spoken so far as its entry in the transcript."""
-        if self._reply is not None:
-            words = self._printer.revealed(
-                self.state.reply, time.monotonic(), self._sources.chars_per_s
-            )
-            if words:
-                label = "" if self._pending else ASSISTANT_LABEL
-                self.transcript.show_reply(self._reply, label, words)
+        if self.transcript.conversation.reveal(time.monotonic()):
+            self.transcript.sync()
 
     def _show_status(self) -> None:
         self.bar.show(time.monotonic())
@@ -819,29 +658,15 @@ class JarvisTui(App[None]):
         for captions in self.query(DieCaptions):
             captions.redraw()
 
-    def _marked(self, record: TurnRecord) -> Text:
-        marked = Text(style=INK)
-        for style, piece in self._printer.segments(record.text, record.corrections):
-            marked.append(piece, style=f"bold {BRASS}" if style else None)
-        return marked
-
     def _show_live(self) -> None:
-        state = self.state
         left, column = self.transcript.column()
         width = column - LABEL_WIDTH - GAP
-        if state.clause and state.typing:
-            label, color, ink = ASSISTANT_LABEL, STEEL, STEEL
-            segments = [("", state.clause)]
-        else:
-            label = self._printer.live_label(next(reversed(state.partials), None))
-            color, ink = WARM, WARM
-            segments = []
-            for utterance_id, text in state.partials.items():
-                if segments:
-                    segments.append(("", " "))
-                corrections = state.partial_corrections.get(utterance_id, [])
-                segments.extend(self._printer.live_segments(text, corrections))
+        segments: list[tuple[str, str]] = []
+        for words in self.transcript.conversation.live.values():
+            if segments:
+                segments.append(("", " "))
+            segments.extend(self._printer.live_segments(words.text, words.corrections))
         rows = self._printer.partial_rows(segments, width, ROWS) if segments else []
         follow = self.transcript.following
-        if self.live.show(label, color, ink, rows, left) and follow:
+        if self.live.show(OWNER, WARM, WARM, rows, left) and follow:
             self.call_after_refresh(self.transcript.scroll_end, duration=SLIDE_S)

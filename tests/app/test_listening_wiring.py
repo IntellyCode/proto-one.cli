@@ -84,10 +84,6 @@ class FakeDevice:
         """Returns False."""
         return False
 
-    def current_clause_text(self):
-        """Returns None."""
-        return None
-
     def latest_state(self):
         """Returns None."""
         return None

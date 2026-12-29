@@ -9,7 +9,7 @@ from jarvis.ui.jarvis_tui import JarvisTui
 from jarvis.ui.ui_sources import UiSources
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
-REDUCER = BrainReducer(show_partials=True)
+REDUCER = BrainReducer()
 IDLE = TurnView(state="idle")
 
 
@@ -25,16 +25,9 @@ def test_the_reducer_carries_the_gate_and_its_reason():
     assert (state.user_muted, state.listen_reason) == (False, "name")
 
 
-def test_closing_the_gate_clears_the_live_partials():
-    state = BrainState(partials={"U-1": "what is"}, partial_corrections={"U-1": []})
-    REDUCER.apply(state, changed(True, "said_for_else"), 1.0)
-    assert state.partials == {} and state.partial_corrections == {}
-
-
 def tui():
     sources = UiSources(
         turn=lambda: IDLE,
-        clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
         chars_per_s=15.5,

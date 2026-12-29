@@ -20,7 +20,6 @@ def sources(trouble: list[bool]) -> UiSources:
     """Returns pull values whose connection trouble follows `trouble`."""
     return UiSources(
         turn=lambda: IDLE,
-        clause=lambda: None,
         connection_trouble=lambda: trouble[0],
         playing=lambda: False,
         chars_per_s=15.5,

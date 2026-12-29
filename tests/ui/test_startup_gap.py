@@ -18,7 +18,6 @@ async def test_systems_reported_between_construction_and_mount_leave_loading():
     }
     sources = UiSources(
         turn=lambda: IDLE,
-        clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
         chars_per_s=15.5,

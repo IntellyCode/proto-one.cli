@@ -9,7 +9,7 @@ from tests.fakes.held_events import take_held
 
 
 def text(i: int) -> UserTextSubmitted:
-    return UserTextSubmitted(ts=float(i), text=str(i))
+    return UserTextSubmitted(ts=float(i), text=str(i), utterance_id=str(i))
 
 
 def vad(i: int) -> VadFrame:

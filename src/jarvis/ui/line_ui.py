@@ -20,7 +20,9 @@ from jarvis.contracts import (
     TurnView,
     UserTextSubmitted,
 )
+from jarvis.ui.entry import Entry
 from jarvis.ui.status_line import HOLDING_STATES
+from jarvis.ui.transcript import JARVIS, OWNER, Transcript
 from jarvis.ui.transcript_printer import TranscriptPrinter
 
 PROMPT = "> "
@@ -39,8 +41,9 @@ class LineUI:
     """The line terminal: a prompt line, the transcript above it and the status line below.
 
     A non-empty line publishes `UserTextSubmitted`; an empty line publishes
-    `StopRequested(source="key")`; Ctrl-D or Ctrl-C ends the run. Every event the transcript
-    printer formats prints above the prompt. With `show_partials` set, the partial transcript of
+    `StopRequested(source="key")`; Ctrl-D or Ctrl-C ends the run. Each finished turn of the
+    transcript prints above the prompt, a typed line of the owner's standing there as he typed
+    it. With `show_partials` set, the partial transcript of
     the open utterances is one dim line directly above the prompt, redrawn on each
     `PartialTranscript` and cut to the terminal width; each corrected span carries the
     `corrected` class, and the line ends in `…holding` while `turn()`
@@ -61,17 +64,12 @@ class LineUI:
         self._status = status
         self._turn = turn
         self._printer = TranscriptPrinter()
-        self._partials: dict[str, PartialTranscript] = {}
-        self._closed: set[str] = set()
-
-    def write(self, text: str) -> None:
-        """Prints one clause of Jarvis's speech."""
-        print(self._printer.spoken(text))
+        self._transcript = Transcript(show_partials=config.show_partials)
 
     def show_history(self, records: list[TurnRecord]) -> None:
         """Prints the earlier turns of the conversation, oldest first."""
         for record in records:
-            print(f"{self._printer.speaker(record)}: {record.text}")
+            print(f"{OWNER if record.speaker == 'user' else JARVIS}: {record.text}")
 
     async def run(self) -> None:
         """Reads lines until Ctrl-D or Ctrl-C, printing the transcript meanwhile."""
@@ -102,45 +100,35 @@ class LineUI:
                 subscription.close()
 
     def _message(self) -> FormattedText:
-        if not self._partials:
+        if not self._transcript.live:
             return FormattedText([("", PROMPT)])
         cue = HOLDING_CUE if self._turn().state in HOLDING_STATES else ""
         width = get_app().output.get_size().columns - len(cue)
         segments: list[tuple[str, str]] = []
-        for partial in self._partials.values():
+        for words in self._transcript.live.values():
             if segments:
                 segments.append(("", " "))
-            segments.extend(self._printer.segments(partial.text, partial.corrections))
+            segments.extend(self._printer.segments(words.text, words.corrections))
         line = self._printer.partial_segments(segments, width)
         fragments = [(style or "class:partial", text) for style, text in line]
         return FormattedText([*fragments, ("class:listening", cue), ("", "\n" + PROMPT)])
 
-    def _print_final(self, record: TurnRecord) -> None:
+    def _print_turn(self, turn: Entry) -> None:
         fragments: list[tuple[str, str]] = [
-            ("", "You: "),
-            *self._printer.segments(record.text, record.corrections),
+            ("", f"{turn.label}: "),
+            *self._printer.segments(turn.words, list(turn.corrections)),
         ]
-        if sys.stdout.isatty():
+        if turn.corrections and sys.stdout.isatty():
             print_formatted_text(FormattedText(fragments), style=STYLE)
         else:
             print("".join(text for _, text in fragments))
 
     async def _print(self, subscription: Subscription, session: PromptSession[str]) -> None:
         async for event in subscription:
-            match event:
-                case PartialTranscript(utterance_id=utterance_id) if (
-                    self._config.show_partials and utterance_id not in self._closed
-                ):
-                    self._partials[utterance_id] = event
-                    session.app.invalidate()
-                case TurnRecorded(record=record) if (
-                    record.speaker == "user" and record.channel == "voice"
-                ):
-                    self._closed.update(self._partials)
-                    self._partials.clear()
-                    session.app.invalidate()
-                    self._print_final(record)
-                    continue
-            line = self._printer.format(event)
-            if line is not None:
-                print(line)
+            turn = self._transcript.apply(event, time.monotonic())
+            session.app.invalidate()
+            if turn is None:
+                continue
+            record = event.record
+            if record.speaker == "assistant" or record.channel == "voice":
+                self._print_turn(turn)

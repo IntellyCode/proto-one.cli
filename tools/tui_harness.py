@@ -46,6 +46,7 @@ from textual.widgets import ContentSwitcher
 from jarvis.bus import EventBus
 from jarvis.config.ui_config import UiConfig
 from jarvis.contracts import (
+    ClauseStarted,
     Correction,
     PartialTranscript,
     PlaybackChanged,
@@ -130,7 +131,6 @@ class _Harness:
     app: JarvisTui
     bus: EventBus
     pilot: Pilot
-    clause: list[str]
     mutes: list[bool]
     out: Path
     checkpoints: list[tuple[str, str]] = field(default_factory=list)
@@ -157,12 +157,12 @@ def _listening_correction() -> Correction:
     )
 
 
-def _sources(clause: list[str]) -> UiSources:
+def _sources() -> UiSources:
     return UiSources(
         turn=_idle_turn,
-        clause=lambda: clause[-1] if clause else None,
         connection_trouble=lambda: False,
         playing=lambda: False,
+        chars_per_s=15.0,
         systems=lambda: {},
     )
 
@@ -220,12 +220,13 @@ def _listen(harness: _Harness, text: str, corrections: list[Correction]) -> None
 
 def _speak(harness: _Harness, clause: str) -> None:
     ts = time.time()
-    harness.clause.append(clause)
     harness.bus.publish(
         TurnStateChanged(ts=ts, old=harness.app.state.turn_state, new="answer_speaking")
     )
     harness.bus.publish(PlaybackChanged(ts=ts, playing=True, utterance_id="U-HARNESS"))
-    harness.app._poll()
+    harness.bus.publish(
+        ClauseStarted(ts=ts, utterance_id="U-HARNESS", clause_id=clause, text=clause, seconds=None)
+    )
 
 
 def _publish(harness: _Harness, step: str) -> None:
@@ -307,16 +308,15 @@ async def _run_step(harness: _Harness, step: str, timeout: float) -> None:
 
 async def _drive(out: Path, steps: list[str], timeout: float) -> _Harness:
     bus = EventBus(asyncio.get_running_loop())
-    clause: list[str] = []
     mutes: list[bool] = []
 
     async def mute(muted: bool) -> None:
         mutes.append(muted)
 
-    app = JarvisTui(bus, CONFIG, _sources(clause), COLOR_SYSTEM, mute)
+    app = JarvisTui(bus, CONFIG, _sources(), COLOR_SYSTEM, mute)
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
-        harness = _Harness(app=app, bus=bus, pilot=pilot, clause=clause, mutes=mutes, out=out)
+        harness = _Harness(app=app, bus=bus, pilot=pilot, mutes=mutes, out=out)
         for step in steps:
             await _run_step(harness, step, timeout)
         if harness.fading is not None:

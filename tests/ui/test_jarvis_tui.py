@@ -31,7 +31,7 @@ from jarvis.ui.message_box import MessageBox
 from jarvis.ui.ui_sources import UiSources
 from tests.contracts.samples import TS, TURN_RECORD
 from tests.fakes.held_events import take_held
-from tests.ui.test_brain_reducer import partial
+from tests.ui.test_transcript import partial
 
 CONFIG = UiConfig(show_partials=True, status_line=True, mode="plate", fps=15, color_system="auto")
 SIZE = (130, 42)
@@ -89,7 +89,6 @@ async def running(
     published = bus.subscribe(UserTextSubmitted, StopRequested)
     sources = UiSources(
         turn=lambda: turn,
-        clause=clause,
         connection_trouble=lambda: False,
         playing=lambda: False,
         chars_per_s=15.5,
@@ -189,9 +188,8 @@ async def test_ctrl_c_requests_the_quit_and_the_closing_state_shows_the_brain():
         assert app.return_code is None
 
 
-async def test_the_live_text_shows_the_partial_and_in_text_mode_the_clause():
-    clauses: list[str | None] = [None]
-    async with running(lambda: clauses[-1], IDLE) as (bus, app, pilot, _):
+async def test_the_live_text_shows_the_partial_and_the_transcript_a_written_reply():
+    async with running(IDLE) as (bus, app, pilot, _):
         live = app.query_one("#live", Static)
         assert not live.display
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
@@ -199,16 +197,15 @@ async def test_the_live_text_shows_the_partial_and_in_text_mode_the_clause():
         await settle(pilot)
         assert live.display and str(live.render()) == "You         so what did Knight"
         assert not live.parent.display
-        clauses.append("Knight calls it uncertainty.")
-        bus.publish(TurnStateChanged(ts=TS, old="user_paused", new="answer_speaking"))
-        await settle(pilot)
-        app._poll()
-        await settle(pilot)
-        assert app.state.clause == "Knight calls it uncertainty."
-        assert "Jarvis" not in str(live.render())
         bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-9", typed=True))
+        bus.publish(
+            ClauseStarted(
+                ts=TS, utterance_id="U-9", clause_id="U-9-0", text="Uncertainty.", seconds=0.0
+            )
+        )
         await settle(pilot)
-        assert str(live.render()) == "Jarvis      Knight calls it uncertainty."
+        assert "Jarvis" not in str(live.render())
+        assert app.transcript.printed == ["Jarvis: Uncertainty."]
 
 
 def status(app: JarvisTui) -> str:
@@ -345,7 +342,7 @@ async def test_the_transcript_follows_turns_that_arrive_between_partials():
         bus.publish(TurnStateChanged(ts=TS, old="idle", new="user_paused"))
         for k in range(1, 9):
             bus.publish(partial("U-1", words[: 20 * k]))
-            await until(lambda k=k: app.state.partials.get("U-1") == words[: 20 * k])
+            await until(lambda k=k: "U-1" in app.transcript.conversation.live)
             transcript.add_turn("Jarvis", f"later {k}")
         await relayout(pilot)
         assert transcript.max_scroll_y - transcript.scroll_y <= 1
@@ -389,13 +386,13 @@ async def test_the_transcript_opens_first_with_labelled_turns_a_tool_block_and_t
         )
         await settle(pilot)
         assert "✓ note" in rows(app) and "●" not in rows(app)
-        app.write("Noted.")
+        bus.publish(spoken("assistant", "Noted.", "t2", "U-1"))
         await settle(pilot)
         assert app.transcript.printed == [
             "You: hi",
             "Jarvis:",
             '▸ note({"text": "milk"})',
-            "Jarvis: Noted.",
+            "Noted.",
         ]
         await pilot.press("ctrl+o")
         await settle(pilot)
@@ -419,8 +416,9 @@ async def test_the_brain_view_comes_first_and_shows_the_parts_that_remain():
         }
 
 
-def spoken(speaker: str, text: str, turn_id: str) -> TurnRecorded:
-    record = TURN_RECORD.model_copy(update={"speaker": speaker, "text": text, "turn_id": turn_id})
+def spoken(speaker: str, text: str, turn_id: str, uid: str | None = None) -> TurnRecorded:
+    update = {"speaker": speaker, "text": text, "turn_id": turn_id, "utterance_id": uid}
+    record = TURN_RECORD.model_copy(update=update)
     return TurnRecorded(ts=TS, record=record)
 
 
@@ -441,7 +439,7 @@ async def test_a_generation_that_starts_with_a_tool_call_fills_its_own_jarvis_bl
         bus.publish(
             ToolAnswered(ts=TS, reply_id="U-1", call_id="k2", result="dropped", failed=False)
         )
-        bus.publish(spoken("assistant", "Denis, take the meat off the stove.", "t2"))
+        bus.publish(spoken("assistant", "Denis, take the meat off the stove.", "t2", "U-1"))
         await settle(pilot)
         assert app.transcript.printed == [
             "Jarvis: One minute, the meat.",
@@ -455,7 +453,7 @@ async def test_a_generation_that_starts_with_a_tool_call_fills_its_own_jarvis_bl
 async def test_a_generation_whose_text_comes_first_keeps_its_rows_under_that_turn():
     async with running(first="transcript") as (bus, app, pilot, _):
         bus.publish(MindActivity(ts=TS, generating=True, tool=False))
-        bus.publish(spoken("assistant", "Hi.", "t1"))
+        bus.publish(spoken("assistant", "Hi.", "t1", "U-1"))
         bus.publish(ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args="{}"))
         await settle(pilot)
         assert app.transcript.printed == ["Jarvis: Hi.", "▸ note({})"]
@@ -467,7 +465,7 @@ async def test_a_pending_jarvis_block_fills_under_the_owner_turn_that_precedes_i
         await settle(pilot)
         bus.publish(MindActivity(ts=TS, generating=True, tool=False))
         bus.publish(ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args="{}"))
-        bus.publish(spoken("assistant", "Done.", "t1"))
+        bus.publish(spoken("assistant", "Done.", "t1", "U-1"))
         await settle(pilot)
         assert app.transcript.printed[1:] == ["Jarvis:", "▸ note({})", "Done."]
 
@@ -499,7 +497,7 @@ async def test_speech_before_a_tool_call_keeps_its_jarvis_label_and_the_tool_row
         bus.publish(MindActivity(ts=TS, generating=True, tool=False))
         bus.publish(clause("U-9", 0, "Checking."))
         await settle(pilot)
-        bus.publish(ToolCalled(ts=TS, reply_id="U-1", call_id="k1", name="note", args="{}"))
+        bus.publish(ToolCalled(ts=TS, reply_id="U-9", call_id="k1", name="note", args="{}"))
         await settle(pilot)
         await pilot.pause(0.3)
         assert app.transcript.printed == [
@@ -507,7 +505,7 @@ async def test_speech_before_a_tool_call_keeps_its_jarvis_label_and_the_tool_row
             "Jarvis: Checking.",
             "▸ note({})",
         ]
-        bus.publish(spoken("assistant", "Checking. Opened.", "t1"))
+        bus.publish(spoken("assistant", "Checking. Opened.", "t1", "U-9"))
         await settle(pilot)
         assert app.transcript.printed == [
             "You: Open my calendar.",
@@ -521,27 +519,12 @@ async def test_the_recorded_assistant_turn_replaces_the_entry_in_place():
         bus.publish(spoken("user", "Hi.", "t0"))
         bus.publish(clause("U-9", 0, "Hello there."))
         await settle(pilot)
-        bus.publish(spoken("assistant", "Hello there. How are you?", "t1"))
+        bus.publish(spoken("assistant", "Hello there. How are you?", "t1", "U-9"))
         await settle(pilot)
         assert app.transcript.printed == ["You: Hi.", "Jarvis: Hello there. How are you?"]
         bus.publish(clause("U-10", 0, "Fine."))
         await settle(pilot)
         assert app.transcript.printed[-1] == "Jarvis: Fine."
-
-
-async def test_one_assistant_turn_over_two_utterances_replaces_both_reply_entries():
-    async with running(first="transcript") as (bus, app, pilot, _):
-        bus.publish(spoken("user", "Hi.", "t0"))
-        bus.publish(clause("U-9", 0, "Hello there."))
-        await settle(pilot)
-        bus.publish(clause("U-10", 0, "Sorry."))
-        await settle(pilot)
-        bus.publish(spoken("assistant", "Hello there. Sorry.", "t1"))
-        await settle(pilot)
-        assert app.transcript.printed[-1] == "Jarvis: Hello there. Sorry."
-        assert [p for p in app.transcript.printed if "Hello there" in p] == [
-            "Jarvis: Hello there. Sorry."
-        ]
 
 
 async def test_a_user_turn_recorded_while_jarvis_speaks_leaves_his_entry_in_place():
@@ -565,14 +548,6 @@ async def test_the_live_text_holds_the_owner_s_partial_while_jarvis_speaks():
         assert app.transcript.printed == ["Jarvis: Hello there."]
 
 
-async def test_a_typed_reply_keeps_the_written_entry_and_adds_no_provisional_one():
-    async with running(first="transcript") as (bus, app, pilot, _):
-        bus.publish(PlaybackChanged(ts=TS, playing=True, utterance_id="U-9", typed=True))
-        bus.publish(clause("U-9", 0, "Hello there."))
-        await settle(pilot)
-        assert app.transcript.printed == []
-
-
 async def test_the_live_reply_lays_out_its_paragraphs_as_the_recorded_turn_does():
     recorded = "Long ago.\n\nThere lived a keeper.\n\nHe was careful."
     async with running(first="transcript") as (bus, app, pilot, _):
@@ -587,7 +562,7 @@ async def test_the_live_reply_lays_out_its_paragraphs_as_the_recorded_turn_does(
         await until(lambda: app.transcript.printed[-1].endswith("He was careful."))
         assert app.transcript.printed[-1] == f"Jarvis: {recorded}"
         live = [line.text.rstrip() for line in app.transcript.lines]
-        bus.publish(spoken("assistant", recorded, "t1"))
+        bus.publish(spoken("assistant", recorded, "t1", "U-9"))
         await settle(pilot)
         assert app.transcript.printed[-1] == f"Jarvis: {recorded}"
         assert [line.text.rstrip() for line in app.transcript.lines][-len(live) :] == live

@@ -4,9 +4,9 @@ from jarvis.ui.brain_state import BrainState
 from jarvis.ui.die_captions import caption_text
 from jarvis.ui.palette import BRASS, STEEL, WARM
 from tests.contracts.samples import TS
-from tests.ui.test_brain_reducer import partial
+from tests.ui.test_transcript import partial
 
-REDUCER = BrainReducer(show_partials=True)
+REDUCER = BrainReducer()
 
 
 def state_after(*events, now: float = 10.0) -> BrainState:

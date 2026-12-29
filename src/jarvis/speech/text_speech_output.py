@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 
 from loguru import logger
 
@@ -16,19 +16,17 @@ from jarvis.speech.joined_text import joined_text
 
 
 class TextSpeechOutput:
-    """The speech output port for text: a reply shows clause by clause and is written once.
+    """The speech output port for text: a reply shows clause by clause.
 
-    `say()` publishes a `ClauseStarted` for each clause as it arrives, so the live area shows
-    it, and when the reply ends or is stopped writes the reply's clauses through `write` as one
-    entry. `stop()` ends the reply after the clause last shown; a shown clause counts as fully
-    played. A reply publishes `PlaybackChanged` with `typed` set, playing at its first clause
-    and idle when `say()` ends, after the entry is written. Each clause carries the speech id of
-    its `speak` call; a stop cuts the call of the last written clause, and the result lists the
-    calls written whole. `unplayed_s()` is 0.0: a clause appears whole, and `keep()` keeps no clip.
+    `say()` publishes a `ClauseStarted` for each clause as it arrives, as playback does for a
+    spoken one. `stop()` ends the reply after the clause last shown; a shown clause counts as
+    fully played. A reply publishes `PlaybackChanged` with `typed` set, playing at its first
+    clause and idle when `say()` ends. Each clause carries the speech id of its `speak` call; a
+    stop cuts the call of the last written clause, and the result lists the calls written whole.
+    `unplayed_s()` is 0.0: a clause appears whole, and `keep()` keeps no clip.
     """
 
-    def __init__(self, write: Callable[[str], None], bus: EventBus):
-        self._write = write
+    def __init__(self, bus: EventBus):
         self._bus = bus
         self._stop_event = asyncio.Event()
         self._written: dict[str, list[str]] = {}
@@ -38,7 +36,7 @@ class TextSpeechOutput:
         self._feeds: set[asyncio.Task[None]] = set()
 
     async def say(self, clauses: AsyncIterator[SpokenClause], utterance_id: str) -> SpokenResult:
-        """Shows each clause as it arrives and writes the reply as one entry when it ends.
+        """Shows each clause as it arrives.
 
         Returns once the stream ends or `stop()` has cut the reply. After a stop the remaining
         clauses are consumed and discarded in the background. A cancel of this call closes the
@@ -61,7 +59,6 @@ class TextSpeechOutput:
         try:
             await asyncio.wait({feed, stopped}, return_when=asyncio.FIRST_COMPLETED)
             if written:
-                self._write(joined_text(written))
                 self._publish(False, utterance_id)
         finally:
             stopped.cancel()
@@ -123,11 +120,6 @@ class TextSpeechOutput:
         """Returns 0.0: a written clause appears whole."""
         return 0.0
 
-    def current_clause_text(self) -> str | None:
-        """Returns the last written clause of the reply in progress, or None between replies."""
-        written = self._written.get(self._last) if self._last is not None else None
-        return written[-1].strip() if written else None
-
     async def _feed(
         self,
         clauses: AsyncIterator[SpokenClause],
@@ -150,7 +142,7 @@ class TextSpeechOutput:
                 utterance_id=utterance_id,
                 clause_id=f"{utterance_id}-{len(written)}",
                 text=text,
-                seconds=None,
+                seconds=0.0,
             )
         )
         written.append(raw)

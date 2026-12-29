@@ -379,7 +379,7 @@ Every event subclasses `Event(BaseModel, frozen=True)` with `ts: float`.
 | `exchange_recorded.py` | `ExchangeRecorded` | `conversation_id`, `turn_id`, `lines: list[str]` | Exchange |
 | `tool_called.py` | `ToolCalled` | `reply_id`, `call_id`, `name`, `args` | Responder -> JarvisTui |
 | `tool_answered.py` | `ToolAnswered` | `reply_id`, `call_id`, `result`, `failed` | Responder -> JarvisTui |
-| `user_text_submitted.py` | `UserTextSubmitted` | `text` | JarvisTui, LineUI -> TurnController |
+| `user_text_submitted.py` | `UserTextSubmitted` | `text`, `utterance_id` | JarvisTui, LineUI -> TurnController |
 | `stop_requested.py` | `StopRequested` | `source: Literal["key"]` | JarvisTui, LineUI -> TurnController |
 | `listening_changed.py` | `ListeningChanged` | `muted: bool`, `reason: ListenReason` (`idle`, `said_for_else`, `owner`, `name`) | Listening -> JarvisTui |
 | `name_heard.py` | `NameHeard` | `utterance_id`, `hit: NameHit` | SpeechInput -> Listening |
@@ -413,7 +413,6 @@ class SpeechOutputPort(Protocol):
     def is_playing(self) -> bool: ...            # samples reach the device now: echo guards, half-duplex, the voice glyph
     def speaking(self) -> bool: ...              # an utterance is open, from say() until its result, its error or its cancel: every "is Jarvis speaking" decision
     def audio_started(self) -> bool: ...         # the open utterance has played its first sample
-    def current_clause_text(self) -> str | None: ...
 
 class FaceSourcePort(Protocol):
     def window(self, ms: int) -> list[FaceFrame]: ...
@@ -700,7 +699,7 @@ def utterance_cut(utterance_id: str, texts: list[str], states: list[ClauseState]
                   fed: bool) -> PlaybackCut | None: ...  # utterance_cut.py; the one rule of SpeechOutput.stop
 
 class TextSpeechOutput:                # text_speech_output.py; SpeechOutputPort for --text mode
-    def __init__(self, write: Callable[[str], None], bus: EventBus): ...
+    def __init__(self, bus: EventBus): ...
 
 class SpeechOutput:                    # speech_output.py; implements SpeechOutputPort
     def __init__(self, config: TtsConfig): ...
@@ -725,7 +724,7 @@ once `stop` is set. Pocket TTS has no speed parameter; the pace lever is `frames
 trailing silence after each clause (2 frames, 160 ms), and the speaking rate of the voice
 (`stuart_bell`, 2.23 words/s measured).
 
-`current_clause_text` returns the text of the clause being played. The player's `progress` map
+The player's `progress` map
 holds the played fraction of each tracked clause, at most 1,024; `end_utterance` releases the
 utterance, and playback reports idle once its queue drains.
 
@@ -855,8 +854,8 @@ the text channel with the words shown. Every reply ends by returning the control
 Typed mode. `TypedMode` is one shared flag, `on`. `ReplyTask` sets it to voice when any turn it
 answers is spoken, else to text; it is off at startup. `SpeechRouter.say` (`speech/speech_router.py`, an implementation of `SpeechOutputPort`)
 is the one show-or-speak switch: while `on`, the clauses of answers, task results and thoughts go
-to `TextSpeechOutput`, which shows each clause in the live area as it arrives and writes the whole
-reply to the transcript as one entry through `ui.write`; a spoken turn sends its clauses to
+to `TextSpeechOutput`, which publishes each clause as `ClauseStarted` as it arrives, so the
+transcript shows it as it shows a spoken one; a spoken turn sends its clauses to
 Pocket TTS. The turn about the notices keeps the mode
 of the moment. System 1 writes everything in both modes.
 `is_playing()` reports audio at
@@ -931,8 +930,8 @@ class ContextAssembler:                # context_assembler.py
                  places: Callable[[str], Awaitable[list[str]]] | None = None,
                  day: Callable[[str, float], Awaitable[list[SignalLine]]] | None = None,
                  waiting: Callable[[str, str], Awaitable[list[SignalLine]]] | None = None): ...
-    async def for_turn(self, conversation_id: str, text: str, channel: Channel, before: float,
-                       exclude: set[str]) -> TurnContext: ...          # 5.2
+    async def for_turn(self, conversation_id: str, before: float,
+                       lines: list[Line]) -> TurnContext: ...          # 5.2
     async def session_prompt(self, job_id: str, summary: str | None,
                              carried: list[str]) -> SessionPrompt: ...  # 5.1
     async def for_task(self, request: TaskRequest) -> TaskContext: ...  # 5.3
@@ -1034,7 +1033,7 @@ class Generation:                      # generation.py; one query of System 1 an
     def supersede(self) -> None: ...                       # drops the waiting units
     @property
     def speech_waiting(self) -> bool: ...                  # a speech unit waits in the queue
-    # lines, earlier, news, caught_up, said_ids, session, mark; queue, units, tool_events,
+    # lines, earlier, news, caught_up, session, mark, usage_line; queue, units, tool_events,
     # outcome, opened, acted, failed, cut, committed, task
 
 class ResponderSession:                # responder_session.py; one SdkSession, auto-compaction off
@@ -1054,8 +1053,8 @@ class Conversation:                    # conversation.py; System 1's session and
     async def connected(self) -> ResponderSession: ...
     def expect(self, more: bool) -> None: ...              # forks ahead of the next rewind
     def begin(self, session) -> list[str]: ...             # marks a query; returns its catch-up lines
-    def join(self, lines: list[str], session) -> None: ... # a reply's lines; its query stands
-    async def withdraw(self, session, caught_up, gone, unsaid) -> None: ...  # nothing came of it
+    def join(self, lines: list[str], session, unknown: list[str]) -> None: ...  # a reply stands
+    async def withdraw(self, session, caught_up, gone) -> None: ...  # nothing came of it
     async def keep(self, session, played: set[str], lines: dict[str, str]) -> None: ...  # a stopped reply
     async def drop(self, session) -> None: ...             # a failed session
     def snapshot(self) -> HandoverState: ...
@@ -1093,8 +1092,8 @@ class Brain:                           # brain.py; composes the above
     # attributes: personality, context, tools, responder
 ```
 
-`TurnContext` (`text: str`, `injected_ids: list[str]`), `SessionPrompt` (`path: Path`,
-`injected_ids: list[str]`) and `TaskContext` (`system_prompt_path: Path`, `prompt: str`,
+`TurnContext` (`text: str`, `previous_line: str | None`), `SessionPrompt` (`path: Path`,
+`summary: str | None`, `carried: list[str]`) and `TaskContext` (`system_prompt_path: Path`, `prompt: str`,
 `injected_ids: list[str]`) are pydantic models in `brain/`. `Brain` runs System 1's session in
 `<data_dir>/run/responder` with `responder.md`, which includes `jarvis.md` and `paradigm.md`.
 
@@ -1158,10 +1157,9 @@ Queries run one at a time under an `asyncio.Lock`.
    `ContextAssembler.for_turn`, with a `[Hearing]` line for the unsure words of its lines, and reads
    the turn as paradigm lines: the `[Context]` lines of how it arrived, then one speech line per
    `Line` (`[Person: {owner}]: ...`, `[Typed]: ...`), the `[Memory]`,
-   `[Task]`, `[Second thought]` and `[Background thought]` lines. The conversation's earlier
-   exchanges enter as speech and `[Said aloud]` lines, the full spoken record in spoken order;
-   `ContextAssembler` builds each assistant turn's `[Said aloud]` line once per conversation,
-   keyed by turn id (D-207), and a turn carries only the lines its session lacks (D-442). Lines exchanged while a handover ran open the prompt as catch-up lines.
+   `[Task]`, `[Second thought]` and `[Background thought]` lines. The session's own `speak` calls
+   are its record of what was heard; a `[Said aloud]` line opens the message only where he heard
+   something else (D-577). Lines exchanged while a handover ran open the prompt as catch-up lines.
 2. System 1 answers in one of three ways: an action with its sentence first and a tool call that
    carries it (`remember`, `mute` when the speech belongs elsewhere, `introduce` when a person
    names a voice, `correct_speaker` when a person corrects an attribution, and the rest); an
@@ -1852,13 +1850,12 @@ the prompt_toolkit line UI otherwise.
 class UiSources(BaseModel):            # ui_sources.py; callables the views poll
     turn: Callable[[], TurnView]; human: Callable[[], HumanState | None]
     running: Callable[[], list[WorkerTaskRecord]]
-    clause: Callable[[], str | None]; connection_trouble: Callable[[], bool]
+    connection_trouble: Callable[[], bool]
     playing: Callable[[], bool]          # whether audio reaches the device
     systems: Callable[[], dict[str, SystemStatus]]  # seeds a terminal that attaches after startup began
     feed: Callable[[str], list[WorkerStream]]  # the kept stream entries of a worker task
 class TerminalUI:                      # terminal_ui.py
     def __init__(self, bus: EventBus, config: UiConfig, sources: UiSources, native_log: Path): ...
-    def write(self, text: str) -> None: ...            # one clause of Jarvis's speech (text mode)
     async def run(self) -> None: ...                   # returns when the owner quits
     def show_closing(self) -> None: ...                # the brain view's closing state during shutdown
     async def close(self, line: str) -> None: ...      # exits the view, restores the terminal, prints line
@@ -1874,14 +1871,18 @@ class StatusBar(Static): ...           # status_bar.py; two rows docked on every
 class SystemsList(Static): ...         # systems_list.py; the startup and shutdown list, the systems strip under the plate
 class WorkView(Static): ...            # work_view.py; what each agent is doing
 class WorkerPicker(OptionList): ...    # worker_picker.py; every worker task with its digest, Enter, a click or a double-click opens the live view
-class TranscriptView(RichLog): ...     # transcript_view.py; the whole session's transcript with speaker labels
+class Transcript:                      # transcript.py; the conversation as `Entry` values, filled by events
+    def apply(self, event: Event, now: float) -> Entry | None: ...  # a TurnRecorded returns its own turn
+    def reveal(self, now: float) -> bool: ...          # the reply's words spoken by now
+    def history(self, records: list[TurnRecord]) -> None: ...
+class TranscriptView(RichLog): ...     # transcript_view.py; draws a Transcript
 class TerminalDriver: ...              # terminal_driver.py; Textual driver writing frames to a chosen stream
 class LineUI: ...                      # line_ui.py; prompt_toolkit PromptSession.prompt_async under patch_stdout
 class StatusLine:                      # status_line.py; pure, the line UI's toolbar
     def render(self, view: TurnView, human: HumanState | None, running: list[WorkerTaskRecord],
                playing: bool, systems: dict[str, SystemStatus]) -> str: ...
-class TranscriptPrinter:               # transcript_printer.py; formats TurnRecorded, WorkerEvent, HeartbeatTicked, MaintenanceFinished
-    def format(self, event: Event) -> str | None: ...
+class TranscriptPrinter:               # transcript_printer.py; shapes spoken words and the live partial
+    def revealed(self, reply: list[tuple[str, float, float | None]], now: float, chars_per_s: float) -> str: ...
     def partial_segments(self, segments: list[tuple[str, str]], width: int) -> list[tuple[str, str]]: ...  # one line, tail behind …
     def partial_rows(self, segments: list[tuple[str, str]], width: int, rows: int = ROWS) -> list[list[tuple[str, str]]]: ...  # wraps at `max(width, 1)`
 ```
@@ -2295,7 +2296,7 @@ name. Signal lines carry what the parts of Jarvis tell each other:
 | Tag | Carries | Written by |
 |---|---|---|
 | `[Context]` | time, people present, speaker changes, identity bands, channel (spoken or typed), perception | `ContextAssembler` |
-| `[Said aloud]` | what System 1 spoke, in order, interrupted lines marked | `ContextAssembler`, `Responder` |
+| `[Said aloud]` | words the room heard; in a message, what he heard where the session holds otherwise | `Responder` |
 | `[Style]` | the speaking style and taste lines | `CharacterBlock` |
 | `[Core]` | tier 1, the always-in memories | `SessionPrompt`, the worker prompt, `ReflectionPrompt` (the principles alone) |
 | `[Index]` | tier 3, the table of contents of memory | `SessionPrompt`, the worker prompt |
@@ -2966,7 +2967,6 @@ the session.
 this order:
 
 ```
-[Said aloud]: every earlier assistant turn's spoken words, one line per turn
 [Context]: the time block (TimeSense), then the human state of a camera stage
 [Task]: one line per queued or running task of System 1, or "nothing running"; its tasks of this conversation finished in the last 24 h; "delivered: ..." lines; "still to tell <owner>: ..." for expired undelivered proposals that pass the relevance floor
 [Second thought]: one line per queued second thought of the conversation, oldest first

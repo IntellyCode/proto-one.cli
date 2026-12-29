@@ -15,8 +15,7 @@ class SpeechRouter:
     `say()` hands the clauses to `text` while `mode.on` and to `speech` otherwise. `stop()` stops
     both outputs. `is_playing()` reports audio at the device, so the microphone stays open while
     a reply is written; `speaking()` reports an open utterance of the speech output, the answer
-    every decision whether Jarvis is speaking reads; `current_clause_text()` reads whichever output
-    has a clause in progress.
+    every decision whether Jarvis is speaking reads.
     """
 
     def __init__(self, speech: SpeechOutputPort, text: SpeechOutputPort, mode: TypedMode):
@@ -57,7 +56,3 @@ class SpeechRouter:
     def unplayed_s(self) -> float:
         """Returns the seconds of audio the speech output still has to play."""
         return self._speech.unplayed_s()
-
-    def current_clause_text(self) -> str | None:
-        """Returns the clause in progress of either output, or None between clauses."""
-        return self._speech.current_clause_text() or self._text.current_clause_text()

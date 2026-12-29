@@ -112,7 +112,6 @@ async def running(
     published = bus.subscribe(UserTextSubmitted)
     sources = UiSources(
         turn=lambda: TurnView(state="idle"),
-        clause=lambda: None,
         connection_trouble=lambda: False,
         playing=lambda: False,
         chars_per_s=15.5,
@@ -520,7 +519,7 @@ async def test_the_tasks_tab_is_brass_while_an_agent_runs():
 
 async def test_working_counts_the_running_agents():
     state = BrainState()
-    reducer = BrainReducer(show_partials=True)
+    reducer = BrainReducer()
     event = AgentChanged(ts=TS, agent_id="a", core=1, status="running", running_count=2)
     reducer.apply(state, event, 1.0)
     assert state.agents == 2 and state.lit_cores == [1]

@@ -72,36 +72,34 @@ class AudioOutput:
         """Returns `started`."""
         return self.started
 
-    def current_clause_text(self) -> str | None:
-        """Returns the configured clause."""
-        return self.clause
-
 
 async def clauses(*texts: str) -> AsyncIterator[SpokenClause]:
     for text in texts:
         yield SpokenClause(text=text)
 
 
-def rig(mode: TypedMode) -> tuple[SpeechRouter, AudioOutput, list[str], RecordingBus]:
+def rig(mode: TypedMode) -> tuple[SpeechRouter, AudioOutput, RecordingBus]:
     bus = RecordingBus()
-    written: list[str] = []
     audio = AudioOutput()
-    text = TextSpeechOutput(written.append, bus)
-    return SpeechRouter(audio, text, mode), audio, written, bus
+    return SpeechRouter(audio, TextSpeechOutput(bus), mode), audio, bus
+
+
+def written(bus: RecordingBus) -> list[str]:
+    return [clause.text for clause in bus.clauses()]
 
 
 async def test_a_clip_is_kept_in_the_speech_output_only():
-    out, audio, _, _ = rig(TypedMode())
+    out, audio, _ = rig(TypedMode())
     await out.keep("On it.")
     assert audio.kept == ["On it."]
 
 
 async def test_a_typed_turn_is_answered_in_text_and_the_engine_stays_silent():
     mode = TypedMode()
-    out, audio, written, bus = rig(mode)
+    out, audio, bus = rig(mode)
     mode.on = True
     result = await out.say(clauses("First line.", "The answer."), "U-1")
-    assert written == ["First line. The answer."]
+    assert written(bus) == ["First line.", "The answer."]
     assert audio.played == []
     assert result.text_spoken == "First line. The answer."
     assert [e.typed for e in bus.events if isinstance(e, PlaybackChanged)] == [True, True]
@@ -109,50 +107,39 @@ async def test_a_typed_turn_is_answered_in_text_and_the_engine_stays_silent():
 
 async def test_a_spoken_turn_after_a_typed_one_is_answered_aloud():
     mode = TypedMode()
-    out, audio, written, _ = rig(mode)
+    out, audio, bus = rig(mode)
     mode.on = True
     await out.say(clauses("Written."), "U-1")
     mode.on = False
     await out.say(clauses("Spoken now."), "U-2")
-    assert written == ["Written."]
+    assert written(bus) == ["Written."]
     assert audio.played == ["Spoken now."]
 
 
 async def test_a_task_result_after_a_typed_turn_is_shown_as_text():
     mode = TypedMode()
-    out, audio, written, bus = rig(mode)
+    out, audio, bus = rig(mode)
     mode.on = True
     await out.say(clauses("The page is saved."), "U-2")
-    assert written == ["The page is saved."]
+    assert written(bus) == ["The page is saved."]
     assert audio.played == []
-    assert [clause.text for clause in bus.clauses()] == ["The page is saved."]
-
-
-async def test_the_clause_in_progress_follows_the_active_output():
-    mode = TypedMode()
-    speech, text = AudioOutput(), AudioOutput()
-    out = SpeechRouter(speech, text, mode)
-    text.clause = "A written clause."
-    assert out.current_clause_text() == "A written clause."
-    speech.clause = "A spoken clause."
-    assert out.current_clause_text() == "A spoken clause."
 
 
 async def test_a_typed_reply_shows_each_clause_in_the_live_area_and_leaves_the_microphone_open():
     mode = TypedMode()
-    out, _, _, bus = rig(mode)
+    out, _, bus = rig(mode)
     mode.on = True
     await out.say(clauses("One.", "Two."), "U-1")
     assert [(c.utterance_id, c.text, c.seconds) for c in bus.clauses()] == [
-        ("U-1", "One.", None),
-        ("U-1", "Two.", None),
+        ("U-1", "One.", 0.0),
+        ("U-1", "Two.", 0.0),
     ]
     assert not out.is_playing()
 
 
 async def test_speaking_reads_the_speech_output():
     mode = TypedMode()
-    out, audio, _, _ = rig(mode)
+    out, audio, _ = rig(mode)
     assert out.speaking() is False
     audio.open = True
     assert out.speaking() is True
@@ -160,13 +147,13 @@ async def test_speaking_reads_the_speech_output():
 
 async def test_audio_started_reads_the_speech_output():
     mode = TypedMode()
-    out, audio, _, _ = rig(mode)
+    out, audio, _ = rig(mode)
     assert out.audio_started() is False
     audio.started = True
     assert out.audio_started() is True
 
 
 async def test_unplayed_s_reads_the_speech_output():
-    out, audio, _, _ = rig(TypedMode())
+    out, audio, _ = rig(TypedMode())
     audio.unplayed = 12.5
     assert out.unplayed_s() == 12.5

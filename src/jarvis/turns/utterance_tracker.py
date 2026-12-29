@@ -160,13 +160,17 @@ class UtteranceTracker:
     def drop(self):
         """Abandons the utterance's words and publishes `TurnWithdrawn` for them."""
         self._responder.drop_draft()
-        self._withdrawn()
+        self._withdrawn(dropped=True)
         self._final = None
         self._draft = None
 
-    def _withdrawn(self):
+    def _withdrawn(self, dropped: bool = False):
         if self._final is not None:
-            self._bus.publish(TurnWithdrawn(ts=self._now(), utterance_id=self._final.utterance_id))
+            self._bus.publish(
+                TurnWithdrawn(
+                    ts=self._now(), utterance_id=self._final.utterance_id, dropped=dropped
+                )
+            )
 
     def advance(self, now: float) -> "tuple[FinalTranscript, Generation] | None":
         """Returns the final transcript and draft of the paused turn once it commits, else None.

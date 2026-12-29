@@ -1855,6 +1855,27 @@ answered.
 **Why:** Five classes each held a part of one reply, and a stop between the commit and the call of
 System 1 lost the owner's words.
 
+## D-577 `[Said aloud]` reaches System 1 only where its session cannot know
+
+**Status:** accepted, 2026-12-29; Denis's live test is pending.
+
+**Decision:** System 1's session holds its `speak` calls, answered `queued`, and reads them as
+heard. The next message carries `[Said aloud]` with what he heard for a cut reply, for a speak
+line kept only for a later action, and for a reply the voice failed on; `(nothing)` stands for
+none of it. Words the session never held reach it through the conversation's lines, in the next
+session prompt or catch-up head: the usage and connection lines, and a reply that ends after a
+handover. The conversation's lines and `ExchangeRecorded` keep one `[Said aloud]` line per reply.
+
+**Replaces:** in D-442 and D-207, the `[Said aloud]` line of every earlier assistant turn the
+session lacks, read from the turn log; in D-575, the words said aloud of each completed reply in
+System 1's next message.
+
+**Why:** Each completed reply reached System 1 twice, as its own `speak` calls and as a line.
+
+**Assumptions:** A spent-usage line is said when no sentence of the reply arrived and, for a turn
+about the notices, the query before succeeded; `Responder` reads the rule `ReplyTask` speaks by.
+What he heard of a reply the voice failed on midway is unknown and reads as `(nothing)`.
+
 ## D-578 A typed line stops Jarvis, and a reply waits while he speaks
 
 **Status:** accepted, 2026-12-29 (the typed line: Denis, 2026-12-28); his live test is pending.
@@ -1878,3 +1899,10 @@ the next query; a reply that began to sound as he finished a sentence turned ech
 which abandons the open utterance, and the sentence was lost.
 
 **Assumptions:** `silent_close_s` is longer than any run of words without a partial transcript.
+
+**The screen (same date).** One `Transcript` (`ui/transcript.py`) holds the conversation; the
+brain view draws it and the line screen prints its finished turns. An event with an id updates
+that entry and a record replaces its words, so a typed reply takes the way of a spoken one and
+the `write` callback to the terminal leaves. `TurnWithdrawn.dropped` tells dropped words, which
+leave the screen, from words he goes on from, which stay; `UserTextSubmitted.utterance_id` names
+a typed line on the screen and in its record.

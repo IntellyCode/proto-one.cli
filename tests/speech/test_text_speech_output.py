@@ -30,6 +30,10 @@ TTS = TtsConfig(
 )
 
 
+def written(bus: RecordingBus) -> list[str]:
+    return [clause.text for clause in bus.clauses()]
+
+
 async def queued(queue: asyncio.Queue[SpokenClause | None]) -> AsyncIterator[SpokenClause]:
     while (clause := await queue.get()) is not None:
         yield clause
@@ -47,26 +51,23 @@ async def until(condition: Callable[[], bool]) -> None:
 
 
 async def test_keep_keeps_no_clip():
-    output = TextSpeechOutput(lambda line: None, RecordingBus())
+    output = TextSpeechOutput(RecordingBus())
     assert await output.keep("On it.") is None
 
 
-async def test_say_shows_each_clause_and_writes_the_reply_once():
-    written: list[str] = []
+async def test_say_shows_each_clause_as_it_arrives():
     bus = RecordingBus()
-    port: SpeechOutputPort = TextSpeechOutput(written.append, bus)
+    port: SpeechOutputPort = TextSpeechOutput(bus)
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     queue.put_nowait(spoken("Hello there."))
-    await until(lambda: port.current_clause_text() == "Hello there.")
-    assert written == []
+    await until(lambda: written(bus) == ["Hello there."])
     assert bus.edges() == [True]
     assert port.is_playing()
-    assert port.current_clause_text() == "Hello there."
     queue.put_nowait(spoken("How are you?"))
     queue.put_nowait(None)
     result = await asyncio.wait_for(say, 1.0)
-    assert written == ["Hello there. How are you?"]
+    assert written(bus) == ["Hello there.", "How are you?"]
     assert result.utterance_id == "U-1"
     assert result.text_spoken == "Hello there. How are you?"
     assert result.first_audio_ts is None
@@ -78,8 +79,7 @@ async def test_say_shows_each_clause_and_writes_the_reply_once():
 
 
 async def test_a_multi_line_draft_is_written_as_the_model_wrote_it():
-    written: list[str] = []
-    port: SpeechOutputPort = TextSpeechOutput(written.append, RecordingBus())
+    port: SpeechOutputPort = TextSpeechOutput(RecordingBus())
     draft = "Subject: Garden chairs\nHi Morgan,\nCan the chairs ship?\nBest,\nDenis"
     sentences = Sentences()
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
@@ -88,18 +88,16 @@ async def test_a_multi_line_draft_is_written_as_the_model_wrote_it():
         queue.put_nowait(SpokenClause(text=text, written=unit))
     queue.put_nowait(None)
     result = await asyncio.wait_for(port.say(queued(queue), "U-1"), 1.0)
-    assert written == [draft]
     assert result.text_spoken == draft
 
 
 async def test_stop_ends_writing_after_the_current_clause():
-    written: list[str] = []
     bus = RecordingBus()
-    port: SpeechOutputPort = TextSpeechOutput(written.append, bus)
+    port: SpeechOutputPort = TextSpeechOutput(bus)
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     queue.put_nowait(spoken("First clause here."))
-    await until(lambda: port.current_clause_text() == "First clause here.")
+    await until(lambda: written(bus) == ["First clause here."])
     cut = port.stop()
     assert cut == PlaybackCut(
         utterance_id="U-1",
@@ -109,7 +107,7 @@ async def test_stop_ends_writing_after_the_current_clause():
         spoken_prefix="First clause here.",
     )
     result = await asyncio.wait_for(say, 1.0)
-    assert written == ["First clause here."]
+    assert written(bus) == ["First clause here."]
     assert result.was_stopped
     assert result.cut == cut
     assert result.text_spoken == "First clause here."
@@ -117,15 +115,14 @@ async def test_stop_ends_writing_after_the_current_clause():
     queue.put_nowait(None)
     await until(queue.empty)
     await drain()
-    assert written == ["First clause here."]
+    assert written(bus) == ["First clause here."]
     assert bus.edges() == [True, False]
     assert not port.is_playing()
-    assert port.current_clause_text() is None
     assert port.stop() is None
 
 
 async def test_audio_started_reads_whether_a_reply_is_being_written():
-    port = TextSpeechOutput([].append, RecordingBus())
+    port = TextSpeechOutput(RecordingBus())
     assert not port.audio_started()
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
@@ -137,7 +134,7 @@ async def test_audio_started_reads_whether_a_reply_is_being_written():
 
 
 async def test_a_cancelled_say_closes_the_reply():
-    port: SpeechOutputPort = TextSpeechOutput([].append, RecordingBus())
+    port: SpeechOutputPort = TextSpeechOutput(RecordingBus())
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     queue.put_nowait(spoken("Hello there."))
@@ -146,7 +143,6 @@ async def test_a_cancelled_say_closes_the_reply():
     with pytest.raises(asyncio.CancelledError):
         await say
     assert not port.speaking()
-    assert port.current_clause_text() is None
     queue.put_nowait(None)
     await until(queue.empty)
     await drain()
@@ -157,7 +153,7 @@ def line(text: str, speech_id: str) -> SpokenClause:
 
 
 async def test_the_result_lists_the_speak_calls_written_whole():
-    port: SpeechOutputPort = TextSpeechOutput([].append, RecordingBus())
+    port: SpeechOutputPort = TextSpeechOutput(RecordingBus())
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     for clause in (line("One.", "S1"), line("Two.", "S1"), line("Three.", "S2")):
@@ -168,12 +164,13 @@ async def test_the_result_lists_the_speak_calls_written_whole():
 
 
 async def test_a_stop_cuts_the_speak_call_of_the_last_written_clause():
-    port: SpeechOutputPort = TextSpeechOutput([].append, RecordingBus())
+    bus = RecordingBus()
+    port: SpeechOutputPort = TextSpeechOutput(bus)
     queue: asyncio.Queue[SpokenClause | None] = asyncio.Queue()
     say = asyncio.create_task(port.say(queued(queue), "U-1"))
     for clause in (line("One.", "S1"), line("Two.", "S2"), line("Three.", "S2")):
         queue.put_nowait(clause)
-    await until(lambda: port.current_clause_text() == "Three.")
+    await until(lambda: written(bus)[-1:] == ["Three."])
     cut = port.stop()
     assert cut is not None
     assert (cut.speech_id, cut.speech_prefix) == ("S2", "Two. Three.")
@@ -182,4 +179,4 @@ async def test_a_stop_cuts_the_speak_call_of_the_last_written_clause():
 
 
 def test_unplayed_s_is_zero_for_a_written_reply():
-    assert TextSpeechOutput([].append, RecordingBus()).unplayed_s() == 0.0
+    assert TextSpeechOutput(RecordingBus()).unplayed_s() == 0.0

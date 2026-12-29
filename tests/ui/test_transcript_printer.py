@@ -1,18 +1,10 @@
-from jarvis.contracts import TurnRecorded
 from jarvis.ui.transcript_printer import TranscriptPrinter
-from tests.contracts.samples import CORRECTION, TS, TURN_RECORD
+from tests.contracts.samples import CORRECTION
 
 PRINTER = TranscriptPrinter()
 JARVIS = CORRECTION.model_copy(
     update={"raw_span": "Jervis", "term": "Jarvis", "start": 4, "end": 10}
 )
-
-
-def test_voice_turns_print_with_their_speaker():
-    user = TURN_RECORD.model_copy(update={"speaker": "user", "text": "What is ambiguity?"})
-    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: What is ambiguity?"
-    assistant = TurnRecorded(ts=TS, record=TURN_RECORD)
-    assert PRINTER.format(assistant) == "Jarvis: Here is the answer."
 
 
 def test_the_partial_wraps_over_the_latest_three_rows():
@@ -71,15 +63,6 @@ def test_the_live_partial_clips_a_correction_to_the_shown_text():
         ("", "hi, "),
         ("class:corrected", "Jarvis"),
     ]
-
-
-def test_a_voice_final_keeps_its_marks():
-    user = TURN_RECORD.model_copy(update={"speaker": "user", "text": "Today."})
-    assert PRINTER.format(TurnRecorded(ts=TS, record=user)) == "You: Today."
-
-
-def test_the_owner_label_is_the_printers_argument():
-    assert TranscriptPrinter("You").live_label(None) == "You"
 
 
 def test_every_reveal_prefix_of_a_reply_is_a_prefix_of_its_recorded_layout():

@@ -20,6 +20,7 @@ from jarvis.contracts import (
     SpeechStarted,
     SpeechStopped,
     StopRequested,
+    TurnRecord,
     TurnState,
     TurnView,
     TypedMode,
@@ -88,7 +89,7 @@ class TurnController:
         self._sleep = sleep
         self._tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
-        self._waiting: list[str] = []
+        self._waiting: list[UserTextSubmitted] = []
         self._guard = BackchannelGuard(config)
         self._duplex = HalfDuplex(audio_config, speech_in, speech_out)
         self._machine = TurnStateMachine(bus)
@@ -195,7 +196,7 @@ class TurnController:
             case PartialTranscript():
                 await self._on_partial(event, now)
             case UserTextSubmitted():
-                await self._submit_text(event.text, now)
+                await self._submit_text(event, now)
             case StopRequested():
                 await self._stop(now)
 
@@ -370,17 +371,17 @@ class TurnController:
         else:
             await self._responder.stop(None)
 
-    async def _submit_text(self, text: str, now: float):
-        """Stops the reply and answers `text`, or keeps it for the turn he is speaking."""
+    async def _submit_text(self, line: UserTextSubmitted, now: float):
+        """Stops the reply and answers `line`, or keeps it for the turn he is speaking."""
         if self._machine.state in SPEAKING:
             await self._barge_in("key", now)
         if self._he_speaks:
             logger.debug("Typed line waits for the spoken turn: state={}", self._machine.state)
-            self._waiting.append(text)
+            self._waiting.append(line)
             return
-        await self._answer_lines([*self._take_waiting(), text], now)
+        await self._answer_lines([*self._take_waiting(), line], now)
 
-    def _take_waiting(self) -> list[str]:
+    def _take_waiting(self) -> list[UserTextSubmitted]:
         lines, self._waiting = self._waiting, []
         return lines
 
@@ -400,22 +401,25 @@ class TurnController:
             "answer_speaking",
             now,
             conversation_id,
-            turns=[turn, *(self._recorder.user(conversation_id, line, now) for line in typed)],
-            lines=[line_of(item, self._unsure) for item in (final, *typed)],
+            turns=[turn, *(self._typed_turn(conversation_id, line, now) for line in typed)],
+            lines=[line_of(item, self._unsure) for item in (final, *(t.text for t in typed))],
             draft=None if typed else draft,
             last_word_end=final.words[-1].end_ts if final.words else final.t_end,
             resumable=draft.speech_waiting and not typed,
         )
 
-    async def _answer_lines(self, lines: list[str], now: float):
+    def _typed_turn(self, conversation_id: str, line: UserTextSubmitted, now: float) -> TurnRecord:
+        return self._recorder.user(conversation_id, line.text, now, line_id=line.utterance_id)
+
+    async def _answer_lines(self, lines: list[UserTextSubmitted], now: float):
         """Replies to typed lines, one user turn each, in one query."""
         conversation_id = await self._conversation(now)
         self._start_reply(
             "answer_speaking",
             now,
             conversation_id,
-            turns=[self._recorder.user(conversation_id, line, now) for line in lines],
-            lines=[line_of(line, self._unsure) for line in lines],
+            turns=[self._typed_turn(conversation_id, line, now) for line in lines],
+            lines=[line_of(line.text, self._unsure) for line in lines],
         )
 
     async def _conversation(self, now: float) -> str:

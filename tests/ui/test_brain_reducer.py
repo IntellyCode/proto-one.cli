@@ -1,35 +1,22 @@
 from jarvis.contracts import (
     AgentChanged,
-    ClauseStarted,
     MindActivity,
-    PartialTranscript,
-    PlaybackChanged,
     QueueNoted,
     TranscriptionChanged,
     TurnProvisional,
     TurnRecorded,
-    TurnStateChanged,
     TurnWithdrawn,
     VadFrame,
-    Word,
 )
 from jarvis.ui.brain_reducer import BrainReducer
 from jarvis.ui.brain_state import WAVE_LENGTH, BrainState
 from tests.contracts.samples import TS, TURN_RECORD
 
-REDUCER = BrainReducer(show_partials=True)
+REDUCER = BrainReducer()
 
 
 def turn(**fields) -> TurnRecorded:
     return TurnRecorded(ts=TS, record=TURN_RECORD.model_copy(update=fields))
-
-
-def partial(utterance_id: str, text: str, words: list[Word] | None = None) -> PartialTranscript:
-    return PartialTranscript(ts=TS, utterance_id=utterance_id, text=text, words=words or [])
-
-
-def timed(*pieces: tuple[str, float]) -> list[Word]:
-    return [Word(text=text, start_ts=start, end_ts=start + 0.3) for text, start in pieces]
 
 
 def test_microphone_levels_enter_the_wave_on_a_decibel_scale():
@@ -41,14 +28,9 @@ def test_microphone_levels_enter_the_wave_on_a_decibel_scale():
     assert state.heard and not state.muted
 
 
-def test_a_voice_final_closes_its_utterance_and_hides_late_partials():
+def test_a_voice_turn_counts_and_pulses_the_responder():
     state = BrainState()
-    REDUCER.apply(state, partial("U-1", "what is"), 1.0)
-    assert state.partials == {"U-1": "what is"}
     REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 2.0)
-    REDUCER.apply(state, partial("U-1", "what is risk"), 3.0)
-    REDUCER.apply(state, partial("U-2", "and"), 3.0)
-    assert state.partials == {"U-2": "and"}
     assert state.turns == 1 and state.pulses == {"responder": 2.0}
 
 
@@ -59,80 +41,16 @@ def test_an_assistant_turn_sets_latency_and_the_end_mode():
     assert state.spoke_ts == TS + 2.0
 
 
-def test_leaving_the_speaking_states_clears_the_clause():
-    state = BrainState(clause="Knight calls it")
-    REDUCER.apply(state, TurnStateChanged(ts=TS, old="idle", new="answer_speaking"), 1.0)
-    assert state.clause == "Knight calls it"
-    REDUCER.apply(state, TurnStateChanged(ts=TS, old="answer_speaking", new="idle"), 2.0)
-    assert (state.turn_state, state.clause) == ("idle", None)
-
-
-def test_clause_starts_collect_per_utterance_until_playback_goes_idle():
+def test_a_provisional_utterance_holds_until_withdrawn_or_recorded():
     state = BrainState()
-    REDUCER.apply(
-        state,
-        ClauseStarted(ts=TS, utterance_id="U-1", clause_id="U-1-0", text="First.", seconds=1.5),
-        1.0,
-    )
-    REDUCER.apply(
-        state,
-        ClauseStarted(ts=TS, utterance_id="U-1", clause_id="U-1-1", text="Second.", seconds=None),
-        2.0,
-    )
-    assert state.reply == [("First.", 1.0, 1.5), ("Second.", 2.0, None)]
-    REDUCER.apply(
-        state,
-        ClauseStarted(ts=TS, utterance_id="U-1", clause_id="U-1-2", text="Third.", seconds=None),
-        2.5,
-    )
-    assert state.reply == [("First.", 1.0, 1.5), ("Second.", 2.0, 0.5), ("Third.", 2.5, None)]
-    REDUCER.apply(
-        state,
-        ClauseStarted(ts=TS, utterance_id="U-2", clause_id="U-2-0", text="Next.", seconds=None),
-        3.0,
-    )
-    assert state.reply == [("Next.", 3.0, None)]
-    REDUCER.apply(state, PlaybackChanged(ts=TS, playing=False, utterance_id=None), 4.0)
-    assert state.reply == []
-
-
-def test_a_provisional_turn_hides_its_partials_until_withdrawn_or_recorded():
-    state = BrainState()
-    REDUCER.apply(state, partial("U-1", "what is"), 1.0)
     risk = TurnProvisional(ts=TS, utterance_id="U-1", text="what is risk", end_ts=1.0)
     REDUCER.apply(state, risk, 2.0)
-    REDUCER.apply(state, partial("U-1", "what is risk and"), 3.0)
-    assert state.provisional == {"U-1": "what is risk"} and state.partials == {}
+    assert state.provisional == {"U-1"}
     REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 4.0)
-    words = timed(("what", 0.0), ("is", 0.3), ("risk", 0.6), ("and", 1.0), ("return", 1.3))
-    REDUCER.apply(state, partial("U-1", "what is risk and return", words), 5.0)
-    assert state.provisional == {} and state.partials == {"U-1": "and return"}
+    assert not state.provisional
     REDUCER.apply(state, risk, 6.0)
     REDUCER.apply(state, turn(speaker="user", injected_ids=[]), 7.0)
-    assert state.provisional == {} and "U-1" in state.closed
-
-
-def test_a_withdrawn_turn_keeps_its_words_and_the_live_line_shows_the_later_ones():
-    state = BrainState()
-    shown = TurnProvisional(ts=TS, utterance_id="U-1", text="Do it now", end_ts=1.9)
-    REDUCER.apply(state, shown, 1.0)
-    REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 2.0)
-    words = timed(("Do", 1.0), ("it", 1.3), ("now", 1.6), ("and", 2.0), ("then", 2.3))
-    REDUCER.apply(state, partial("U-1", "Do it now and then", words), 3.0)
-    assert state.partials == {"U-1": "and then"} and state.shown_until == {"U-1": 1.9}
-    again = TurnProvisional(ts=TS, utterance_id="U-1", text="Do it now and", end_ts=2.3)
-    REDUCER.apply(state, again, 4.0)
-    assert state.provisional == {"U-1": "Do it now and"} and state.shown_until == {}
-
-
-def test_a_re_split_early_word_leaves_the_live_line_at_the_withdrawn_time():
-    state = BrainState()
-    shown = TurnProvisional(ts=TS, utterance_id="U-1", text="Doit now", end_ts=1.9)
-    REDUCER.apply(state, shown, 1.0)
-    REDUCER.apply(state, TurnWithdrawn(ts=TS, utterance_id="U-1"), 2.0)
-    words = timed(("Do", 1.0), ("it", 1.3), ("now", 1.6), ("and", 2.0))
-    REDUCER.apply(state, partial("U-1", "Do it now and", words), 3.0)
-    assert state.partials == {"U-1": "and"}
+    assert not state.provisional
 
 
 def test_queue_notes_keep_the_last_twenty():
@@ -152,31 +70,12 @@ def test_mind_activity_sets_generating_and_tool_running():
     assert not state.generating and not state.tool_running
 
 
-def test_transcription_keeps_its_speech_off_the_screen_and_clears_it_at_each_change():
+def test_transcription_sets_its_flag():
     state = BrainState()
-    REDUCER.apply(state, partial("U-1", "earlier words"), 1.0)
     REDUCER.apply(state, TranscriptionChanged(ts=TS, on=True, source="key"), 2.0)
     assert state.transcribing
-    assert state.partials == {}
-    REDUCER.apply(state, partial("U-2", "dictated words"), 3.0)
-    provisional = TurnProvisional(ts=TS, utterance_id="U-2", text="dictated", end_ts=TS)
-    REDUCER.apply(state, provisional, 3.0)
-    assert (state.partials, state.provisional) == ({}, {})
     REDUCER.apply(state, TranscriptionChanged(ts=TS, on=False, source="key"), 4.0)
     assert not state.transcribing
-    REDUCER.apply(state, partial("U-3", "to Jarvis"), 5.0)
-    assert "U-3" in state.partials
-
-
-def test_a_dictated_utterance_stays_off_the_screen_after_transcription_ends():
-    state = BrainState()
-    REDUCER.apply(state, TranscriptionChanged(ts=TS, on=True, source="key"), 1.0)
-    REDUCER.apply(state, partial("U-1", "the last dictated"), 2.0)
-    REDUCER.apply(state, TranscriptionChanged(ts=TS, on=False, source="key"), 3.0)
-    REDUCER.apply(state, partial("U-1", "the last dictated words"), 4.0)
-    provisional = TurnProvisional(ts=TS, utterance_id="U-1", text="the last", end_ts=TS)
-    REDUCER.apply(state, provisional, 4.0)
-    assert (state.partials, state.provisional) == ({}, {})
 
 
 def test_running_agents_keep_their_start_order_until_they_leave():

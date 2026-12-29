@@ -258,19 +258,6 @@ class SpeechOutput:
             chars += sum(len(clause.text) for clause in self._pending[utterance_id])
         return chars / self._chars_per_s
 
-    def current_clause_text(self) -> str | None:
-        """Returns the text of the clause being played, or None between clauses.
-
-        A clause that waits for more audio is the clause being played.
-        """
-        if self._player is None:
-            return None
-        for clause_id, fraction in self._player.progress().items():
-            if 0.0 < fraction < 1.0:
-                utterance_id, index = self._clauses[clause_id]
-                return self._texts[utterance_id][index]
-        return None
-
     def _load(self) -> None:
         self._engine.load()
 

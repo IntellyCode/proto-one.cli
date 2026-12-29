@@ -6,6 +6,15 @@ turns, Jarvis's reply growing clause by clause at speaking rate, collapsible too
 `ToolCalled`/`ToolAnswered`); the Tasks page (agent cards and the Recent inbox); the line UI on
 prompt_toolkit; `tools/tui_harness.py` renders screens to SVG without a device.
 
+**One transcript.** `Transcript` (`transcript.py`, without Textual) holds the conversation as
+`Entry` values: his turn (provisional, then recorded), Jarvis's reply (its words as spoken so
+far, a block per tool call), lines. One rule by id: an event with an id updates that entry, and a
+record replaces its words, spoken or typed alike. His turn goes by utterance id, the reply by
+reply id; `live` holds the words he is speaking. `TranscriptView` draws the entries (`sync`: the
+new tail, or the pane after a change above it), and the line UI prints finished turns of the same
+class. A written reply arrives as `ClauseStarted` events like a spoken one. A tool call issued
+before the first clause of its reply plays stands above the words.
+
 **Platform.** `TerminalUI` imports `termios` where it reads or restores the terminal mode;
 `JarvisTui` imports `TerminalDriver` (Textual's `LinuxDriver`) when it is built.
 

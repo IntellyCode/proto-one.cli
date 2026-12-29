@@ -17,7 +17,7 @@ from jarvis.ui.message_box import MessageBox
 from tests.contracts.samples import TS
 from tests.ui.test_jarvis_tui import running, settle
 
-REDUCER = BrainReducer(show_partials=True)
+REDUCER = BrainReducer()
 NAMES = ["database", "vad", "parakeet", "pocket_tts", "mind", "reflection", "heartbeat"]
 
 

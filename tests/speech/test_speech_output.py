@@ -293,7 +293,6 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     for _ in range(6):
         pull(stream, CHUNK)
     assert output.is_playing()
-    assert output.current_clause_text() == "Five six seven eight."
     cut = output.stop()
     assert cut == PlaybackCut(
         utterance_id="U-1",
@@ -308,7 +307,6 @@ async def test_stop_returns_cut_with_played_clauses_and_played_words(speech):
     assert result.text_spoken == "One two three four. Five six"
     assert all(stop.is_set() for stop in engine.stops)
     assert not output.is_playing()
-    assert output.current_clause_text() is None
     assert np.all(pull(stream, CHUNK) == 0.0)
 
 
@@ -333,44 +331,6 @@ async def test_a_stop_ends_a_reply_that_is_held(speech):
     assert output.stop() is None
     result = await asyncio.wait_for(say, 1.0)
     assert result.was_stopped and result.text_spoken == ""
-
-
-async def test_current_clause_text_reads_the_playing_clause(speech):
-    output, engine, stream = await speech(False)
-    say = asyncio.create_task(
-        output.say(
-            clauses(
-                spoken("One two three four."),
-                spoken("Five six seven eight."),
-            ),
-            "U-1",
-        )
-    )
-    await until(lambda: engine.finished == 2)
-    for _ in range(6):
-        pull(stream, CHUNK)
-    assert output.current_clause_text() == "Five six seven eight."
-    output.stop()
-    await asyncio.wait_for(say, 1.0)
-
-
-async def test_current_clause_text_is_none_between_clauses(speech):
-    output, engine, stream = await speech(False)
-    say = asyncio.create_task(
-        output.say(
-            clauses(
-                spoken("One two three four."),
-                spoken("Five six seven eight."),
-            ),
-            "U-1",
-        )
-    )
-    await until(lambda: engine.finished == 2)
-    for _ in range(4):
-        pull(stream, CHUNK)
-    assert output.current_clause_text() is None
-    output.stop()
-    await asyncio.wait_for(say, 1.0)
 
 
 async def test_stop_cuts_the_first_utterance_and_the_waiting_one_reports_nothing_spoken(speech):
@@ -578,7 +538,6 @@ async def test_a_clause_waiting_for_more_audio_keeps_say_open(monkeypatch):
         await until(output.is_playing)
         pull(streams[0], CHUNK)
         pull(streams[0], CHUNK)
-        assert output.current_clause_text() == "Hello there."
         assert not say.done()
         gate.set()
         pumping = asyncio.create_task(pump(streams[0]))

@@ -55,6 +55,7 @@ class TurnRecorder:
         now: float,
         turn_id: str | None = None,
         mode: EndOfTurnMode | None = None,
+        line_id: str | None = None,
     ) -> TurnRecord:
         """Returns the owner's user turn of `words`, for `write` to store.
 
@@ -64,6 +65,7 @@ class TurnRecorder:
             now: When the turn is made, and for a typed line when it was said.
             turn_id: The id of the turn, a new one when None.
             mode: The end of turn that committed his speech, None for a typed line.
+            line_id: The utterance id of a typed line.
         """
         turn = {
             "turn_id": turn_id or new_id("T"),
@@ -81,6 +83,7 @@ class TurnRecorder:
                 t_end=now,
                 text=words,
                 end_of_turn_mode="text",
+                utterance_id=line_id,
             )
         return TurnRecord(
             **turn,

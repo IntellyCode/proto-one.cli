@@ -5,7 +5,7 @@ from jarvis.ui.die_part import PARTS
 from jarvis.ui.die_stage import BLOCK_SYSTEMS, ENCLOSURE, LABEL, LIT, STAGE_S, stages
 from tests.contracts.samples import TS
 
-REDUCER = BrainReducer(show_partials=True)
+REDUCER = BrainReducer()
 NAMES = ["database", "vad", "parakeet", "pocket_tts", "mind"]
 FUNCTIONS = {part.function for part in PARTS}
 

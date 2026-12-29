@@ -59,7 +59,3 @@ class SpeechOutputPort(Protocol):
         the engine's speaking rate.
         """
         ...
-
-    def current_clause_text(self) -> str | None:
-        """Returns the text of the clause being played, or None when nothing plays."""
-        ...

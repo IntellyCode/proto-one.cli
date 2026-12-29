@@ -9,9 +9,9 @@ from jarvis.ui.latex_text import MarkdownWords
 from jarvis.ui.palette import INK, INK_DIM, WARM
 from jarvis.ui.status_marks import mark
 from jarvis.ui.task_row import clock
-from jarvis.ui.transcript_view import JARVIS, TranscriptView
+from jarvis.ui.transcript import JARVIS, OWNER
+from jarvis.ui.transcript_view import TranscriptView
 
-OWNER = "You"
 RUNNING = "(running)"
 ARGUMENT_LIMIT = 200
 INTERRUPTED = "✕ interrupted"
@@ -44,12 +44,8 @@ class AgentView(TranscriptView):
     def show(self, label: str, entries: list[AgentEntry]) -> None:
         """Replaces the pane's content with the conversation `entries` of the agent `label`."""
         self.agent_name = label
-        self.clear()
-        self._entries.clear()
-        self.printed.clear()
+        self.clear_entries()
         self._calls.clear()
-        self._selected = None
-        self._next_tool = 0
         self._speaker = None
         self._known = list(entries)
         for entry in entries:

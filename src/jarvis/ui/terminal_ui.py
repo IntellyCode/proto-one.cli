@@ -38,9 +38,8 @@ class TerminalUI:
     resort: a brain view still running is cancelled and the terminal leaves its modes through
     `RESET`, the terminal mode saved at the start returns, and so does descriptor 2. The line
     UI runs with descriptor 2 on `native_log` too, returned to the terminal when its run ends
-    on any path, and renders its status line from `sources`. `write` shows one clause of
-    Jarvis's speech in the active UI. `mute`, set in voice mode, is the brain view's microphone
-    mute. The global keys of `config.global_keys` run in both UIs, started by
+    on any path, and renders its status line from `sources`. `mute`, set in voice mode, is the brain
+    view's microphone mute. The global keys of `config.global_keys` run in both UIs, started by
     `run` and ended by `close`; a helper that fails calls `report_failed(system, detail)` with the
     system `hotkeys`.
     """
@@ -87,10 +86,6 @@ class TerminalUI:
                 lambda: status.render(sources.turn(), sources.playing(), sources.systems()),
                 sources.turn,
             )
-
-    def write(self, text: str) -> None:
-        """Shows one clause of Jarvis's speech."""
-        self._view.write(text)
 
     async def run(self) -> None:
         """Runs the active UI until the user quits; the brain view stays on screen after.
